@@ -4,13 +4,18 @@
 
 ## Install
 
-Install the approved SDK archive from the platform release. Commit the exact archive and refresh the consumer lockfile together. Node.js 22 or later can install and run the SDK. Three Acts platform applications use Node.js 24.
+In Three Acts Source and Web, run the repository's SDK installer followed by npm.
 
 ```sh
-npm install ./vendor/three-acts-sdk-0.1.0.tgz
+node scripts/install-platform.mjs
+npm ci
 ```
 
-Use subpath imports for narrowly scoped code, such as `@three-acts/sdk/content` for build-time pages, `@three-acts/sdk/commerce` for commerce types and presentation helpers, or `@three-acts/sdk/forms/react` for React forms. The React entry points have an optional React 19 peer dependency. The other entry points can be used without React.
+The installer reads the version and SHA-256 digests in `platform-release.json` and writes the approved archives to the ignored `.platform/releases/` directory. npm independently verifies its integrity lock. Locally, authenticate GitHub CLI to the private SDK repository. For an approved CI install, pass `THREE_ACTS_RELEASE_READ_TOKEN` to the installer step as a fine-grained GitHub token limited to the private SDK repository with Contents read permission. Keep the credential out of the npm step.
+
+Set `THREE_ACTS_RELEASE_DIR` to a local release directory for coordinated development. `THREE_ACTS_RELEASE_OFFLINE=1` restricts acquisition to verified cached files and that local directory. Node.js 22 or later can install and run the SDK. Three Acts platform applications use Node.js 24.
+
+Use subpath imports for the code a feature needs. `@three-acts/sdk/content` reads published content, `@three-acts/sdk/commerce` contains typed checkout, carts and product presentation, and `@three-acts/sdk/forms/react` supplies a form hook. The React entry points have an optional React 19 peer dependency. Styling and component variants belong to each application.
 
 ## Published content at build time
 
@@ -48,7 +53,8 @@ The browser client defaults to the same-origin `/api` proxy. An explicit remote 
 - `auth` exposes `signIn`, `signUp`, `restore` and `signOut`. Browser sessions are scoped to the configured API, workspace and site. Set `storage: null` for in-memory session storage.
 - `account` exposes `get` and `update` using the active shopper session.
 - `commerce` exposes product and review reads, review submission, discount validation, quotes, checkout and shopper orders. The shared API calculates the quote. The same route contracts and response types are available from the commerce subpath.
-- `forms.submit` sends the public form contract. `validateSubmission` and the React hook provide local input feedback. API validation remains authoritative.
+- `forms.definition` reads an enabled site's published custom form definition. `forms.submit` accepts built-in forms and typed custom fields. Local validators and React hooks provide input feedback. The API applies the published site's validation rules.
+- When a quote reports `payment.mode === "hosted"`, use `commerce.startCheckout` with an application-generated UUID v4 idempotency key. Keep the same key for a retry of the same request and for `commerce.getCheckoutStatus` on the same attempt. A pending result may include the approved provider redirect. Redirect arrival alone is insufficient to verify payment. Use the headerless legacy `commerce.checkout` path for a quote without hosted mode; the API rejects a hosted attempt after a payment configuration downgrade.
 
 The client honours `AbortSignal` for transport calls and `commerce.quote`. `ApiRequestError` exposes `kind`, `code`, `status` and `details`. Common kinds include `network`, `timeout`, `aborted`, `unreadable` and `api`. Pass `getAuthToken` to `createApiClient` for Source REST endpoints with an explicit user session. Configure the scoped API URL before attaching a bearer. Requests reject redirects.
 
@@ -73,10 +79,19 @@ Create this Node-only client per request. Obtain `requestUserToken` from the app
 npm ci
 npm run build
 npm test
-npm pack
 ```
 
-`npm pack` compiles JavaScript and declarations. Refresh the Source and Web vendor copies and their lockfiles from the same build. The API imports the release's allowlisted platform contracts, which keep its public repository independent of the private SDK client package. Review contract changes with examples and integration evidence against the API. Additive changes may preserve the current API path. Introduce a versioned contract and migration plan before an incompatible route, payload, or authorization change. Assign each redistributed archive a version and keep its integrity pinned in the consumer lockfile.
+Build and test generate local wire sources from the public API revision recorded in `contracts.lock.json`. The API holds the canonical wire types and pure codecs. For concurrent API work, set `THREE_ACTS_API_CHECKOUT` to the checkout under test. Production packaging uses the pinned Git revision.
+
+Prepare a distribution from clean, reviewed SDK and API checkouts. Install the API's npm dependencies before staging.
+
+```sh
+npm run stage:release -- ../three-acts-api ../platform-release
+```
+
+Staging checks the API revision, builds the SDK and the Source-only Authoring package, and generates the digest locks for both consumers. The Authoring package supports the existing Source editor and local preview. Web installs the SDK and keeps its own template sample data. The public API uses its source contracts directly.
+
+Publish the SDK source tag in this private repository and attach those exact archives to its GitHub release. Copy the generated `platform-release.source.json` or `platform-release.web.json` to the corresponding consumer as `platform-release.json`, run its installer, and update the exact package versions and npm lockfile together. Verify the consumer from a clean checkout. Incompatible route, payload or authorization changes need a versioned contract and migration plan.
 
 See the platform repositories for API setup, Source authoring, and the Astro site workflow.
 

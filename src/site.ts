@@ -6,8 +6,9 @@ import type {
   OrderResponse, ProductResponse, ProductReviewResponse, QuoteRequest, QuoteResponse, SubmitReviewRequest,
   ValidateDiscountRequest, ValidateDiscountResponse
 } from "./commerce/api-contract.js";
+import { getCheckoutStatus, startCheckout, type CheckoutAttemptOptions } from "./commerce/checkout-client.js";
 import { formsApiPaths, type SubmitFormRequest } from "./forms/api-contract.js";
-import type { SubmitFormResponse } from "./forms/models.js";
+import type { CustomFormId, FormDefinition, SubmitFormResponse } from "./forms/models.js";
 import { websiteHeaders, type WebsiteIdentity } from "./scope.js";
 import { siteApiPaths, type SiteFeaturesResponse } from "./site-contract.js";
 import { createApiClient } from "./transport/api-client.js";
@@ -38,7 +39,10 @@ export function createWebsiteClient(options: WebsiteOptions) {
       get: () => apiFetch<AccountResponse>(authApiPaths.account()),
       update: (input: UpdateAccountRequest) => apiFetch<AccountResponse>(authApiPaths.account(), jsonRequest("PUT", input))
     },
-    forms: { submit: (input: SubmitFormRequest) => publicFetch<SubmitFormResponse>(formsApiPaths.submit(), jsonRequest("POST", input)) },
+    forms: {
+      definition: (id: CustomFormId) => publicFetch<FormDefinition>(formsApiPaths.definition(id)),
+      submit: (input: SubmitFormRequest) => publicFetch<SubmitFormResponse>(formsApiPaths.submit(), jsonRequest("POST", input))
+    },
     commerce: {
       products: () => publicFetch<ListProductsResponse>(shopApiPaths.products()),
       product: (slug: string) => publicFetch<ProductResponse>(shopApiPaths.product(slug)),
@@ -49,6 +53,8 @@ export function createWebsiteClient(options: WebsiteOptions) {
         publicFetch<ValidateDiscountResponse>(shopApiPaths.validateDiscount(), jsonRequest("POST", input)),
       quote: (input: QuoteRequest, signal?: AbortSignal) => publicFetch<QuoteResponse>(shopApiPaths.quote(), jsonRequest("POST", input, signal)),
       checkout: (input: CheckoutRequest) => apiFetch<CheckoutResponse>(shopApiPaths.checkout(), jsonRequest("POST", input)),
+      startCheckout: (input: CheckoutRequest, attempt: CheckoutAttemptOptions) => startCheckout(apiFetch, input, attempt),
+      getCheckoutStatus: (attemptId: string, attempt: CheckoutAttemptOptions) => getCheckoutStatus(apiFetch, attemptId, attempt),
       orders: () => apiFetch<ListOrdersResponse>(shopApiPaths.orders()),
       order: (number: string) => apiFetch<OrderResponse>(shopApiPaths.order(number))
     }

@@ -12,6 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -21,7 +23,13 @@ jobs:
       - name: Pack and import the SDK from a clean consumer
         run: |
           package_dir=$(mktemp -d)
+          mkdir -p dist
+          touch dist/stale-output.js
           npm pack --pack-destination "$package_dir"
+          if tar -tzf "$package_dir"/three-acts-sdk-*.tgz | grep -Fx package/dist/stale-output.js >/dev/null; then
+            echo "SDK archive contains stale build output" >&2
+            exit 1
+          fi
           cd "$package_dir"
           npm init -y
           npm install ./three-acts-sdk-*.tgz

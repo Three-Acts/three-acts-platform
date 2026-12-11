@@ -5,3 +5,4 @@ export * from "./images.js";
 export * from "./rich-text.js";
 export * from "./schema-markup.js";
 export * from "./title-template.js";
+export * from "./private-media.js";
