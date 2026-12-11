@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createContentClient, createPublishedContent } from "./client.js";
+import { ApiRequestError } from "../transport/response.js";
+
+function record(id: string) {
+  return {
+    id,
+    createdAt: "2026-11-01T00:00:00Z",
+    modifiedAt: "2026-11-03T00:00:00Z",
+    publishStatus: "published",
+    values: { title: `Title ${id}` }
+  };
+}
+
+test("published site and project content paginate and cache independently without credentials", async () => {
+  const httpCalls: string[] = [];
+  const client = createPublishedContent({
+    origin: "https://api.example.com", workspace: "acme", site: "portal",
+    fetch: async (input, init) => {
+      const url = new URL(String(input));
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.get("X-Workspace"), "acme");
+      assert.equal(headers.get("X-Site"), "portal");
+      assert.equal(headers.get("Authorization"), null);
+      assert.equal(init?.credentials, "omit");
+      assert.equal(init?.redirect, "error");
+      httpCalls.push(url.pathname + url.search);
+      const offset = url.searchParams.get("offset");
+      const scope = url.pathname.startsWith("/api/content/project/") ? "project" : "site";
+      const row = { ...record(`${scope}-${offset}`), liveValues: { internal: "excluded" } };
+      return Response.json({ ok: true, data: { total: 2, records: [row] } });
+    }
+  });
+  const [site, project, alsoSite] = await Promise.all([
+    client.listRecords("articles"), client.listProjectRecords("articles"), client.listRecords("articles")
+  ]);
+  assert.deepEqual(site.map(({ id }) => id), ["site-0", "site-1"]);
+  assert.deepEqual(project.map(({ id }) => id), ["project-0", "project-1"]);
+  assert.deepEqual(alsoSite, site);
+  assert.equal(httpCalls.length, 4);
+  assert.equal("liveValues" in project[0], false);
+});
+
+test("the build fails closed on unpublished records and can retry after a failed fetch", async () => {
+  let attempts = 0;
+  const client = createPublishedContent({
+    origin: "https://api.example.com", workspace: "acme",
+    fetch: async () => {
+      const row = record("post");
+      if (++attempts === 1) row.publishStatus = "draft";
+      return Response.json({ ok: true, data: { records: [row], total: 1 } });
+    }
+  });
+  await assert.rejects(client.listRecords("articles"), /unpublished record/);
+  assert.deepEqual(await client.listRecords("articles"), [record("post")]);
+  assert.throws(() => createPublishedContent({ origin: "http://api.example.com", workspace: "acme" }), /HTTPS API URL/);
+});
+
+test("a legacy injected preview accepts live values on a record under editorial revision", async () => {
+  const oldFixture = { ...record("preview"), publishStatus: "draft" };
+  const client = createContentClient({
+    origin: "http://seed.local",
+    fetch: async () => Response.json({ ok: true, data: { records: [oldFixture], total: 1 } })
+  });
+  assert.deepEqual(await client.listRecords("articles"), [oldFixture]);
+
+  const failed = createContentClient({
+    origin: "http://seed.local",
+    fetch: async () => Response.json({ ok: false, error: { code: "unavailable", message: "Data store offline" } })
+  });
+  await assert.rejects(failed.listRecords("articles"), (error: unknown) =>
+    error instanceof ApiRequestError && /unavailable: Data store offline/.test(error.message));
+});
