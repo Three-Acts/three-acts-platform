@@ -1,3 +1,26 @@
 node_modules/
 dist/
 *.tgz
+
+# Generated from the API revision in contracts.lock.json.
+/src/.contract-provenance.json
+/src/auth/api-contract.ts
+/src/auth/models.ts
+/src/cms/analytics.ts
+/src/cms/contracts.ts
+/src/cms/files.ts
+/src/cms/images.ts
+/src/cms/private-media.ts
+/src/cms/rich-text.ts
+/src/cms/schema-markup.ts
+/src/cms/title-template.ts
+/src/commerce/api-contract.ts
+/src/commerce/models.ts
+/src/commerce/presentation.ts
+/src/commerce/read-models.ts
+/src/content/mappers.ts
+/src/content/models.ts
+/src/forms/api-contract.ts
+/src/forms/models.ts
+/src/forms/validate.ts
+/src/site-contract.ts
