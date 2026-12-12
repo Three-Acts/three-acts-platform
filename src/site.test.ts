@@ -21,3 +21,24 @@ test("a website session is isolated by API base, workspace and site", () => {
   assert.equal(createWebsiteClient({ ...config, site: "other-site" }).session.getToken(), null);
   assert.equal(createWebsiteClient({ ...config, storage: null }).session.getToken(), null);
 });
+
+test("simulated checkout keys cannot be mistaken for hosted attempts and the old call remains headerless", async (t) => {
+  const keys: (string | null)[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    keys.push(new Headers(init.headers).get("idempotency-key"));
+    return Response.json({ ok: true, data: {} });
+  });
+  const { commerce } = createWebsiteClient({ workspace: "demo", site: "store", storage: null });
+  const purchase: Parameters<typeof commerce.checkout>[0] = {
+    lines: [{ slug: "sample", quantity: 1 }], customer: { name: "Guest", email: "demo@example.test" },
+    paymentMethod: "card",
+    shipping: { name: "Guest", address: "1 Road", city: "Town", country: "US", postalCode: "12345", method: "domestic" }
+  };
+  const attempt = { idempotencyKey: crypto.randomUUID() };
+  await commerce.checkout(purchase);
+  await commerce.checkout(purchase, attempt);
+  await commerce.checkout(purchase, attempt);
+  await commerce.startCheckout(purchase, attempt);
+  const demo = `simulated:${attempt.idempotencyKey}`;
+  assert.deepEqual(keys, [null, demo, demo, attempt.idempotencyKey]);
+});

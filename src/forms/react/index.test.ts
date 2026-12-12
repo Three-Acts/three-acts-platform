@@ -2,11 +2,6 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mapApiErrorMessage } from "./index.js";
 
-// `useFormSubmission` itself is thin glue over `validateSubmission` (tested
-// thoroughly in ../validate.test.ts) and `apiFetch`; it isn't unit-tested
-// here since that would require a React test renderer this package doesn't
-// otherwise need. `mapApiErrorMessage` is the one piece of real logic the
-// hook adds, and it's a pure function, so it's covered directly.
 describe("mapApiErrorMessage", () => {
   it("maps a message starting with a known field name onto that field", () => {
     assert.deepEqual(mapApiErrorMessage("email must be a valid email address."), {

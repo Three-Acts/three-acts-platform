@@ -1,20 +1,18 @@
-import { useCallback, useRef, useState } from "react";
-import { isCustomFormId, type CustomFormSubmission, type FormSubmission, type SubmitFormResponse } from "../models.js";
-import { formsApiPaths } from "../api-contract.js";
-import { validateSubmission } from "../validate.js";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { isCustomFormId, type CustomFormSubmission, type FormDefinition, type FormSubmission } from "../models.js";
+import { createFormAttempt, type ApiFetch, type FormAttempt } from "../attempt.js";
+import { validateConfiguredSubmission, validateSubmission } from "../validate.js";
 
+export type { ApiFetch };
 export type FormSubmissionStatus = "idle" | "submitting" | "success" | "error";
-
-/**
- * Structurally matches `apiFetch` from `@three-acts/utils/api-client`
- * (and any equivalent) without depending on that package: a path starting
- * with "/", an optional `RequestInit`, resolving to the parsed data or
- * throwing an error shaped like `ApiRequestError` (`kind`, `code`, `message`).
- */
-export type ApiFetch = <TData>(path: `/${string}`, init?: RequestInit) => Promise<TData>;
 
 export type UseFormSubmissionOptions = {
   apiFetch: ApiFetch;
+  /** Change this stable value when switching sites or forms without remounting. */
+  scopeKey?: string;
+};
+type FormTransport = UseFormSubmissionOptions | {
+  forms: { createAttempt: (input: FormSubmission | CustomFormSubmission) => FormAttempt };
 };
 
 export type UseFormSubmissionResult = {
@@ -27,14 +25,9 @@ export type UseFormSubmissionResult = {
 
 const KNOWN_FIELDS = ["form", "email", "name", "message", "company", "phone"] as const;
 const GENERIC_ERROR_MESSAGE = "Something went wrong. Try again.";
+const UNCERTAIN_RECEIPT = "We couldn’t confirm receipt. Send again with the same answers to retry.";
 
-/**
- * The API returns one message string per `validation_error` (see
- * `apps/api/api/contact.ts`'s style, generalized to `/api/forms/submit`).
- * Surface it under the field it names when the message starts with a known
- * field name, otherwise fall back to a form-level error. Exported and pure
- * so it's covered directly rather than through the hook.
- */
+/** Fallback for older validation responses without field details. */
 export function mapApiErrorMessage(message: string): Record<string, string> {
   const field = KNOWN_FIELDS.find((candidate) => message.startsWith(candidate));
   return { [field ?? "form"]: message };
@@ -53,84 +46,102 @@ function describeThrown(error: unknown): { message: string; kind?: string; code?
   return { message: GENERIC_ERROR_MESSAGE };
 }
 
-/**
- * Drives a form submission end to end: validates client-side first (so
- * field errors show without a round trip), POSTs the validated payload to
- * `formsApiPaths.submit()`, and maps a `validation_error` response back onto
- * field errors. Ignores a submit while one is already in flight.
- */
-export function useFormSubmission({ apiFetch }: UseFormSubmissionOptions): UseFormSubmissionResult {
-  const [status, setStatus] = useState<FormSubmissionStatus>("idle");
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [message, setMessage] = useState<string | null>(null);
-  const submittingRef = useRef(false);
-  const attempt = useRef<{ body: string; key: string } | null>(null);
+type SubmissionState = Pick<UseFormSubmissionResult, "status" | "errors" | "message"> & { definitionChanged: boolean };
+const idle: SubmissionState = { status: "idle", errors: {}, message: null, definitionChanged: false };
+
+function useSubmission(transport: FormTransport, definition?: FormDefinition, validateLocally = true) {
+  const [state, setState] = useState(idle);
+  const pending = useRef<symbol | null>(null);
+  const attempt = useRef<FormAttempt | null>(null);
+  const target = "forms" in transport ? transport.forms : transport.apiFetch;
+  // Inline apiFetch wrappers are recreated on every render, including while sending.
+  const scope = "forms" in transport ? transport.forms : transport.scopeKey;
+
+  const invalidate = useCallback(() => {
+    pending.current = null;
+    attempt.current = null;
+  }, []);
 
   const reset = useCallback(() => {
-    submittingRef.current = false;
-    attempt.current = null;
-    setStatus("idle");
-    setErrors({});
-    setMessage(null);
-  }, []);
+    invalidate();
+    setState(idle);
+  }, [invalidate]);
+
+  // An old request must never clear a replacement draft, even if its response was delayed.
+  useLayoutEffect(() => {
+    reset();
+    return invalidate;
+  }, [scope, definition?.id, definition?.revision, reset, invalidate]);
 
   const submit = useCallback(
     async (values: FormSubmission | CustomFormSubmission): Promise<boolean> => {
-      if (submittingRef.current) {
-        return false;
+      if (pending.current || (definition && state.definitionChanged)) return false;
+
+      let input = values;
+      if (isCustomFormId(values.form)) {
+        if (definition && validateLocally) {
+          const result = validateConfiguredSubmission(definition, values);
+          if (!result.ok) {
+            setState({ ...idle, status: "error", errors: result.errors });
+            return false;
+          }
+        }
+      } else {
+        const result = validateSubmission(values);
+        if (!result.ok) {
+          setState({ ...idle, status: "error", errors: result.errors });
+          return false;
+        }
+        input = result.value;
       }
 
-      const validated = isCustomFormId(values.form) ? { ok: true as const, value: values } : validateSubmission(values);
-      if (!validated.ok) {
-        setErrors(validated.errors);
-        setMessage(null);
-        setStatus("error");
-        return false;
-      }
-
-      submittingRef.current = true;
-      setStatus("submitting");
-      setErrors({});
-      setMessage(null);
-
+      const request = Symbol();
+      pending.current = request;
+      setState({ ...idle, status: "submitting" });
       try {
-        const body = JSON.stringify(validated.value);
-        if (attempt.current?.body !== body) attempt.current = { body, key: crypto.randomUUID() };
-        await apiFetch<SubmitFormResponse>(formsApiPaths.submit(), {
-          method: "POST",
-          headers: { "Idempotency-Key": attempt.current.key },
-          body
-        });
+        if (!attempt.current?.matches(input)) {
+          attempt.current = typeof target === "function" ? createFormAttempt(target, input) : target.createAttempt(input);
+        }
+        await attempt.current.submit();
+        if (pending.current !== request) return false;
         attempt.current = null;
-        setStatus("success");
+        setState({ ...idle, status: "success" });
         return true;
       } catch (thrown) {
+        if (pending.current !== request) return false;
         const described = describeThrown(thrown);
-
         if (described.kind === "api" && described.code === "validation_error") {
           const fields = described.details && typeof described.details === "object" && !Array.isArray(described.details)
             ? Object.fromEntries(Object.entries(described.details).filter(([, value]) => typeof value === "string"))
             : {};
-          setErrors(Object.keys(fields).length ? fields : mapApiErrorMessage(described.message));
+          const errors = Object.keys(fields).length ? fields : mapApiErrorMessage(described.message);
+          setState({ ...idle, status: "error", errors });
         } else {
-          setMessage(described.message);
+          const definitionChanged = described.code === "form_changed";
+          if (definitionChanged) attempt.current = null;
+          const uncertain = ["network", "timeout", "unreadable", "aborted"].includes(described.kind ?? "");
+          setState({ ...idle, status: "error", message: uncertain ? UNCERTAIN_RECEIPT : described.message, definitionChanged });
         }
-        setStatus("error");
         return false;
       } finally {
-        submittingRef.current = false;
+        if (pending.current === request) pending.current = null;
       }
     },
-    [apiFetch]
+    [target, definition, validateLocally, state.definitionChanged]
   );
 
-  return { status, errors, message, submit, reset };
+  return { ...state, submit, reset };
 }
 
-/** Submit the exact schema version that the visitor saw. The API validates answers. */
-export function useConfiguredForm(options: UseFormSubmissionOptions & { definition: import("../models.js").FormDefinition }) {
+/** Built-in forms validate locally. For configured checks use useConfiguredForm with the rendered definition. */
+export function useFormSubmission(options: UseFormSubmissionOptions): UseFormSubmissionResult {
+  return useSubmission(options);
+}
+
+/** Replacing the website client, custom scopeKey, form or revision resets the attempt. */
+export function useConfiguredForm(options: FormTransport & { definition: FormDefinition; validateLocally?: boolean }) {
   const { id, revision, fields } = options.definition;
-  const { submit, ...state } = useFormSubmission(options);
+  const { submit, ...state } = useSubmission(options, options.definition, options.validateLocally);
   const submitAnswers = useCallback(
     (answers: Omit<CustomFormSubmission, "form" | "revision">) => submit({ ...answers, form: id, revision }),
     [id, revision, submit]

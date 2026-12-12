@@ -92,6 +92,19 @@ test("only server-designated project media carries the approved reader and sourc
   assert.equal(projectMediaSource(shared, second), undefined);
 });
 
+test("a pinned project read verifies even cached and empty collections, then retries safely", async () => {
+  let sourceSite: string | undefined;
+  const client = createPublishedContent({
+    origin: "https://api.example.com", workspace: "acme", site: "portal",
+    fetch: async () => Response.json({ ok: true, data: { sourceSite, total: 0, records: [] } })
+  });
+  assert.deepEqual(await client.listProjectRecords("authors"), []);
+  await assert.rejects(client.listProjectRecords("authors", "shop"), { code: "project_source_mismatch" });
+  sourceSite = "shop";
+  assert.deepEqual(await client.listProjectRecords("authors", "shop"), []);
+  await assert.rejects(client.listProjectRecords("authors", "other"), { code: "project_source_mismatch" });
+});
+
 test("a project build cannot merge pages from different sources", async () => {
   let calls = 0;
   const client = createPublishedContent({
@@ -135,4 +148,20 @@ test("a published project can legitimately have no records", async () => {
     fetch: async () => Response.json({ ok: true, data: { records: [], total: 0 } })
   });
   assert.deepEqual(await client.listProjectRecords("articles"), []);
+});
+
+test("redirect readers share a failed lookup and the successful retry", async () => {
+  let requests = 0;
+  const client = createPublishedContent({
+    origin: "https://api.example.com", workspace: "acme",
+    fetch: async () => Response.json({ ok: true, data: { redirects: ++requests === 1 ? null : [] } })
+  });
+  const failed = await Promise.allSettled([client.listRedirects(), client.listRedirects()]);
+  assert(failed.every((result) => result.status === "rejected" && result.reason.kind === "unreadable"));
+  assert.equal(requests, 1);
+  const [a, b] = await Promise.all([client.listRedirects(), client.listRedirects()]);
+  assert.equal(a, b);
+  assert.equal(await client.listRedirects(), a);
+  assert.deepEqual(a, []);
+  assert.equal(requests, 2);
 });

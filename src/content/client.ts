@@ -98,7 +98,8 @@ async function fetchAllRecords(
   path: `/${string}`,
   publishedOnly: boolean,
   sort?: { key: string; direction: "asc" | "desc" },
-  projectReader?: WebsiteIdentity
+  projectReader?: WebsiteIdentity,
+  expectedSourceSite?: string
 ): Promise<CmsRecord[]> {
   const records: CmsRecord[] = [];
   const seen = new Set<string>();
@@ -119,6 +120,9 @@ async function fetchAllRecords(
     const data = readRecordsPage(body, publishedOnly);
     if (projectReader) {
       const source = tagProjectPage(body, data.records, projectReader);
+      if (expectedSourceSite !== undefined && source !== expectedSourceSite) {
+        throw new ApiRequestError("unreadable", "project_source_mismatch", "Check the configured source of the shared collection and rebuild.");
+      }
       if (offset && source !== sourceSite) {
         throw new ApiRequestError("unreadable", "unreadable_response", "The shared content source changed during pagination.");
       }
@@ -166,7 +170,7 @@ export type ContentClient = {
 
 export type PublishedContentClient = ContentClient & {
   /** Read an opt-in collection from the current website's project in the API. */
-  listProjectRecords(collectionId: string): Promise<CmsRecord[]>;
+  listProjectRecords(collectionId: string, expectedSourceSite?: string): Promise<CmsRecord[]>;
 };
 
 function warnSkipped(collectionId: string, recordId: string): void {
@@ -205,16 +209,17 @@ function makeContentClient(request: ContentRequest, publishedOnly: boolean, read
   const recordsCache = new Map<string, Promise<CmsRecord[]>>();
   let redirectsCache: Promise<RedirectRule[]> | undefined;
 
-  function loadPath(path: `/${string}`, sort?: { key: string; direction: "asc" | "desc" }, projectReader?: WebsiteIdentity): Promise<CmsRecord[]> {
-    const cached = recordsCache.get(path);
+  function loadPath(path: `/${string}`, sort?: { key: string; direction: "asc" | "desc" }, projectReader?: WebsiteIdentity, expectedSourceSite?: string): Promise<CmsRecord[]> {
+    const cacheKey = expectedSourceSite === undefined ? path : JSON.stringify([path, expectedSourceSite]);
+    const cached = recordsCache.get(cacheKey);
     if (cached) {
       return cached;
     }
-    const promise = fetchAllRecords(request, path, publishedOnly, sort, projectReader).catch((error: unknown) => {
-      recordsCache.delete(path);
+    const promise = fetchAllRecords(request, path, publishedOnly, sort, projectReader, expectedSourceSite).catch((error: unknown) => {
+      if (recordsCache.get(cacheKey) === promise) recordsCache.delete(cacheKey);
       throw error;
     });
-    recordsCache.set(path, promise);
+    recordsCache.set(cacheKey, promise);
     return promise;
   }
 
@@ -256,16 +261,17 @@ function makeContentClient(request: ContentRequest, publishedOnly: boolean, read
     if (redirectsCache) {
       return redirectsCache;
     }
-    redirectsCache = request("/content/redirects").then((data) => {
+    const promise = request("/content/redirects").then((data) => {
       if (!isRecord(data) || !Array.isArray(data.redirects)) {
         throw new ApiRequestError("unreadable", "unreadable_response", "The API returned an invalid redirects list.");
       }
       return data.redirects as RedirectRule[];
     }).catch((error: unknown) => {
-      redirectsCache = undefined;
+      if (redirectsCache === promise) redirectsCache = undefined;
       throw error;
     });
-    return redirectsCache;
+    redirectsCache = promise;
+    return promise;
   }
 
   return {
@@ -292,8 +298,8 @@ function makeContentClient(request: ContentRequest, publishedOnly: boolean, read
     async listRecords(collectionId) {
       return loadRecords(collectionId);
     },
-    async listProjectRecords(collectionId) {
-      return loadPath(contentApiPaths.projectRecords(collectionId), undefined, reader);
+    async listProjectRecords(collectionId, expectedSourceSite) {
+      return loadPath(contentApiPaths.projectRecords(collectionId), undefined, reader, expectedSourceSite);
     },
     list: listMapped,
     async listProducts<T = CmsRecord>(mapper?: RecordMapper<T>): Promise<T[]> {
