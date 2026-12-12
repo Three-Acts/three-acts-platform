@@ -16,6 +16,23 @@ function makeSession(overrides: Partial<Session> = {}): Session {
 }
 
 describe("createAuthClient", () => {
+  it("a concurrent display change cannot cancel sign-out, reset, or a negative restore", async () => {
+    for (const operation of ["signOut", "resetPassword", "restore"] as const) {
+      const store = createSessionStore({ storage: null });
+      const session = makeSession();
+      store.set(session);
+      let complete!: () => void;
+      const pending = new Promise<void>((resolve) => { complete = resolve; });
+      const apiFetch = (async () => { await pending; return { user: null }; }) as ApiFetch;
+      const client = createAuthClient({ apiFetch, store, scope: "shop" });
+      const result = operation === "resetPassword" ? client.resetPassword("test", "new password") : client[operation]();
+      store.set({ ...session, user: { ...session.user, name: "Amy Doe" } });
+      complete();
+      await result;
+      await pending;
+      assert.equal(store.getState(), null, operation);
+    }
+  });
   it("signIn posts { ...credentials, scope }, stores the session, and returns the user", async () => {
     const session = makeSession();
     const calls: Array<{ path: string; init?: RequestInit }> = [];

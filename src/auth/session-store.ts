@@ -24,6 +24,28 @@ export type SessionStore = {
 
 type PersistedSession = { version: 1; session: Session };
 
+/** Allow a display-name refresh while a request is pending, never a new login. */
+export function sameSession(current: Session | null, captured: Session | null): boolean {
+  return !!current && !!captured && current.token === captured.token &&
+    current.user.id === captured.user.id && current.user.scope === captured.user.scope &&
+    current.user.customerId === captured.user.customerId && current.user.email === captured.user.email &&
+    current.user.workspace === captured.user.workspace && current.user.site === captured.user.site;
+}
+
+export function clearRejectedSession(store: SessionStore, token: string) {
+  if (store.getToken() === token) store.set(null);
+}
+
+/** A verified account response can update display data only for its own bearer. */
+export function refreshAccountName(store: SessionStore, captured: Session | null, customer: { id: string; name: string }): boolean {
+  const current = store.getState();
+  if (!current || !sameSession(current, captured) || current.user.name !== captured?.user.name || current.user.scope !== "shop" ||
+      current.user.customerId !== customer.id || typeof customer.name !== "string") return false;
+  const name = customer.name || current.user.email;
+  if (current.user.name !== name) store.set({ ...current, user: { ...current.user, name } });
+  return true;
+}
+
 const DEFAULT_KEY = "three-acts:session:v1";
 
 function isExpired(session: Session): boolean {
@@ -86,12 +108,24 @@ export function createSessionStore(options: { storage?: KeyValueStorage | null; 
   let cachedRaw: string | null | undefined; // undefined = not yet read
   let cachedState: Session | null = null;
   const listeners = new Set<() => void>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  function schedule() {
+    clearTimeout(timer);
+    timer = undefined;
+    if (!listeners.size || !memoryState) return;
+    const delay = Math.max(0, Date.parse(memoryState.expiresAt) - Date.now());
+    timer = setTimeout(refresh, Math.min(delay, 2_147_483_647));
+    if (typeof timer === "object") timer.unref?.();
+  }
 
   function notify() {
+    schedule();
     for (const listener of listeners) listener();
   }
 
   function getState(): Session | null {
+    const previous = memoryState;
     if (storage) {
       try {
         const raw = storage.getItem(key);
@@ -99,21 +133,23 @@ export function createSessionStore(options: { storage?: KeyValueStorage | null; 
           cachedRaw = raw;
           cachedState = parsePersisted(raw);
         }
-        if (cachedState && isExpired(cachedState)) {
-          cachedRaw = null;
-          cachedState = null;
-          storage.removeItem(key);
-        }
         memoryState = cachedState;
       } catch {
         storage = null;
       }
     }
-    if (memoryState && isExpired(memoryState)) memoryState = null;
+    if (memoryState && isExpired(memoryState)) {
+      set(null);
+    } else if (previous !== memoryState && listeners.size) {
+      // A synchronous read can see another tab's replacement before its
+      // storage event arrives. The event then observes the same snapshot.
+      notify();
+    }
     return memoryState;
   }
 
   function set(session: Session | null): void {
+    if (session && isExpired(session)) session = null;
     memoryState = session;
     if (storage) {
       try {
@@ -135,14 +171,23 @@ export function createSessionStore(options: { storage?: KeyValueStorage | null; 
   }
 
   function subscribe(listener: () => void): () => void {
-    if (storage && listeners.size === 0 && typeof window !== "undefined") {
-      window.addEventListener("storage", onStorage);
+    if (!listeners.size) {
+      getState();
+      if (typeof window !== "undefined") {
+        if (storage) window.addEventListener("storage", onStorage);
+        window.addEventListener("pageshow", refresh);
+        window.addEventListener("visibilitychange", refresh);
+      }
     }
     listeners.add(listener);
+    if (listeners.size === 1) schedule();
     return () => {
       listeners.delete(listener);
+      if (!listeners.size) clearTimeout(timer);
       if (listeners.size === 0 && typeof window !== "undefined") {
         window.removeEventListener("storage", onStorage);
+        window.removeEventListener("pageshow", refresh);
+        window.removeEventListener("visibilitychange", refresh);
       }
     };
   }
@@ -152,8 +197,12 @@ export function createSessionStore(options: { storage?: KeyValueStorage | null; 
   // SSR) has no `addEventListener` global, so this is a no-op there.
   function onStorage(event: StorageEvent): void {
     if (event.key !== key && event.key !== null) return;
-    cachedRaw = undefined;
-    notify();
+    refresh();
+  }
+
+  function refresh() {
+    getState();
+    schedule();
   }
 
   return { getState, subscribe, set, getToken };

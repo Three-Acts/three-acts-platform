@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
+import { createServerApiClient } from "../server.js";
+import { ApiRequestError, createApiClient } from "./api-client.js";
+
+test("one server deadline ends an unfinished refresh before a write can leave", { timeout: 1500 }, async (t) => {
+  const token = Promise.withResolvers<string>();
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ ok: true, data: null }));
+  let refresh: AbortSignal | undefined;
+  const api = createServerApiClient({
+    workspace: "demo", baseUrl: "https://api.example.com/api", timeoutMs: 20,
+    getAuthToken(signal) {
+      refresh = signal;
+      return token.promise;
+    }
+  });
+
+  await assert.rejects(api.apiFetch("/orders", { method: "POST" }), (error) =>
+    error instanceof ApiRequestError && error.kind === "timeout" && error.code === "timeout");
+  assert.equal(refresh?.aborted, true);
+  token.resolve("late");
+  await setImmediate();
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("a blocking getter cannot dispatch after the deadline, even before the timer gets a turn", async (t) => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const fetch = t.mock.fn(async () => Response.json({ ok: true, data: null }));
+  const api = createApiClient({
+    timeoutMs: 50,
+    getAuthToken() {
+      now += 150;
+      return "too-late";
+    },
+    fetch
+  });
+  await assert.rejects(api.apiFetch("/orders", { method: "POST" }), { kind: "timeout" });
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("a getter throwing after the deadline reports a timeout and never dispatches", async (t) => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const fetch = t.mock.fn(async () => Response.json({ ok: true, data: null }));
+  let refresh: AbortSignal | undefined;
+  const api = createApiClient({
+    timeoutMs: 50,
+    getAuthToken(signal) {
+      refresh = signal;
+      now += 150;
+      throw new Error("late refresh failure");
+    },
+    fetch
+  });
+  await assert.rejects(api.apiFetch("/account"), { kind: "timeout", code: "timeout" });
+  assert.equal(refresh?.aborted, true);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("an over-budget 401 cannot clear the session before the timer runs", async (t) => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const onUnauthorized = t.mock.fn();
+  const api = createApiClient({
+    timeoutMs: 50,
+    getAuthToken: () => "current",
+    onUnauthorized,
+    fetch: async () => {
+      const response = new Response(null, { status: 401 });
+      response.json = async () => {
+        now += 150;
+        return { ok: false, error: { code: "unauthorized", message: "Sign in again." } };
+      };
+      return response;
+    }
+  });
+  await assert.rejects(api.apiFetch("/account"), { kind: "timeout" });
+  assert.equal(onUnauthorized.mock.callCount(), 0);
+});
+
+test("a cancelled token lookup never dispatches, including late rejection", { timeout: 1500 }, async () => {
+  for (const finish of ["resolve", "reject"]) {
+    const token = Promise.withResolvers<string>();
+    const controller = new AbortController();
+    let lookups = 0;
+    let requests = 0;
+    const api = createApiClient({
+      getAuthToken() {
+        lookups++;
+        return token.promise;
+      },
+      fetch: async () => {
+        requests++;
+        return Response.json({ ok: true, data: null });
+      }
+    });
+    const read = () => api.apiFetch("/orders", { signal: controller.signal });
+    const pending = read();
+    assert.equal(lookups, 1);
+    controller.abort("left page");
+    await assert.rejects(pending, { kind: "aborted" });
+    await assert.rejects(read(), { kind: "aborted" });
+    assert.equal(lookups, 1);
+    if (finish === "resolve") token.resolve("late");
+    else token.reject(new Error("late"));
+    await setImmediate();
+    assert.equal(requests, 0);
+  }
+});
+
+test("supplier errors hide credentials and preserve explicit session guards", async () => {
+  const guard = new ApiRequestError("api", "unauthorized", "Sign in again.", 401);
+  const secret = new Error("private refresh details");
+  const fetch = async () => { throw new Error("unexpected fetch"); };
+  for (const getAuthToken of [() => { throw secret; }, () => Promise.reject(secret), () => "invalid\nprivate"]) {
+    await assert.rejects(createApiClient({ getAuthToken, fetch }).apiFetch("/account"), (error) =>
+      error instanceof ApiRequestError && error.kind === "token" && error.code === "token_unavailable" &&
+      !error.message.includes("private") && error.status === undefined && error.details === undefined);
+  }
+  const api = createApiClient({
+    getAuthToken: () => { throw guard; }, fetch,
+    onUnauthorized: () => assert.fail("A local guard is not a rejected bearer")
+  });
+  await assert.rejects(api.apiFetch("/account"), (error) => error === guard);
+});
+
+test("the normal server getter retains scope, bearer and no-store policy", async (t) => {
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const headers = new Headers(init.headers);
+    assert.equal(headers.get("Authorization"), "Bearer fixture");
+    assert.equal(headers.get("X-Workspace"), "demo");
+    assert.equal(headers.get("X-Site"), "shop");
+    assert.equal(init.cache, "no-store");
+    assert.equal(init.credentials, "omit");
+    assert.equal(init.redirect, "error");
+    return Response.json({ ok: true, data: "ready" });
+  });
+  const api = createServerApiClient({
+    workspace: "demo", site: "shop", baseUrl: "https://api.example.com/api", getAuthToken: () => "fixture"
+  });
+  assert.equal(await api.apiFetch("/orders"), "ready");
+});

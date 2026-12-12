@@ -6,9 +6,11 @@ export { ApiRequestError, type ApiEnvelope, type ApiRequestErrorKind } from "./r
 export type ApiClientOptions = {
   /** Defaults to "/api". An empty string is treated the same as "unset". */
   baseUrl?: string;
-  /** Called on every request; return a token to attach `Authorization: Bearer <token>`. */
-  getAuthToken?: () => Promise<string | null> | string | null;
-  /** Abort a request that takes longer than this. Defaults to 20s. */
+  /** Return the bearer for this request. Async suppliers can pass the signal to their refresh call. */
+  getAuthToken?: (signal: AbortSignal) => Promise<string | null> | string | null;
+  /** Only a rejected session bearer, never a credentials or permissions error. */
+  onUnauthorized?: (token: string) => void;
+  /** One deadline for token lookup, fetch and body consumption. Defaults to 20s. */
   timeoutMs?: number;
   workspace?: string;
   site?: string;
@@ -41,41 +43,80 @@ export function createApiClient(options: ApiClientOptions = {}) {
 
   async function apiFetch<TData>(path: `/${string}`, init?: RequestInit): Promise<TData> {
     const url = apiUrl(path);
-    const token = options.getAuthToken ? await options.getAuthToken() : null;
-    const headers = new Headers(init?.headers);
-    if (!headers.has("Accept")) headers.set("Accept", "application/json");
-    if (options.workspace) {
-      headers.set("X-Workspace", options.workspace);
-      if (!options.site) headers.delete("X-Site");
-    }
-    if (options.site) headers.set("X-Site", options.site);
-    if (token) headers.set("Authorization", `Bearer ${token}`);
-    if (typeof init?.body === "string" && !headers.has("Content-Type")) {
-      headers.set("Content-Type", "application/json");
-    }
-
     const deadline = new AbortController();
     const signal = init?.signal ? AbortSignal.any([init.signal, deadline.signal]) : deadline.signal;
+    const expiresAt = performance.now() + timeoutMs;
     const timer = setTimeout(() => deadline.abort(), timeoutMs);
+    let token: string | null = null;
+    let cancel: (() => void) | undefined;
+
+    function checkDeadline() {
+      // Synchronous work can run past the deadline before the timer gets a turn.
+      if (!signal.aborted && performance.now() >= expiresAt) deadline.abort();
+    }
+
+    function assertActive() {
+      checkDeadline();
+      signal.throwIfAborted();
+    }
+
+    async function send(): Promise<TData> {
+      const headers = new Headers(init?.headers);
+      if (!headers.has("Accept")) headers.set("Accept", "application/json");
+      if (options.workspace) {
+        headers.set("X-Workspace", options.workspace);
+        if (!options.site) headers.delete("X-Site");
+      }
+      if (options.site) headers.set("X-Site", options.site);
+      if (options.getAuthToken) {
+        try {
+          token = await options.getAuthToken(signal);
+          if (token) headers.set("Authorization", `Bearer ${token}`);
+        } catch (error) {
+          // Site and shopper session guards already return a specific 401.
+          if (error instanceof ApiRequestError) throw error;
+          throw new ApiRequestError("token", "token_unavailable", "Could not read the current session.");
+        }
+      }
+      if (typeof init?.body === "string" && !headers.has("Content-Type")) {
+        headers.set("Content-Type", "application/json");
+      }
+
+      // A supplier may ignore cancellation and finish after the caller has left.
+      assertActive();
+      const response = await fetchImpl(url, { ...init, headers, signal, redirect: "error" });
+      assertActive();
+      const data = await readApiData<TData>(response);
+      assertActive();
+      return data;
+    }
+
     try {
-      const response = await fetchImpl(url, {
-        ...init,
-        headers,
-        signal,
-        redirect: "error"
+      assertActive();
+      const interrupted = new Promise<never>((_, reject) => {
+        cancel = () => reject(signal.reason);
+        signal.addEventListener("abort", cancel, { once: true });
       });
-      return await readApiData<TData>(response);
+      return await Promise.race([send(), interrupted]);
     } catch (error) {
-      if (signal.aborted && init?.signal?.aborted && signal.reason === init.signal.reason) {
+      checkDeadline();
+      if (signal.aborted) {
+        if (deadline.signal.aborted && signal.reason === deadline.signal.reason) {
+          throw new ApiRequestError("timeout", "timeout", `The API request took longer than ${timeoutMs}ms.`);
+        }
         throw new ApiRequestError("aborted", "aborted", "The API request was cancelled.");
       }
-      if (deadline.signal.aborted) {
-        throw new ApiRequestError("timeout", "timeout", `The API did not respond within ${timeoutMs}ms.`);
+      if (error instanceof ApiRequestError) {
+        if (token && error.status === 401 && error.code === "unauthorized" &&
+            !/^\/auth\/(sign-in|sign-up|invitation)(?:[/?]|$)/.test(path)) {
+          options.onUnauthorized?.(token);
+        }
+        throw error;
       }
-      if (error instanceof ApiRequestError) throw error;
       throw new ApiRequestError("network", "network_error", error instanceof Error ? error.message : "The API is unavailable.");
     } finally {
       clearTimeout(timer);
+      if (cancel) signal.removeEventListener("abort", cancel);
     }
   }
 
