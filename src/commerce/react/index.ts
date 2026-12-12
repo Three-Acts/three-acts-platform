@@ -39,8 +39,14 @@ export function useCartStore(): CartStore {
 export function useCart() {
   const store = useCartStore();
   const cart = useSyncExternalStore(store.subscribe, store.getState, () => serverCart);
+  const persistence = useSyncExternalStore(store.subscribe, store.getPersistence, () => "saved" as const);
+  const saveTarget = useSyncExternalStore(store.subscribe, store.getSaveTarget, () => "browser" as const);
   return {
     cart,
+    persistence,
+    saveTarget,
+    mutate: store.mutate,
+    retrySave: store.retrySave,
     lines: cart.lines,
     itemCount: cart.lines.reduce((sum, line) => sum + line.quantity, 0),
     add: store.add,

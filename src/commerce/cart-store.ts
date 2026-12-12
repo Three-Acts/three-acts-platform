@@ -1,6 +1,13 @@
-import type { Cart, CartLine } from "./models.js";
+import type { Cart } from "./models.js";
+import {
+  applyEdit, HISTORY_LENGTH, lineRevision, matches, parseCart,
+  type CartMutation, type CartMutationResult, type Edit, type Snapshot
+} from "./cart-mutations.js";
 
-/** The minimal storage surface the cart store needs — satisfied by `window.localStorage` or a test double. */
+export type { CartMutation, CartMutationResult } from "./cart-mutations.js";
+export type CartPersistence = "saved" | "temporary" | "conflict";
+
+/** The minimal storage surface the cart store needs, satisfied by localStorage or a test double. */
 export type KeyValueStorage = {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -9,9 +16,17 @@ export type KeyValueStorage = {
 
 export type CartStore = {
   getState(): Cart;
-  /** Registers a change listener; returns an unsubscribe function. Compatible with `useSyncExternalStore`. */
   subscribe(listener: () => void): () => void;
-  add(slug: string, quantity?: number): void;
+  getLineRevision(slug: string): string | undefined;
+  getPersistence(): CartPersistence;
+  getSaveTarget(): "browser" | "member";
+  getPrincipal(): string | undefined;
+  /** Browser controls use this path for serialized edits and explicit failure reporting. */
+  mutate(mutation: CartMutation): Promise<CartMutationResult>;
+  retrySave(): Promise<CartMutationResult>;
+  /** Restore a known snapshot, e.g. from the signed-in member's saved cart. */
+  replace(cart: Cart, expected?: Cart, lineRevisions?: Record<string, string>): boolean;
+  add(slug: string, quantity?: number, maxQuantity?: number): void;
   setQuantity(slug: string, quantity: number): void;
   remove(slug: string): void;
   clear(): void;
@@ -19,200 +34,231 @@ export type CartStore = {
 };
 
 export type CreateCartStoreOptions = {
+  /** Pass null for an intentionally memory-only store with no browser synchronization. */
   storage?: KeyValueStorage | null;
   key?: string;
 };
 
-const DEFAULT_KEY = "three-acts:cart:v1";
-const MIN_QUANTITY = 1;
-const MAX_QUANTITY = 99;
-const PERSISTED_VERSION = 1;
+const CONFLICT = { ok: false, reason: "conflict" } as const;
+const TEMPORARY = { ok: false, reason: "temporary" } as const;
+const SAVED = { ok: true } as const;
 
-type PersistedCart = {
-  version: typeof PERSISTED_VERSION;
-  lines: CartLine[];
-  discountCode?: string;
-  updatedAt: string;
-};
-
-function clampQuantity(quantity: number): number {
-  const rounded = Math.round(quantity);
-  return Math.min(MAX_QUANTITY, Math.max(MIN_QUANTITY, rounded));
-}
-
-function emptyCart(): Cart {
-  return { lines: [], updatedAt: new Date(0).toISOString() };
-}
-
-function createMemoryStorage(): KeyValueStorage {
-  const store = new Map<string, string>();
-  return {
-    getItem: (key) => (store.has(key) ? (store.get(key) as string) : null),
-    setItem: (key, value) => {
-      store.set(key, value);
-    },
-    removeItem: (key) => {
-      store.delete(key);
-    }
-  };
-}
-
-/** Use Window storage in browsers and a per-store Map on the server. */
-function defaultStorage(): KeyValueStorage {
-  try {
-    const candidate = typeof window === "undefined" ? undefined : window.localStorage;
-    if (candidate) {
-      return candidate;
-    }
-  } catch {
-    // Accessing localStorage can throw (private browsing, disabled storage).
-  }
-  return createMemoryStorage();
-}
-
-function isCartLine(value: unknown): value is CartLine {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as { slug?: unknown }).slug === "string" &&
-    typeof (value as { quantity?: unknown }).quantity === "number"
-  );
-}
-
-/** Parses a persisted payload, returning `null` for anything corrupt, non-JSON, or from a different `version`. */
-function parsePersisted(raw: string | null): Cart | null {
-  if (!raw) {
-    return null;
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (typeof parsed !== "object" || parsed === null) {
-    return null;
-  }
-  const candidate = parsed as Partial<PersistedCart>;
-  if (candidate.version !== PERSISTED_VERSION || !Array.isArray(candidate.lines)) {
-    return null;
-  }
-  const lines = candidate.lines.filter(isCartLine).map((line) => ({ slug: line.slug, quantity: clampQuantity(line.quantity) }));
-  const cart: Cart = {
-    lines,
-    updatedAt: typeof candidate.updatedAt === "string" ? candidate.updatedAt : new Date(0).toISOString()
-  };
-  if (typeof candidate.discountCode === "string" && candidate.discountCode) {
-    cart.discountCode = candidate.discountCode;
-  }
-  return cart;
+function mutationId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
 }
 
 /**
- * A framework-agnostic, storage-agnostic cart store: plain get/subscribe/set
- * so it works from a React hook (`../react`), a vanilla script, or a test.
- * Persists to `storage` (default `localStorage`, falling back to an
- * in-memory `Map` when unavailable) as `{ version, lines, discountCode,
- * updatedAt }`, and — when `window` exists — listens for `storage` events on
- * the same key so every island on every page shares one cart.
+ * Keep the v1 payload readable by existing clients. A bounded list of operation IDs
+ * lets a tab detect a sibling write even if both writes passed immediate readback.
+ * Only the originating tab retains the corresponding intents, never shopper data
+ * or a previous cart in storage.
  */
 export function createCartStore(options: CreateCartStoreOptions = {}): CartStore {
-  const storage = options.storage === null ? createMemoryStorage() : options.storage ?? defaultStorage();
-  const key = options.key ?? DEFAULT_KEY;
+  const key = options.key ?? "three-acts:cart:v1";
+  const memory = options.storage === null || (!options.storage && typeof window === "undefined");
   const listeners = new Set<() => void>();
+  let snapshot = parseCart(null);
+  let persistence: CartPersistence = "saved";
+  let recent: Edit[] = [];
+  let dirty: Edit[] = [];
+  // A successful setItem whose readback failed may already include the whole batch.
+  let unverified: { parent: string; id: string; count: number } | undefined;
 
-  let state: Cart = parsePersisted(storage.getItem(key)) ?? emptyCart();
-
-  function persist(): void {
-    const payload: PersistedCart = { version: PERSISTED_VERSION, lines: state.lines, updatedAt: state.updatedAt };
-    if (state.discountCode) {
-      payload.discountCode = state.discountCode;
-    }
+  function read(): Snapshot | undefined {
+    if (memory) return snapshot;
     try {
-      storage.setItem(key, JSON.stringify(payload));
+      return parseCart((options.storage ?? window.localStorage).getItem(key));
     } catch {
-      // Storage full or unavailable — in-memory state still updates; nothing to persist.
+      return undefined;
     }
   }
 
-  function notify(): void {
-    for (const listener of listeners) {
-      listener();
-    }
+  const initial = read();
+  if (initial) snapshot = initial;
+  else persistence = "temporary";
+
+  function publish(next: Snapshot, status: CartPersistence) {
+    if (persistence === status && snapshot.history.length === next.history.length &&
+        snapshot.history.every((id, index) => id === next.history[index])) return;
+    snapshot = next;
+    persistence = status;
+    for (const listener of listeners) listener();
   }
 
-  function setState(next: Cart): void {
-    state = next;
-    persist();
-    notify();
+  function prepare(mutation: CartMutation, restoredRevisions?: Record<string, string>): Edit {
+    // Retained edits must not keep a shopper session or a validation task alive.
+    if (mutation.type === "replace") mutation = { ...mutation, beforeCommit: undefined };
+    if (mutation.type === "setDiscountCode") mutation = { ...mutation, signal: undefined };
+    return {
+      mutation, id: mutationId(), parent: snapshot.history.at(-1)!,
+      previousLine: "slug" in mutation ? lineRevision(snapshot, mutation.slug) : undefined,
+      restoredRevisions
+    };
   }
 
-  function setLines(lines: CartLine[]): void {
-    const next: Cart = { lines, updatedAt: new Date().toISOString() };
-    if (state.discountCode) {
-      next.discountCode = state.discountCode;
-    }
-    setState(next);
-  }
-
-  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    window.addEventListener("storage", (event: StorageEvent) => {
-      if (event.key !== key) {
-        return;
+  // Rebase only changes whose parent is known. A remote removal following our
+  // addition already contains its ID, so a late notification cannot resurrect it.
+  function unsaved(latest: Snapshot): Edit[] {
+    const seen = new Set(latest.history);
+    const missing: Edit[] = [];
+    for (const edit of recent) {
+      if (!seen.has(edit.id) && seen.has(edit.parent)) {
+        missing.push(edit);
+        seen.add(edit.id);
       }
-      state = parsePersisted(event.newValue) ?? emptyCart();
-      notify();
+    }
+    return [...missing, ...dirty.filter((edit) => !seen.has(edit.id))];
+  }
+
+  function commit(change?: Edit): CartMutationResult {
+    if (persistence === "conflict") return CONFLICT;
+    const latest = read();
+    const replacement = change?.mutation.type === "replace";
+    if (replacement && (!latest || dirty.length)) return TEMPORARY;
+    if (latest && unverified) {
+      if (latest.history.includes(unverified.id)) {
+        dirty = dirty.slice(unverified.count);
+      } else if (!latest.history.includes(unverified.parent)) {
+        // Neither the write nor its parent can be located in the bounded history.
+        // Replaying an add here could silently charge for a second unit.
+        publish(snapshot, "conflict");
+        return CONFLICT;
+      }
+      unverified = undefined;
+    }
+    const pending = latest ? unsaved(latest) : [];
+    let next = latest ?? snapshot;
+    for (const edit of pending) {
+      const applied = applyEdit(next, edit);
+      if (typeof applied === "string") {
+        publish(snapshot, "conflict");
+        return CONFLICT;
+      }
+      next = applied;
+    }
+
+    if (change) {
+      const applied = applyEdit(next, change);
+      if (typeof applied === "string") {
+        if (!pending.length && latest) publish(latest, applied === "conflict" && !replacement && !memory ? "conflict" : "saved");
+        return { ok: false, reason: applied };
+      }
+      next = applied;
+      pending.push(change);
+    }
+    if (!latest) {
+      if (change) dirty.push(change);
+      publish(next, "temporary");
+      return TEMPORARY;
+    }
+    if (pending.length && !memory) {
+      try {
+        (options.storage ?? window.localStorage).setItem(key, JSON.stringify({
+          version: 1, ...next.cart, history: next.history, lineRevisions: next.lineRevisions
+        }));
+        const verified = read();
+        if (!verified?.history.includes(next.history.at(-1)!)) {
+          if (replacement) return verified ? CONFLICT : TEMPORARY;
+          unverified = { parent: latest.history.at(-1)!, id: next.history.at(-1)!, count: pending.length };
+          dirty = pending;
+          publish(next, "temporary");
+          return TEMPORARY;
+        }
+        next = verified;
+      } catch {
+        // A failed cleanup must never remove the lines the shopper needs to review.
+        if (replacement) return TEMPORARY;
+        dirty = pending;
+        publish(next, "temporary");
+        return TEMPORARY;
+      }
+      recent = [...recent.filter((edit) => !pending.includes(edit)), ...pending].slice(-HISTORY_LENGTH);
+    }
+    dirty = [];
+    publish(next, "saved");
+    return SAVED;
+  }
+
+  async function serialized(run: () => Promise<CartMutationResult>): Promise<CartMutationResult> {
+    let entered = false;
+    try {
+      if (!memory && typeof navigator !== "undefined" && navigator.locks) {
+        return await navigator.locks.request(key, () => {
+          entered = true;
+          return run();
+        });
+      }
+    } catch (error) {
+      // A privacy policy can deny Web Locks even when the API is present.
+      if (entered) throw error;
+    }
+    return run();
+  }
+
+  if (!memory && typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("storage", (event: StorageEvent) => {
+      if ((event.key !== key && event.key !== null) || persistence !== "saved") return;
+      if (event.newValue === null) recent = [];
+      void serialized(async () => persistence === "saved" ? commit() : TEMPORARY);
     });
   }
 
   return {
-    getState: () => state,
-
+    getState: () => snapshot.cart,
+    getPersistence: () => persistence,
+    getLineRevision: (slug) => lineRevision(snapshot, slug),
+    getSaveTarget: () => "browser",
+    getPrincipal: () => undefined,
     subscribe(listener) {
       listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return () => { listeners.delete(listener); };
     },
-
-    add(slug, quantity = 1) {
-      const lines = [...state.lines];
-      const index = lines.findIndex((line) => line.slug === slug);
-      if (index === -1) {
-        lines.push({ slug, quantity: clampQuantity(quantity) });
-      } else {
-        lines[index] = { slug, quantity: clampQuantity(lines[index].quantity + quantity) };
-      }
-      setLines(lines);
+    mutate(mutation) {
+      const edit = prepare(mutation);
+      return serialized(async () => {
+        if (mutation.type === "setDiscountCode" && mutation.signal?.aborted) return CONFLICT;
+        if (mutation.type === "replace" && mutation.beforeCommit) {
+          const latest = read();
+          if (!latest || persistence !== "saved") return TEMPORARY;
+          if (!matches(latest.cart, mutation.expected) || unsaved(latest).length) {
+            commit();
+            return CONFLICT;
+          }
+          if (!(await mutation.beforeCommit())) return CONFLICT;
+        }
+        return commit(edit);
+      });
     },
-
+    retrySave() {
+      return serialized(async () => {
+        if (persistence !== "conflict") return commit();
+        // Only the explicit “Use saved cart” action discards a conflicting edit.
+        const latest = read();
+        if (!latest) return TEMPORARY;
+        recent = [];
+        dirty = [];
+        unverified = undefined;
+        publish(latest, "saved");
+        return SAVED;
+      });
+    },
+    replace(cart, expected = snapshot.cart, lineRevisions) {
+      return commit(prepare({ type: "replace", cart, expected }, lineRevisions)).ok;
+    },
+    add(slug, quantity = 1, maxQuantity) {
+      commit(prepare({ type: "add", slug, quantity, maxQuantity }));
+    },
     setQuantity(slug, quantity) {
-      if (quantity <= 0) {
-        setLines(state.lines.filter((line) => line.slug !== slug));
-        return;
-      }
-      const clamped = clampQuantity(quantity);
-      const exists = state.lines.some((line) => line.slug === slug);
-      const lines = exists
-        ? state.lines.map((line) => (line.slug === slug ? { slug, quantity: clamped } : line))
-        : [...state.lines, { slug, quantity: clamped }];
-      setLines(lines);
+      commit(prepare({ type: "setQuantity", slug, quantity }));
     },
-
     remove(slug) {
-      setLines(state.lines.filter((line) => line.slug !== slug));
+      commit(prepare({ type: "remove", slug }));
     },
-
     clear() {
-      setState(emptyCart());
+      commit(prepare({ type: "clear" }));
     },
-
     setDiscountCode(code) {
-      const next: Cart = { lines: state.lines, updatedAt: new Date().toISOString() };
-      if (code) {
-        next.discountCode = code;
-      }
-      setState(next);
+      commit(prepare({ type: "setDiscountCode", code }));
     }
   };
 }
