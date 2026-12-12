@@ -74,7 +74,11 @@ if (localApi) {
     const checkout = mkdtempSync(join(tmpdir(), "three-acts-contracts-"));
     try {
       git(checkout, ["init", "--quiet"]);
-      git(checkout, ["fetch", "--quiet", "--depth=1", "--no-tags", apiRepository, revision]);
+      // An unpublished release may already be present in the sibling clone.
+      // Always read the pinned commit, never its working tree.
+      const sibling = resolve(sdkRoot, "../three-acts-api");
+      const present = spawnSync("git", ["cat-file", "-e", revision + "^{commit}"], { cwd: sibling, stdio: "ignore" });
+      git(checkout, ["fetch", "--quiet", "--depth=1", "--no-tags", present.status === 0 ? sibling : apiRepository, revision]);
       const contracts = files.map((file) => [file, git(checkout, ["show", `${revision}:src/contracts/${file}`])]);
       copy(contracts, revision);
     } finally {

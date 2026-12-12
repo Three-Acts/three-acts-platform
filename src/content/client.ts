@@ -1,4 +1,5 @@
 import { absoluteApiUrl, websiteHeaders, type WebsiteIdentity } from "../scope.js";
+import { parseImageGallery } from "../cms/images.js";
 import { contentApiPaths, type CmsRecord } from "../cms/contracts.js";
 import { createApiClient } from "../transport/api-client.js";
 import { ApiRequestError, isRecord, readApiData } from "../transport/response.js";
@@ -33,6 +34,41 @@ export type ContentFetch = (url: string) => Promise<{ ok: boolean; status: numbe
 type ListRecordsResultBody = { records: CmsRecord[]; total: number };
 type ContentRequest = (path: `/${string}`) => Promise<unknown>;
 
+type ProjectSource = Readonly<{ workspace: string; readerSite: string; sourceSite: string }>;
+const projectSources = new WeakMap<CmsRecord, { source: ProjectSource; media: Set<string> }>();
+
+/**
+ * Returns the server-approved source only for a media URL in the original
+ * published project record. Copies and edited values grant no additional URLs.
+ */
+export function projectMediaSource(record: CmsRecord, url: string): ProjectSource | undefined {
+  const provenance = projectSources.get(record);
+  return provenance?.media.has(url) ? provenance.source : undefined;
+}
+
+function tagProjectPage(body: unknown, records: CmsRecord[], reader: WebsiteIdentity): string | undefined {
+  // Older APIs still support text-only project content.
+  if (!isRecord(body) || body.sourceSite === undefined) return;
+  const { sourceSite, mediaFields = [] } = body;
+  if (typeof sourceSite !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(sourceSite) || sourceSite.length > 48 ||
+      !Array.isArray(mediaFields) || !mediaFields.every((field) => typeof field === "string")) {
+    throw new ApiRequestError("unreadable", "unreadable_response", "The API returned invalid project provenance.");
+  }
+
+  const source = Object.freeze({ workspace: reader.workspace, readerSite: reader.site ?? "main", sourceSite });
+  for (const record of records) {
+    const media = new Set<string>();
+    for (const field of mediaFields) {
+      const value = record.values[field];
+      if (typeof value !== "string") continue;
+      if (value.startsWith("https://")) media.add(value);
+      else for (const item of parseImageGallery(value)) media.add(item.src);
+    }
+    projectSources.set(record, { source, media });
+  }
+  return sourceSite;
+}
+
 function isCmsRecord(value: unknown): value is CmsRecord {
   return isRecord(value) && typeof value.id === "string" && typeof value.createdAt === "string" &&
     typeof value.modifiedAt === "string" && isRecord(value.values) &&
@@ -61,11 +97,13 @@ async function fetchAllRecords(
   request: ContentRequest,
   path: `/${string}`,
   publishedOnly: boolean,
-  sort?: { key: string; direction: "asc" | "desc" }
+  sort?: { key: string; direction: "asc" | "desc" },
+  projectReader?: WebsiteIdentity
 ): Promise<CmsRecord[]> {
   const records: CmsRecord[] = [];
   let offset = 0;
   let total = Number.POSITIVE_INFINITY;
+  let sourceSite: string | undefined;
 
   while (records.length < total) {
     const params = new URLSearchParams();
@@ -76,7 +114,15 @@ async function fetchAllRecords(
     params.set("limit", String(PAGE_SIZE));
     params.set("offset", String(offset));
 
-    const data = readRecordsPage(await request(`${path}?${params}`), publishedOnly);
+    const body = await request(`${path}?${params}`);
+    const data = readRecordsPage(body, publishedOnly);
+    if (projectReader) {
+      const source = tagProjectPage(body, data.records, projectReader);
+      if (offset && source !== sourceSite) {
+        throw new ApiRequestError("unreadable", "unreadable_response", "The shared content source changed during pagination.");
+      }
+      sourceSite = source;
+    }
     const page = data.records;
     total = data.total;
     records.push(...page);
@@ -147,18 +193,18 @@ export function createContentClient(options: { origin: string; fetch?: ContentFe
   }, false);
 }
 
-function makeContentClient(request: ContentRequest, publishedOnly: boolean): PublishedContentClient {
+function makeContentClient(request: ContentRequest, publishedOnly: boolean, reader?: WebsiteIdentity): PublishedContentClient {
   // Raw-record fetches are cached per collection id; every typed listX below
   // shares that cache instead of re-fetching the same collection.
   const recordsCache = new Map<string, Promise<CmsRecord[]>>();
   let redirectsCache: Promise<RedirectRule[]> | undefined;
 
-  function loadPath(path: `/${string}`, sort?: { key: string; direction: "asc" | "desc" }): Promise<CmsRecord[]> {
+  function loadPath(path: `/${string}`, sort?: { key: string; direction: "asc" | "desc" }, projectReader?: WebsiteIdentity): Promise<CmsRecord[]> {
     const cached = recordsCache.get(path);
     if (cached) {
       return cached;
     }
-    const promise = fetchAllRecords(request, path, publishedOnly, sort).catch((error: unknown) => {
+    const promise = fetchAllRecords(request, path, publishedOnly, sort, projectReader).catch((error: unknown) => {
       recordsCache.delete(path);
       throw error;
     });
@@ -241,7 +287,7 @@ function makeContentClient(request: ContentRequest, publishedOnly: boolean): Pub
       return loadRecords(collectionId);
     },
     async listProjectRecords(collectionId) {
-      return loadPath(contentApiPaths.projectRecords(collectionId));
+      return loadPath(contentApiPaths.projectRecords(collectionId), undefined, reader);
     },
     list: listMapped,
     async listProducts<T = CmsRecord>(mapper?: RecordMapper<T>): Promise<T[]> {
@@ -298,5 +344,5 @@ export function createPublishedContent(options: WebsiteIdentity & {
     timeoutMs: options.timeoutMs,
     fetch: (input, init) => fetchImpl(input, { ...init, credentials: "omit" })
   });
-  return makeContentClient(apiFetch, true);
+  return makeContentClient(apiFetch, true, { workspace: options.workspace, site: options.site });
 }
