@@ -1,4 +1,4 @@
-import { authApiPaths, createAuthClient, createSessionStore } from "./auth/index.js";
+import { authApiPaths, createAuthClient, websiteSessionStore } from "./auth/index.js";
 import type { AccountResponse, KeyValueStorage, UpdateAccountRequest } from "./auth/index.js";
 import { shopApiPaths } from "./commerce/api-contract.js";
 import type {
@@ -23,11 +23,8 @@ function jsonRequest(method: "POST" | "PUT", body: unknown, signal?: AbortSignal
 export function createWebsiteClient(options: WebsiteOptions) {
   websiteHeaders(options);
   const scope = { baseUrl: options.baseUrl, workspace: options.workspace, site: options.site, timeoutMs: options.timeoutMs };
-  const { apiBaseUrl, apiFetch: publicFetch } = createApiClient(scope);
-  const session = createSessionStore({
-    storage: options.storage,
-    key: `three-acts:session:v1:${apiBaseUrl}:${options.workspace}/${options.site ?? "main"}`
-  });
+  const { apiFetch: publicFetch } = createApiClient(scope);
+  const session = websiteSessionStore(options);
   const { apiFetch } = createApiClient({ ...scope, getAuthToken: session.getToken });
   const auth = createAuthClient({ apiFetch, store: session, scope: "shop" });
 
@@ -41,7 +38,11 @@ export function createWebsiteClient(options: WebsiteOptions) {
     },
     forms: {
       definition: (id: CustomFormId) => publicFetch<FormDefinition>(formsApiPaths.definition(id)),
-      submit: (input: SubmitFormRequest) => publicFetch<SubmitFormResponse>(formsApiPaths.submit(), jsonRequest("POST", input))
+      /** Reuse the same key and answers when retrying an uncertain submission. */
+      submit: (input: SubmitFormRequest, idempotencyKey: string = crypto.randomUUID()) =>
+        publicFetch<SubmitFormResponse>(formsApiPaths.submit(), {
+          ...jsonRequest("POST", input), headers: { "Idempotency-Key": idempotencyKey }
+        })
     },
     commerce: {
       products: () => publicFetch<ListProductsResponse>(shopApiPaths.products()),

@@ -98,3 +98,11 @@ See the platform repositories for API setup, Source authoring, and the Astro sit
 - [Three Acts API](https://github.com/Three-Acts/three-acts-api)
 - [Three Acts Source](https://github.com/Three-Acts/three-acts-source)
 - [Three Acts Web](https://github.com/Three-Acts/three-acts-web)
+
+### Using 0.3.0 in a custom website
+
+Use the same API base URL, workspace and site in every widget. In a browser, `websiteSessionStore({ baseUrl, workspace, site })` from `@three-acts/sdk/auth` shares the default session with `createWebsiteClient`. Passing an explicit storage implementation or `null` opts out of the shared browser instance. Server calls never reuse a browser singleton. Websites previously using the template's older storage key require a fresh sign-in.
+
+- `client.auth.resetPassword(token, password)` consumes an invite or reset link. Read the token from the URL fragment and immediately remove it from browser history. The Web template includes the complete recovery page.
+- `client.forms.submit(answers, key)` accepts a UUID v4. Reuse that key and the same body if the first response was lost. For React, `useConfiguredForm({ apiFetch, definition })` accepts a definition from `client.forms.definition(id)`, supplies its revision and exposes server errors by field. Refresh the definition after `form_changed`.
+- For a custom storefront use `commerce.quote` before rendering a provider's methods. Keep one attempt key through `commerce.startCheckout` and `commerce.getCheckoutStatus`. Use only the API's confirmed status for fulfilment. Configuring another payment processor requires an API adapter. Server credentials stay in the site's backend configuration.

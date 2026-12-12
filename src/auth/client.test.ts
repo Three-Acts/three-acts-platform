@@ -229,3 +229,21 @@ describe("createAuthClient", () => {
     unsubscribe();
   });
 });
+
+it("preserves structured conflicts and consumes a password link without keeping the old session", async () => {
+  const store = createSessionStore({ storage: null });
+  store.set(makeSession());
+  const apiFetch = (async (path, init) => {
+    if (path === "/auth/password-reset") {
+      assert.deepEqual(JSON.parse(String(init?.body)), { token: "link", password: "new-password" });
+      return { updated: true };
+    }
+    throw new ApiRequestError("api", "project_shop_migration_required", "Contact support.", 409, { site: "portal" });
+  }) as ApiFetch;
+  const client = createAuthClient({ apiFetch, store, scope: "shop" });
+  await assert.rejects(client.signIn({ email: "amy@example.com", password: "test" }), {
+    code: "project_shop_migration_required", status: 409, message: "Contact support.", details: { site: "portal" }
+  });
+  await client.resetPassword("link", "new-password");
+  assert.equal(client.getAccessToken(), null);
+});

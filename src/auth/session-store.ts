@@ -1,3 +1,4 @@
+import { websiteApiBase } from "../scope.js";
 import type { Session } from "./models.js";
 
 /**
@@ -156,4 +157,17 @@ export function createSessionStore(options: { storage?: KeyValueStorage | null; 
   }
 
   return { getState, subscribe, set, getToken };
+}
+
+const browserSessions = new Map<string, SessionStore>();
+
+/** Shared by standalone islands and full clients. Never reuse server request state. */
+export function websiteSessionStore(options: { baseUrl?: string; workspace?: string; site?: string; storage?: KeyValueStorage | null }): SessionStore {
+  const key = `${DEFAULT_KEY}:${websiteApiBase(options.baseUrl)}:${options.workspace ?? "default"}/${options.site ?? "main"}`;
+  if (typeof window === "undefined" || options.storage !== undefined) return createSessionStore({ key, storage: options.storage });
+  const existing = browserSessions.get(key);
+  if (existing) return existing;
+  const store = createSessionStore({ key });
+  browserSessions.set(key, store);
+  return store;
 }

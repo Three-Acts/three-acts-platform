@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createContentClient, createPublishedContent } from "./client.js";
+import { createContentClient, createPublishedContent, projectMediaSource } from "./client.js";
 import { ApiRequestError } from "../transport/response.js";
 
 function record(id: string) {
@@ -71,4 +71,68 @@ test("a legacy injected preview accepts live values on a record under editorial 
   });
   await assert.rejects(failed.listRecords("articles"), (error: unknown) =>
     error instanceof ApiRequestError && /unavailable: Data store offline/.test(error.message));
+});
+
+test("only server-designated project media carries the approved reader and source", async () => {
+  const image = "https://media.example.com/acme/sites/shop/cover.webp";
+  const second = "https://media.example.com/acme/sites/shop/other.webp";
+  const client = createPublishedContent({
+    origin: "https://api.example.com", workspace: "acme", site: "portal",
+    fetch: async () => Response.json({ ok: true, data: {
+      sourceSite: "shop", mediaFields: ["gallery", "attachment"], total: 1,
+      records: [{ ...record("id"), values: { title: second, gallery: JSON.stringify([{ src: image }]), attachment: image } }]
+    } })
+  });
+  const [shared] = await client.listProjectRecords("articles");
+  const [local] = await client.listRecords("articles");
+  assert.deepEqual(projectMediaSource(shared, image), { workspace: "acme", readerSite: "portal", sourceSite: "shop" });
+  assert.equal(projectMediaSource(local, image), undefined);
+  assert.equal(projectMediaSource({ ...shared }, image), undefined);
+  shared.values.attachment = second;
+  assert.equal(projectMediaSource(shared, second), undefined);
+});
+
+test("a project build cannot merge pages from different sources", async () => {
+  let calls = 0;
+  const client = createPublishedContent({
+    origin: "https://api.example.com", workspace: "acme", site: "portal",
+    fetch: async () => Response.json({ ok: true, data: {
+      sourceSite: calls++ ? "retail" : "shop", total: 2, records: [record("id")]
+    } })
+  });
+  await assert.rejects(client.listProjectRecords("articles"), /source changed/);
+});
+
+test("published pagination fails on shifted or incomplete pages and retries from offset zero", async () => {
+  const first = Array.from({ length: 200 }, (_, i) => record(String(i)));
+  for (const [page, expected] of [
+    [{ total: 201, records: [record("199")] }, /duplicate content ID/],
+    [{ total: 202, records: [record("200")] }, /inconsistent content pagination/],
+    [{ total: 200, records: [] }, /inconsistent content pagination/],
+    [{ total: 201, records: [] }, /inconsistent content pagination/],
+    [{ total: 201, records: [record("200"), record("201")] }, /inconsistent content pagination/]
+  ] as const) {
+    const offsets: number[] = [];
+    const client = createPublishedContent({
+      origin: "https://api.example.com", workspace: "acme",
+      fetch: async (input) => {
+        const offset = Number(new URL(String(input)).searchParams.get("offset"));
+        offsets.push(offset);
+        const data = offset === 0 ? { total: 201, records: first }
+          : offsets.length === 2 ? page : { total: 201, records: [record("200")] };
+        return Response.json({ ok: true, data });
+      }
+    });
+    await assert.rejects(client.listRecords("articles"), expected);
+    assert.equal((await client.listRecords("articles")).length, 201);
+    assert.deepEqual(offsets, [0, 200, 0, 200]);
+  }
+});
+
+test("a published project can legitimately have no records", async () => {
+  const client = createPublishedContent({
+    origin: "https://api.example.com", workspace: "acme",
+    fetch: async () => Response.json({ ok: true, data: { records: [], total: 0 } })
+  });
+  assert.deepEqual(await client.listProjectRecords("articles"), []);
 });

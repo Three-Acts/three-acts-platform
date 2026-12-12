@@ -13,6 +13,7 @@ export type ApiFetch = <TData>(path: `/${string}`, init?: RequestInit) => Promis
 export type AuthClient = {
   signIn(credentials: SignInCredentials): Promise<AuthUser>;
   signUp(input: SignUpInput): Promise<AuthUser>;
+  resetPassword(token: string, password: string): Promise<void>;
   signOut(): Promise<void>;
   /** Returns the cached user (if the stored session isn't expired) without
    *  waiting on the network, then revalidates against the API in the
@@ -43,7 +44,7 @@ export type CreateAuthClientOptions = {
 function friendlyMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
     if (error.status === 401) return "Incorrect email or password.";
-    if (error.status === 409) return "An account with this email already exists.";
+    if (error.status === 409 && error.code === "conflict") return "An account with this email already exists.";
     return error.message;
   }
 
@@ -70,6 +71,7 @@ export function createAuthClient(options: CreateAuthClientOptions): AuthClient {
       store.set(session);
       return session.user;
     } catch (error) {
+      if (error instanceof ApiRequestError) throw new ApiRequestError(error.kind, error.code, friendlyMessage(error), error.status, error.details);
       throw new Error(friendlyMessage(error));
     }
   }
@@ -84,8 +86,17 @@ export function createAuthClient(options: CreateAuthClientOptions): AuthClient {
       store.set(session);
       return session.user;
     } catch (error) {
+      if (error instanceof ApiRequestError) throw new ApiRequestError(error.kind, error.code, friendlyMessage(error), error.status, error.details);
       throw new Error(friendlyMessage(error));
     }
+  }
+
+  async function resetPassword(token: string, password: string) {
+    const previous = store.getState();
+    await apiFetch<{ updated: true }>(authApiPaths.resetPassword(), {
+      method: "POST", body: JSON.stringify({ token, password })
+    });
+    if (previous && store.getState() === previous) store.set(null);
   }
 
   async function signOut(): Promise<void> {
@@ -141,5 +152,5 @@ export function createAuthClient(options: CreateAuthClientOptions): AuthClient {
     return store.subscribe(listener);
   }
 
-  return { signIn, signUp, signOut, restore, getAccessToken, getUser, getSession, subscribe };
+  return { signIn, signUp, resetPassword, signOut, restore, getAccessToken, getUser, getSession, subscribe };
 }
