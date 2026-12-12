@@ -44,7 +44,8 @@ const website = createWebsiteClient({ workspace: "acme", site: "shop" });
 const { features } = await website.site.features();
 
 if (features.includes("forms")) {
-  await website.forms.submit({ form: "newsletter", email: "reader@example.com", consent: true });
+  const signup = website.forms.createAttempt({ form: "newsletter", email: "reader@example.com" });
+  await signup.submit(); // Keep signup to retry this request if the response is lost.
 }
 ```
 
@@ -56,7 +57,98 @@ The browser client defaults to the same-origin `/api` proxy. An explicit remote 
 - `forms.definition` reads an enabled site's published custom form definition. `forms.submit` accepts built-in forms and typed custom fields. Local validators and React hooks provide input feedback. The API applies the published site's validation rules.
 - When a quote reports `payment.mode === "hosted"`, use `commerce.startCheckout` with an application-generated UUID v4 idempotency key. Keep the same key for a retry of the same request and for `commerce.getCheckoutStatus` on the same attempt. A pending result may include the approved provider redirect. Redirect arrival alone is insufficient to verify payment. Use the headerless legacy `commerce.checkout` path for a quote without hosted mode; the API rejects a hosted attempt after a payment configuration downgrade.
 
-The client honours `AbortSignal` for transport calls and `commerce.quote`. `ApiRequestError` exposes `kind`, `code`, `status` and `details`. Common kinds include `network`, `timeout`, `aborted`, `unreadable` and `api`. Pass `getAuthToken` to `createApiClient` for Source REST endpoints with an explicit user session. Configure the scoped API URL before attaching a bearer. Requests reject redirects.
+### Cancelling website reads
+
+Pass an optional final `{ signal }` to `site.features`, `account.get`, `forms.definition`, the opt-in `training.read` and the commerce methods `products`, `product`, `reviews`, `validateDiscount`, `quote`, `orders` and `order`. The original `quote(input, signal)` also works. For `getCheckoutStatus`, include the signal alongside the attempt key.
+
+Use one controller per view. Call `controller.abort()` when leaving it or switching products. Start a fresh controller for the next load or retry.
+
+```ts
+import { ApiRequestError, createWebsiteClient } from "@three-acts/sdk";
+import type { QuoteRequest } from "@three-acts/sdk/commerce";
+
+const website = createWebsiteClient({ workspace: "acme", site: "shop" });
+
+async function loadSelection(slug: string, input: QuoteRequest, signal: AbortSignal) {
+  try {
+    const [detail, quote] = await Promise.all([
+      website.commerce.product(slug, { signal }),
+      website.commerce.quote(input, { signal })
+    ]);
+    if (!signal.aborted) return { product: detail.product, quote };
+  } catch (error) {
+    if (error instanceof ApiRequestError && error.kind === "aborted") return;
+    throw error;
+  }
+}
+```
+
+Ignore a cancelled view's result. Show a retry for a timeout on the current view. Cancelling a write does not confirm its outcome. Keep the original attempt key for uncertain retries.
+
+## Configured forms and retries
+
+Keep one client per website. Both definition lookup and submission use its public transport, omit cookies and never attach the shopper token. This React example uses the same client for both.
+
+```ts
+import { createWebsiteClient } from "@three-acts/sdk";
+import type { FormDefinition } from "@three-acts/sdk/forms";
+import { useConfiguredForm } from "@three-acts/sdk/forms/react";
+
+const client = createWebsiteClient({
+  baseUrl: "https://api.example.com/api", workspace: "acme", site: "studio"
+});
+
+export function loadEnquiry() {
+  return client.forms.definition("custom-enquiry");
+}
+
+// Pass the loaded definition to your component and call this hook during render.
+export function useEnquiry(definition: FormDefinition) {
+  const form = useConfiguredForm({ forms: client.forms, definition });
+  return {
+    ...form,
+    send: (email: string, department: string, message: string) =>
+      form.submit({ email, fields: { department, message } })
+  };
+}
+```
+
+Render the returned fields and keep the draft in component state. Display errors such as `errors.email` and `errors["fields.department"]` beside their controls, associate them with `aria-describedby` and focus the first invalid control. Show `errors.fields`, `errors.form` and `message` at form level. Local checks run on submit. Set `validateLocally: false` for server-only feedback.
+
+You can pass a custom `apiFetch` in place of `forms`. Both hooks accept inline callbacks. If the same component switches between sites or forms, pass a stable `scopeKey` such as `JSON.stringify([baseUrl, workspace, site, formId])` or call `reset()` when switching. Changing the callback alone preserves the pending attempt and its original transport.
+
+The hook includes the reviewed revision and returns `true` only on success. The server returns `form_changed` for a missing or stale revision. When `definitionChanged` is true, offer to reload with `loadEnquiry()` while retaining the draft. Use `reconcileConfiguredFields(previous, next, draft.fields)` from `@three-acts/sdk/forms` to separate compatible `fields` from `removed` answers. Keep those removed values visible for review and exclude them from the new request. Ask the visitor to review before sending again. Use the same website throughout recovery. Switching clients or revisions, calling `reset()` or receiving `form_changed` releases the hook's attempt.
+
+### Without React
+
+Keep one attempt per logical submission in memory. After a lost response, retry the same attempt. The captured body includes nested answers, any brief and the original revision. This example lets the visitor press Send again after a timeout or network error.
+
+```ts
+import { ApiRequestError, createWebsiteClient } from "@three-acts/sdk";
+import type { FormAttempt, SubmitFormRequest } from "@three-acts/sdk/forms";
+
+const client = createWebsiteClient({ workspace: "acme", site: "studio" });
+
+export function createSendHandler() {
+  let attempt: FormAttempt | undefined;
+  return async function send(answers: SubmitFormRequest) {
+    if (!attempt?.matches(answers)) attempt = client.forms.createAttempt(answers);
+    const current = attempt;
+    try {
+      const receipt = await current.submit();
+      if (attempt === current) attempt = undefined;
+      return receipt;
+    } catch (error) {
+      if (attempt === current && error instanceof ApiRequestError && error.code === "form_changed") {
+        attempt = undefined;
+      }
+      throw error;
+    }
+  };
+}
+```
+
+Create one handler per form. Disable Send while pending. After a network failure call the same handler with the original answers to retry. The API can replay a saved receipt even after the definition changes. On `form_changed`, load the current definition and let the visitor review their answers. Changed answers, a reviewed new revision or a fresh handler for a deliberate second enquiry start a new attempt. A successful send also releases the previous attempt. For non-React hints use `validateConfiguredSubmission(definition, answers)` from `@three-acts/sdk/forms`.
 
 ## Authenticated server routes
 
@@ -72,6 +164,10 @@ const api = createServerApiClient({
 ```
 
 Create this Node-only client per request. Obtain `requestUserToken` from the application's authenticated request context. The client sends the request's bearer without persisting it. The API retains session signing, provider credentials and privileged operations.
+
+For Source REST endpoints pass `getAuthToken` to `createApiClient` with the scoped API URL. Requests reject redirects. Every transport call, including writes, shares one `timeoutMs` budget (20 seconds by default) across token lookup, fetch and reading the response. A synchronous getter can ignore the supplied signal. An asynchronous getter can pass it to its refresh request. Cancellation during lookup prevents the API call even if the getter finishes later.
+
+`ApiRequestError` exposes `kind`, `code`, `status` and `details`. Caller cancellation has kind `aborted` and an expired deadline has kind `timeout`. An unexpected token supplier failure has kind `token` and code `token_unavailable`. Explicit `ApiRequestError` session checks retain their original status and code. Other kinds include `network`, `unreadable` and `api`.
 
 ## Develop and release
 
@@ -99,10 +195,10 @@ See the platform repositories for API setup, Source authoring, and the Astro sit
 - [Three Acts Source](https://github.com/Three-Acts/three-acts-source)
 - [Three Acts Web](https://github.com/Three-Acts/three-acts-web)
 
-### Using 0.3.0 in a custom website
+### Using the SDK in a custom website
 
 Use the same API base URL, workspace and site in every widget. In a browser, `websiteSessionStore({ baseUrl, workspace, site })` from `@three-acts/sdk/auth` shares the default session with `createWebsiteClient`. Passing an explicit storage implementation or `null` opts out of the shared browser instance. Server calls never reuse a browser singleton. Websites previously using the template's older storage key require a fresh sign-in.
 
 - `client.auth.resetPassword(token, password)` consumes an invite or reset link. Read the token from the URL fragment and immediately remove it from browser history. The Web template includes the complete recovery page.
-- `client.forms.submit(answers, key)` accepts a UUID v4. Reuse that key and the same body if the first response was lost. For React, `useConfiguredForm({ apiFetch, definition })` accepts a definition from `client.forms.definition(id)`, supplies its revision and exposes server errors by field. Refresh the definition after `form_changed`.
+- `client.forms.submit(answers, key)` accepts a UUID v4. Omitting the key creates a new submission on every call. For retryable submissions use [configured forms and retries](#configured-forms-and-retries).
 - For a custom storefront use `commerce.quote` before rendering a provider's methods. Keep one attempt key through `commerce.startCheckout` and `commerce.getCheckoutStatus`. Use only the API's confirmed status for fulfilment. Configuring another payment processor requires an API adapter. Server credentials stay in the site's backend configuration.
