@@ -20,6 +20,7 @@ dist/
 /src/commerce/read-models.ts
 /src/content/mappers.ts
 /src/content/models.ts
+/src/content/redirects.ts
 /src/forms/api-contract.ts
 /src/forms/models.ts
 /src/forms/validate.ts

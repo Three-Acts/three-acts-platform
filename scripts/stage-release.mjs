@@ -55,8 +55,12 @@ try {
   }
   for (const [name, names] of [["source", files], ["web", [sdkAsset]]]) {
     const locked = Object.fromEntries(names.map((file) => [file, artifacts[file]]));
+    // Source's browser suite exercises the same API that generated Authoring.
+    const manifest = name === "source"
+      ? { release, apiRevision: revision, artifacts: locked }
+      : { release, artifacts: locked };
     await writeFile(join(output, `platform-release.${name}.json`),
-      JSON.stringify({ release, artifacts: locked }, null, 2) + "\n");
+      JSON.stringify(manifest, null, 2) + "\n");
   }
   console.log(JSON.stringify({ release, sdkRevision, apiRevision: revision, artifacts }));
 } finally {
