@@ -101,6 +101,7 @@ async function fetchAllRecords(
   projectReader?: WebsiteIdentity
 ): Promise<CmsRecord[]> {
   const records: CmsRecord[] = [];
+  const seen = new Set<string>();
   let offset = 0;
   let total = Number.POSITIVE_INFINITY;
   let sourceSite: string | undefined;
@@ -124,14 +125,19 @@ async function fetchAllRecords(
       sourceSite = source;
     }
     const page = data.records;
+    // A shifted or truncated page cannot be cached as a complete build.
+    if ((offset > 0 && total !== data.total) || offset + page.length > data.total ||
+        (page.length === 0 && offset < data.total)) {
+      throw new ApiRequestError("unreadable", "unreadable_response", "The API returned inconsistent content pagination.");
+    }
+    for (const { id } of page) {
+      if (!id || seen.has(id)) {
+        throw new ApiRequestError("unreadable", "unreadable_response", "The API returned a missing or duplicate content ID.");
+      }
+      seen.add(id);
+    }
     total = data.total;
     records.push(...page);
-
-    // Guard against an infinite loop if `total` is ever inconsistent with the
-    // records actually returned.
-    if (page.length === 0) {
-      break;
-    }
     offset += page.length;
   }
 
