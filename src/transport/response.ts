@@ -2,7 +2,7 @@ export type ApiEnvelope<TData> =
   | { ok: true; data: TData }
   | { ok: false; error: { code: string; message: string; details?: unknown } };
 
-export type ApiRequestErrorKind = "network" | "timeout" | "aborted" | "unreadable" | "api";
+export type ApiRequestErrorKind = "network" | "timeout" | "aborted" | "token" | "unreadable" | "api";
 
 /** API errors retain the service's HTTP status, error code and optional details. */
 export class ApiRequestError extends Error {

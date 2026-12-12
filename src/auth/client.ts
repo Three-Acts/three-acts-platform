@@ -1,7 +1,7 @@
 import { ApiRequestError } from "../transport/api-client.js";
-import { authApiPaths, type SessionResponse, type SignInRequest, type SignInResponse, type SignUpRequest, type SignUpResponse } from "./api-contract.js";
+import { authApiPaths, type AccountResponse, type SessionResponse, type SignInRequest, type SignInResponse, type SignUpRequest, type SignUpResponse, type UpdateAccountRequest } from "./api-contract.js";
 import type { AuthScope, AuthUser, Session, SignInCredentials, SignUpInput } from "./models.js";
-import type { SessionStore } from "./session-store.js";
+import { refreshAccountName, sameSession, type SessionStore } from "./session-store.js";
 
 /**
  * The shape every app's `apiFetch` already has (see
@@ -9,6 +9,27 @@ import type { SessionStore } from "./session-store.js";
  * `Authorization` header itself — see `CreateAuthClientOptions.apiFetch`.
  */
 export type ApiFetch = <TData>(path: `/${string}`, init?: RequestInit) => Promise<TData>;
+
+/** A delayed PUT is a snapshot of the account at commit time. A second tab
+ * can have saved a new name before that response reaches this tab. */
+export async function saveAccountProfile(store: SessionStore, apiFetch: ApiFetch, input: UpdateAccountRequest): Promise<AccountResponse> {
+  const captured = store.getState();
+  const changed = () => new ApiRequestError("api", "session_changed", "Your session changed. Check your profile before trying again.", 401);
+  if (!captured || captured.user.scope !== "shop") throw changed();
+  const response = await apiFetch<AccountResponse>(authApiPaths.account(), { method: "PUT", body: JSON.stringify(input) });
+  const current = store.getState();
+  if (!current || !sameSession(current, captured) || current.user.customerId !== response.customer.id) throw changed();
+  if (!Object.hasOwn(input, "name") && current.user.name !== captured.user.name) {
+    // A partial write can never replace a newer display name.
+    return { customer: { ...response.customer, name: current.user.name } };
+  }
+  // Both tabs wrote a name. Resolve commit order at the same account route,
+  // without sending another write or switching bearers.
+  const result = current.user.name !== captured.user.name && current.user.name !== response.customer.name
+    ? await apiFetch<AccountResponse>(authApiPaths.account(), { cache: "no-store" }) : response;
+  if (!refreshAccountName(store, current, result.customer)) throw changed();
+  return result;
+}
 
 export type AuthClient = {
   signIn(credentials: SignInCredentials): Promise<AuthUser>;
@@ -96,7 +117,7 @@ export function createAuthClient(options: CreateAuthClientOptions): AuthClient {
     await apiFetch<{ updated: true }>(authApiPaths.resetPassword(), {
       method: "POST", body: JSON.stringify({ token, password })
     });
-    if (previous && store.getState() === previous) store.set(null);
+    if (sameSession(store.getState(), previous)) store.set(null);
   }
 
   async function signOut(): Promise<void> {
@@ -107,7 +128,7 @@ export function createAuthClient(options: CreateAuthClientOptions): AuthClient {
       // Best-effort: the client always drops its local session even if the
       // network call fails (offline, API down, already-expired token, ...).
     } finally {
-      if (store.getState() === session) store.set(null);
+      if (sameSession(store.getState(), session)) store.set(null);
     }
   }
 
@@ -121,7 +142,7 @@ export function createAuthClient(options: CreateAuthClientOptions): AuthClient {
     // instead of waiting on this round trip.
     void apiFetch<SessionResponse>(authApiPaths.session(), { method: "GET" })
       .then((response) => {
-        if (!response.user && store.getState() === session) {
+        if (!response.user && sameSession(store.getState(), session)) {
           store.set(null);
         }
       })
