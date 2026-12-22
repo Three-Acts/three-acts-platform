@@ -17,6 +17,11 @@
     "./content": "./dist/content/index.js",
     "./forms": "./dist/forms/index.js",
     "./forms/react": "./dist/forms/react/index.js",
+    "./payments": {
+      "types": "./dist/payments/index.d.ts",
+      "browser": null,
+      "node": "./dist/payments/index.js"
+    },
     "./server": {
       "types": "./dist/server.d.ts",
       "browser": null,
