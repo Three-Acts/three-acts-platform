@@ -211,7 +211,7 @@ For Source REST endpoints pass `getAuthToken` to `createApiClient` with the scop
 
 ## Publish a version
 
-Pushing a version tag runs [the publish workflow](.github/workflows/publish.yml). It repeats the full CI checks, refuses a tag that differs from `package.json`, and publishes with the workflow's own short-lived token. No publishing token is stored. A plain version becomes `latest` and a prerelease such as `0.5.0-rc.1` becomes `next`. GitHub Packages refuses to publish the same version twice.
+Pushing a version tag runs [the publish workflow](.github/workflows/publish.yml). It repeats the full CI checks, refuses a tag that differs from `package.json` or a commit that is not on `main`, and publishes with the workflow's own short-lived token. No publishing token is stored. A plain version becomes `latest` and a prerelease such as `0.5.0-rc.1` becomes `next`. GitHub Packages refuses to publish the same version twice.
 
 1. On a branch, run `npm version 0.4.0 --no-git-tag-version` with the new version, confirm `contracts.lock.json` pins the API revision that is live, and merge it.
 2. On the merged `main`, run `git tag v0.4.0` and `git push origin v0.4.0`.
