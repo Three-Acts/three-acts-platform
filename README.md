@@ -55,7 +55,7 @@ The installer reads the version and SHA-256 digests in `platform-release.json` a
 
 Set `THREE_ACTS_RELEASE_DIR` to a local release directory for coordinated development. `THREE_ACTS_RELEASE_OFFLINE=1` restricts acquisition to verified cached files and that local directory. Node.js 22 or later can install and run the SDK. Three Acts platform applications use Node.js 24.
 
-Use subpath imports for the code a feature needs. `@three-acts/sdk/content` reads published content, `@three-acts/sdk/commerce` contains typed checkout, carts and product presentation, and `@three-acts/sdk/forms/react` supplies a form hook. The React entry points have an optional React 19 peer dependency. Styling and component variants belong to each application.
+Use subpath imports for the code a feature needs. `@three-acts/sdk/content` reads published content, `@three-acts/sdk/commerce` contains typed checkout, carts and product presentation, `@three-acts/sdk/forms/react` supplies a form hook, and `@three-acts/sdk/payments` takes payments in the website's server code. The React entry points have an optional React 19 peer dependency. Styling and component variants belong to each application.
 
 ## Published content at build time
 
@@ -203,11 +203,41 @@ const api = createServerApiClient({
 });
 ```
 
-Create this Node-only client per request. Obtain `requestUserToken` from the application's authenticated request context. The client sends the request's bearer without persisting it. The API retains session signing, provider credentials and privileged operations.
+Create this Node-only client per request. Obtain `requestUserToken` from the application's authenticated request context. The client sends the request's bearer without persisting it. The API retains session signing and privileged operations.
 
 For Source REST endpoints pass `getAuthToken` to `createApiClient` with the scoped API URL. Requests reject redirects. Every transport call, including writes, shares one `timeoutMs` budget (20 seconds by default) across token lookup, fetch and reading the response. A synchronous getter can ignore the supplied signal. An asynchronous getter can pass it to its refresh request. Cancellation during lookup prevents the API call even if the getter finishes later.
 
 `ApiRequestError` exposes `kind`, `code`, `status` and `details`. Caller cancellation has kind `aborted` and an expired deadline has kind `timeout`. An unexpected token supplier failure has kind `token` and code `token_unavailable`. Explicit `ApiRequestError` session checks retain their original status and code. Other kinds include `network`, `unreadable` and `api`.
+
+## Take payments on the website
+
+A website takes payments with its own provider account. The provider's keys are variables of that website's Vercel project. The API prices the cart, holds the stock and creates the order. It never sees a provider key.
+
+```ts
+// Server code only. Importing this entry in browser code fails the build.
+import { createPaymentsHandler, definePayments, stripe } from "@three-acts/sdk/payments";
+
+const payments = definePayments(stripe);
+export default { fetch: createPaymentsHandler(payments, process.env) };
+```
+
+Serve the handler at `/api/payments/*`. The API calls `describe`, `start`, `retrieve` and `find`. The provider calls `webhook`. The handler enforces the same rules for every adapter.
+
+- It answers only requests signed with `PAYMENT_SITE_SECRET`, and signs its replies.
+- It starts a payment only on the account the API reserved, and refuses a payment with another attempt, amount or currency.
+- It sends shoppers only to HTTPS addresses.
+- A webhook becomes a notice with IDs. The API then asks `retrieve` what happened. The provider gets a 2xx only once the API has accepted the notice.
+- It limits the size and time of every request.
+- Replies hold only the fields of the contract, and never a value read with `env.secret`. An unexpected error is logged by its type and place, without its message.
+
+| Variable | Value |
+| --- | --- |
+| `PAYMENT_SITE_SECRET` | Shared with the API for this website, at least 32 characters. Payments are off without it |
+| `PAYMENT_MODE` | `test` allows test keys. Live keys refuse it |
+| `PUBLIC_WORKSPACE`, `PUBLIC_SITE`, `API_ORIGIN` | The website's usual identity and API. `PUBLIC_API_URL` also works in place of `API_ORIGIN` |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Read by the `stripe` adapter |
+
+For another provider, pass `definePayments` a function that returns a `PaymentAdapter`. Throw `InvalidWebhookError` for a wrong signature and `PaymentProviderError` for an unusable answer. [Set up a website, and a complete adapter example](https://github.com/Three-Acts/three-acts-web/blob/main/docs/payments.md)
 
 ## Publish a version
 
@@ -251,4 +281,4 @@ Use the same API base URL, workspace and site in every widget. In a browser, `we
 
 - `client.auth.resetPassword(token, password)` consumes an invite or reset link. Read the token from the URL fragment and immediately remove it from browser history. The Web template includes the complete recovery page.
 - `client.forms.submit(answers, key)` accepts a UUID v4. Omitting the key creates a new submission on every call. For retryable submissions use [configured forms and retries](#configured-forms-and-retries).
-- For a custom storefront use `commerce.quote` before rendering a provider's methods. Keep one attempt key through `commerce.startCheckout` and `commerce.getCheckoutStatus`. Use only the API's confirmed status for fulfilment. Configuring another payment processor requires an API adapter. Server credentials stay in the site's backend configuration.
+- For a custom storefront use `commerce.quote` before rendering a provider's methods. Keep one attempt key through `commerce.startCheckout` and `commerce.getCheckoutStatus`. Use only the API's confirmed status for fulfilment. The payment provider is chosen [in the website's own server code](#take-payments-on-the-website).
