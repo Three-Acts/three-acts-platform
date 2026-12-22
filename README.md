@@ -4,6 +4,46 @@
 
 ## Install
 
+`@three-acts/sdk` is a private package on GitHub Packages. **Until its first version is published there, use the pinned archive described under [Pinned archive](#pinned-archive).**
+
+Point the scope at GitHub Packages in the project's `.npmrc`. This line holds no secret, so commit it.
+
+```ini
+@three-acts:registry=https://npm.pkg.github.com
+```
+
+GitHub Packages needs a token even to read a private package, and accepts only a [personal access token (classic)](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry). Give it the single scope `read:packages`. Sign in once per computer, using the token as the password. Then install as usual.
+
+```sh
+npm login --scope=@three-acts --auth-type=legacy --registry=https://npm.pkg.github.com
+npm install @three-acts/sdk
+```
+
+### Update, or stay put
+
+- `npm outdated @three-acts/sdk` shows the installed, allowed and newest versions.
+- `npm update @three-acts/sdk` takes the newest version your range allows. Before 1.0, `^0.4.0` allows `0.4.x` only. Move further deliberately with `npm install @three-acts/sdk@0.5`.
+- To stay put, do nothing. `package-lock.json` pins the exact version and `npm ci` installs it on every build. A site keeps working on its version until someone updates it.
+- Prereleases are published under `next`. Only `npm install @three-acts/sdk@next` or an exact version selects one.
+
+### Install on Vercel
+
+Add an [`NPM_RC` environment variable](https://vercel.com/kb/guide/using-private-dependencies-with-vercel) to the project, for Production and Preview, with these lines. Vercel writes them to `.npmrc` before installing. The npm registry line must stay.
+
+```ini
+registry=https://registry.npmjs.org
+@three-acts:registry=https://npm.pkg.github.com/
+//npm.pkg.github.com/:_authToken=YOUR_READ_PACKAGES_TOKEN
+```
+
+Adding it with `vercel env add NPM_RC --environment production < npmrc-for-vercel` keeps the line breaks. Mark it sensitive and never commit the file. It takes effect on the next deployment. When the token expires, installs fail with `401` until the value is replaced.
+
+### Install in GitHub Actions
+
+Use the workflow's own token with `packages: read`, and `actions/setup-node` with `registry-url: https://npm.pkg.github.com` and `scope: "@three-acts"`. In the package's settings, under **Manage Actions access**, give each consuming repository Read access.
+
+### Pinned archive
+
 In Three Acts Source and Web, run the repository's SDK installer followed by npm.
 
 ```sh
@@ -168,6 +208,16 @@ Create this Node-only client per request. Obtain `requestUserToken` from the app
 For Source REST endpoints pass `getAuthToken` to `createApiClient` with the scoped API URL. Requests reject redirects. Every transport call, including writes, shares one `timeoutMs` budget (20 seconds by default) across token lookup, fetch and reading the response. A synchronous getter can ignore the supplied signal. An asynchronous getter can pass it to its refresh request. Cancellation during lookup prevents the API call even if the getter finishes later.
 
 `ApiRequestError` exposes `kind`, `code`, `status` and `details`. Caller cancellation has kind `aborted` and an expired deadline has kind `timeout`. An unexpected token supplier failure has kind `token` and code `token_unavailable`. Explicit `ApiRequestError` session checks retain their original status and code. Other kinds include `network`, `unreadable` and `api`.
+
+## Publish a version
+
+Pushing a version tag runs [the publish workflow](.github/workflows/publish.yml). It repeats the full CI checks, refuses a tag that differs from `package.json`, and publishes with the workflow's own short-lived token. No publishing token is stored. A plain version becomes `latest` and a prerelease such as `0.5.0-rc.1` becomes `next`. GitHub Packages refuses to publish the same version twice.
+
+1. On a branch, run `npm version 0.4.0 --no-git-tag-version` with the new version, confirm `contracts.lock.json` pins the API revision that is live, and merge it.
+2. On the merged `main`, run `git tag v0.4.0` and `git push origin v0.4.0`.
+3. Check the **Publish SDK** run, then the package page. On the first publish confirm that the package is **Private** and linked to this repository, and grant access to the people and repositories that install it.
+
+The package has no provenance statement. [npm provenance](https://docs.npmjs.com/generating-provenance-statements) covers public packages built from public repositories only.
 
 ## Develop and release
 
