@@ -19,12 +19,15 @@ test("training reads are scoped, uncached, cancellable and resource-specific", a
       assert.equal(init?.cache, "no-store");
       assert.equal(url, calls === 3 ? "/api/auth/training/guide" : "/api/auth/training/lesson");
       signal = init?.signal;
+      if (calls === 1) {
+        // Cancelling while the request is in flight reaches the fetch.
+        controller.abort();
+        assert.equal(signal?.aborted, true);
+      }
       return Response.json({ ok: true, data: { resource: "lesson", text: "Lesson " + calls } });
     }
   });
-  assert.equal(await readTrainingResource(apiFetch, "lesson", { signal: controller.signal }), "Lesson 1");
-  controller.abort();
-  assert.equal(signal?.aborted, true);
+  await assert.rejects(readTrainingResource(apiFetch, "lesson", { signal: controller.signal }), { kind: "aborted" });
   assert.equal(await readTrainingResource(apiFetch, "lesson"), "Lesson 2");
   await assert.rejects(readTrainingResource(apiFetch, "guide"), /could not be read/);
 });
