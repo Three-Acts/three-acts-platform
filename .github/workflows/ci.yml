@@ -2,7 +2,9 @@ name: SDK verification
 
 on:
   push:
+    branches: ["**"]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -33,19 +35,22 @@ jobs:
           cd "$package_dir"
           npm init -y
           npm install ./three-acts-sdk-*.tgz
-          node --input-type=module -e "await import('@three-acts/sdk'); await import('@three-acts/sdk/content'); await import('@three-acts/sdk/server')"
-          node --conditions=browser --input-type=module -e "
-            try { await import('@three-acts/sdk/server'); }
-            catch (error) {
-              if (error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') process.exit(0);
-              throw error;
-            }
-            process.exit(1);
-          "
+          node --input-type=module -e "await import('@three-acts/sdk'); await import('@three-acts/sdk/content'); await import('@three-acts/sdk/server'); await import('@three-acts/sdk/payments')"
+          for entry in server payments; do
+            node --conditions=browser --input-type=module -e "
+              try { await import('@three-acts/sdk/$entry'); }
+              catch (error) {
+                if (error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') process.exit(0);
+                throw error;
+              }
+              process.exit(1);
+            "
+          done
           cat > consumer.ts <<'EOF'
           import { createPublishedContent } from '@three-acts/sdk/content';
           import { createWebsiteClient } from '@three-acts/sdk';
           import { createServerApiClient } from '@three-acts/sdk/server';
-          void [createPublishedContent, createWebsiteClient, createServerApiClient];
+          import { createPaymentsHandler } from '@three-acts/sdk/payments';
+          void [createPublishedContent, createWebsiteClient, createServerApiClient, createPaymentsHandler];
           EOF
           "$GITHUB_WORKSPACE/node_modules/.bin/tsc" --noEmit --strict --module ESNext --moduleResolution Bundler --lib ES2022,DOM,DOM.Iterable consumer.ts
