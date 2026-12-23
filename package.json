@@ -1,6 +1,6 @@
 {
   "name": "@three-acts/sdk",
-  "version": "0.4.0-rc.1",
+  "version": "0.4.0-rc.2",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -17,6 +17,11 @@
     "./content": "./dist/content/index.js",
     "./forms": "./dist/forms/index.js",
     "./forms/react": "./dist/forms/react/index.js",
+    "./payments": {
+      "types": "./dist/payments/index.d.ts",
+      "browser": null,
+      "node": "./dist/payments/index.js"
+    },
     "./server": {
       "types": "./dist/server.d.ts",
       "browser": null,

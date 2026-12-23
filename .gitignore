@@ -18,6 +18,7 @@ dist/
 /src/commerce/models.ts
 /src/commerce/presentation.ts
 /src/commerce/read-models.ts
+/src/commerce/website-payments.ts
 /src/content/mappers.ts
 /src/content/models.ts
 /src/content/redirects.ts
