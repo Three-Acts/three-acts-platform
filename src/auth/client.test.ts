@@ -1,15 +1,15 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { ApiRequestError } from "../transport/api-client.js";
+import { ApiRequestError, createApiClient } from "../transport/api-client.js";
 import { authApiPaths } from "./api-contract.js";
 import { createAuthClient, type ApiFetch } from "./client.js";
 import type { Session } from "./models.js";
-import { createSessionStore } from "./session-store.js";
+import { createSessionStore, refreshAccountName } from "./session-store.js";
 
 function makeSession(overrides: Partial<Session> = {}): Session {
   return {
     token: "tok_abc",
-    user: { id: "user_1", email: "amy@example.com", name: "Amy", scope: "shop" },
+    user: { id: "user_1", email: "amy@example.com", name: "Amy", scope: "shop", customerId: "c1" },
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
     ...overrides
   };
@@ -26,7 +26,8 @@ describe("createAuthClient", () => {
       const apiFetch = (async () => { await pending; return { user: null }; }) as ApiFetch;
       const client = createAuthClient({ apiFetch, store, scope: "shop" });
       const result = operation === "resetPassword" ? client.resetPassword("test", "new password") : client[operation]();
-      store.set({ ...session, user: { ...session.user, name: "Amy Doe" } });
+      // Sign-out has already cleared the device, so a late rename has nothing to update.
+      assert.equal(refreshAccountName(store, session, { id: "c1", name: "Amy Doe" }), operation !== "signOut", operation);
       complete();
       await result;
       await pending;
@@ -147,6 +148,66 @@ describe("createAuthClient", () => {
 
     assert.deepEqual(calls, [authApiPaths.signOut()]);
     assert.equal(store.getState(), null);
+  });
+
+  it("signOut clears the device at once and still sends the old bearer", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const store = createSessionStore({ storage: null });
+    store.set(makeSession());
+    const sent: { bearer: string | null; keepalive?: boolean }[] = [];
+    const { apiFetch } = createApiClient({
+      getAuthToken: store.getToken,
+      fetch: (_url, init) => {
+        sent.push({ bearer: new Headers(init?.headers).get("Authorization"), keepalive: init?.keepalive });
+        return new Promise<Response>(() => {});
+      }
+    });
+    let done = false;
+    const signingOut = createAuthClient({ apiFetch, store, scope: "shop" }).signOut().then(() => { done = true; });
+
+    assert.equal(store.getState(), null);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(sent, [{ bearer: "Bearer tok_abc", keepalive: true }]);
+    assert.equal(done, false);
+    // A hung network must not hold the caller for the whole request deadline.
+    t.mock.timers.tick(2_000);
+    await signingOut;
+    t.mock.timers.tick(20_000);
+  });
+
+  it("signOut sends the captured bearer through a transport that reads the session late", async () => {
+    const store = createSessionStore({ storage: null });
+    store.set(makeSession());
+    let headers: Headers | undefined;
+    const apiFetch = (async (_path, init) => {
+      await Promise.resolve();
+      headers = new Headers(init?.headers);
+      return { ok: true };
+    }) as ApiFetch;
+    await createAuthClient({ apiFetch, store, scope: "shop" }).signOut();
+    assert.equal(headers?.get("Authorization"), "Bearer tok_abc");
+  });
+
+  it("a late sign-out reply leaves a newer sign-in in place, in this tab or another", async () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => { values.set(key, value); },
+      removeItem: (key: string) => { values.delete(key); }
+    };
+    for (const otherTab of [false, true]) {
+      const store = createSessionStore({ storage });
+      store.set(makeSession());
+      let reject!: (error: Error) => void;
+      const apiFetch = (() => new Promise((_resolve, fail) => { reject = fail; })) as ApiFetch;
+      const signingOut = createAuthClient({ apiFetch, store, scope: "shop" }).signOut();
+      const newer = otherTab ? createSessionStore({ storage }) : store;
+      assert.equal(newer.getState(), null);
+      newer.set(makeSession({ token: "newer" }));
+      reject(new Error("late"));
+      await signingOut;
+      assert.equal(store.getToken(), "newer", String(otherTab));
+    }
   });
 
   it("restore() returns the cached user immediately without waiting on the network", async () => {
