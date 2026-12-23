@@ -122,7 +122,7 @@ test("a public attempt retains one scope, key and private snapshot after a lost 
   const attempt = first.forms.createAttempt(draft);
   const pending = attempt.submit();
   assert.equal(attempt.submit(), pending);
-  await assert.rejects(pending, /Response lost/);
+  await assert.rejects(pending, (error: Error) => /Response lost/.test(String(error.cause)));
   draft.fields.message = "Changed";
   assert.ok(!attempt.matches(draft));
   assert.ok(attempt.matches(enquiry));

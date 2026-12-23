@@ -191,3 +191,19 @@ test("settled requests leave no listeners on a long-lived caller signal", async 
   }
   assert.equal(getEventListeners(signal, "abort").length, 0);
 });
+
+test("network and timeout errors read plainly and keep the technical cause", async () => {
+  const failure = new TypeError("fetch failed");
+  const offline = createApiClient({ fetch: () => Promise.reject(failure) });
+  await assert.rejects(offline.apiFetch("/health"), {
+    kind: "network", code: "network_error", cause: failure,
+    message: "We couldn’t reach the server. Check your connection and try again."
+  });
+  const slow = createApiClient({ timeoutMs: 20, fetch: () => new Promise<Response>(() => {}) });
+  await assert.rejects(slow.apiFetch("/health"), (error) => {
+    assert(error instanceof ApiRequestError && error.kind === "timeout" && error.code === "timeout");
+    assert.equal(error.message, "The server took too long to respond. Check your connection and try again.");
+    assert.match(String((error.cause as Error).message), /20ms/);
+    return true;
+  });
+});

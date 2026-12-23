@@ -122,7 +122,8 @@ export function createApiClient(options: ApiClientOptions = {}) {
       checkDeadline();
       if (signal.aborted) {
         if (timedOut) {
-          throw new ApiRequestError("timeout", "timeout", `The API request took longer than ${timeoutMs}ms.`);
+          throw new ApiRequestError("timeout", "timeout", "The server took too long to respond. Check your connection and try again.",
+            undefined, undefined, { cause: new Error(`The API request took longer than ${timeoutMs}ms.`) });
         }
         throw new ApiRequestError("aborted", "aborted", "The API request was cancelled.");
       }
@@ -133,7 +134,8 @@ export function createApiClient(options: ApiClientOptions = {}) {
         }
         throw error;
       }
-      throw new ApiRequestError("network", "network_error", error instanceof Error ? error.message : "The API is unavailable.");
+      throw new ApiRequestError("network", "network_error", "We couldn’t reach the server. Check your connection and try again.",
+        undefined, undefined, { cause: error });
     } finally {
       clearTimeout(timer);
       unfollow();

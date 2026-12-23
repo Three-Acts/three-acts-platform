@@ -97,6 +97,10 @@ The browser client defaults to the same-origin `/api` proxy. An explicit remote 
 - `forms.definition` reads an enabled site's published custom form definition. `forms.submit` accepts built-in forms and typed custom fields. Local validators and React hooks provide input feedback. The API applies the published site's validation rules.
 - When a quote reports `payment.mode === "hosted"`, use `commerce.startCheckout` with an application-generated UUID v4 idempotency key. Keep the same key for a retry of the same request and for `commerce.getCheckoutStatus` on the same attempt. A pending result may include the approved provider redirect. Redirect arrival alone is insufficient to verify payment. Use the headerless legacy `commerce.checkout` path for a quote without hosted mode; the API rejects a hosted attempt after a payment configuration downgrade.
 
+### Request errors
+
+A failed request throws `ApiRequestError` with a `kind` and `code` to branch on. When the API cannot be reached, `kind` is `network` or `timeout` and `message` is fit to show a visitor. Log `error.cause` for the technical failure.
+
 ### Cancelling website reads
 
 Pass an optional final `{ signal }` to `site.features`, `account.get`, `forms.definition`, the opt-in `training.read` and the commerce methods `products`, `product`, `reviews`, `validateDiscount`, `quote`, `orders` and `order`. The original `quote(input, signal)` also works. For `getCheckoutStatus`, include the signal alongside the attempt key.

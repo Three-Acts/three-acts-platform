@@ -11,9 +11,11 @@ export class ApiRequestError extends Error {
     readonly code: string,
     message: string,
     readonly status?: number,
-    readonly details?: unknown
+    readonly details?: unknown,
+    /** `cause` holds the underlying failure, for logs. It is not wording for visitors. */
+    options?: { cause?: unknown }
   ) {
-    super(message);
+    super(message, options);
     this.name = "ApiRequestError";
   }
 }

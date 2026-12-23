@@ -210,6 +210,16 @@ describe("createAuthClient", () => {
     }
   });
 
+  it("keeps the technical cause on a sign-in that could not reach the server", async () => {
+    const failure = new TypeError("fetch failed");
+    const { apiFetch } = createApiClient({ fetch: () => Promise.reject(failure) });
+    const client = createAuthClient({ apiFetch, store: createSessionStore({ storage: null }), scope: "shop" });
+    await assert.rejects(client.signIn({ email: "amy@example.com", password: "x" }), {
+      kind: "network", code: "network_error", cause: failure,
+      message: "We couldn’t reach the server. Check your connection and try again."
+    });
+  });
+
   it("restore() returns the cached user immediately without waiting on the network", async () => {
     const session = makeSession();
     const store = createSessionStore();

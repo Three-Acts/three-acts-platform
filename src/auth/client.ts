@@ -74,6 +74,11 @@ function friendlyMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong.";
 }
 
+function friendlyError(error: unknown): Error {
+  if (!(error instanceof ApiRequestError)) return new Error(friendlyMessage(error), { cause: error });
+  return new ApiRequestError(error.kind, error.code, friendlyMessage(error), error.status, error.details, { cause: error.cause });
+}
+
 /** How long `signOut` waits for the server once the device is already signed out. */
 const SIGN_OUT_WAIT_MS = 2_000;
 
@@ -97,8 +102,7 @@ export function createAuthClient(options: CreateAuthClientOptions): AuthClient {
       store.set(session);
       return session.user;
     } catch (error) {
-      if (error instanceof ApiRequestError) throw new ApiRequestError(error.kind, error.code, friendlyMessage(error), error.status, error.details);
-      throw new Error(friendlyMessage(error));
+      throw friendlyError(error);
     }
   }
 
@@ -112,8 +116,7 @@ export function createAuthClient(options: CreateAuthClientOptions): AuthClient {
       store.set(session);
       return session.user;
     } catch (error) {
-      if (error instanceof ApiRequestError) throw new ApiRequestError(error.kind, error.code, friendlyMessage(error), error.status, error.details);
-      throw new Error(friendlyMessage(error));
+      throw friendlyError(error);
     }
   }
 
