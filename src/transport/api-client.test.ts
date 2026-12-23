@@ -71,3 +71,20 @@ test("deadline covers a streamed body and caller cancellation has its own error"
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test("a reply that isn't the API's reads plainly to a visitor and keeps the detail for logs", async () => {
+  for (const [reply, detail] of [
+    [new Response("<h1>Bad gateway</h1>", { status: 502 }), "The API returned an unreadable response (502)."],
+    [Response.json({ hello: true }), "The API returned an invalid response envelope (200)."]
+  ] as const) {
+    const client = createApiClient({ fetch: async () => reply });
+    await assert.rejects(client.apiFetch("/health"), (error: ApiRequestError) => {
+      assert.equal(error.kind, "unreadable");
+      assert.equal(error.code, "unreadable_response");
+      assert.equal(error.status, reply.status);
+      assert.equal(error.message, "The server sent a reply we couldn’t read. Try again in a moment.");
+      assert.equal((error.cause as Error).message, detail);
+      return true;
+    });
+  }
+});

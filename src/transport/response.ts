@@ -11,21 +11,29 @@ export class ApiRequestError extends Error {
     readonly code: string,
     message: string,
     readonly status?: number,
-    readonly details?: unknown
+    readonly details?: unknown,
+    /** `cause` holds the underlying failure, for logs. It is not wording for visitors. */
+    options?: { cause?: unknown }
   ) {
-    super(message);
+    super(message, options);
     this.name = "ApiRequestError";
   }
 }
 
 type ApiResponse = Pick<Response, "ok" | "status" | "json">;
 
+/** A visitor can see this message, so what was wrong with the reply goes in `cause`. */
+function unreadable(detail: string, status: number): ApiRequestError {
+  return new ApiRequestError("unreadable", "unreadable_response", "The server sent a reply we couldn’t read. Try again in a moment.",
+    status, undefined, { cause: new Error(detail) });
+}
+
 export async function readApiData<TData>(response: ApiResponse): Promise<TData> {
   let payload: unknown;
   try {
     payload = await response.json();
   } catch {
-    throw new ApiRequestError("unreadable", "unreadable_response", `The API returned an unreadable response (${response.status}).`, response.status);
+    throw unreadable(`The API returned an unreadable response (${response.status}).`, response.status);
   }
 
   if (isRecord(payload)) {
@@ -38,7 +46,7 @@ export async function readApiData<TData>(response: ApiResponse): Promise<TData> 
       return payload.data as TData;
     }
   }
-  throw new ApiRequestError("unreadable", "unreadable_response", "The API returned an invalid response envelope.", response.status);
+  throw unreadable(`The API returned an invalid response envelope (${response.status}).`, response.status);
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

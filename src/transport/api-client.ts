@@ -20,6 +20,19 @@ export type ApiClientOptions = {
 const DEFAULT_TIMEOUT_MS = 20_000;
 
 /**
+ * Cancels `request` with the caller's reason when the caller's signal aborts.
+ * Stands in for `AbortSignal.any`, which Safari before 17.4 and Chrome before
+ * 116 lack. Returns the cleanup that releases the caller's signal.
+ */
+function followSignal(request: AbortController, caller: AbortSignal | null | undefined): () => void {
+  if (!caller) return () => {};
+  const abort = () => request.abort(caller.reason);
+  if (caller.aborted) abort();
+  else caller.addEventListener("abort", abort, { once: true });
+  return () => caller.removeEventListener("abort", abort);
+}
+
+/**
  * Builds a small, dependency-free API client bound to a base URL. Shared by
  * every app so the same-origin `/api/*` convention, envelope parsing, and
  * error messages stay identical across the web app and the CMS.
@@ -43,16 +56,23 @@ export function createApiClient(options: ApiClientOptions = {}) {
 
   async function apiFetch<TData>(path: `/${string}`, init?: RequestInit): Promise<TData> {
     const url = apiUrl(path);
-    const deadline = new AbortController();
-    const signal = init?.signal ? AbortSignal.any([init.signal, deadline.signal]) : deadline.signal;
+    const request = new AbortController();
+    const { signal } = request;
+    const unfollow = followSignal(request, init?.signal);
     const expiresAt = performance.now() + timeoutMs;
-    const timer = setTimeout(() => deadline.abort(), timeoutMs);
+    let timedOut = false;
+    function expire() {
+      if (signal.aborted) return;
+      timedOut = true;
+      request.abort();
+    }
+    const timer = setTimeout(expire, timeoutMs);
     let token: string | null = null;
     let cancel: (() => void) | undefined;
 
     function checkDeadline() {
       // Synchronous work can run past the deadline before the timer gets a turn.
-      if (!signal.aborted && performance.now() >= expiresAt) deadline.abort();
+      if (performance.now() >= expiresAt) expire();
     }
 
     function assertActive() {
@@ -101,8 +121,9 @@ export function createApiClient(options: ApiClientOptions = {}) {
     } catch (error) {
       checkDeadline();
       if (signal.aborted) {
-        if (deadline.signal.aborted && signal.reason === deadline.signal.reason) {
-          throw new ApiRequestError("timeout", "timeout", `The API request took longer than ${timeoutMs}ms.`);
+        if (timedOut) {
+          throw new ApiRequestError("timeout", "timeout", "The server took too long to respond. Check your connection and try again.",
+            undefined, undefined, { cause: new Error(`The API request took longer than ${timeoutMs}ms.`) });
         }
         throw new ApiRequestError("aborted", "aborted", "The API request was cancelled.");
       }
@@ -113,9 +134,11 @@ export function createApiClient(options: ApiClientOptions = {}) {
         }
         throw error;
       }
-      throw new ApiRequestError("network", "network_error", error instanceof Error ? error.message : "The API is unavailable.");
+      throw new ApiRequestError("network", "network_error", "We couldn’t reach the server. Check your connection and try again.",
+        undefined, undefined, { cause: error });
     } finally {
       clearTimeout(timer);
+      unfollow();
       if (cancel) signal.removeEventListener("abort", cancel);
     }
   }

@@ -91,11 +91,15 @@ if (features.includes("forms")) {
 
 The browser client defaults to the same-origin `/api` proxy. An explicit remote `baseUrl` includes the API path, for example `https://api.example.com/api`. Use HTTPS for remote endpoints. HTTP on localhost and loopback addresses supports local development. The API validates the selected workspace/site and caller independently. The identifiers are public routing information.
 
-- `auth` exposes `signIn`, `signUp`, `restore` and `signOut`. Browser sessions are scoped to the configured API, workspace and site. Set `storage: null` for in-memory session storage.
+- `auth` exposes `signIn`, `signUp`, `restore` and `signOut`. Browser sessions are scoped to the configured API, workspace and site. Set `storage: null` for in-memory session storage. `signOut` clears the stored session before it returns its promise, so the device is signed out even if the network hangs or the page closes. It then tells the API, and the promise settles when the API answers or after two seconds.
 - `account` exposes `get` and `update` using the active shopper session.
 - `commerce` exposes product and review reads, review submission, discount validation, quotes, checkout and shopper orders. The shared API calculates the quote. The same route contracts and response types are available from the commerce subpath.
 - `forms.definition` reads an enabled site's published custom form definition. `forms.submit` accepts built-in forms and typed custom fields. Local validators and React hooks provide input feedback. The API applies the published site's validation rules.
 - When a quote reports `payment.mode === "hosted"`, use `commerce.startCheckout` with an application-generated UUID v4 idempotency key. Keep the same key for a retry of the same request and for `commerce.getCheckoutStatus` on the same attempt. A pending result may include the approved provider redirect. Redirect arrival alone is insufficient to verify payment. Use the headerless legacy `commerce.checkout` path for a quote without hosted mode; the API rejects a hosted attempt after a payment configuration downgrade.
+
+### Request errors
+
+A failed request throws `ApiRequestError` with a `kind` and `code` to branch on. When the API cannot be reached, `kind` is `network` or `timeout` and `message` is fit to show a visitor. Log `error.cause` for the technical failure.
 
 ### Cancelling website reads
 

@@ -35,6 +35,8 @@ export type AuthClient = {
   signIn(credentials: SignInCredentials): Promise<AuthUser>;
   signUp(input: SignUpInput): Promise<AuthUser>;
   resetPassword(token: string, password: string): Promise<void>;
+  /** Clears the stored session before returning, then tells the API. The
+   *  promise settles when the API answers, or after a short wait. */
   signOut(): Promise<void>;
   /** Returns the cached user (if the stored session isn't expired) without
    *  waiting on the network, then revalidates against the API in the
@@ -72,6 +74,14 @@ function friendlyMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong.";
 }
 
+function friendlyError(error: unknown): Error {
+  if (!(error instanceof ApiRequestError)) return new Error(friendlyMessage(error), { cause: error });
+  return new ApiRequestError(error.kind, error.code, friendlyMessage(error), error.status, error.details, { cause: error.cause });
+}
+
+/** How long `signOut` waits for the server once the device is already signed out. */
+const SIGN_OUT_WAIT_MS = 2_000;
+
 /**
  * Builds an `AuthClient` bound to one `AuthScope` ("shop" or "cms"). Shared
  * by the web app and the CMS so sign-in/sign-up/sign-out/session-restore
@@ -92,8 +102,7 @@ export function createAuthClient(options: CreateAuthClientOptions): AuthClient {
       store.set(session);
       return session.user;
     } catch (error) {
-      if (error instanceof ApiRequestError) throw new ApiRequestError(error.kind, error.code, friendlyMessage(error), error.status, error.details);
-      throw new Error(friendlyMessage(error));
+      throw friendlyError(error);
     }
   }
 
@@ -107,8 +116,7 @@ export function createAuthClient(options: CreateAuthClientOptions): AuthClient {
       store.set(session);
       return session.user;
     } catch (error) {
-      if (error instanceof ApiRequestError) throw new ApiRequestError(error.kind, error.code, friendlyMessage(error), error.status, error.details);
-      throw new Error(friendlyMessage(error));
+      throw friendlyError(error);
     }
   }
 
@@ -121,15 +129,20 @@ export function createAuthClient(options: CreateAuthClientOptions): AuthClient {
   }
 
   async function signOut(): Promise<void> {
-    const session = store.getState();
-    try {
-      await apiFetch(authApiPaths.signOut(), { method: "POST" });
-    } catch {
-      // Best-effort: the client always drops its local session even if the
-      // network call fails (offline, API down, already-expired token, ...).
-    } finally {
-      if (sameSession(store.getState(), session)) store.set(null);
-    }
+    const token = store.getToken();
+    // The device is cleared below, so this request carries its own copy of the
+    // bearer. `keepalive` lets it finish if the page is closed or left.
+    const told = apiFetch(authApiPaths.signOut(), {
+      method: "POST", keepalive: true, ...(token && { headers: { Authorization: `Bearer ${token}` } })
+    }).catch(() => {
+      // Best-effort: offline, API down or an expired token still signs out here.
+    });
+    // Never touch the store after this: a reply can arrive after a newer sign-in.
+    store.set(null);
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([told, new Promise<void>((resolve) => { timer = setTimeout(resolve, SIGN_OUT_WAIT_MS); })]);
+    clearTimeout(timer);
   }
 
   async function restore(): Promise<AuthUser | null> {

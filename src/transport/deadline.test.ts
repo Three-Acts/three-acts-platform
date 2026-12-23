@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { getEventListeners } from "node:events";
 import { setImmediate } from "node:timers/promises";
 import { createServerApiClient } from "../server.js";
 import { ApiRequestError, createApiClient } from "./api-client.js";
@@ -141,4 +142,68 @@ test("the normal server getter retains scope, bearer and no-store policy", async
     workspace: "demo", site: "shop", baseUrl: "https://api.example.com/api", getAuthToken: () => "fixture"
   });
   assert.equal(await api.apiFetch("/orders"), "ready");
+});
+
+test("a caller signal works without AbortSignal.any and keeps the caller's reason", async (t) => {
+  const any = Object.getOwnPropertyDescriptor(AbortSignal, "any")!;
+  Reflect.deleteProperty(AbortSignal, "any"); // Safari before 17.4, Chrome before 116.
+  t.after(() => Object.defineProperty(AbortSignal, "any", any));
+
+  let seen: AbortSignal | undefined;
+  let hang = false;
+  const api = createApiClient({
+    fetch: (_url, init) => {
+      seen = init!.signal!;
+      return hang ? new Promise<Response>(() => {}) : Promise.resolve(Response.json({ ok: true, data: "ready" }));
+    }
+  });
+
+  const caller = new AbortController();
+  assert.equal(await api.apiFetch("/health", { signal: caller.signal }), "ready");
+
+  hang = true;
+  const pending = api.apiFetch("/health", { signal: caller.signal });
+  await setImmediate();
+  const reason = new Error("left page");
+  caller.abort(reason);
+  await assert.rejects(pending, { kind: "aborted", code: "aborted" });
+  assert.equal(seen?.reason, reason);
+
+  seen = undefined;
+  await assert.rejects(api.apiFetch("/health", { signal: caller.signal }), { kind: "aborted" });
+  assert.equal(seen, undefined, "an already aborted signal never dispatches");
+
+  const slow = createApiClient({ timeoutMs: 20, fetch: () => new Promise<Response>(() => {}) });
+  await assert.rejects(slow.apiFetch("/health", { signal: new AbortController().signal }), { kind: "timeout", code: "timeout" });
+});
+
+test("settled requests leave no listeners on a long-lived caller signal", async () => {
+  const { signal } = new AbortController();
+  const outcomes = [
+    () => Promise.resolve(Response.json({ ok: true, data: null })),
+    () => Promise.resolve(Response.json({ ok: false, error: { code: "conflict", message: "No." } }, { status: 409 })),
+    () => Promise.reject(new TypeError("offline")),
+    () => new Promise<Response>(() => {})
+  ];
+  for (let index = 0; index < 40; index++) {
+    const api = createApiClient({ timeoutMs: 5, fetch: outcomes[index % outcomes.length] });
+    await api.apiFetch("/health", { signal }).catch(() => {});
+  }
+  assert.equal(getEventListeners(signal, "abort").length, 0);
+});
+
+test("network and timeout errors read plainly and keep the technical cause", async () => {
+  const failure = new TypeError("fetch failed");
+  const offline = createApiClient({ fetch: () => Promise.reject(failure) });
+  await assert.rejects(offline.apiFetch("/health"), {
+    kind: "network", code: "network_error", cause: failure,
+    message: "We couldn’t reach the server. Check your connection and try again."
+  });
+  const slow = createApiClient({ timeoutMs: 20, fetch: () => new Promise<Response>(() => {}) });
+  await assert.rejects(slow.apiFetch("/health"), (error) => {
+    assert(error instanceof ApiRequestError && error.kind === "timeout" && error.code === "timeout");
+    assert.equal(error.message, "The server took too long to respond. Check your connection and try again.");
+    assert.match(String((error.cause as Error).message), /20ms/);
+    return true;
+  });
 });
