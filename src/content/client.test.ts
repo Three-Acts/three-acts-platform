@@ -165,3 +165,17 @@ test("redirect readers share a failed lookup and the successful retry", async ()
   assert.deepEqual(a, []);
   assert.equal(requests, 2);
 });
+
+test("the plain content client names the address and keeps the cause", async () => {
+  const failure = new TypeError("fetch failed");
+  const unreachable = createContentClient({ origin: "https://api.example.com", fetch: async () => { throw failure; } });
+  await assert.rejects(unreachable.listRecords("articles"),
+    { code: "network_error", cause: failure, message: /could not be reached at https:\/\/api\.example\.com\/api\// });
+
+  const broken = createContentClient({ origin: "https://api.example.com", fetch: async () => new Response("<html>", { status: 502 }) });
+  await assert.rejects(broken.listRecords("articles"), (error: Error) => {
+    assert.match(error.message, /https:\/\/api\.example\.com\/api\/\S+ — unreadable_response: The API returned an unreadable response \(502\)\./);
+    assert.match((error.cause as Error).message, /unreadable response \(502\)/);
+    return true;
+  });
+});

@@ -196,9 +196,12 @@ export function createContentClient(options: { origin: string; fetch?: ContentFe
       return await readApiData(await fetchImpl(url));
     } catch (error) {
       if (error instanceof ApiRequestError) {
-        throw new ApiRequestError(error.kind, error.code, `${url} — ${error.code}: ${error.message}`, error.status, error.details);
+        // This client runs in builds, so its message carries the detail a visitor would not be shown.
+        const detail = error.kind === "unreadable" && error.cause instanceof Error ? error.cause.message : error.message;
+        throw new ApiRequestError(error.kind, error.code, `${url} — ${error.code}: ${detail}`, error.status, error.details,
+          { cause: error.cause ?? error });
       }
-      throw new ApiRequestError("network", "network_error", `The API could not be reached at ${url}.`);
+      throw new ApiRequestError("network", "network_error", `The API could not be reached at ${url}.`, undefined, undefined, { cause: error });
     }
   }, false);
 }
