@@ -97,6 +97,39 @@ The browser client defaults to the same-origin `/api` proxy. An explicit remote 
 - `forms.definition` reads an enabled site's published custom form definition. `forms.submit` accepts built-in forms and typed custom fields. Local validators and React hooks provide input feedback. The API applies the published site's validation rules.
 - When a quote reports `payment.mode === "hosted"`, use `commerce.startCheckout` with an application-generated UUID v4 idempotency key. Keep the same key for a retry of the same request and for `commerce.getCheckoutStatus` on the same attempt. A pending result may include the approved provider redirect. Redirect arrival alone is insufficient to verify payment. Use the headerless legacy `commerce.checkout` path for a quote without hosted mode; the API rejects a hosted attempt after a payment configuration downgrade.
 
+### Member content and changing values
+
+Use these methods from the site's active browser client when the agency has configured the corresponding keys. The access summary helps tailor navigation. The API checks permission and any ownership rule again for each private resource. Keep protected content out of static builds, public collections and shared caches.
+
+```ts
+const session = await website.live.read("morning-class");
+// available can be zero. A null value means this entry has no capacity counter.
+
+// Once signed in, inside the member's page or island
+const access = await website.membership.access();
+if (!access.suspended && access.permissions.includes("notes.read")) {
+  const { content } = await website.membership.resource("class:notes");
+  if (typeof content === "string") notesElement.textContent = content;
+}
+```
+
+Treat `content` and the live entry's `value` as unknown data. Check their shape for your site before rendering. A private read can still fail after the summary was loaded. Clear the previous result on failure, account change or sign-out. An HTTP 401 asks for sign-in and 403 means the member lacks permission.
+
+An active account's summary can include an `identityId`. A trusted subscription adapter should retrieve this ID itself from the API using the verified member session. Never accept it from a browser form as proof of identity.
+
+For a capacity entry, let the API confirm the reservation. An earlier availability check cannot promise a place.
+
+```ts
+// Generate once per new booking, in the member's submit handler.
+const booking = { requestId: crypto.randomUUID(), quantity: 1 };
+const confirmed = await website.live.reserve("morning-class", booking);
+
+// On a later cancellation, for the same account
+const released = await website.live.release("morning-class", booking);
+```
+
+Keep the request ID, entry key and quantity with the booking. If a response is lost, retry the same action with those same inputs. Cancelling a request locally can stop waiting for a response even after the server recorded it. Treat HTTP 409 as a conflict and refresh availability. Each method accepts a final `{ signal }` option. Product checkout continues to use `commerce` and its inventory checks.
+
 ### Request errors
 
 A failed request throws `ApiRequestError` with a `kind` and `code` to branch on. When the API cannot be reached, `kind` is `network` or `timeout` and `message` is fit to show a visitor. Log `error.cause` for the technical failure.

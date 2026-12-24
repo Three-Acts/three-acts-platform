@@ -12,6 +12,7 @@ import { createFormAttempt } from "./forms/attempt.js";
 import type { CustomFormId, FormDefinition } from "./forms/models.js";
 import { websiteHeaders, type WebsiteIdentity } from "./scope.js";
 import { siteApiPaths, type SiteFeaturesResponse } from "./site-contract.js";
+import { siteData } from "./site-data.js";
 import { createApiClient } from "./transport/api-client.js";
 
 export type WebsiteOptions = WebsiteIdentity & { baseUrl?: string; storage?: KeyValueStorage | null; timeoutMs?: number };
@@ -33,6 +34,7 @@ export function createWebsiteClient(options: WebsiteOptions) {
   return {
     auth,
     session,
+    ...siteData(apiFetch, session),
     site: {
       features: (read?: WebsiteReadOptions) => publicFetch<SiteFeaturesResponse>(siteApiPaths.features(), { signal: read?.signal })
     },
@@ -85,3 +87,4 @@ export function createWebsiteClient(options: WebsiteOptions) {
 }
 
 export type { WebsiteIdentity };
+export type { LiveData, MemberAccess, MemberResource, Reservation } from "./site-data.js";
