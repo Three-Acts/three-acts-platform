@@ -10,7 +10,7 @@ import { comparableFieldValue, isLocalizable, isReadOnlyField } from "../../cms/
 import { hasVersionHistory } from "../../cms/version-history";
 import { VersionHistoryDialog } from "./version-history";
 import { formatDateTime } from "../../lib/format";
-import { fieldLanguage } from "../../lib/languages";
+import { fieldIn, fieldLanguage } from "../../lib/languages";
 import { inventoryGuidance } from "../../lib/product-inventory";
 import { canCreate, getRecordTitle, hasPublishWorkflow, isEditable } from "../../lib/records";
 import { formatCellMoney, selectOptionLabel } from "../../lib/table-values";
@@ -20,7 +20,7 @@ import { BareIconButton, Button, ConfirmDialog, DetailList, DetailRow, focusRing
 import { WorkspaceContext } from "../../workspace/controller";
 import type { RecordSessionView } from "../../workspace/controller";
 import { useNavigationGuard, useOptionalNavigationGuard } from "../../workspace/navigation";
-import type { EditorFocusIntent, FieldReset, UploadableField } from "../../workspace/record-session";
+import type { EditorFocusIntent, FieldReset, RecordSessionActions, UploadableField } from "../../workspace/record-session";
 import { fieldDiffersFromLive, type FieldError } from "../../workspace/state";
 import { DeleteRecordsDialog } from "./delete-records-dialog";
 import { useStoreSelector, type Store } from "../../workspace/store";
@@ -84,7 +84,7 @@ export type EditorActions = {
   uploadGallery: (field: ImageGalleryField, files: File[]) => void;
   uploadGalleryItem: (field: ImageGalleryField, index: number, file: File) => void;
   /** Keeps an upload made inside a list or group known to the session until it is added. */
-  trackUpload?: (fieldKey: string, fileLabel: string, work: () => Promise<boolean>) => Promise<void>;
+  trackUpload?: RecordSessionActions["trackUpload"];
   save: () => void;
   saveAsNew?: () => void;
   flush?: () => void;
@@ -225,7 +225,9 @@ const selectDelivery = (view: RecordSessionView) =>
   view.collection?.id === "orders" && Boolean((view.lastSaved ?? view.record)?.values.billingName);
 const selectTestPayment = (view: RecordSessionView) => isTestPayment(view.collection?.id ?? "", view.lastSaved ?? view.record);
 const selectSavedValues = (view: RecordSessionView) => (view.lastSaved ?? view.record)?.values;
-const selectTitle = (view: RecordSessionView) => (view.collection && view.record ? getRecordTitle(view.collection, view.record) : "");
+/** A title emptied in another language goes by the original's, as on the website. */
+const selectTitle = ({ collection, record, stored }: RecordSessionView) =>
+  collection && record ? getRecordTitle(collection, record.values[collection.titleField ?? "name"] ? record : stored ?? record) : "";
 // Autosave sessions serialise every save, so only uploads block actions there;
 // explicit-save sessions also wait for the save in flight.
 const selectBusy = (view: RecordSessionView) => view.uploadingField !== null || (!view.autosaves && view.isSaving);
@@ -956,8 +958,7 @@ function FieldSlot({ editable, error, field: definition, fields }: { editable: b
   const { actions } = useEditorSource();
   const key = definition.key;
   const language = useEditor(selectLanguage);
-  // An empty translation shows the original, so none is required.
-  const field = useMemo(() => (language ? { ...definition, required: false } : definition), [definition, language]);
+  const field = useMemo(() => fieldIn(definition, language), [definition, language]);
   // A field all languages share has only the one value.
   const source = language && isLocalizable(field) ? "own" : "stored";
   const own = useEditor(useCallback((view: RecordSessionView) => view[source]?.values[key], [key, source]));

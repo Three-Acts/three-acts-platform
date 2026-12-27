@@ -5,6 +5,7 @@ import { readTranslations, type CmsRecord, type CmsStorageAdapter } from "../src
 import { countryOptions } from "../src/lib/countries.ts";
 import { editValues, inLanguage, keepCleared, languageLabel, languageName, languagePath, ownWords, pagePath, siteLanguages } from "../src/lib/languages.ts";
 import { createWorkspaceController } from "../src/workspace/controller.ts";
+import { namedFieldErrors } from "../src/workspace/record-session.ts";
 
 Object.defineProperty(globalThis, "window", { configurable: true, value: { setTimeout: globalThis.setTimeout.bind(globalThis) } });
 const { data } = mockCmsBackend;
@@ -70,22 +71,28 @@ test("settings refuse a language or a rule that can't work, and say which", asyn
   await assert.rejects(save({ languageRules: '{"fr":{"by":"country","countries":[]}}' }), /at least one country for French/);
 });
 
-test("everything follows the chosen language, and every language of an item is published together", async () => {
-  const controller = createWorkspaceController({ data, storage: {} as CmsStorageAdapter });
-  const { collections, languages, session } = controller.actions;
-  const view = () => controller.views.session(controller.store.get());
-  const settled = () => new Promise((resolve) => setTimeout(resolve, 400));
+const settled = () => new Promise((resolve) => setTimeout(resolve, 400));
+
+/** A site in English and French, with an FAQ open that isn't translated yet. */
+async function openFaq(backend = data) {
+  const controller = createWorkspaceController({ data: backend, storage: {} as CmsStorageAdapter });
+  const { collections, languages, list, session } = controller.actions;
   collections.load();
   await settled();
   await languages.load();
-  assert.deepEqual(controller.store.get().languages.others, ["fr"]);
-
   const { records } = await data.listRecords("faqs", { publishStatus: "published" });
   const faq = records.find(({ values }) => !readTranslations(values).fr)!;
   collections.select("faqs");
+  list.load("faqs");
   session.select(faq.id);
   session.load("faqs", faq.id);
   await settled();
+  return { controller, faq, languages, session, view: () => controller.views.session(controller.store.get()) };
+}
+
+test("everything follows the chosen language, and every language of an item is published together", async () => {
+  const { controller, faq, languages, session, view } = await openFaq();
+  assert.deepEqual(controller.store.get().languages.others, ["fr"]);
 
   languages.select("xx");
   assert.equal(view().language, "", "a language the site doesn't have is ignored");
@@ -108,4 +115,68 @@ test("everything follows the chosen language, and every language of an item is p
   await data.setPublishStatus("faqs", [faq.id], "queued_to_publish");
   await data.publishQueued("faqs");
   assert.deepEqual(readTranslations((await data.getRecord("faqs", faq.id)).liveValues!).fr, { question: "Quand ?" });
+});
+
+test("switching language loses neither an upload nor what was typed while saving", async () => {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  const { controller, faq, languages, session, view } = await openFaq({
+    ...data,
+    saveRecord: async (...args) => {
+      await released;
+      return data.saveRecord(...args);
+    }
+  });
+  const upload = async (meanwhile: () => void) => {
+    let finish!: (value: string) => void;
+    const uploading = session.trackUpload("answer", '"plan.pdf"', () => new Promise<string>((resolve) => { finish = resolve; }));
+    meanwhile();
+    finish("Avec le plan");
+    await uploading;
+  };
+  languages.select("fr");
+  await upload(() => languages.select(""));
+  assert.equal(view().record!.values.answer, faq.values.answer, "the original is as it was");
+  languages.select("fr");
+  assert.equal(view().own!.values.answer, "Avec le plan", "the file is in the language it was added in");
+
+  await upload(() => session.updateValue("answer", "Autre chose"));
+  assert.equal(view().own!.values.answer, "Autre chose", "newer words stay");
+  assert.match(controller.store.get().error ?? "", /plan\.pdf.*was not added/);
+
+  const saving = session.save();
+  languages.select("");
+  session.updateValue("question", "Typed in English");
+  release();
+  await saving;
+  await session.save();
+  assert.equal(view().stored!.values.question, "Typed in English");
+  languages.select("fr");
+  assert.equal(view().own!.values.answer, "Autre chose");
+});
+
+test("an item whose French title was emptied goes by its original one, and a copy of it opens in the original", async () => {
+  const { controller, faq, languages, session, view } = await openFaq();
+  const listed = () => controller.store.get().list.records.find(({ id }) => id === faq.id)!;
+  languages.select("fr");
+  session.updateValue("question", "Quand ?");
+  await session.save();
+  assert.equal(readTranslations(listed().values).fr.question, "Quand ?");
+  session.updateValue("question", "");
+  await session.save();
+  assert.equal(view().record!.values.question, "", "the field stays empty to write in");
+  assert.equal(inLanguage(listed(), "fr").values.question, listed().values.question);
+
+  await session.duplicate();
+  assert.equal(view().language, "");
+  assert.match(String(view().record!.values.question), / \(copy\)$/);
+  assert.deepEqual(controller.store.get().notice, { title: "Now in English", description: "Name the copy here first. Its translations were copied too." });
+});
+
+test("a refused item names the field, and the language it's in", () => {
+  const collection = { fields: [{ key: "title", label: "Title", type: "text" as const }] };
+  assert.deepEqual(namedFieldErrors(collection, [
+    { field: "translations.fr.title", message: "fr: Title is too long" }, { field: "title", message: "Title is required." }, { field: "gone", message: "No." }, null
+  ]), [{ field: "title", message: "Title is too long.", language: "fr" }, { field: "title", message: "Title is required." }]);
+  assert.deepEqual(namedFieldErrors(collection, "nothing"), []);
 });

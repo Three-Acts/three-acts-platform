@@ -4,17 +4,18 @@ import { WarningIcon } from "@phosphor-icons/react";
 import { SchemaMarkupField } from "./page-settings/fields";
 import { useCmsConnection, useSiteAdministration } from "../../cms/backend-context";
 import type { CmsField, ImageField } from "../../cms/types";
-import { isLocalizable, parseSchemaMarkup, TRANSLATIONS } from "../../cms/types";
+import { parseSchemaMarkup, TRANSLATIONS } from "../../cms/types";
 import { checkAnalyticsId, isAnalyticsProvider, validateFieldValue } from "@three-acts/authoring/cms";
 import { discardPageCopy } from "../../lib/discard-copy";
 import { formatDateTime } from "../../lib/format";
-import { languageName, siteLanguages } from "../../lib/languages";
+import { fieldIn, languageName, siteLanguages } from "../../lib/languages";
 import { searchWarning } from "../../lib/search-warning";
 import { isUnsaved, unsavedRecord } from "../../lib/unsaved-record";
 import { useSettingsRecord } from "../../hooks/use-settings-record";
 import { SettingsHeader } from "../editor/settings-header";
 import { Button, ConfirmDialog, focusRing, NavItem, ScrollArea, Skeleton, StatusBadge, Tooltip } from "../atoms";
 import { EditorSection, FieldControl } from "../editor";
+import { fieldFocusTarget } from "../editor/field-focus";
 import { LanguageField } from "../editor/language-field";
 import { Fact, FactList } from "./fact-list";
 import * as SitePanel from "../site/site-panel";
@@ -92,6 +93,8 @@ type Props = SettingsViewProps & {
   initialRedirectId?: string;
   /** The whole site went back to an earlier version. */
   onRestored: () => void;
+  /** The section now shown. */
+  onSectionChange: (section: SettingsSection) => void;
   /** Whether the site has a shop, and so shop settings. */
   sells: boolean;
 };
@@ -104,6 +107,7 @@ export function SiteSettingsView({
   onDirtyChange,
   onRestored,
   onSaved,
+  onSectionChange,
   onSelectionChange,
   redirectCollection,
   sells
@@ -158,7 +162,10 @@ export function SiteSettingsView({
   };
   // Preserve direct links while the server checks which tools this site uses.
   const section = available[activeSection] || (isService && !services) ? activeSection : "general";
-  useEffect(() => showSection(section), [section]);
+  useEffect(() => {
+    showSection(section);
+    onSectionChange(section);
+  }, [onSectionChange, section]);
 
   // Read when a restore finishes, since someone may have started editing meanwhile.
   const settingsDirty = useRef(isDirty);
@@ -361,8 +368,7 @@ export function SiteSettingsView({
     : control);
 
   function renderField(definition: CmsField) {
-    // An empty translation shows the original, so none is required.
-    const field = language && isLocalizable(definition) ? { ...definition, required: false } : definition;
+    const field = fieldIn(definition, language);
     // `draft` is non-null past the early returns above; re-narrow for the closure.
     if (!draft) {
       return null;
@@ -394,6 +400,7 @@ export function SiteSettingsView({
         field={field}
         languages={otherLanguages}
         onChange={(value) => updateField(field.key, value)}
+        picker={draft.values.languagePicker === true}
         value={draft.values[field.key]}
       />
     ) : (
@@ -423,28 +430,30 @@ export function SiteSettingsView({
   // The API rejects invalid JSON-LD on every save, so block it here: the
   // header names the reason, and Save / Queue / ⌘S take the editor to the field
   // (on Analytics & SEO, where it lives). A provider with no ID is blocked the same way.
-  const showField = (section: RecordPage, key: string, control: string) => () => {
+  const showField = (section: RecordPage, key: string) => () => {
     setActiveSection(section);
     // After the switch renders the field.
     window.setTimeout(() => {
-      const target = document.querySelector<HTMLElement>(`[data-settings-field="${key}"] ${control}`);
+      const root = document.querySelector<HTMLElement>(`[data-settings-field="${key}"]`);
+      // Some fields hold several, such as the rules of each language: the invalid one is meant.
+      const target = root && fieldFocusTarget(root.querySelector<HTMLElement>("[data-invalid]") ?? root);
       target?.scrollIntoView({ block: "center" });
       target?.focus({ preventScroll: true });
     }, 0);
   };
   const [languageIssue] = languageErrors;
   const saveBlock = languageIssue
-    ? { title: "Check language settings", reason: languageIssue[1], show: showField("languages", languageIssue[0], "input") }
+    ? { title: "Check language settings", reason: languageIssue[1], show: showField("languages", languageIssue[0]) }
     : !schemaResult.ok
     ? {
         reason: "Fix the structured data before saving: it must be valid JSON-LD.",
-        show: showField("analytics", SCHEMA_KEY, '[role="textbox"]')
+        show: showField("analytics", SCHEMA_KEY)
       }
     : analyticsId && analyticsIdCopy && !analyticsId.id
       ? {
           title: analyticsId.problem ? `Check the ${analyticsIdCopy.noun}` : `Add the ${analyticsIdCopy.noun}`,
           reason: analyticsId.problem ?? `Analytics needs the ${analyticsIdCopy.noun} to send page views. Add it, or set Provider to None.`,
-          show: showField("analytics", ANALYTICS_KEYS.id, "input")
+          show: showField("analytics", ANALYTICS_KEYS.id)
         }
       : null;
 

@@ -31,6 +31,7 @@ import { StructuredControl } from "./structured-control";
 import { MultiReferenceControl } from "./multi-reference-control";
 import { Button } from "../atoms";
 import { SlugRedirect } from "./slug-redirect";
+import type { RecordSessionActions } from "../../workspace/record-session";
 import { cleanSlug, slugProblem } from "../../workspace/slug";
 import { LazyArea, retryLazy } from "../atoms/lazy-area";
 
@@ -82,7 +83,7 @@ export type FieldControlProps = {
   onGalleryUpload: (field: ImageGalleryField, files: File[]) => void;
   onGalleryItemUpload: (field: ImageGalleryField, index: number, file: File) => void;
   /** Lists and groups upload for themselves; this keeps the record session informed. */
-  onTrackUpload?: (fieldKey: string, fileLabel: string, work: () => Promise<boolean>) => Promise<void>;
+  onTrackUpload?: RecordSessionActions["trackUpload"];
   onUpdateValue: (fieldKey: string, value: CmsRecordValue) => void;
   /** Render the value as a plain display instead of an editable control. */
   readOnly?: boolean;

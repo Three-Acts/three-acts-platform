@@ -77,7 +77,12 @@ export function FilterChips({ filters, onChange }: Pick<Props, "filters" | "onCh
   return (
     <div aria-label="Filters" className="flex flex-wrap items-center gap-1.5 border-b border-cms-line px-3 py-1.5" role="group">
       {applied.map(({ key, label }) => (
-        <SearchChip key={key} label={label} onClear={() => onChange({ ...filters, [key]: undefined })} query={valueText(key, filters[key]!)} />
+        <SearchChip
+          key={key}
+          label={label}
+          onClear={() => onChange(Object.fromEntries(Object.entries(filters).filter(([name]) => name !== key)))}
+          query={valueText(key, filters[key]!)}
+        />
       ))}
       {applied.length > 1 ? <Button onClick={() => onChange({})} variant="ghost">Clear all</Button> : null}
     </div>

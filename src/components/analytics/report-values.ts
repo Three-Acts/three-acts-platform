@@ -39,15 +39,20 @@ export function cellText(column: ReportColumn, row: ReportRow): string {
 
 export type Sort = { key: string; descending: boolean };
 
-export function shownRows(rows: readonly ReportRow[], columns: readonly ReportColumn[], search: string, sort: Sort): ReportRow[] {
+/** The rows whose names in one of these columns contain the search. */
+export function searchRows(rows: readonly ReportRow[], columns: readonly ReportColumn[], search: string): readonly ReportRow[] {
   const words = search.trim().toLowerCase();
   const names = columns.filter(({ format }) => format === "text");
-  const found = words ? rows.filter((row) => names.some((column) => cellText(column, row).toLowerCase().includes(words))) : [...rows];
+  return words ? rows.filter((row) => names.some((column) => cellText(column, row).toLowerCase().includes(words))) : rows;
+}
+
+/** Takes every column of the report, so hiding the one it's ordered by keeps the order. */
+export function sortRows(rows: readonly ReportRow[], columns: readonly ReportColumn[], sort: Sort): ReportRow[] {
   const column = columns.find(({ key }) => key === sort.key) ?? columns[0];
   const order = column.format === "text" && column.key !== "date"
     ? (left: ReportRow, right: ReportRow) => cellText(column, left).localeCompare(cellText(column, right))
     : (left: ReportRow, right: ReportRow) => left[column.key] < right[column.key] ? -1 : left[column.key] > right[column.key] ? 1 : 0;
-  return found.sort((left, right) => order(left, right) * (sort.descending ? -1 : 1));
+  return [...rows].sort((left, right) => order(left, right) * (sort.descending ? -1 : 1));
 }
 
 export type Change = { text: string; direction: "up" | "down" | "same" };

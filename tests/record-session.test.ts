@@ -792,7 +792,7 @@ test("an upload inside a list or group is busy, waited for, and reported if its 
   const hold = deferred();
   const upload = session.trackUpload("gallery", '"a.png"', async () => {
     await hold.promise;
-    return false;
+    return "[]";
   });
   assert.equal(controller.views.session(controller.store.get()).uploadingField, "gallery");
   let settled = false;

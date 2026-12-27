@@ -49,7 +49,7 @@ export function ReportTable({ columns, heat, label, onFilter, onSort, rows, sort
         </thead>
         <tbody>
           {rows.slice(0, limit).map((row) => (
-            <tr className="hover:bg-cms-surface hover:text-cms-text" key={columns.filter(({ format }) => format === "text").map(({ key }) => row[key]).join("\n")}>
+            <tr className="hover:bg-cms-surface hover:text-cms-text" key={Object.values(row).filter((value) => typeof value === "string").join("\n")}>
               {columns.map((column, index) => (
                 <Cell bar={column === measure && !heat ? Number(row[column.key]) / (most || 1) : undefined} column={column} heat={heat} key={column.key} name={index === 0} onFilter={onFilter} row={row} />
               ))}

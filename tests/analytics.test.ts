@@ -7,7 +7,7 @@ import { requestProblem } from "../src/cms/errors";
 import { mockAnalytics } from "../src/cms/mock-analytics";
 import { createRestCmsBackend } from "../src/cms/rest-backend";
 import { daysIn, periodDates, periodProblem, presetPeriod, PRESETS, shortDates } from "../src/components/analytics/period";
-import { axisTicks, cellText, changeSince, exportTable, formatNumber, shownRows } from "../src/components/analytics/report-values";
+import { axisTicks, cellText, changeSince, exportTable, formatNumber, searchRows, sortRows } from "../src/components/analytics/report-values";
 
 const pages = ANALYTICS_REPORTS.pages.columns;
 const rows = [
@@ -37,15 +37,15 @@ test("dates someone types are checked before a report is asked for", () => {
 });
 
 test("rows are searched by what they show and ordered by any column", () => {
-  const order = (key: string, descending: boolean, search = "") => shownRows(rows, pages, search, { key, descending }).map(({ page }) => page);
+  const order = (key: string, descending: boolean, search = "") => sortRows(searchRows(rows, pages, search), pages, { key, descending }).map(({ page }) => page);
   assert.deepEqual(order("views", true), ["/shop", "/about", "/"]);
   assert.deepEqual(order("views", false), ["/", "/about", "/shop"]);
   assert.deepEqual(order("page", false), ["/", "/about", "/shop"]);
   assert.deepEqual(order("views", true, " SHOP "), ["/shop"]);
-  assert.deepEqual(order("hidden", false), ["/", "/about", "/shop"], "a hidden column falls back to the first one");
+  assert.deepEqual(order("gone", false), ["/", "/about", "/shop"], "an unknown column falls back to the first one");
   const { columns } = ANALYTICS_REPORTS.sources;
   const direct = [{ source: "(direct)", medium: "(none)", sessions: 1, visitors: 1, engaged: 0, time: 0 }];
-  assert.equal(shownRows(direct, columns, "typed", { key: "sessions", descending: true }).length, 1, "the provider's codes are searched by their words");
+  assert.equal(searchRows(direct, columns, "typed").length, 1, "the provider's codes are searched by their words");
   assert.equal(rows[0].page, "/", "the report itself keeps its order");
 });
 

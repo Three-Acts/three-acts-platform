@@ -137,10 +137,11 @@ export type RecordSessionActions = {
   uploadGallery: (field: ImageGalleryField, files: File[]) => Promise<void>;
   uploadGalleryItem: (field: ImageGalleryField, index: number, file: File) => Promise<void>;
   /**
-   * An upload a control applies itself (inside a list or group): busy, waited
-   * for and reported like the others. `work` resolves false if it couldn't add the file.
+   * An upload inside a list or group: busy, waited for and reported like the
+   * others. `work` resolves to the field's new value, or null once it has said
+   * why there is none.
    */
-  trackUpload: (fieldKey: string, fileLabel: string, work: () => Promise<boolean>) => Promise<void>;
+  trackUpload: (fieldKey: string, fileLabel: string, work: () => Promise<CmsRecordValue | null>) => Promise<void>;
   /** Clears the session after its record was deleted or its collection changed. */
   reset: () => void;
 };
@@ -260,17 +261,22 @@ async function claimRecord(lockName: string, mode: "shared" | "exclusive", ifAva
   return { ...(await claim), done };
 }
 
+/** The problems the API names as `{ field, message }`, as far as they are about this collection's fields. */
+export function namedFieldErrors(collection: Pick<CmsCollectionSummary, "fields">, named: unknown, fallback = ""): FieldError[] {
+  if (!Array.isArray(named)) return [];
+  return (named as Array<{ field?: unknown; message?: unknown } | null | undefined>).flatMap((item): FieldError[] => {
+    // A problem in a translation is named by its language too: "translations.fr.title", "fr: Title is too long".
+    const [, language, key] = /^translations\.([^.]+)\.(.+)$/.exec(String(item?.field)) ?? [undefined, undefined, item?.field];
+    const message = typeof item?.message === "string" && item.message ? item.message : fallback;
+    if (!message || !collection.fields.some((field) => field.key === key)) return [];
+    return [{ field: String(key), message: withPeriod(language ? message.replace(`${language}: `, "") : message), ...(language && { language }) }];
+  });
+}
+
 export function fieldsOfError(collection: CmsCollectionSummary, error: unknown): FieldError[] {
   if (!isCmsError(error) || error.code !== "validation") return [];
   const details = error.details as { field?: unknown; fields?: unknown } | undefined;
-  const named = (details && Array.isArray(details.fields) ? details.fields : [details]) as Array<{ field?: unknown; message?: unknown } | null | undefined>;
-  const listed = named.flatMap((item): FieldError[] => {
-    // A problem in a translation is named by its language too: "translations.fr.title", "fr: Title is too long".
-    const [, language, key] = /^translations\.([^.]+)\.(.+)$/.exec(String(item?.field)) ?? [undefined, undefined, item?.field];
-    if (!collection.fields.some((field) => field.key === key)) return [];
-    const message = typeof item?.message === "string" && item.message ? item.message : error.message;
-    return [{ field: String(key), message: withPeriod(language ? message.replace(`${language}: `, "") : message), ...(language && { language }) }];
-  });
+  const listed = namedFieldErrors(collection, Array.isArray(details?.fields) ? details.fields : [details], error.message);
   if (listed.length) return listed;
   const summary = /^\d+ fields? needs? attention:\s*(.+)$/i.exec(error.message.trim());
   const parts = summary ? summary[1].replace(/\.$/, "").split(/;\s*/) : [error.message];
@@ -569,6 +575,14 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
     }
   }
 
+  /** An item starts in the original, whichever language was shown. */
+  function showOriginal(collection: CmsCollectionSummary, description: string) {
+    const { languages } = store.get();
+    if (!languageOf(store.get(), collection)) return;
+    deps.selectLanguage("");
+    deps.setNotice({ title: `Now in ${languageName(languages.original, languages.others)}`, description });
+  }
+
   function disposeQueue() {
     queue?.instance.dispose();
     queue = null;
@@ -627,7 +641,8 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         onJournalRebuildFailure: (journalRebuildFailures) => deps.setNotice({ journalRebuildFailures })
       });
       trackSave(target, request);
-      const savedRecord = keepCleared(recordToSave.values, await request);
+      const stored = await request;
+      const savedRecord = keepCleared(recordToSave.values, stored);
       if (leavesQueue) run.leftQueue = true;
       // Only a change to a title or value field can change a reference label elsewhere.
       invalidateReferenceLabels(collectionId, lastSavedRecord ? { before: lastSavedRecord.values, after: savedRecord.values } : undefined);
@@ -646,7 +661,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
           ...(options.asStatusAction ? { statusIssue: null } : {})
         }));
       }
-      if (meta.isCurrentCollection(collectionId)) list.replaceRecord(collectionId, savedRecord);
+      if (meta.isCurrentCollection(collectionId)) list.replaceRecord(collectionId, stored);
 
       // A plain field-value save never moves a record in or out of
       // "queued_to_publish", so only a status-changing save needs to refresh
@@ -1143,12 +1158,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         if (generation !== viewGeneration || !meta.isCurrentCollection(collectionId)) return;
         list.setRecords(collectionId, records);
         openSession(record.id, record, "title");
-        // An item is written first, then translated.
-        const { languages } = store.get();
-        if (languageOf(store.get(), collection)) {
-          deps.selectLanguage("");
-          deps.setNotice({ title: `Now in ${languageName(languages.original, languages.others)}`, description: "Write a new item here first, then translate it." });
-        }
+        showOriginal(collection, "Write a new item here first, then translate it.");
         await setUntouchedNew({ collectionId, recordId: record.id, modifiedAt: record.modifiedAt });
       } catch (error) {
         setError(describeCmsError(error));
@@ -1215,7 +1225,10 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         if (generation !== viewGeneration || !meta.isCurrentCollection(collectionId)) return;
         list.setRecords(collectionId, records);
 
-        if (copy) openSession(copy.id, copy, "title");
+        if (copy) {
+          openSession(copy.id, copy, "title");
+          showOriginal(collection, "Name the copy here first. Its translations were copied too.");
+        }
       } catch (error) {
         setError(describeCmsError(error));
       } finally {
@@ -1307,11 +1320,17 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
      * while the file uploads, so the image is found again by its file.
      */
     async trackUpload(fieldKey, fileLabel, work) {
+      const language = editLanguage(fieldKey);
+      const shown = () => inLanguage(selectDraftRecord(store.get()), language)?.values[fieldKey];
+      const before = shown();
       await runUpload(fieldKey, fileLabel, async (target) => {
-        if (await work()) return null;
-        // Left the record: runUpload says so. Still on it: the list changed or was reopened.
+        const next = await work();
+        if (next === null) return null;
+        // Left the record: runUpload says so.
         if (!meta.isCurrentRecord(target.collectionId, target.recordId)) return () => null;
-        setError(`${fileLabel} finished uploading but was not added. Upload it again.`);
+        // The new value was made from the old one, so it would undo any change since.
+        if (shown() === before) actions.updateValue(fieldKey, next, language);
+        else setError(`${fileLabel} finished uploading but was not added. Upload it again.`);
         return null;
       });
     },

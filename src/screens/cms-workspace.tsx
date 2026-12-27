@@ -36,7 +36,7 @@ import { SitePreview } from "../components/site/site-preview";
 import { StagingPreviewDialog } from "../components/site/staging-preview-dialog";
 import { preparePreview, type PreviewTarget } from "../components/site/preview-document";
 import type { SiteSwitcherProps } from "../components/site/site-switcher";
-import { areaFromHash, areaGroups, areaHash, collectionArea, FORM_SUBMISSIONS_ID, isAreaEmpty, isCollectionArea, landingCollection, recordDestination, SITE_AREAS, type CollectionArea, type SettingsSection, type SiteArea } from "../components/site/site-areas";
+import { areaFromHash, areaGroups, areaHash, collectionArea, FORM_SUBMISSIONS_ID, isAreaEmpty, isCollectionArea, landingCollection, recordDestination, SETTINGS_SECTIONS, SITE_AREAS, type CollectionArea, type SettingsSection, type SiteArea } from "../components/site/site-areas";
 import * as SitePanel from "../components/site/site-panel";
 import { RecordResultCount, RecordViewOptions } from "../components/workspace/record-filters";
 import { canExportRecords, countByForm, formFilter, formLabel, isDefinedForm, listedForms, recordCountLabel, type FormOption } from "../components/forms/submissions";
@@ -350,6 +350,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
   }
   // A fresh settings screen reads newly published values or opens the exact
   // page chosen in the queue, even when another page was already open.
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
   const [settingsEntry, setSettingsEntry] = useState<{ revision: number; recordId?: string; redirectId?: string }>({ revision: 0 });
 
   // The publish pipeline flips queued records to published server-side, so
@@ -491,7 +492,9 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
 
   // The language never disappears from the top bar. Where it changes nothing, it says so.
   const shownCollection = collectionView ? activeCollection : settingsCollection;
-  const sharedReason = preview || loadingCollections || isTranslatable(shownCollection) ? undefined
+  const sharedReason = preview || loadingCollections ? undefined
+    : area === "settings" && !SETTINGS_SECTIONS.find(({ id }) => id === settingsSection)?.translated ? "These settings are the same in every language."
+    : isTranslatable(shownCollection) ? undefined
     : `${(collectionView && activeCollection?.label) || availableAreas.find(({ id }) => id === area)?.label} are the same in every language.`;
 
   function renderTopBar(pageControls?: ReactNode, deviceControls?: ReactNode) {
@@ -628,6 +631,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
                 onDirtyChange={setSettingsDirty}
                 onRestored={handleRestored}
                 onSaved={handleSettingsSaved}
+                onSectionChange={setSettingsSection}
                 onSelectionChange={setSelectedSettingsId}
                 redirectCollection={redirectRulesCollection}
                 sells={features.includes("commerce")}

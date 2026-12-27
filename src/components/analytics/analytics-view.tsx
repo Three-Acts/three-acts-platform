@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { ChartLineIcon, CheckIcon, ColumnsIcon, DownloadIcon, PlugsIcon, TableIcon } from "@phosphor-icons/react";
 import { ANALYTICS_REPORTS, isAnalyticsReport, type AnalyticsReport, type AnalyticsReportId, type ReportColumn, type ReportFilter } from "@three-acts/sdk/analytics";
@@ -18,7 +18,7 @@ import { periodDates, presetPeriod, type Period } from "./period";
 import { PeriodPicker } from "./period-picker";
 import { FilterChips, FilterMenu } from "./report-filters";
 import { ReportTable } from "./report-table";
-import { exportTable, shownRows, type Sort } from "./report-values";
+import { exportTable, searchRows, sortRows, type Sort } from "./report-values";
 import { useHiddenColumns } from "./use-hidden-columns";
 import { useReport } from "./use-report";
 
@@ -88,9 +88,16 @@ function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onPeriod
   const [sort, setSort] = useState<Sort>(() => defaultSort(report));
   const [charted, setCharted] = useState(report === "overview");
   const columns = allColumns.filter(({ key }) => !hidden.includes(key));
-  const found = data ? shownRows(data.rows, columns, report === "overview" ? "" : search, sort) : [];
+  const found = data ? sortRows(searchRows(data.rows, columns, search), allColumns, sort) : [];
   const problem = error ? requestProblem(error) : undefined;
   const nothing = data && (report === "overview" ? !data.totals?.views : !data.rows.length);
+
+  const region = useRef<HTMLElement>(null);
+  /** The button that removes a filter goes with it, so focus moves to the report. */
+  function removeFilter(next: ReportFilters) {
+    onFilters(next);
+    region.current?.focus();
+  }
 
   function download() {
     const { headers, rows } = exportTable(columns, found);
@@ -98,7 +105,7 @@ function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onPeriod
   }
 
   return (
-    <section aria-busy={loading} aria-label={label} className="flex min-h-0 min-w-0 flex-1 flex-col bg-cms-bg" data-list-region="" tabIndex={-1}>
+    <section aria-busy={loading} aria-label={label} className="flex min-h-0 min-w-0 flex-1 flex-col bg-cms-bg outline-none" data-list-region="" ref={region} tabIndex={-1}>
       <Toolbar.Root kind="assets" title={label}>
         <Toolbar.Title />
         <Toolbar.Actions>
@@ -117,14 +124,14 @@ function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onPeriod
           <PeriodPicker onChange={onPeriod} period={period} />
         </Toolbar.Actions>
       </Toolbar.Root>
-      <FilterChips filters={filters} onChange={onFilters} />
+      <FilterChips filters={filters} onChange={removeFilter} />
       {report === "scroll" ? <p className="m-0 border-b border-cms-line px-3 py-2 text-ui text-cms-muted">How far down the page people got, as a share of its views.</p> : null}
       {problem ? <Problem {...problem} onOpenSettings={onOpenSettings} onRetry={retry} />
         : !data ? <Loading />
         : nothing ? (
           <div className="p-4">
             <EmptyState
-              action={Object.keys(filters).length ? <Button onClick={() => onFilters({})}>Clear filters</Button> : null}
+              action={Object.keys(filters).length ? <Button onClick={() => removeFilter({})}>Clear filters</Button> : null}
               description={Object.keys(filters).length ? "Nothing matches these filters in this period." : "Choose a longer period. A new website can take a day to show its first visits."}
               icon={<ChartLineIcon size={16} />}
               title={`No ${report === "overview" ? "visits" : label.toLowerCase()} from ${periodDates(period)}`}

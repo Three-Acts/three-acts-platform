@@ -1,5 +1,5 @@
 import { displayLocale } from "@three-acts/sdk/content";
-import { isLocalizable, localizeValues, readTranslations, TRANSLATIONS, type CmsCollection, type CmsRecord } from "../cms/types";
+import { isLocalizable, localizeValues, readTranslations, TRANSLATIONS, type CmsCollection, type CmsField, type CmsRecord } from "../cms/types";
 
 type Values = CmsRecord["values"];
 
@@ -47,6 +47,9 @@ export const isTranslatable = (collection: Pick<CmsCollection, "fields"> | undef
 export function fieldLanguage(collection: Pick<CmsCollection, "fields"> | undefined, key: string, language: string): string {
   return language && collection?.fields.some((field) => field.key === key && isLocalizable(field)) ? language : "";
 }
+
+/** A field as it is edited in `language`. An empty translation shows the original, so none is required. */
+export const fieldIn = <T extends CmsField>(field: T, language: string): T => (language && isLocalizable(field) ? { ...field, required: false } : field);
 
 type Localized = { language: string; shown: CmsRecord; own: CmsRecord };
 const localized = new WeakMap<CmsRecord, Localized>();

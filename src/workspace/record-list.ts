@@ -11,7 +11,7 @@ import { mergeRecordResponse } from "../lib/merge-record-response";
 import { invalidateReferenceLabels } from "../hooks/use-reference-labels";
 import { invalidateReferenceUses } from "../lib/reference-uses";
 import type { RecordFieldFilter, RecordSort, RecordStatusFilter } from "../lib/record-query";
-import type { RecordSession, WorkspaceDeps } from "./record-session";
+import { namedFieldErrors, type RecordSession, type WorkspaceDeps } from "./record-session";
 import type { ArticlePages } from "./article-pages";
 import { areValuesEqual, selectDraftRecord, selectIsDirty, type BulkIssue, type RecordListState } from "./state";
 
@@ -428,13 +428,7 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
             ? named
                 .filter((item): item is { id: string; title?: unknown; message?: unknown; fields?: unknown } => Boolean(item) && typeof (item as { id?: unknown }).id === "string")
                 .map((item) => {
-                  const fields = Array.isArray(item.fields)
-                    ? item.fields.flatMap((field) => {
-                        if (!field || typeof field !== "object") return [];
-                        const issue = field as { field?: unknown; message?: unknown };
-                        return typeof issue.field === "string" && typeof issue.message === "string" ? [{ field: issue.field, message: issue.message }] : [];
-                      })
-                    : [];
+                  const fields = namedFieldErrors(collection, item.fields);
                   return {
                     id: item.id,
                     title: typeof item.title === "string" && item.title ? item.title : (titles.get(item.id) ?? "Untitled"),

@@ -90,11 +90,12 @@ export function areaFromHash(hash: string): SiteArea | null {
 /** The sections of Settings, in the panel's order. */
 export type SettingsSection = "general" | "languages" | "publishing" | "analytics" | "redirects" | "shop" | "emails" | "history" | "members" | "activity" | "live";
 
-export const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string }> = [
-  { id: "general", label: "General" },
+/** `translated` ones have fields that can differ in each language. */
+export const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string; translated?: true }> = [
+  { id: "general", label: "General", translated: true },
   { id: "languages", label: "Languages" },
   { id: "publishing", label: "Publishing" },
-  { id: "analytics", label: "Analytics & SEO" },
+  { id: "analytics", label: "Analytics & SEO", translated: true },
   { id: "redirects", label: "Redirects" },
   { id: "shop", label: "Shop" },
   { id: "emails", label: "Emails" },

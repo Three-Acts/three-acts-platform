@@ -28,11 +28,13 @@ type LanguageRulesControlProps = {
   /** The site's other languages, in the order they are tried. */
   languages: readonly string[];
   onChange: (value: string) => void;
+  /** Whether visitors can switch language on the website. */
+  picker: boolean;
   value: CmsRecordValue | undefined;
 };
 
 /** Who the website opens in each of its other languages for, on their first visit. */
-export function LanguageRulesControl({ error, field, languages, onChange, value }: LanguageRulesControlProps) {
+export function LanguageRulesControl({ error, field, languages, onChange, picker, value }: LanguageRulesControlProps) {
   const rules = readLanguageRules(value);
   const ruleOf = (language: string) => rules[language] ?? DEFAULT_LANGUAGE_RULE;
   const lacksCountries = (language: string) => usesCountry(ruleOf(language).by) && !ruleOf(language).countries.length;
@@ -46,8 +48,8 @@ export function LanguageRulesControl({ error, field, languages, onChange, value 
     const likely = new Intl.Locale(language).maximize().region;
     change(language, by, countries.length || !likely ? countries : [likely]);
   }
-  /** Countries that an earlier language with the same rule already takes. */
-  function takenBefore(index: number): string[] {
+  /** Countries that an earlier language with the same rule also names. */
+  function sharedWithEarlier(index: number): string[] {
     const { by, countries } = ruleOf(languages[index]);
     if (by !== "country" && by !== "either") return [];
     const before = new Set(languages.slice(0, index).map(ruleOf).filter((rule) => rule.by === by).flatMap((rule) => rule.countries));
@@ -59,16 +61,18 @@ export function LanguageRulesControl({ error, field, languages, onChange, value 
       <div className="grid divide-y divide-cms-line rounded-cms border border-cms-line">
         {languages.map((language, index) => {
           const { by, countries } = ruleOf(language);
-          const taken = takenBefore(index);
+          const shared = sharedWithEarlier(index);
+          const who = RULES[by].who(inEnglish.of(language) ?? language);
+          const stuck = by === "country" && !picker;
           return (
             <div className="grid gap-3 p-3" key={language}>
-              <FormField className="mb-0" description={RULES[by].who(inEnglish.of(language) ?? language)} descriptionBelow label={languageLabel(language)}>
+              <FormField className="mb-0" description={stuck ? `${who} They can’t switch language unless you show a language picker.` : who} descriptionBelow label={languageLabel(language)}>
                 <Select onValueChange={(next) => choose(language, next as By)} options={options} value={by} />
               </FormField>
               {usesCountry(by) ? (
                 <FormField
                   className="mb-0"
-                  description={taken.length ? `A language above already takes ${taken.map(countryName).join(", ")}.` : undefined}
+                  description={shared.length ? `A language above also has ${shared.map(countryName).join(", ")}. Visitors there get the one their browser is set to, otherwise the first.` : undefined}
                   descriptionBelow
                   error={lacksCountries(language) ? "Choose at least one country." : undefined}
                   label="Countries"

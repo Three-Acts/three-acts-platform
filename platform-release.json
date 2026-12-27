@@ -1,8 +1,8 @@
 {
   "release": "v0.4.0-rc.5",
-  "apiRevision": "69e0ac320cf5b0a8ffc266c78d735ce22f3e2a98",
+  "apiRevision": "446f5b8b69b6090f0aabd2cb90ed181b8bbd015b",
   "artifacts": {
-    "three-acts-sdk-0.4.0-rc.5.tgz": "95196331145ea2add065ab50708991360f847432373950fa80e9436b2eb3b80d",
-    "three-acts-authoring-0.4.0-rc.5.tgz": "bcde1105ad28885f07e811efca1ca631035341807ec5a6d9e5327e39d210b486"
+    "three-acts-sdk-0.4.0-rc.5.tgz": "14b77844e47a0160675f13eb10469c61ae579deb50c1bc5df085652f6995285e",
+    "three-acts-authoring-0.4.0-rc.5.tgz": "d0ae1884e3d9aabb9ad1d781cf6bac2de1505a4ef9b0903061e6e1f072e66bda"
   }
 }

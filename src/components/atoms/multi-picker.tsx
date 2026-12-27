@@ -25,7 +25,16 @@ export function MultiPicker({ disabled, noun, onChange, options, value }: MultiP
 
   return (
     // The first match is highlighted as you type, so Enter adds it.
-    <Combobox.Root autoHighlight disabled={disabled} items={keys} itemToStringLabel={nameOf} multiple onValueChange={onChange} value={value}>
+    <Combobox.Root
+      autoHighlight
+      disabled={disabled}
+      items={keys}
+      itemToStringLabel={nameOf}
+      multiple
+      // Escape closes the list. With the list closed it would clear every choice.
+      onValueChange={(next, { reason }) => { if (reason !== "escape-key") onChange(next); }}
+      value={value}
+    >
       <Combobox.InputGroup
         className={cn(
           inputVariants(),

@@ -86,9 +86,8 @@ export function StructuredControl(props: FieldControlProps) {
   const itemField = multiple ? { ...field, cardinality: "single" as const, required: field.itemRequired } : field;
   const maxItems = multiple ? field.maxItems : 1;
   const editable = !readOnly && !parseError;
-  const change = (next: CmsRecordValue[]) => {
-    onUpdateValue(field.key, multiple ? JSON.stringify(next) : next[0] ?? "");
-  };
+  const fieldValue = (next: CmsRecordValue[]): CmsRecordValue => multiple ? JSON.stringify(next) : next[0] ?? "";
+  const change = (next: CmsRecordValue[]) => onUpdateValue(field.key, fieldValue(next));
   const rowName = (index: number) => `${field.label} row ${index + 1}`;
   /** Focus `target` once the new list renders; dropped if the change doesn't land. */
   const changeAndFocus = (next: CmsRecordValue[], target: PendingFocus) => {
@@ -144,33 +143,29 @@ export function StructuredControl(props: FieldControlProps) {
       : { src: result.url, ...metadata });
   }
 
-  async function runUpload(target: string, files: File[], task: () => Promise<CmsRecordValue>, commit: (next: CmsRecordValue) => void) {
-    const label = files.length === 1 ? `"${files[0].name}"` : `${files.length} images`;
-    if (props.onTrackUpload) await props.onTrackUpload(field.key, label, () => addUpload(target, task, commit));
-    else await addUpload(target, task, commit);
-  }
-
-  /** Uploads and puts the result in its cell; false when it could not be put there. */
-  async function addUpload(target: string, task: () => Promise<CmsRecordValue>, commit: (next: CmsRecordValue) => void): Promise<boolean> {
+  /** Uploads into one cell. `place` puts the result there and gives the whole field's new value. */
+  async function runUpload(target: string, files: File[], task: () => Promise<CmsRecordValue>, place: (next: CmsRecordValue) => CmsRecordValue) {
     const scope = scopeRef.current;
     const source = latestRef.current;
+    const isOpen = () => scope.active && scopeRef.current === scope;
+    const work = async () => {
+      try {
+        return place(await task());
+      } catch (cause) {
+        // Once this control is gone, the session is the one left to report it.
+        if (props.onTrackUpload && !isOpen()) throw cause;
+        toast.push({ tone: "error", title: "Couldn’t upload the file.", description: describeUploadError(cause) });
+        return null;
+      }
+    };
     setUploading({ recordId: source.recordId, target });
     try {
-      const next = await task();
-      // The list can't change while it uploads (it is locked), so an unchanged
-      // value means the item and its position are still the ones uploaded to.
-      if (scope.active && scopeRef.current === scope && latestRef.current.recordId === source.recordId && latestRef.current.value === source.value) {
-        commit(next);
-        return true;
-      }
-      return false;
-    } catch (cause) {
-      // Once this control is gone, the session is the one left to report it.
-      if (!scope.active || scopeRef.current !== scope) throw cause;
-      toast.push({ tone: "error", title: "Couldn’t upload the file.", description: describeUploadError(cause) });
-      return true;
+      // The session adds it, also once another language is shown and this control is gone.
+      if (props.onTrackUpload) return await props.onTrackUpload(field.key, files.length === 1 ? `"${files[0].name}"` : `${files.length} images`, work);
+      const next = await work();
+      if (next !== null && isOpen() && latestRef.current.value === source.value) onUpdateValue(field.key, next);
     } finally {
-      if (scope.active && scopeRef.current === scope) setUploading((current) => current?.recordId === source.recordId ? null : current);
+      if (isOpen()) setUploading((current) => current?.recordId === source.recordId ? null : current);
     }
   }
 
@@ -255,19 +250,11 @@ export function StructuredControl(props: FieldControlProps) {
                 const path = object ? `${schemaPath}.${child.key}` : schemaPath;
                 const itemValue = childValue ?? "";
                 const target = `${identity}:${child.key}`;
-                const commit = (next: CmsRecordValue) => {
-                  if (object) {
-                    const current = parseObjectValue(raw);
-                    if (!current) return;
-                    change(items.map((item, itemIndex) => itemIndex === index
-                      ? JSON.stringify({ ...current, values: { ...current.values, [child.key]: next } })
-                      : item));
-                  } else {
-                    change(items.map((item, itemIndex) => itemIndex === index ? next : item));
-                  }
-                };
+                const place = (next: CmsRecordValue) => fieldValue(items.map((item, itemIndex) => itemIndex !== index ? item
+                  : object ? JSON.stringify({ ...object, values: { ...object.values, [child.key]: next } }) : next));
+                const commit = (next: CmsRecordValue) => onUpdateValue(field.key, place(next));
                 const uploadCurrent = (uploadField: UploadField, file: File) => {
-                  void runUpload(target, [file], () => upload(uploadField, file, path, itemValue), commit);
+                  void runUpload(target, [file], () => upload(uploadField, file, path, itemValue), place);
                 };
                 const cellLabel = isObject ? `${child.label}, row ${index + 1}` : `${field.label} ${index + 1}`;
                 const childProps: FieldControlProps = {
@@ -284,6 +271,10 @@ export function StructuredControl(props: FieldControlProps) {
                   fields: object && field.type === "object" ? field.fields : props.fields,
                   liveValue: childLive,
                   onUpdateValue: (_key, next) => commit(next),
+                  onTrackUpload: props.onTrackUpload && ((_key, label, work) => props.onTrackUpload!(field.key, label, async () => {
+                    const next = await work();
+                    return next === null ? null : place(next);
+                  })),
                   readOnly: Boolean(readOnly || busy),
                   recordId: `${recordId}-${identity}`,
                   uploadingField: uploading?.target === target ? child.key : null,
@@ -295,14 +286,14 @@ export function StructuredControl(props: FieldControlProps) {
                         JSON.parse(String(await upload({ ...child, type: "image" } as ImageField, file, path, itemValue)))
                       ));
                       return serializeImageGallery([...parseImageGallery(itemValue), ...additions]);
-                    }, commit);
+                    }, place);
                   },
                   onGalleryItemUpload: (_galleryField: ImageGalleryField, itemIndex, file) => {
                     void runUpload(target, [file], async () => {
                       const gallery = parseImageGallery(itemValue);
                       gallery[itemIndex] = JSON.parse(String(await upload({ ...child, type: "image" } as ImageField, file, path, itemValue)));
                       return serializeImageGallery(gallery);
-                    }, commit);
+                    }, place);
                   }
                 };
                 return (
