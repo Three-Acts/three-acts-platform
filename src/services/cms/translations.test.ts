@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { localizeValues, readTranslations, translated, type CmsRecord } from "../../contracts/cms/index.js";
 import { displayLocale, toFaq, toSiteSettings } from "../../contracts/content/index.js";
-import { CmsError, collectionRegistry, findAssetUses, hasPublishWorkflow, isLocalizable, resolveSavedStatus } from "../../domains/cms-schema/index.js";
+import { CmsError, collectionRegistry, findAssetUses, hasPublishWorkflow, isLocalizable, resolveSavedStatus, validateTranslations } from "../../domains/cms-schema/index.js";
 import { MemoryDataStore } from "./memory-store.js";
 import { setDataStoreForTests } from "./resolve-store.js";
 import { createRecord, listPublishedRecords, publishQueued, saveRecord, setPublishStatus } from "./service.js";
@@ -79,6 +79,7 @@ test("every published collection with words in it can be translated, and nothing
   assert.deepEqual(own.fields.map(({ key }) => key), ["title", "slug", "startsAt", "seats", "code", "translations"]);
   assert.deepEqual(own.fields.filter(isLocalizable).map(({ key }) => key), ["title", "seats"]);
   assert.deepEqual(parse([{ key: "translations", label: "Mine", type: "text" }]).fields.map(({ type }) => type), ["text", "slug", "text"], "a site's own field of that name keeps working");
+  assert.equal(validateTranslations(own, { translations: '{"fr":{"seats":""},"de":{"seats":0}}' }), '{"de":{"seats":0}}', "an empty number falls back, and zero is a number");
   assert.throws(() => parse([{ key: "open", label: "Open", type: "boolean", localized: true }]), /localized/);
 });
 

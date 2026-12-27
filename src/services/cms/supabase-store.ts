@@ -18,7 +18,7 @@ import {
 } from "../../domains/cms-schema/index.js";
 import { getServiceClient } from "../supabase.js";
 import type { RecordVersion, VersionQuery } from "./versions.js";
-import { articlePublicationTime, cmsBuckets, publicSnapshot, type CmsBlobStore, type CmsDataStore, type FileDeletionQuery, type NewRecordRow, type PublicationQueues, type QueuedFileDeletion, type StoredBlob, type UpdateRecordOptions } from "./store.js";
+import { articlePublicationTime, cmsBuckets, keepPaused, publicSnapshot, type CmsBlobStore, type CmsDataStore, type FileDeletionQuery, type NewRecordRow, type PublicationQueues, type QueuedFileDeletion, type StoredBlob, type UpdateRecordOptions } from "./store.js";
 
 /** Field types whose backing column is free text and safe to `ilike` search over. */
 const SEARCHABLE_FIELD_TYPES = new Set<CmsField["type"]>(["text", "textarea", "slug"]);
@@ -145,11 +145,6 @@ function snapshotValues(collection: CmsCollection, raw: unknown): Record<string,
   }));
   if (collection.id === "site-settings") keepPaused(values, input.analyticsPaused);
   return values;
-}
-
-/** Tracking that was paused before the languages migration stays off until someone chooses again. */
-function keepPaused(values: Record<string, CmsRecordValue>, paused: unknown) {
-  if (paused === true && !values.analyticsTracking) values.analyticsTracking = "off";
 }
 
 /** Kept deterministic to match scripts/schema/sql.ts without importing build tooling. */

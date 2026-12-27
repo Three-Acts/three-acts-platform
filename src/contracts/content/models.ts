@@ -127,7 +127,7 @@ export type SiteAnalytics = {
   consent: "ask" | "always";
 };
 
-export type PageSettings = Translated & {
+export type PageSettings = {
   id: string;
   pageName: string;
   pagePath: string;

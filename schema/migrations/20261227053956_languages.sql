@@ -525,11 +525,11 @@ update public.faqs set publish_status = 'not_published', published_data = null
 where (translation_of <> '' or language <> '') and publish_status <> 'not_published';
 
 update public.site_settings set
-  languages = nullif(faq_languages, ''),
-  analytics_tracking = case when analytics_paused then 'off' end,
-  published_data = published_data || jsonb_strip_nulls(jsonb_build_object(
+  languages = coalesce(languages, nullif(faq_languages, '')),
+  analytics_tracking = coalesce(analytics_tracking, case when analytics_paused then 'off' end),
+  published_data = jsonb_strip_nulls(jsonb_build_object(
     'languages', nullif(published_data->>'faqLanguages', ''),
-    'analyticsTracking', case when published_data->>'analyticsPaused' = 'true' then 'off' end))
+    'analyticsTracking', case when published_data->>'analyticsPaused' = 'true' then 'off' end)) || published_data
 where faq_languages <> '' or analytics_paused
   or published_data->>'faqLanguages' <> '' or published_data->>'analyticsPaused' = 'true';
 notify pgrst, 'reload schema';

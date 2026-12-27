@@ -43,7 +43,7 @@ Every published collection with words or media in it has one reserved text field
 
 - Languages use canonical tags. Fields use their own keys and the same stored form as the original.
 - Text, rich text, images, video, files and links can differ. Slugs, SKUs, handles, prices, choices, dates and links between records are shared. `isLocalizable` in the [contract](../src/contracts/cms/translations.ts) decides.
-- A field of a site's own collection can set `"localized": true` on a number, choice or date, or `"localized": false` to share text.
+- A field of a site's own collection can set `"localized": true` on a number, choice or date, or `"localized": false` to share text. Sharing a field that was translated takes effect for each item when it is next published. The key `translations` is reserved.
 - A translated value follows the rules of its field, except that none is required. An empty one is not stored, so the visitor reads the original.
 - All languages of an item are saved, published, scheduled and restored together.
 
@@ -57,6 +57,6 @@ Orders, emails, receipts and form questions use the default language.
 
 ## Upgrading
 
-Shared sites are updated by the [database updates](cms/database-updates.md). Apply `20261227053956_languages.sql` to each dedicated database **before** deploying this API. Until then everything else keeps saving and publishing, and saving a translation names the missing migration.
+Shared sites are updated by the [database updates](cms/database-updates.md). Apply `20261227053956_languages.sql` to each dedicated database **before** deploying this API. Until then everything else keeps saving and publishing, and saving a translation names the missing migration. A website that used the FAQ pilot shows its translated questions as ordinary ones until it is applied.
 
 The migration also replaces the earlier FAQ pilot. It copies each translated question into the question it translates, and keeps the old rows as withdrawn. A question whose translation had unpublished changes becomes a draft, so review and publish those. After the website is updated, `/faq/fr` redirects to `/fr/faq`. A website that still uses an older SDK loses `/faq/fr` at its next build, so update both together.

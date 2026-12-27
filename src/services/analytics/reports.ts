@@ -9,6 +9,8 @@ import { notConnected, runReports, type GoogleReport } from "./google.js";
 const DAY_MS = 86_400_000;
 const MAX_DAYS = 731;
 const MAX_ROWS = 1000;
+/** Several of these make one row of a shaped report. Too few would leave out the rarest events and show them as zero. */
+const MAX_EVENT_ROWS = 25_000;
 const CACHE_MS = 5 * 60_000;
 const CACHE_SIZE = 200;
 
@@ -129,7 +131,7 @@ async function load(propertyId: string, { report, from, to, filters }: ReportReq
   };
   const dimensions = Object.values(query.dimensions).map((name) => ({ name }));
   const period = { startDate: from, endDate: to };
-  const limit = String(MAX_ROWS);
+  const limit = String(query.shape ? MAX_EVENT_ROWS : MAX_ROWS);
 
   if (report === "overview") {
     const length = Date.parse(to) - Date.parse(from) + DAY_MS;
@@ -144,8 +146,10 @@ async function load(propertyId: string, { report, from, to, filters }: ReportReq
   const [result] = await runReports(propertyId, [{
     ...base, dimensions, dateRanges: [period], limit, orderBys: [{ metric: { metricName: metrics[query.metrics[0]] }, desc: true }]
   }]);
-  const rows = readRows(query, result);
-  return { report, from, to, rows: query.shape?.(rows) ?? rows, ...((result.rowCount ?? 0) > rows.length && { more: true }) };
+  const read = readRows(query, result);
+  const rows = query.shape?.(read) ?? read;
+  const more = (result.rowCount ?? 0) > read.length || rows.length > MAX_ROWS;
+  return { report, from, to, rows: rows.slice(0, MAX_ROWS), ...(more && { more }) };
 }
 
 /** An agency's administrator chooses it, because the shared account can read every client's reports. */

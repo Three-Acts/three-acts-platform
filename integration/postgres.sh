@@ -86,6 +86,10 @@ SQL
       db "$database" --file=integration/languages-before.sql
       db "$database" --file="$migration"
       db "$database" --file=integration/languages-after.sql
+      # Running it again must not undo what an editor chose since.
+      db "$database" --command="update public.site_settings set languages = 'ja', analytics_tracking = 'always', published_data = published_data || '{\"languages\":\"ja\",\"analyticsTracking\":\"always\"}'"
+      db "$database" --file="$migration"
+      db "$database" --file=integration/languages-again.sql
       printf 'Moved the FAQ pilot and the analytics settings.\n'
       continue
     fi

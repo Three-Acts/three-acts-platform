@@ -131,6 +131,18 @@ test("scroll depth and forms are worked out per page and per form", async (t) =>
   ]);
 });
 
+test("rare events on a large website still count, and only the listed pages are cut off", async (t) => {
+  const pages = Array.from({ length: 1200 }, (_, index) => `/page-${index}`);
+  const calls = google(t, () => [rows(
+    ...pages.map((page): [string[], number[]] => [[page, "page_view", "(not set)"], [100]]), ...pages.map((page): [string[], number[]] => [[page, "scroll", "90"], [30]])
+  )]);
+  const result = data(await report({ report: "scroll" }));
+  assert.equal(calls[1].requests![0].limit, "25000");
+  assert.equal(result.rows.length, 1000);
+  assert.ok(result.rows.every(({ depth90 }) => depth90 === 0.3));
+  assert.equal(result.more, true);
+});
+
 test("filters reach the provider as exact values, and a cut-off list says so", async (t) => {
   const calls = google(t, () => [{ ...rows([["Book", "https://example.test/book", "/fr/a:b"], [4, 3]]), rowCount: 4000 }]);
   const result = data(await report({ report: "clicks", filter: ["page:/fr/a:b", "country:France"] }));
@@ -165,7 +177,14 @@ test("a missing connection and a refusal are told apart, and nothing from the pr
     assert.doesNotMatch(message, /1234|secret/);
   }
   assert.equal(calls.filter(({ requests }) => requests).length, 3, "a failure is not reused");
+  status = 401;
+  refused(await report({ report: "pages" }), 502, "analytics_unavailable");
+  await report({ report: "pages" });
+  assert.equal(calls.filter(({ requests }) => !requests).length, 2, "a refused token is replaced");
   process.env.GA4_SERVICE_ACCOUNT = JSON.stringify({ client_email: "reports@agency.example", private_key: "broken" });
+  refused(await report({ report: "devices" }), 503, "analytics_not_connected");
+  process.env.GA4_SERVICE_ACCOUNT = JSON.stringify({ client_email: "revoked@agency.example", private_key: keys.privateKey });
+  t.mock.method(globalThis, "fetch", async () => Response.json({ error: "invalid_grant" }, { status: 400 }));
   refused(await report({ report: "devices" }), 503, "analytics_not_connected");
   delete process.env.GA4_SERVICE_ACCOUNT;
   refused(await report({ report: "devices" }), 503, "analytics_not_connected");

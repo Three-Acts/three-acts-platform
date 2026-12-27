@@ -520,6 +520,7 @@ export function validateTranslations(
     const entries = fields.flatMap((field): Array<[string, CmsRecordValue]> => {
       if (!Object.hasOwn(translated, field.key)) return [];
       const value = translated[field.key];
+      if (value === "") return [];
       return issues.attempt(() => {
         try {
           const clean = validateFieldValue({ ...field, required: false }, value, publishing, value === stored[language]?.[field.key]);

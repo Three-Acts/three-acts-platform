@@ -29,7 +29,7 @@ test("stdio tools bind a fixed host and session, and reject ambiguous paths", as
   assert.equal((await run("read_site_schema", { ...args, workspace: "../escape" })).isError, true);
   const field = { key: "level", label: "Level", type: "select" };
   const fields = [
-    { ...field, helpText: "How hard it is.", options: [{ value: "easy", label: "Easy" }] },
+    { ...field, localized: true, helpText: "How hard it is.", options: [{ value: "easy", label: "Easy" }] },
     ...["image", "file", "video", "link"].map(type => ({ key: type + "Field", label: type, type }))
   ];
   const typed = { ...confirmed, expectedVersion: 3, collections: [{ id: "custom-books", label: "Books", fields }] };

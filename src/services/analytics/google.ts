@@ -21,7 +21,9 @@ export const notConnected = () => new ApiError(503, "analytics_not_connected", "
 const unavailable = () => new ApiError(502, "analytics_unavailable", "Google Analytics didn’t answer. Try again in a minute.");
 
 /** Google's own message can name accounts and properties, so only its kind is passed on. */
-function refusal(status: number): ApiError {
+function refusal(url: string, status: number): ApiError {
+  // A key that was replaced or removed stays refused until someone updates it.
+  if (url === TOKEN_URL && (status === 400 || status === 401)) return notConnected();
   if (status === 429) return new ApiError(429, "analytics_busy", "Google Analytics has had too many requests for this website. Try again in an hour.");
   if (status === 403 || status === 404) return new ApiError(502, "analytics_no_access", "Google Analytics refused access to this website’s reports.");
   return unavailable();
@@ -36,7 +38,8 @@ async function post<T>(url: string, init: RequestInit): Promise<T> {
   }
   if (!response.ok) {
     console.error(`[analytics] ${new URL(url).hostname} answered ${response.status}.`);
-    throw refusal(response.status);
+    if (response.status === 401) token = undefined;
+    throw refusal(url, response.status);
   }
   return response.json().catch(() => { throw unavailable(); }) as Promise<T>;
 }

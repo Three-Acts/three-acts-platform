@@ -23,7 +23,7 @@ A Tag Manager container can run any script on the website, so only a site admini
 1. In Google Cloud, create a service account and turn on the Google Analytics Data API. It needs no roles.
 2. Set `GA4_SERVICE_ACCOUNT` on the API to the account's JSON key, on one line. One account serves every site.
 3. In Google Analytics, give the account's email address **Viewer** access to the site's property.
-4. In Source, enter the property ID under **Settings → Analytics**. It is a number, not the `G-` Measurement ID.
+4. In Source, enter the property ID under **Settings → Analytics & SEO**. It is a number, not the `G-` Measurement ID.
 
 Only agency owners and admins can set the property, because the service account can read every client's reports. A site outside the agency directory uses `GA4_PROPERTY_ID` with its own [prefix](cms/client-workspaces.md).
 
