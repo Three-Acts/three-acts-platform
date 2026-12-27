@@ -4,6 +4,7 @@ dist/
 
 # Generated from the API revision in contracts.lock.json.
 /src/.contract-provenance.json
+/src/analytics/index.ts
 /src/auth/api-contract.ts
 /src/auth/models.ts
 /src/cms/analytics.ts
@@ -14,6 +15,7 @@ dist/
 /src/cms/rich-text.ts
 /src/cms/schema-markup.ts
 /src/cms/title-template.ts
+/src/cms/translations.ts
 /src/commerce/api-contract.ts
 /src/commerce/models.ts
 /src/commerce/presentation.ts

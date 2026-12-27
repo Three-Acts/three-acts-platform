@@ -55,7 +55,7 @@ The installer reads the version and SHA-256 digests in `platform-release.json` a
 
 Set `THREE_ACTS_RELEASE_DIR` to a local release directory for coordinated development. `THREE_ACTS_RELEASE_OFFLINE=1` restricts acquisition to verified cached files and that local directory. Node.js 22 or later can install and run the SDK. Three Acts platform applications use Node.js 24.
 
-Use subpath imports for the code a feature needs. `@three-acts/sdk/content` reads published content, `@three-acts/sdk/commerce` contains typed checkout, carts and product presentation, `@three-acts/sdk/forms/react` supplies a form hook, and `@three-acts/sdk/payments` takes payments in the website's server code. The React entry points have an optional React 19 peer dependency. Styling and component variants belong to each application.
+Use subpath imports for the code a feature needs. `@three-acts/sdk/content` reads published content, `@three-acts/sdk/commerce` contains typed checkout, carts and product presentation, `@three-acts/sdk/forms/react` supplies a form hook, `@three-acts/sdk/analytics` lists the events every website records and the reports built from them, and `@three-acts/sdk/payments` takes payments in the website's server code. The React entry points have an optional React 19 peer dependency. Styling and component variants belong to each application.
 
 ## Published content at build time
 
@@ -72,6 +72,8 @@ const articles = await content.listArticles();
 const redirects = await content.listRedirects();
 const policies = await content.listProjectRecords("policies");
 ```
+
+Pass `language: "fr"` to read every item in one of the website's other languages. A field that isn't translated keeps the original. The `languages` of an article, question, product, author or category lists the ones it can be read in.
 
 Pass the API origin without `/api`. The client sends the immutable workspace key and site slug, with `main` selected when the site is omitted. `listRecords` reads a published site collection. `listProjectRecords` reads an explicitly shared published project collection when the API has enabled it. Both paginate and cache reads for a build and verify the published response shape. Requests omit credentials. Keep private and personalised reads within authenticated runtime handlers. The lower-level `createContentClient` supports injected fixture transport for offline demonstrations.
 
