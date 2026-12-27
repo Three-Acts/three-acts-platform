@@ -88,7 +88,8 @@ export function readReportRequest(query: Record<string, unknown>): ReportRequest
   if (!isAnalyticsReport(query.report)) throw badQuery("Choose a report.");
   const from = readDay(query.from);
   const to = readDay(query.to);
-  if (to < from || to - from >= MAX_DAYS * DAY_MS || day(from) < "2015-08-14") throw badQuery("Choose a period of up to two years.");
+  // Google refuses days before August 2015, and an overview also asks for the same number of days before `from`.
+  if (to < from || to - from >= MAX_DAYS * DAY_MS || day(from) < "2018-01-01") throw badQuery("Choose a period of up to two years.");
   const raw = query.filter === undefined ? [] : [query.filter].flat();
   const filters = new Map<ReportFilter, string>();
   for (const item of raw) {

@@ -103,7 +103,7 @@ test("translations are checked by the rules of their own fields", async (t) => {
       "te", "th", "vi", "id", "ms", "ja", "ko", "zh", "af", "sw", "ca", "eu", "gl", "hr", "sr", "sl"].map((tag) => [tag, { title: "x" }]))),
     refused("translations", /up to 40/));
 
-  const saved = await create({ fr_CA: { description: "", title: "Tasse", images: "[]" }, de: { title: "" } });
+  const saved = await create({ fr_CA: { description: " \n", title: "Tasse", images: "[]" }, de: { title: "" } });
   assert.equal(saved.values.translations, '{"fr-CA":{"title":"Tasse"}}', "an empty translation falls back to the original, so it isn't stored");
   const other = await saveRecord("products", saved.id, { ...saved, values: { title: "Mug" } });
   assert.equal(other.values.translations, saved.values.translations, "saving another field keeps them");
