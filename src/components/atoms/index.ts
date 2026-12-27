@@ -10,7 +10,7 @@ export { Bar, type BarProps } from "./bar";
 export { getAssetMeta, rememberAssetMeta } from "./asset-meta";
 export { Checkbox } from "./checkbox";
 export { ConfirmDialog } from "./confirm-dialog";
-export { FieldAside } from "./field-aside";
+export { FieldAside, TextLanguage, useTextLanguage } from "./field-aside";
 export { FormField } from "./form-field";
 export { Modal } from "./modal";
 export { MenuItem, MenuItems, MenuPopup, MenuSeparator, menuItemClass, menuLabelClass, type MenuItemOption } from "./menu";

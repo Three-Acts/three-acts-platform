@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { CopyIcon } from "@phosphor-icons/react";
 import { ANALYTICS_EVENTS } from "@three-acts/sdk/analytics";
 import type { SiteConfig } from "../../cms/site-config";
@@ -27,11 +27,11 @@ export function RecordedEvents() {
 }
 
 /** Where the Analytics area reads its reports. Only the agency sets it, and it applies without a publish. */
-export function ReportConnection() {
+export function ReportConnection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
   const { config, failed, load, save } = useSiteConfig();
   return (
     <EditorSection title="Reports in Source">
-      {config ? <ConnectionForm config={config} load={load} save={save} />
+      {config ? <ConnectionForm config={config} load={load} onDirtyChange={onDirtyChange} save={save} />
         : failed ? <p className="m-0 flex items-center gap-2 text-ui text-cms-muted" role="alert">This couldn’t be loaded. <Button onClick={load}>Try again</Button></p>
         : <Skeleton className="h-15 w-full" />}
     </EditorSection>
@@ -41,7 +41,9 @@ export function ReportConnection() {
 const PROPERTY_ERROR = "analytics.propertyId";
 const FAILED = "Couldn’t save the reports connection";
 
-function ConnectionForm({ config, load, save }: { config: SiteConfig } & Pick<ReturnType<typeof useSiteConfig>, "load" | "save">) {
+type ConnectionFormProps = { config: SiteConfig; onDirtyChange: (dirty: boolean) => void } & Pick<ReturnType<typeof useSiteConfig>, "load" | "save">;
+
+function ConnectionForm({ config, load, onDirtyChange, save }: ConnectionFormProps) {
   const { analytics, analyticsAccount: account, source } = config;
   const { failed, toast } = useActionToasts();
   const stored = source.analytics === "stored" ? analytics?.propertyId ?? "" : "";
@@ -49,12 +51,18 @@ function ConnectionForm({ config, load, save }: { config: SiteConfig } & Pick<Re
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const propertyId = draft.trim();
+  const dirty = propertyId !== stored;
+  // It has a button of its own, so leaving with an ID that isn't connected yet asks first.
+  useEffect(() => {
+    onDirtyChange(dirty);
+    return () => onDirtyChange(false);
+  }, [dirty, onDirtyChange]);
 
   if (!account) return <p className="m-0 text-ui text-cms-muted">Reports aren’t set up on this platform yet. Whoever runs it adds a Google service account first.</p>;
 
   async function submit(event?: FormEvent) {
     event?.preventDefault();
-    if (saving || propertyId === stored) return;
+    if (saving || !dirty) return;
     setSaving(true);
     try {
       await save({ analytics: propertyId ? { propertyId } : null });
@@ -99,7 +107,7 @@ function ConnectionForm({ config, load, save }: { config: SiteConfig } & Pick<Re
             placeholder={stored ? undefined : analytics?.propertyId ?? "412345678"}
             value={draft}
           />
-          <Button disabled={saving || propertyId === stored} type="submit">{saving ? "Saving…" : !stored ? "Connect" : propertyId ? "Save" : "Disconnect"}</Button>
+          <Button disabled={saving || !dirty} type="submit">{saving ? "Saving…" : !stored ? "Connect" : propertyId ? "Save" : "Disconnect"}</Button>
         </div>
       </FormField>
       {source.analytics === "environment" ? <p className="m-0 text-ui text-cms-subtle">Connected to property {analytics?.propertyId} by the platform. Enter another one to replace it.</p> : null}

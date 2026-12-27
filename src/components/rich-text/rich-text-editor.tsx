@@ -11,7 +11,7 @@ import { ArrowBendUpLeftIcon, ArrowBendUpRightIcon, CodeIcon, LinkSimpleIcon, Li
 import { cn } from "../../lib/class-names";
 import { isMac } from "../../lib/platform";
 import { isSafeHref } from "@three-acts/sdk/content";
-import { Button, Tooltip, focusRing, inputVariants, PopoverPopup } from "../atoms";
+import { Button, Tooltip, focusRing, inputVariants, PopoverPopup, useTextLanguage } from "../atoms";
 import { bodyToDoc, canonicalBody, nodeToBody } from "./convert";
 import { normalizePastedHtml, pasteNotice } from "./paste";
 import { LINK_SHORTCUT_EVENT, bodyExtensions } from "./extensions";
@@ -522,6 +522,7 @@ export default function RichTextEditor({ id, labelledBy, describedBy, value, onC
   // The placeholder only shows while editable, so read-only mode needs no different schema.
   const extensions = useMemo(() => [...bodyExtensions({ placeholder: placeholder ?? "Start writing…", linkShortcut: true }), createLinkSelectionExtension()], [placeholder]);
 
+  const { dir, lang = "" } = useTextLanguage();
   const editor = useEditor({
     extensions,
     content: initial.doc,
@@ -537,6 +538,8 @@ export default function RichTextEditor({ id, labelledBy, describedBy, value, onC
         ...(describedBy ? { "aria-describedby": `${describedBy} ${noticeId}` } : { "aria-describedby": noticeId }),
         ...(required ? { "aria-required": "true" } : {}),
         ...(readOnly ? { "aria-readonly": "true" } : {}),
+        dir,
+        ...(lang ? { lang } : {}),
         class: "cms-prose"
       },
       scrollThreshold: scrollEdges.threshold,

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mockCmsBackend } from "../src/cms/mock-adapter.ts";
 import { readTranslations, type CmsRecord, type CmsStorageAdapter } from "../src/cms/types.ts";
 import { countryOptions } from "../src/lib/countries.ts";
-import { editValues, inLanguage, keepCleared, languageLabel, languageName, languagePath, ownWords, pagePath, siteLanguages } from "../src/lib/languages.ts";
+import { editValues, inLanguage, keepCleared, languageLabel, languageName, languagePath, ownWords, pagePath, rulesFor, siteLanguages } from "../src/lib/languages.ts";
 import { createWorkspaceController } from "../src/workspace/controller.ts";
 import { namedFieldErrors } from "../src/workspace/record-session.ts";
 
@@ -51,6 +51,7 @@ test("an edit in one language leaves the others alone, and a cleared one stays e
   const cleared = editValues(french, { title: "" }, "fr");
   const saved = record({ ...original, translations: "" });
   assert.deepEqual(readTranslations(keepCleared(cleared, saved).values), { fr: { title: "" } });
+  assert.deepEqual(readTranslations(keepCleared(editValues(french, { title: " " }, "fr"), saved).values), { fr: { title: " " } });
   assert.equal(keepCleared(french, record(french)).values, french);
 });
 
@@ -179,4 +180,12 @@ test("a refused item names the field, and the language it's in", () => {
     { field: "translations.fr.title", message: "fr: Title is too long" }, { field: "title", message: "Title is required." }, { field: "gone", message: "No." }, null
   ]), [{ field: "title", message: "Title is too long.", language: "fr" }, { field: "title", message: "Title is required." }]);
   assert.deepEqual(namedFieldErrors(collection, "nothing"), []);
+});
+
+test("a removed language keeps its rule, unless nobody could finish it any more", () => {
+  const rules = JSON.stringify({ fr: { by: "country", countries: ["FR"] }, de: { by: "country", countries: [] }, ja: { by: "never" } });
+  assert.equal(rulesFor(rules, ["fr", "de", "ja"]), rules, "nothing was removed");
+  assert.deepEqual(Object.keys(JSON.parse(String(rulesFor(rules, [])))), ["fr", "ja"]);
+  assert.equal(rulesFor('{"de":{"by":"both"}}', ["fr"]), "");
+  assert.equal(rulesFor(undefined, ["fr"]), "");
 });

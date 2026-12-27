@@ -56,18 +56,19 @@ function Values({ filters, name, onChange, period: { from, to }, report }: Props
   const { [name]: current = "", ...others } = filters;
   const { data, error } = useReport({ report, from, to, filters: others });
   const names = [...new Set((data?.rows ?? []).map((row) => String(row[name])).filter(Boolean))].slice(0, 50);
-  if (!names.length) {
-    return <p className="m-0 px-2 py-1.5 text-cms-muted" role="status">{error ? "Couldn’t load the choices." : data ? "Nothing to choose from." : "Loading…"}</p>;
-  }
   return (
-    <Menu.RadioGroup aria-label={ANALYTICS_REPORTS[report].label} onValueChange={(value: string) => onChange(value ? { ...others, [name]: value } : others)} value={current}>
-      {["", ...names].map((value) => (
-        <Menu.RadioItem className={menuItemClass} closeOnClick key={value} value={value}>
-          <span className="min-w-0 flex-1 truncate">{value ? valueText(name, value) : "All"}</span>
-          <Menu.RadioItemIndicator className="shrink-0 text-cms-accent"><CheckIcon aria-hidden="true" size={13} /></Menu.RadioItemIndicator>
-        </Menu.RadioItem>
-      ))}
-    </Menu.RadioGroup>
+    <>
+      {/* "All" is there at once, so the keyboard has somewhere to go while the rest load. */}
+      <Menu.RadioGroup aria-label={ANALYTICS_REPORTS[report].label} onValueChange={(value: string) => onChange(value ? { ...others, [name]: value } : others)} value={current}>
+        {["", ...names].map((value) => (
+          <Menu.RadioItem className={menuItemClass} closeOnClick key={value} value={value}>
+            <span className="min-w-0 flex-1 truncate">{value ? valueText(name, value) : "All"}</span>
+            <Menu.RadioItemIndicator className="shrink-0 text-cms-accent"><CheckIcon aria-hidden="true" size={13} /></Menu.RadioItemIndicator>
+          </Menu.RadioItem>
+        ))}
+      </Menu.RadioGroup>
+      {names.length ? null : <p className="m-0 px-2 py-1.5 text-cms-muted" role="status">{error ? "Couldn’t load the choices." : data ? "Nothing to choose from." : "Loading…"}</p>}
+    </>
   );
 }
 

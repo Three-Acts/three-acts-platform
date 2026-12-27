@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { Menu } from "@base-ui/react/menu";
 import { ChartLineIcon, CheckIcon, ColumnsIcon, DownloadIcon, PlugsIcon, TableIcon } from "@phosphor-icons/react";
 import { ANALYTICS_REPORTS, isAnalyticsReport, type AnalyticsReport, type AnalyticsReportId, type ReportColumn, type ReportFilter } from "@three-acts/sdk/analytics";
@@ -47,10 +48,16 @@ export function AnalyticsView({ onOpenSettings }: { onOpenSettings: () => void }
     const hash = next === "overview" ? "#analytics" : `#analytics/${next}`;
     window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + hash);
   }
+  const region = useRef<HTMLElement>(null);
+  /** The button in a report that leads to another one goes with it, so focus moves to the new report. */
+  function follow(next: AnalyticsReportId) {
+    flushSync(() => open(next));
+    region.current?.focus();
+  }
   /** Choosing one row of a report opens everything about it. Any other value narrows the report it's in. */
   function narrow(key: ReportFilter, value: string) {
     setFilters({ ...filters, [key]: value });
-    if (ANALYTICS_REPORTS[report].columns[0].key === key) open("overview");
+    if (ANALYTICS_REPORTS[report].columns[0].key === key) follow("overview");
   }
 
   return (
@@ -62,7 +69,7 @@ export function AnalyticsView({ onOpenSettings }: { onOpenSettings: () => void }
           </SitePanel.Group>
         ))}
       </SitePanel.Root>
-      <Report filters={filters} key={report} onFilters={setFilters} onNarrow={narrow} onOpen={open} onOpenSettings={onOpenSettings} onPeriod={setPeriod} period={period} report={report} />
+      <Report filters={filters} key={report} onFilters={setFilters} onNarrow={narrow} onOpen={follow} onOpenSettings={onOpenSettings} onPeriod={setPeriod} period={period} region={region} report={report} />
     </>
   );
 }
@@ -75,10 +82,11 @@ type ReportProps = {
   onOpenSettings: () => void;
   onPeriod: (period: Period) => void;
   period: Period;
+  region: RefObject<HTMLElement | null>;
   report: AnalyticsReportId;
 };
 
-function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onPeriod, period, report }: ReportProps) {
+function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onPeriod, period, region, report }: ReportProps) {
   const { label, columns: allColumns } = ANALYTICS_REPORTS[report];
   const { from, to } = period;
   const query: ReportQuery = { report, from, to, filters };
@@ -92,7 +100,6 @@ function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onPeriod
   const problem = error ? requestProblem(error) : undefined;
   const nothing = data && (report === "overview" ? !data.totals?.views : !data.rows.length);
 
-  const region = useRef<HTMLElement>(null);
   /** The button that removes a filter goes with it, so focus moves to the report. */
   function removeFilter(next: ReportFilters) {
     onFilters(next);

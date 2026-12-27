@@ -1,6 +1,7 @@
 import type { ComponentPropsWithoutRef, TextareaHTMLAttributes } from "react";
 import { Field } from "@base-ui/react/field";
 import { cn } from "../../lib/class-names";
+import { useTextLanguage } from "./field-aside";
 import { inputVariants } from "./styles";
 
 export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
@@ -8,5 +9,5 @@ export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
   // Field label/description/validation wiring that Base UI has no textarea part for.
   const controlProps = props as ComponentPropsWithoutRef<typeof Field.Control>;
 
-  return <Field.Control className={cn(inputVariants(), className)} render={<textarea />} {...controlProps} />;
+  return <Field.Control className={cn(inputVariants(), className)} render={<textarea />} {...useTextLanguage()} {...controlProps} />;
 }

@@ -38,7 +38,7 @@ export function createLanguages(store: Store<WorkspaceState>, data: CmsDataAdapt
     select(language) {
       const { current, others } = store.get().languages;
       if (language === current || (language && !others.includes(language))) return;
-      storage()?.setItem(storageKey, language);
+      try { storage()?.setItem(storageKey, language); } catch { /* Not remembered after a reload. */ }
       set({ current: language });
     }
   };

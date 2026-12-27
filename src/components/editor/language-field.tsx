@@ -3,7 +3,7 @@ import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
 import { isLocalizable, isReadOnlyField, type CmsField, type CmsRecordValue } from "../../cms/types";
 import { cn } from "../../lib/class-names";
 import { useLanguages } from "../../workspace";
-import { FieldAside, focusRing } from "../atoms";
+import { FieldAside, focusRing, TextLanguage } from "../atoms";
 import { fieldFocusTarget } from "./field-focus";
 import { useUndoToast } from "./use-undo-toast";
 
@@ -19,7 +19,7 @@ type LanguageFieldProps = {
   own: CmsRecordValue | undefined;
 };
 
-const isEmpty = (value: CmsRecordValue | undefined) => value === undefined || value === null || value === "" || value === "[]";
+const isEmpty = (value: CmsRecordValue | undefined) => ["", "[]"].includes(String(value ?? "").trim());
 const noteClass = "shrink-0 text-ui text-cms-subtle";
 
 /**
@@ -29,7 +29,7 @@ const noteClass = "shrink-0 text-ui text-cms-subtle";
  * share applies to them all.
  */
 export function LanguageField({ children, editable, field, onChange, original, own }: LanguageFieldProps) {
-  const { current, nameOf } = useLanguages();
+  const { current, nameOf, original: originalLanguage } = useLanguages();
   const root = useRef<HTMLDivElement>(null);
   const confirm = useUndoToast(own === undefined ? current : null);
   const source = nameOf("");
@@ -60,7 +60,7 @@ export function LanguageField({ children, editable, field, onChange, original, o
       data-untranslated={translated ? undefined : ""}
       ref={root}
     >
-      <FieldAside value={aside}>{children}</FieldAside>
+      <TextLanguage value={own === undefined ? originalLanguage : current}><FieldAside value={aside}>{children}</FieldAside></TextLanguage>
     </div>
   );
 }

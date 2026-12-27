@@ -1,5 +1,5 @@
-import { displayLocale } from "@three-acts/sdk/content";
-import { isLocalizable, localizeValues, readTranslations, TRANSLATIONS, type CmsCollection, type CmsField, type CmsRecord } from "../cms/types";
+import { displayLocale, readLanguageRules, usesCountry } from "@three-acts/sdk/content";
+import { isLocalizable, localizeValues, readTranslations, TRANSLATIONS, type CmsCollection, type CmsField, type CmsRecord, type CmsRecordValue } from "../cms/types";
 
 type Values = CmsRecord["values"];
 
@@ -11,6 +11,18 @@ export function siteLanguages(settings: Values = {}): SiteLanguages {
   const original = displayLocale(String(settings.locale ?? "")) ?? "en";
   const others = String(settings.languages ?? "").split(",").flatMap((tag) => displayLocale(tag) ?? []);
   return { original, others: [...new Set(others)].filter((tag) => tag !== original) };
+}
+
+/**
+ * The rules for who sees each language, once `languages` are the ones left. A
+ * removed language keeps its rule for when it's added again, unless the rule
+ * still needs a country: nobody could finish it any more, and it can't be saved.
+ */
+export function rulesFor(rules: CmsRecordValue | undefined, languages: readonly string[]): CmsRecordValue {
+  const all = Object.entries(readLanguageRules(rules));
+  const kept = all.filter(([language, { by, countries }]) => languages.includes(language) || !usesCountry(by) || countries.length);
+  if (kept.length === all.length) return rules ?? "";
+  return kept.length ? JSON.stringify(Object.fromEntries(kept)) : "";
 }
 
 /** A language's name in itself, such as "Français", as the website's own menu writes it. The region only tells two of the `offered` ones apart. */
@@ -88,13 +100,13 @@ export function editValues(values: Values, edit: Values, language = ""): Values 
   return { ...values, [TRANSLATIONS]: Object.keys(translations).length ? JSON.stringify(translations) : "" };
 }
 
-/** The API stores no empty translations. A field someone just cleared stays empty, instead of filling with the original while they type. */
+/** The API stores no blank translations. A field someone just cleared stays as it is, instead of filling with the original while they type. */
 export function keepCleared(sent: Values, saved: CmsRecord): CmsRecord {
   let { values } = saved;
   for (const [language, words] of Object.entries(readTranslations(sent))) {
     const stored = readTranslations(values)[language] ?? {};
-    const cleared = Object.keys(words).filter((key) => words[key] === "" && !Object.hasOwn(stored, key));
-    if (cleared.length) values = editValues(values, Object.fromEntries(cleared.map((key) => [key, ""])), language);
+    const cleared = Object.entries(words).filter(([key, value]) => !String(value).trim() && !Object.hasOwn(stored, key));
+    if (cleared.length) values = editValues(values, Object.fromEntries(cleared), language);
   }
   return values === saved.values ? saved : { ...saved, values };
 }

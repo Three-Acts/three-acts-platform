@@ -62,7 +62,8 @@ export function LanguageRulesControl({ error, field, languages, onChange, picker
         {languages.map((language, index) => {
           const { by, countries } = ruleOf(language);
           const shared = sharedWithEarlier(index);
-          const who = RULES[by].who(inEnglish.of(language) ?? language);
+          const name = inEnglish.of(language) ?? language;
+          const who = RULES[by].who(name);
           const stuck = by === "country" && !picker;
           return (
             <div className="grid gap-3 p-3" key={language}>
@@ -75,7 +76,7 @@ export function LanguageRulesControl({ error, field, languages, onChange, picker
                   description={shared.length ? `A language above also has ${shared.map(countryName).join(", ")}. Visitors there get the one their browser is set to, otherwise the first.` : undefined}
                   descriptionBelow
                   error={lacksCountries(language) ? "Choose at least one country." : undefined}
-                  label="Countries"
+                  label={<>Countries<span className="sr-only"> for {name}</span></>}
                 >
                   <MultiPicker noun={{ one: "country", many: "countries" }} onChange={(next) => change(language, by, next)} options={countryOptions()} value={countries} />
                 </FormField>

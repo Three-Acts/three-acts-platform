@@ -31,8 +31,8 @@ export function MultiPicker({ disabled, noun, onChange, options, value }: MultiP
       items={keys}
       itemToStringLabel={nameOf}
       multiple
-      // Escape closes the list. With the list closed it would clear every choice.
-      onValueChange={(next, { reason }) => { if (reason !== "escape-key") onChange(next); }}
+      // Escape closes the list. With the list closed it would clear every choice; it belongs to the dialog around it instead.
+      onValueChange={(next, details) => { if (details.reason === "escape-key") details.allowPropagation(); else onChange(next); }}
       value={value}
     >
       <Combobox.InputGroup

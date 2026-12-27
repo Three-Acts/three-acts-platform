@@ -8,7 +8,7 @@ import { parseSchemaMarkup, TRANSLATIONS } from "../../cms/types";
 import { checkAnalyticsId, isAnalyticsProvider, validateFieldValue } from "@three-acts/authoring/cms";
 import { discardPageCopy } from "../../lib/discard-copy";
 import { formatDateTime } from "../../lib/format";
-import { fieldIn, languageName, siteLanguages } from "../../lib/languages";
+import { fieldIn, languageName, rulesFor, siteLanguages } from "../../lib/languages";
 import { searchWarning } from "../../lib/search-warning";
 import { isUnsaved, unsavedRecord } from "../../lib/unsaved-record";
 import { useSettingsRecord } from "../../hooks/use-settings-record";
@@ -180,14 +180,14 @@ export function SiteSettingsView({
     setAttempt((count) => count + 1);
   }
 
+  // General, Languages and Analytics & SEO edit one draft, so moving between them keeps it;
+  // leaving that draft (or another page's own) asks first.
+  const keepsDraft = (next: SettingsSection) => isRecordPage(section) && isRecordPage(next);
   function handleSectionChange(next: SettingsSection) {
     if (next === section) return;
     // Returning to Redirects from the sidebar should show the list.
     setRedirectId(undefined);
-    // General, Languages and Analytics & SEO edit one draft, so moving between them keeps it;
-    // leaving that draft (or another page's own) asks first.
-    const keepsDraft = isRecordPage(section) && isRecordPage(next);
-    if ((isDirty && !keepsDraft) || nestedDirty) {
+    if ((isDirty && !keepsDraft(next)) || nestedDirty) {
       setPendingSection(next);
     } else {
       setActiveSection(next);
@@ -203,9 +203,10 @@ export function SiteSettingsView({
       <ConfirmDialog
         {...discardPageCopy}
         onConfirm={() => {
-          load(lastSaved);
           setNestedDirty(false);
-          if (pendingSection) setActiveSection(pendingSection);
+          if (!pendingSection) return;
+          if (!keepsDraft(pendingSection)) load(lastSaved);
+          setActiveSection(pendingSection);
         }}
         onOpenChange={(open) => {
           if (!open) setPendingSection(null);
@@ -341,7 +342,7 @@ export function SiteSettingsView({
     if (field.key === "languageRules" || field.key === "languagePicker") {
       if (!otherLanguages.length) return null;
       if (field.key === "languageRules") {
-        return { ...field, helpText: `On a first visit, the website opens in the language that suits the visitor. Everyone else sees ${languageName(originalLanguage)}. A link to a page in one language always opens in that language.` };
+        return { ...field, helpText: `On a first visit, the website opens in the language that suits the visitor. Everyone else sees ${languageName(originalLanguage, [originalLanguage, ...otherLanguages])}. A link to a page in one language always opens in that language.` };
       }
     }
     if (field.key === "allowIndexing") {
@@ -359,6 +360,9 @@ export function SiteSettingsView({
     if (key === ANALYTICS_KEYS.provider && draft && value !== provider) {
       idByProvider.current[provider] = String(draft.values[ANALYTICS_KEYS.id] ?? "");
       updateValue(ANALYTICS_KEYS.id, idByProvider.current[String(value)] ?? "");
+    }
+    if (key === "languages" && draft) {
+      updateValue("languageRules", rulesFor(draft.values.languageRules, siteLanguages({ ...draft.values, languages: value }).others));
     }
     updateValue(key, value);
   }
@@ -486,7 +490,7 @@ export function SiteSettingsView({
                 {page === "analytics" && index === 0 && analyticsIdCopy ? (
                   <>
                     <RecordedEvents />
-                    {reportsHere && managesAgencySettings ? <ReportConnection /> : null}
+                    {reportsHere && managesAgencySettings ? <ReportConnection onDirtyChange={setNestedDirty} /> : null}
                   </>
                 ) : null}
               </Fragment>
