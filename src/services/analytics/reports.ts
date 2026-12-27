@@ -89,7 +89,7 @@ export function readReportRequest(query: Record<string, unknown>): ReportRequest
   const from = readDay(query.from);
   const to = readDay(query.to);
   // Google refuses days before August 2015, and an overview also asks for the same number of days before `from`.
-  if (to < from || to - from >= MAX_DAYS * DAY_MS || day(from) < "2018-01-01") throw badQuery("Choose a period of up to two years.");
+  if (to < from || to - from >= MAX_DAYS * DAY_MS || day(from) < "2018-01-01") throw badQuery("Choose a period of up to two years, from 2018 on.");
   const raw = query.filter === undefined ? [] : [query.filter].flat();
   const filters = new Map<ReportFilter, string>();
   for (const item of raw) {
