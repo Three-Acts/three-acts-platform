@@ -17,9 +17,12 @@ import type {
 import { isCmsError, parseImageGallery, parseImageValue, parseLinkValue, replaceGalleryItem, serializeFileValue, serializeImageGallery, serializeImageValue, serializeLinkValue, serializeVideoValue } from "../cms/types";
 import { rememberAssetMeta, useToast } from "../components/atoms";
 import { assertShowableImage, getImageDimensions } from "../lib/image-dimensions";
+import { editValues, fieldLanguage, inLanguage, ownWords } from "../lib/languages";
 import { mergeRecordResponse } from "../lib/merge-record-response";
 import { isUnsaved, valuesToCreate } from "../lib/unsaved-record";
+import { useWorkspaceState } from "../workspace";
 import { useReportSaving } from "../workspace/navigation";
+import { languageOf } from "../workspace/state";
 
 type UseSettingsRecordOptions = {
   collection: CmsCollectionSummary;
@@ -58,10 +61,14 @@ const isSingletonTaken = (error: { details?: unknown }) =>
  * `load`; the hook owns dirty tracking, saving with optimistic concurrency,
  * discard/reload, and uploads for the FieldControl media fields. Failures are
  * surfaced as error toasts.
+ *
+ * `draft` is the record in the language the top bar shows, and edits go to that
+ * language. `stored` is the whole record, with every language.
  */
 export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSettingsRecordOptions) {
   const { data, storage } = useCmsBackend();
   const toast = useToast();
+  const language = useWorkspaceState((state) => languageOf(state, collection));
   const [draft, setDraft] = useState<CmsRecord | null>(null);
   const [lastSaved, setLastSaved] = useState<CmsRecord | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -210,8 +217,12 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
     setUploadingField(null);
   }, []);
 
+  /** The record's values after one field changed in the language shown. */
+  const edited = (record: CmsRecord, key: string, value: CmsRecordValue) => editValues(record.values, { [key]: value }, fieldLanguage(collection, key, language));
+
+  /** Null puts a translated field back to the original. */
   function updateValue(fieldKey: string, value: CmsRecordValue) {
-    setDraft((current) => (current ? { ...current, values: { ...current.values, [fieldKey]: value } } : current));
+    setDraft((current) => (current ? { ...current, values: edited(current, fieldKey, value) } : current));
   }
 
   /**
@@ -330,6 +341,7 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
           return current;
         }
 
+        const { values } = inLanguage(current, language);
         let nextValue: CmsRecordValue = result.url;
         if (field.type === "image") {
           nextValue = serializeImageValue({
@@ -337,17 +349,17 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
             fileName: result.fileName,
             size: result.size,
             ...(dimensions ? { width: dimensions.width, height: dimensions.height } : {}),
-            alt: parseImageValue(current.values[field.key])?.alt
+            alt: parseImageValue(values[field.key])?.alt
           });
         } else if (field.type === "video") {
           nextValue = serializeVideoValue(typed);
         } else if (field.type === "file") {
           nextValue = serializeFileValue(typed);
         } else if (field.type === "link") {
-          nextValue = serializeLinkValue({ type: "file", href: result.url, target: parseLinkValue(current.values[field.key])?.target ?? "_self", fileName: result.fileName, size: result.size, contentType: file.type });
+          nextValue = serializeLinkValue({ type: "file", href: result.url, target: parseLinkValue(values[field.key])?.target ?? "_self", fileName: result.fileName, size: result.size, contentType: file.type });
         }
 
-        return { ...current, values: { ...current.values, [field.key]: nextValue } };
+        return { ...current, values: edited(current, field.key, nextValue) };
       });
     } catch (error) {
       if (isCurrentUpload(request)) reportError(error, "Upload failed", describeUploadError);
@@ -375,7 +387,7 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
     }
 
     const request = beginUpload(field.key, draft.id);
-    const current = parseImageGallery(draft.values[field.key]).length;
+    const current = parseImageGallery(inLanguage(draft, language).values[field.key]).length;
     const slots = field.maxItems === undefined ? files.length : Math.max(0, field.maxItems - current);
 
     try {
@@ -386,7 +398,7 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
         isCurrentUpload(request) && record && record.id === request.recordId
           ? {
               ...record,
-              values: { ...record.values, [field.key]: serializeImageGallery([...parseImageGallery(record.values[field.key]), ...added]) }
+              values: edited(record, field.key, serializeImageGallery([...parseImageGallery(inLanguage(record, language).values[field.key]), ...added]))
             }
           : record
       );
@@ -406,7 +418,7 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
     }
 
     // The gallery may change while the file uploads, so find the image again by its file.
-    const original = parseImageGallery(draft.values[field.key])[index];
+    const original = parseImageGallery(inLanguage(draft, language).values[field.key])[index];
     if (!original) {
       return;
     }
@@ -419,8 +431,8 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
           return record;
         }
 
-        const next = replaceGalleryItem(parseImageGallery(record.values[field.key]), { index, src: original.src }, image);
-        return next ? { ...record, values: { ...record.values, [field.key]: serializeImageGallery(next) } } : record;
+        const next = replaceGalleryItem(parseImageGallery(inLanguage(record, language).values[field.key]), { index, src: original.src }, image);
+        return next ? { ...record, values: edited(record, field.key, serializeImageGallery(next)) } : record;
       });
     } catch (error) {
       if (isCurrentUpload(request)) reportError(error, "Upload failed", describeUploadError);
@@ -436,7 +448,10 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
       onSavedRef.current();
     },
     discard,
-    draft,
+    draft: inLanguage(draft, language),
+    stored: draft,
+    own: ownWords(draft, language),
+    language,
     hasConflict,
     isDirty,
     isSaving,

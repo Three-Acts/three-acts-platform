@@ -288,7 +288,7 @@ export function WorkspaceSettingsTab({ agency, failed: directoryFailed, navigate
           </EditorSection>
           {workspace.capabilities.delete ? (
             <EditorSection className={settingsSectionClass} title="Danger zone">
-              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-cms-lg border border-cms-danger-line px-4 py-3.5">
+              <div className="flex items-center justify-between gap-4 rounded-cms-lg border border-cms-danger px-4 py-3.5 max-sm:flex-col max-sm:items-start">
                 <span className="flex min-w-0 flex-col gap-0.5 text-ui">
                   <span className="font-medium text-cms-text">Delete workspace</span>
                   <span className="text-cms-subtle">{deleteWorkspaceSummary(workspace.sites.length, workspace.archivedSites?.length)}</span>

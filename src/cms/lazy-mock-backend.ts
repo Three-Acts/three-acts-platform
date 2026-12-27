@@ -1,3 +1,4 @@
+import type { CmsAnalyticsAdapter } from "./analytics";
 import type { CmsBackend, CmsDataAdapter, CmsPeopleAdapter, CmsPublishingAdapter, CmsStorageAdapter } from "./types";
 
 // The mock adapter carries the whole seed dataset; loading it on first use
@@ -36,8 +37,9 @@ export const lazyMockCmsBackend: CmsBackend = {
     publishQueued: true,
     setPublishStatus: true
   }),
+  analytics: forward<CmsAnalyticsAdapter>((backend) => backend.analytics!, { report: true }),
   storage: forward<CmsStorageAdapter>((backend) => backend.storage, { uploadAsset: true }),
-  // The mock always has people; `!` keeps the forwarder's shape.
+  // The mock always has these; `!` keeps the forwarder's shape.
   people: forward<CmsPeopleAdapter>((backend) => backend.people!, { listPeople: true, getPerson: true, deletePerson: true, reviewCustomerData: true, personAction: true, importPeople: true, invitePeople: true }),
   publishing: forward<CmsPublishingAdapter>((backend) => backend.publishing!, {
     get: true,

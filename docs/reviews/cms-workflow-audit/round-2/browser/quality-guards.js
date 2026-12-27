@@ -42,7 +42,7 @@ async page => {
     await env.signInMock(p, site);
     await p.getByRole('button', { name: /^Clients\s+\d+$/ }).click();
     await p.getByRole('grid', { name: 'Clients table' }).locator('[data-record-id]').first().click();
-    await p.getByRole('button', { name: 'More actions' }).first().click();
+    await p.getByRole('button', { name: 'More publish options', exact: true }).click();
     await p.getByRole('menuitem', { name: /^Unpublish/ }).click();
     const dialog = p.getByRole('alertdialog');
     await dialog.getByText(/will show as unavailable/).waitFor({ timeout: 5000 }).catch(() => {});

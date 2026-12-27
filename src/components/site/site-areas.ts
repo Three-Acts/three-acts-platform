@@ -4,7 +4,7 @@ import type { CollectionGroup } from "../workspace/collection-sidebar";
 import type { SiteRailItem } from "./site-rail";
 
 /** The areas of a site, one per rail item. */
-export type SiteArea = "cms" | "pages" | "assets" | "forms" | "ecommerce" | "people" | "settings";
+export type SiteArea = "cms" | "pages" | "assets" | "forms" | "ecommerce" | "people" | "analytics" | "settings";
 
 export const SITE_AREAS: SiteRailItem<SiteArea>[] = [
   { id: "cms", label: "CMS", icon: "rail-database" },
@@ -13,6 +13,7 @@ export const SITE_AREAS: SiteRailItem<SiteArea>[] = [
   { id: "forms", label: "Forms", icon: "rail-mailbox" },
   { id: "ecommerce", label: "Ecommerce", icon: "rail-basket" },
   { id: "people", label: "People", icon: "rail-user" },
+  { id: "analytics", label: "Analytics", icon: "rail-chart-line" },
   { id: "settings", label: "Settings", icon: "rail-gear-six" }
 ];
 
@@ -87,10 +88,11 @@ export function areaFromHash(hash: string): SiteArea | null {
 }
 
 /** The sections of Settings, in the panel's order. */
-export type SettingsSection = "general" | "publishing" | "analytics" | "redirects" | "shop" | "emails" | "history" | "members" | "activity" | "live";
+export type SettingsSection = "general" | "languages" | "publishing" | "analytics" | "redirects" | "shop" | "emails" | "history" | "members" | "activity" | "live";
 
 export const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: "general", label: "General" },
+  { id: "languages", label: "Languages" },
   { id: "publishing", label: "Publishing" },
   { id: "analytics", label: "Analytics & SEO" },
   { id: "redirects", label: "Redirects" },

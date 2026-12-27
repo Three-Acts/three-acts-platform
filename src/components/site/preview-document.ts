@@ -1,9 +1,10 @@
 import type { ApiFetch } from "@three-acts/sdk/auth";
-import { displayLocale } from "@three-acts/sdk/content";
 import type { CmsCollection, CmsRecord, PublishStatus } from "../../cms/types";
+import { pagePath } from "../../lib/languages";
 
 export type PreviewTarget = { collectionId: string; recordId: string };
-export type PreviewRequest = { target?: PreviewTarget; path?: string };
+/** A path names its own language (`/fr/about`). `locale` is for opening an item's own page. */
+export type PreviewRequest = { target?: PreviewTarget; path?: string; locale?: string };
 export type PreviewItem = {
   path: string;
   label: string;
@@ -23,15 +24,7 @@ const systemNames = new Map([
   ["/account/password", "Reset password"], ["/checkout/complete", "Order confirmation"]
 ]);
 
-function fallbackName(path: string, faqName: string) {
-  // FAQ editions are generated pages, not individual question records. Match
-  // Web's native language label and keep them beside the named Source page.
-  const tag = /^\/faq\/([^/]+)$/.exec(path)?.[1];
-  const language = tag && displayLocale(tag);
-  if (language) {
-    const label = new Intl.DisplayNames(language, { type: "language", fallback: "none" }).of(new Intl.Locale(language).baseName);
-    return `${faqName} · ${label || "Translation"}`;
-  }
+function fallbackName(path: string) {
   const words = path.split("/").filter(Boolean).at(-1)?.replace(/[-_.~]+/g, " ").trim();
   return systemNames.get(path) ?? (words ? words[0].toUpperCase() + words.slice(1) : "Untitled page");
 }
@@ -63,13 +56,16 @@ function positions<T>(items: T[], name: (item: T) => string) {
   return positions;
 }
 
-/** Paths are opaque option values. Group by registry identity, never a guessed route prefix. */
-export function previewItems({ paths, pages }: Pick<PreviewPage, "paths" | "pages">): PreviewChoice[] {
+/**
+ * Paths are opaque option values. Group by registry identity, never a guessed route prefix.
+ * They leave out the language, so a page stays chosen when it changes.
+ */
+export function previewItems({ paths, pages }: Pick<PreviewPage, "paths" | "pages">, language = ""): PreviewChoice[] {
   const byPath = new Map(pages?.map(item => [item.path, item]));
-  const faqName = displayName(byPath.get("/faq")?.label, "FAQ");
-  const items = paths.map((path): PreviewItem => {
-    const item = byPath.get(path);
-    return item ? { ...item, label: displayName(item.label, "Untitled") } : { path, label: fallbackName(path, faqName), kind: "page" };
+  const items = paths.map((address): PreviewItem => {
+    const item = byPath.get(address);
+    const path = pagePath(address, language);
+    return item ? { ...item, path, label: displayName(item.label, "Untitled") } : { path, label: fallbackName(path), kind: "page" };
   });
   const groups = groupBy(items, item => item.kind === "page" ? null : item.collectionId ?? "");
   function heading([item]: PreviewItem[]) {

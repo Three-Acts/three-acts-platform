@@ -1,22 +1,25 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { WarningIcon } from "@phosphor-icons/react";
 import { SchemaMarkupField } from "./page-settings/fields";
 import { useCmsConnection, useSiteAdministration } from "../../cms/backend-context";
 import type { CmsField, ImageField } from "../../cms/types";
-import { parseSchemaMarkup } from "../../cms/types";
+import { isLocalizable, parseSchemaMarkup, TRANSLATIONS } from "../../cms/types";
 import { checkAnalyticsId, isAnalyticsProvider, validateFieldValue } from "@three-acts/authoring/cms";
 import { discardPageCopy } from "../../lib/discard-copy";
 import { formatDateTime } from "../../lib/format";
+import { languageName, siteLanguages } from "../../lib/languages";
 import { searchWarning } from "../../lib/search-warning";
 import { isUnsaved, unsavedRecord } from "../../lib/unsaved-record";
 import { useSettingsRecord } from "../../hooks/use-settings-record";
 import { SettingsHeader } from "../editor/settings-header";
 import { Button, ConfirmDialog, focusRing, NavItem, ScrollArea, Skeleton, StatusBadge, Tooltip } from "../atoms";
 import { EditorSection, FieldControl } from "../editor";
+import { LanguageField } from "../editor/language-field";
 import { Fact, FactList } from "./fact-list";
 import * as SitePanel from "../site/site-panel";
 import { SETTINGS_SECTIONS, settingsSectionFromHash, type SettingsSection } from "../site/site-areas";
+import { RecordedEvents, ReportConnection } from "./analytics-settings";
 import { ConfigPage } from "./config-page";
 import { FaviconPicker } from "./favicon-picker";
 import type { SettingsViewProps } from "./index";
@@ -27,6 +30,8 @@ import { SettingsLoadState, SettingsShell } from "./settings-shell";
 import { usageFacts } from "../../lib/usage";
 import { WebsiteMembers } from "./website-members";
 import { SiteActivity } from "./site-activity";
+import { LanguageControl } from "./language-control";
+import { LanguageRulesControl } from "./language-rules-control";
 import { LiveValues } from "./live-values";
 import { useSiteServices } from "../../hooks/use-site-services";
 import { useSiteUsage } from "../../hooks/use-site-usage";
@@ -34,35 +39,47 @@ import { useSiteUsage } from "../../hooks/use-site-usage";
 type FieldGroup = { title: string; keys: string[] };
 
 /**
- * The site-settings record, split over two pages that share one draft and one
+ * The site-settings record, split over pages that share one draft and one
  * Save. Unknown keys are skipped; fields no group lists land in General's "Other".
  */
-const RECORD_PAGES: Record<"general" | "analytics", FieldGroup[]> = {
+const RECORD_PAGES = {
   general: [
-    { title: "General", keys: ["siteName", "locale", "faqLanguages"] },
+    { title: "General", keys: ["siteName"] },
     { title: "Brand", keys: ["favicon"] }
   ],
+  languages: [
+    { title: "Languages", keys: ["locale", "languages"] },
+    { title: "Visitors", keys: ["languageRules", "languagePicker"] }
+  ],
   analytics: [
-    { title: "Analytics & consent", keys: ["analyticsProvider", "analyticsId", "analyticsPaused", "analyticsConsent"] },
+    { title: "Analytics & consent", keys: ["analyticsProvider", "analyticsId", "analyticsTracking"] },
     { title: "Search engines", keys: ["defaultMetaDescription", "allowIndexing", "allowStagingIndexing"] },
     { title: "AI crawlers & discovery", keys: ["blockAiSearch", "blockAiTraining", "hideLlmsTxt"] },
     { title: "Social", keys: ["defaultOgImage", "twitterHandle"] }
   ]
-};
+} satisfies Partial<Record<SettingsSection, FieldGroup[]>>;
+type RecordPage = keyof typeof RECORD_PAGES;
 
 const SCHEMA_KEY = "schemaMarkup";
-const HIDDEN_KEYS = new Set(["titleTemplate"]);
-const ANALYTICS_KEYS = { provider: "analyticsProvider", id: "analyticsId", consent: "analyticsConsent", paused: "analyticsPaused" } as const;
+const HIDDEN_KEYS = new Set(["titleTemplate", TRANSLATIONS]);
+const ANALYTICS_KEYS = { provider: "analyticsProvider", id: "analyticsId", tracking: "analyticsTracking" } as const;
 const ignoreDirtyChange = () => {};
 
 /** The ID field's words follow the provider: each names it differently. */
 const ANALYTICS_ID_COPY: Record<string, { label: string; helpText: string; noun: string }> = {
   ga4: { label: "Measurement ID", helpText: "From the GA4 data stream, e.g. G-XXXXXXXXXX.", noun: "Measurement ID" },
+  gtm: { label: "Container ID", helpText: "From Google Tag Manager, e.g. GTM-XXXXXXX. The container decides where each event goes, and it can run any script on the website, so only a site administrator can set it.", noun: "container ID" },
   plausible: { label: "Site domain", helpText: "The domain the site is added under in Plausible, e.g. example.com.", noun: "site domain" },
   fathom: { label: "Site ID", helpText: "For a custom site with a Fathom integration. The standard template supports Plausible and Google Analytics.", noun: "site ID" }
 };
 
-const isRecordPage = (section: SettingsSection): section is "general" | "analytics" => section === "general" || section === "analytics";
+const TRACKING_HELP: Record<string, string> = {
+  ask: "Nothing is recorded until a visitor agrees. Visitors in the EU and UK usually have to be asked.",
+  always: "Recording starts straight away, and visitors can opt out in the footer. Check that the law allows this where your visitors are.",
+  off: "Nothing is recorded, so reports stay empty."
+};
+
+const isRecordPage = (section: SettingsSection): section is RecordPage => Object.hasOwn(RECORD_PAGES, section);
 
 /** Keeps the section in the address (`#settings/publishing`) without adding history entries. */
 function showSection(section: SettingsSection) {
@@ -96,7 +113,7 @@ export function SiteSettingsView({
   const administration = useSiteAdministration();
   const usage = useSiteUsage(administration?.manageSite ? administration.content.usage : undefined);
   const settingsRecord = useSettingsRecord({ collection, onDirtyChange: ignoreDirtyChange, onSaved });
-  const { draft, isDirty, lastSaved, load, save, updateValue, uploadAsset, uploadGallery, uploadGalleryItem, uploadingField } = settingsRecord;
+  const { draft, isDirty, language, lastSaved, load, own, save, stored, updateValue, uploadAsset, uploadGallery, uploadGalleryItem, uploadingField } = settingsRecord;
   const [loadState, setLoadState] = useState<"loading" | "ready" | "failed">("loading");
   const [attempt, setAttempt] = useState(0);
   const [redirectId, setRedirectId] = useState(initialRedirectId);
@@ -123,18 +140,20 @@ export function SiteSettingsView({
 
   const manageSite = administration?.manageSite ?? false;
   const { services, failed, retry } = useSiteServices(manageSite && name === "rest" ? apiFetch : undefined);
+  // The sender uses the agency's email account, and the reports its Google account, so only the agency sets them.
+  const managesAgencySettings = Boolean(administration && capabilities?.delete);
   const isService = activeSection === "members" || activeSection === "activity" || activeSection === "live";
   const available: Record<SettingsSection, boolean> = {
     members: services?.members === true,
     activity: services?.activity === true,
     live: services?.live === true,
     general: true,
+    languages: true,
     publishing: true,
     analytics: true,
     redirects: Boolean(redirectCollection),
     shop: manageSite && sells,
-    // The sender uses the agency's email account, so only the agency sets it.
-    emails: Boolean(administration && capabilities?.delete),
+    emails: managesAgencySettings,
     history: manageSite
   };
   // Preserve direct links while the server checks which tools this site uses.
@@ -158,7 +177,7 @@ export function SiteSettingsView({
     if (next === section) return;
     // Returning to Redirects from the sidebar should show the list.
     setRedirectId(undefined);
-    // General and Analytics & SEO edit one draft, so moving between them keeps it;
+    // General, Languages and Analytics & SEO edit one draft, so moving between them keeps it;
     // leaving that draft (or another page's own) asks first.
     const keepsDraft = isRecordPage(section) && isRecordPage(next);
     if ((isDirty && !keepsDraft) || nestedDirty) {
@@ -272,7 +291,7 @@ export function SiteSettingsView({
 
   const fieldsByKey = new Map(collection.fields.map((field) => [field.key, field] as const));
   const languageErrors = new Map<string, string>();
-  for (const key of ["locale", "faqLanguages"]) {
+  for (const key of ["locale", "languages", "languageRules"]) {
     const field = fieldsByKey.get(key);
     if (!field) continue;
     try {
@@ -281,7 +300,8 @@ export function SiteSettingsView({
       languageErrors.set(key, error instanceof Error ? error.message : "Check this language code.");
     }
   }
-  const page = section === "analytics" ? section : "general";
+  const page = isRecordPage(section) ? section : "general";
+  const { original: originalLanguage, others: otherLanguages } = siteLanguages(draft.values);
   const groupedKeys = new Set([...Object.values(RECORD_PAGES).flat().flatMap((group) => group.keys), SCHEMA_KEY, ...HIDDEN_KEYS]);
   const otherFields = page === "general" ? collection.fields.filter((field) => !groupedKeys.has(field.key)) : [];
   const schemaField = page === "analytics" ? fieldsByKey.get(SCHEMA_KEY) : undefined;
@@ -289,6 +309,8 @@ export function SiteSettingsView({
   const schemaResult = parseSchemaMarkup(schemaText);
   const provider = String(draft.values[ANALYTICS_KEYS.provider] ?? "none") || "none";
   const analyticsIdCopy = analyticsEnabled && isAnalyticsProvider(provider) ? ANALYTICS_ID_COPY[provider] : undefined;
+  /** Only Google Analytics has reports here, also when Tag Manager sends to it. */
+  const reportsHere = provider === "ga4" || provider === "gtm";
   const analyticsId =
     analyticsIdCopy && isAnalyticsProvider(provider) && fieldsByKey.has(ANALYTICS_KEYS.id)
       ? checkAnalyticsId(provider, String(draft.values[ANALYTICS_KEYS.id] ?? ""))
@@ -297,13 +319,23 @@ export function SiteSettingsView({
   /** The field as this page shows it: the analytics ID renamed for its provider, and hidden (with consent) when there's no provider. */
   function presentedField(field: CmsField): CmsField | null {
     if (!analyticsEnabled && field.key === ANALYTICS_KEYS.provider) return null;
-    if (field.key === ANALYTICS_KEYS.id || field.key === ANALYTICS_KEYS.consent || field.key === ANALYTICS_KEYS.paused) {
+    if (field.key === ANALYTICS_KEYS.id || field.key === ANALYTICS_KEYS.tracking) {
       if (!analyticsIdCopy) return null;
-      if (field.key === ANALYTICS_KEYS.id) return { ...field, label: analyticsIdCopy.label, helpText: analyticsIdCopy.helpText, required: true };
-      if (field.key === ANALYTICS_KEYS.consent) return {
-        ...field, label: "Open consent preferences on first visit",
-        helpText: "Show the footer choices expanded until a visitor decides. Tracking always requires permission. Visitors can withdraw it in the footer."
-      };
+      return field.key === ANALYTICS_KEYS.id
+        ? { ...field, label: analyticsIdCopy.label, helpText: analyticsIdCopy.helpText, required: true }
+        : { ...field, helpText: TRACKING_HELP[String(draft?.values[field.key] || "ask")] };
+    }
+    if (field.key === "locale") {
+      return { ...field, helpText: "The language your content is written in. It also sets how dates and prices appear." };
+    }
+    if (field.key === "languages") {
+      return { ...field, helpText: "Each one gets its own web addresses, such as /fr/about. After saving, choose it at the top of the screen to translate. If you remove one, its translations are kept." };
+    }
+    if (field.key === "languageRules" || field.key === "languagePicker") {
+      if (!otherLanguages.length) return null;
+      if (field.key === "languageRules") {
+        return { ...field, helpText: `On a first visit, the website opens in the language that suits the visitor. Everyone else sees ${languageName(originalLanguage)}. A link to a page in one language always opens in that language.` };
+      }
     }
     if (field.key === "allowIndexing") {
       return { ...field, label: "Show the live site in search engines", helpText: "On by default. Google and other search engines can list your pages." };
@@ -324,7 +356,13 @@ export function SiteSettingsView({
     updateValue(key, value);
   }
 
-  function renderField(field: CmsField) {
+  const framed = (field: CmsField, control: ReactNode) => (language
+    ? <LanguageField editable field={field} key={`${language}:${field.key}`} onChange={(value) => updateField(field.key, value)} original={stored?.values[field.key]} own={own?.values[field.key]}>{control}</LanguageField>
+    : control);
+
+  function renderField(definition: CmsField) {
+    // An empty translation shows the original, so none is required.
+    const field = language && isLocalizable(definition) ? { ...definition, required: false } : definition;
     // `draft` is non-null past the early returns above; re-narrow for the closure.
     if (!draft) {
       return null;
@@ -342,23 +380,42 @@ export function SiteSettingsView({
       );
     }
 
+    const control = "format" in field && (field.format === "locale" || field.format === "locale-list") ? (
+      <LanguageControl
+        error={languageErrors.get(field.key)}
+        field={field}
+        onChange={(value) => updateField(field.key, value)}
+        taken={draft.values[field.format === "locale" ? "languages" : "locale"]}
+        value={draft.values[field.key]}
+      />
+    ) : "format" in field && field.format === "language-rules" ? (
+      <LanguageRulesControl
+        error={languageErrors.get(field.key)}
+        field={field}
+        languages={otherLanguages}
+        onChange={(value) => updateField(field.key, value)}
+        value={draft.values[field.key]}
+      />
+    ) : (
+      <FieldControl
+        error={languageErrors.get(field.key)}
+        field={field}
+        label={field.key === "allowIndexing" && warning ? <>{field.label}<SearchWarning text={warning} /></> : undefined}
+        onAssetUpload={uploadAsset}
+        onGalleryItemUpload={uploadGalleryItem}
+        onGalleryUpload={uploadGallery}
+        onUpdateValue={updateField}
+        liveValue={draft.liveValues ? draft.liveValues[field.key] : undefined}
+        recordId={draft.id}
+        uploadingField={uploadingField}
+        value={field.key === ANALYTICS_KEYS.tracking ? draft.values[field.key] || "ask" : draft.values[field.key]}
+      />
+    );
     return (
       // The wrapper lets a blocked save find the field; it takes over the field's spacing (the field is its last child).
       <div className="mb-4 last:mb-0" data-settings-field={field.key} key={field.key}>
         {field.key === "allowIndexing" ? <p className="sr-only" role="status">{warning}</p> : null}
-        <FieldControl
-          error={languageErrors.get(field.key)}
-          field={field}
-          label={field.key === "allowIndexing" && warning ? <>{field.label}<SearchWarning text={warning} /></> : undefined}
-          onAssetUpload={uploadAsset}
-          onGalleryItemUpload={uploadGalleryItem}
-          onGalleryUpload={uploadGallery}
-          onUpdateValue={updateField}
-          liveValue={draft.liveValues ? draft.liveValues[field.key] : undefined}
-          recordId={draft.id}
-          uploadingField={uploadingField}
-          value={draft.values[field.key]}
-        />
+        {framed(field, control)}
       </div>
     );
   }
@@ -366,7 +423,7 @@ export function SiteSettingsView({
   // The API rejects invalid JSON-LD on every save, so block it here: the
   // header names the reason, and Save / Queue / ⌘S take the editor to the field
   // (on Analytics & SEO, where it lives). A provider with no ID is blocked the same way.
-  const showField = (section: "general" | "analytics", key: string, control: string) => () => {
+  const showField = (section: RecordPage, key: string, control: string) => () => {
     setActiveSection(section);
     // After the switch renders the field.
     window.setTimeout(() => {
@@ -377,7 +434,7 @@ export function SiteSettingsView({
   };
   const [languageIssue] = languageErrors;
   const saveBlock = languageIssue
-    ? { title: "Check language settings", reason: languageIssue[1], show: showField("general", languageIssue[0], "input") }
+    ? { title: "Check language settings", reason: languageIssue[1], show: showField("languages", languageIssue[0], "input") }
     : !schemaResult.ok
     ? {
         reason: "Fix the structured data before saving: it must be valid JSON-LD.",
@@ -407,7 +464,7 @@ export function SiteSettingsView({
       <ScrollArea className="min-h-0 flex-1" viewportClassName="[overflow-anchor:none]">
         {/* Same readable column as the record editor (RecordEditorLayout.Body). */}
         <div className="w-full">
-          {RECORD_PAGES[page].map((section) => {
+          {RECORD_PAGES[page].map((section, index) => {
             const fields = section.keys.flatMap((key) => {
               const field = fieldsByKey.get(key);
               const shown = field ? presentedField(field) : null;
@@ -415,22 +472,28 @@ export function SiteSettingsView({
             });
 
             return fields.length > 0 ? (
-              <EditorSection key={section.title} title={section.title}>
-                {fields.map(renderField)}
-              </EditorSection>
+              <Fragment key={section.title}>
+                <EditorSection title={section.title}>{fields.map(renderField)}</EditorSection>
+                {page === "analytics" && index === 0 && analyticsIdCopy ? (
+                  <>
+                    <RecordedEvents />
+                    {reportsHere && managesAgencySettings ? <ReportConnection /> : null}
+                  </>
+                ) : null}
+              </Fragment>
             ) : null;
           })}
 
           {schemaField ? (
             <EditorSection title="Structured data">
               <div data-settings-field={SCHEMA_KEY}>
-                <SchemaMarkupField
+                {framed(schemaField, <SchemaMarkupField
                   description={schemaField.helpText}
                   label={schemaField.label}
                   onChange={value => updateValue(SCHEMA_KEY, value)}
                   required={schemaField.required}
                   value={schemaText}
-                />
+                />)}
               </div>
             </EditorSection>
           ) : null}

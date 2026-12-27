@@ -105,7 +105,7 @@ describe("site areas", () => {
   });
 
   it("orders the rail as the design does", () => {
-    assert.deepEqual(SITE_AREAS.map(({ id }) => id), ["cms", "pages", "assets", "forms", "ecommerce", "people", "settings"]);
+    assert.deepEqual(SITE_AREAS.map(({ id }) => id), ["cms", "pages", "assets", "forms", "ecommerce", "people", "analytics", "settings"]);
     assert.equal(areaFromHash("#forms"), "forms");
     assert.equal(areaFromHash("#people"), "people");
   });
@@ -135,7 +135,7 @@ describe("site areas", () => {
   });
 
   it("gives every settings page its own address, and General to anything else", () => {
-    assert.deepEqual(SETTINGS_SECTIONS.map(({ label }) => label), ["General", "Publishing", "Analytics & SEO", "Redirects", "Shop", "Emails", "Website members", "Live values", "Website activity", "Published versions"]);
+    assert.deepEqual(SETTINGS_SECTIONS.map(({ label }) => label), ["General", "Languages", "Publishing", "Analytics & SEO", "Redirects", "Shop", "Emails", "Website members", "Live values", "Website activity", "Published versions"]);
     for (const { id } of SETTINGS_SECTIONS) assert.equal(settingsSectionFromHash(`#settings/${id}`), id);
     for (const hash of ["#settings", "#settings/usage", "#pages/shop", ""]) assert.equal(settingsSectionFromHash(hash), "general");
   });

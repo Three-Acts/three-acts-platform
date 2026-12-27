@@ -2,7 +2,7 @@
 // Vite imports this file as text. Only the sandboxed document runs it.
 (() => {
   const script = document.currentScript;
-  const { channel, editorOrigin, current, anchor, paths, runtime } = JSON.parse(script.dataset.preview);
+  const { channel, editorOrigin, current, anchor, runtime } = JSON.parse(script.dataset.preview);
   const nonce = script.nonce;
   script.remove();
   const page = new URL(current);
@@ -29,7 +29,6 @@
     } catch { return; }
     if (url.origin !== page.origin || url.username || url.password) return;
     const path = url.pathname.replace(/\/+$/, "") || "/";
-    if (!paths.includes(path)) return;
     if (path === page.pathname) return scroll(url.hash);
     window.parent.postMessage({ type: "three-acts:preview-link", channel, path, hash: url.hash }, editorOrigin);
   }

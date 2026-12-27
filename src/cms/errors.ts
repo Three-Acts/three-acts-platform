@@ -37,6 +37,9 @@ function unanswered(request: ApiRequestError | undefined): string | undefined {
   return undefined;
 }
 
+/** The API's code for a refusal, for a screen that has its own answer to some of them. */
+export const requestProblem = (error: unknown) => ({ code: requestOf(error)?.code, message: describeCmsError(error) });
+
 /**
  * Turns any thrown value into user-facing copy. Every `catch` in the
  * workspace hook should go through this instead of

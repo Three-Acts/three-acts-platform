@@ -494,7 +494,7 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
           type="file"
         />
         {body}
-        <footer className="flex h-9 shrink-0 items-center border-t border-cms-line px-3">
+        <footer className="flex h-7 shrink-0 items-center border-t border-cms-line px-3">
           {records === null
             ? null
             : selected
@@ -568,7 +568,7 @@ function Thumbnail({ asset, className }: { asset: Asset; className?: string }) {
   );
 }
 
-const cardClass = "group relative grid w-full overflow-hidden rounded-cms-lg border bg-cms-surface text-left transition-colors";
+const cardClass = "group relative grid w-full overflow-hidden rounded-cms border bg-cms-surface text-left transition-colors";
 
 function AssetCard({ asset, current, onActivate, selected }: { asset: Asset; current: boolean; onActivate: () => void; selected: boolean | undefined }) {
   const selecting = selected !== undefined;
@@ -734,7 +734,7 @@ function AssetDetails({ asset, onOpenRecord, edit, removing, onClose, onDelete, 
             </div>
           </div>
         ) : null}
-        <Thumbnail asset={asset} className="aspect-4/3 rounded-cms-lg" key={asset.url} />
+        <Thumbnail asset={asset} className="aspect-4/3 rounded-cms" key={asset.url} />
         <div className="mb-4 mt-3 grid gap-0.5">
           <p className="m-0 break-all text-ui font-medium text-cms-text">{asset.name}</p>
           <p className="m-0 text-micro text-cms-subtle">{detailsMeta(asset)}</p>

@@ -380,7 +380,9 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
         return;
       }
       const pager = paging();
-      if (!pager) return download(records);
+      // The list may show another language. The file has every language, as stored.
+      const stored = new Map(store.get().list.records.map((record) => [record.id, record]));
+      if (!pager) return download(records.flatMap(({ id }) => stored.get(id) ?? []));
       if (store.get().list.selectionMode) return void pager.reviewSelection(records, () => download(records));
       void pager.exportView(download);
     },

@@ -6,7 +6,7 @@ import { assertTypedDeleteAllowed, withTypedReferenceLock } from "@three-acts/au
 import { cloneSeedCollections, seedBrand } from "@three-acts/authoring/cms/seed";
 import { discountCodeKey, validateStockAvailability } from "./types";
 import { isCustomFormId } from "@three-acts/sdk/forms";
-import { CmsError, MAX_ASSET_UPLOAD_BYTES, applyComputedFields, assertReferencesKept, canCreateRecords, createValidationCollector, defaultValueForField, hasPublishWorkflow, importUpdateStatus, isUniqueField, matchImportRows, resolveSavedStatus, isReadOnlyField, validateFieldValue, validateUniqueFieldValues, preserveReadOnlyChildren, resolveFieldPath, serializeImageGallery, serializeImageValue, validateReferences, withoutExistingUniqueValues } from "./types";
+import { CmsError, MAX_ASSET_UPLOAD_BYTES, applyComputedFields, assertReferencesKept, canCreateRecords, createValidationCollector, defaultValueForField, hasPublishWorkflow, importUpdateStatus, isUniqueField, matchImportRows, resolveSavedStatus, isReadOnlyField, validateFieldValue, validateTranslations, validateUniqueFieldValues, preserveReadOnlyChildren, resolveFieldPath, serializeImageGallery, serializeImageValue, validateReferences, withoutExistingUniqueValues } from "./types";
 import type {
   AssetUploadResult,
   CmsBackend,
@@ -28,6 +28,7 @@ import { fieldValues } from "../lib/field-drafts";
 import type { SeenForm, SiteUsage } from "./site-forms";
 import { parseSubmissionSnapshot } from "../lib/form-submission";
 import { restoreDigest } from "../lib/restore-operation";
+import { mockAnalytics } from "./mock-analytics";
 import { createMockPeople } from "./mock-people";
 import { createMockHistory } from "./mock-history";
 import { createMockSiteHistory } from "./mock-site-history";
@@ -75,7 +76,7 @@ const restores = new Map<string, { input: string; ids: string[] }>();
 // Older seed archives predate these switches. Treat absent flags like the
 // database's false values, including when comparing a draft to its live copy.
 for (const [id, keys] of Object.entries({
-  "site-settings": ["allowStagingIndexing", "analyticsPaused", "blockAiSearch", "blockAiTraining", "hideLlmsTxt"],
+  "site-settings": ["allowStagingIndexing", "languagePicker", "blockAiSearch", "blockAiTraining", "hideLlmsTxt"],
   "page-settings": ["noindex"]
 })) {
   for (const { liveValues, values: current } of records[id] ?? []) {
@@ -93,7 +94,7 @@ for (const collection of mockRegistry().filter(hasPublishWorkflow)) {
     for (const values of [current, liveValues]) {
       for (const field of values ? collection.fields.filter((candidate) => candidate.key in values || defaultValueForField(candidate) !== "") : []) {
         const value = values![field.key] ?? defaultValueForField(field);
-        values![field.key] = createValidationCollector().attempt(() => validateFieldValue(field, value, false), value);
+        values![field.key] = createValidationCollector().attempt(() => field.type === "translations" ? validateTranslations(collection, values!) : validateFieldValue(field, value, false), value);
       }
     }
   }
@@ -343,7 +344,7 @@ const backend = {
       // the incoming values before a read-only field's are overwritten below,
       // so a malformed submission is rejected rather than silently discarded.
       for (const field of collection.fields) values[field.key] = preserveReadOnlyChildren(field, values[field.key], stored.values[field.key]);
-      await assertValidFormats(collection, values, !hasPublishWorkflow(collection) || record.publishStatus === "published" || record.publishStatus === "queued_to_publish");
+      await assertValidFormats(collection, values, !hasPublishWorkflow(collection) || record.publishStatus === "published" || record.publishStatus === "queued_to_publish", stored.values);
 
       // The site's system write path is the only one allowed to set a
       // read-only field's value; an editor save keeps whatever is already stored.
@@ -766,6 +767,7 @@ export const mockCmsBackend: CmsBackend = {
     importRecords: guardReferences(backend.data.importRecords),
     importUpdates: guardReferences(backend.data.importUpdates)
   }),
+  analytics: withMockFailures(mockAnalytics, "analytics."),
   people: withMockFailures(backend.people, "people."),
   publishing: withMockFailures(backend.publishing, "publishing."),
   storage: withMockFailures(backend.storage, "storage.")
@@ -910,10 +912,12 @@ function assertCreatable(collection: CmsCollection): CmsCollection {
 }
 
 /** Shared field rules keep the mock and REST editing contracts aligned. */
-async function assertValidFormats(collection: CmsCollection, values: Record<string, CmsRecordValue>, enforceRequired = false) {
+async function assertValidFormats(collection: CmsCollection, values: Record<string, CmsRecordValue>, enforceRequired = false, previous?: Record<string, CmsRecordValue>) {
   const issues = createValidationCollector();
   for (const field of collection.fields) {
-    values[field.key] = issues.attempt(() => validateFieldValue(field, preserveReadOnlyChildren(field, values[field.key], values[field.key]), enforceRequired), values[field.key]);
+    values[field.key] = issues.attempt(() => field.type === "translations"
+      ? validateTranslations(collection, values, { previous, publishing: enforceRequired })
+      : validateFieldValue(field, preserveReadOnlyChildren(field, values[field.key], values[field.key]), enforceRequired), values[field.key]);
   }
   if (enforceRequired) issues.attempt(() => validateStockAvailability(collection, values), undefined);
   issues.throwIfAny();

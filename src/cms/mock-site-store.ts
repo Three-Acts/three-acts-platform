@@ -1,4 +1,4 @@
-import { collectionRegistry } from "./registry";
+import { collectionRegistry } from "@three-acts/authoring/cms";
 import { toCollection, type SiteSchema } from "./site-schema";
 import { OTHER_FORMS_ID, type SiteFormSettings } from "./site-forms";
 import type { CmsCollection } from "./types";

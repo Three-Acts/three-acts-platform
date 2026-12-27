@@ -3,12 +3,13 @@ import { EnvelopeSimpleIcon, PencilLineIcon, PlusIcon, SlidersHorizontalIcon, Tr
 import { cn } from "../lib/class-names";
 import type { SiteFeature } from "@three-acts/sdk";
 import type { AuthUser } from "@three-acts/sdk/auth";
-import { collectionRegistry } from "../cms/registry";
+import { collectionRegistry } from "@three-acts/authoring/cms";
 import { useCollectionAccess, useSiteAccess } from "../hooks/use-site-access";
 import { isEditorLocked } from "../auth/editor-lock";
 import type { CmsSiteFeatures } from "../cms/resolve-backend";
 import type { CmsCollectionSummary } from "../cms/types";
 import { recordNoun, singularize } from "../lib/format";
+import { isTranslatable } from "../lib/languages";
 import { MAX_FORMS, OTHER_FORMS_ID } from "../cms/site-forms";
 import { isCustomCollection } from "../lib/field-keys";
 import { canDeleteEditorRecord } from "../lib/order-editor";
@@ -28,13 +29,14 @@ import { useOrderPayments } from "../hooks/use-order-payments";
 import { CardMenu } from "../components/dashboard/card-menu";
 import { EmptyState } from "../components/dashboard/empty-state";
 import { CollectionLoadState } from "../components/workspace/collection-load-state";
+import { LanguageSwitcher } from "../components/site/language-switcher";
 import { SiteRail } from "../components/site/site-rail";
 import { SiteTopBar } from "../components/site/site-top-bar";
 import { SitePreview } from "../components/site/site-preview";
 import { StagingPreviewDialog } from "../components/site/staging-preview-dialog";
 import { preparePreview, type PreviewTarget } from "../components/site/preview-document";
 import type { SiteSwitcherProps } from "../components/site/site-switcher";
-import { areaFromHash, areaGroups, areaHash, collectionArea, FORM_SUBMISSIONS_ID, isAreaEmpty, isCollectionArea, landingCollection, recordDestination, SITE_AREAS, type CollectionArea, type SiteArea } from "../components/site/site-areas";
+import { areaFromHash, areaGroups, areaHash, collectionArea, FORM_SUBMISSIONS_ID, isAreaEmpty, isCollectionArea, landingCollection, recordDestination, SITE_AREAS, type CollectionArea, type SettingsSection, type SiteArea } from "../components/site/site-areas";
 import * as SitePanel from "../components/site/site-panel";
 import { RecordResultCount, RecordViewOptions } from "../components/workspace/record-filters";
 import { canExportRecords, countByForm, formFilter, formLabel, isDefinedForm, listedForms, recordCountLabel, type FormOption } from "../components/forms/submissions";
@@ -52,6 +54,7 @@ const FormMenuDialog = retryLazy(() => import("../components/site-content/form-m
 const DefaultRecipientsDialog = retryLazy(() => import("../components/site-content/default-recipients-dialog"));
 const FormBuilder = retryLazy(() => import("../components/forms/form-builder"));
 const PaymentPane = retryLazy(() => import("../components/finance/payment-pane").then((module) => ({ default: module.PaymentPane })));
+const AnalyticsView = retryLazy(() => import("../components/analytics/analytics-view").then((module) => ({ default: module.AnalyticsView })));
 const PeopleView = retryLazy(() => import("../components/people/people-view").then((module) => ({ default: module.PeopleView })));
 
 const editorFallback = (
@@ -79,10 +82,14 @@ const registeredAreas = SITE_AREAS.filter(({ id }) => {
 });
 
 const areaFeatures: Partial<Record<SiteArea, SiteFeature>> = {
+  analytics: "analytics",
   ecommerce: "commerce",
   forms: "forms",
   people: "auth"
 };
+
+/** Areas with their own data, which don't wait for the site's collections. */
+const isStandalone = (area: SiteArea) => area === "people" || area === "analytics";
 
 /** The area in the address (`#pages`), or the CMS. */
 function openingArea(availableAreas: typeof registeredAreas): SiteArea {
@@ -276,15 +283,16 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
   const emptyArea = isCollectionArea(area) && isAreaEmpty(area, activeCollection?.id ?? "", collectionGroups);
   const [retrying, setRetrying] = useState(false);
   const missingSection = !collectionView && !settingsCollection;
-  const registryStatus = area === "people" ? undefined
+  const standalone = isStandalone(area) ? area : undefined;
+  const registryStatus = standalone ? undefined
     : loadingCollections || retrying ? "checking"
     : registryError || missingSection ? "failed" : undefined;
   const collectionStatus = inboxSuspended ?? registryStatus;
-  const peopleAvailable = availableAreas.some(({ id }) => id === "people");
-  if (area === "people" && !peopleAvailable) setArea("cms");
+  const availableIds = availableAreas.map(({ id }) => id).join(" ");
+  if (standalone && !availableIds.split(" ").includes(standalone)) setArea("cms");
   if (area === "forms" && !registryStatus && !inboxAvailable) setArea("cms");
   const previousArea = useRef(area);
-  const accessNotice = useRef<string | undefined>(undefined);
+  const accessNotice = useRef<{ area: SiteArea; toast: string } | undefined>(undefined);
   const retryFocused = useRef(false);
   const accessRetry = useRef<HTMLButtonElement>(null);
   const restoreRetryFocus = useRef(false);
@@ -299,23 +307,24 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     return () => cancelAnimationFrame(frame);
   }, [collectionStatus]);
   useEffect(() => {
-    if (peopleAvailable && accessNotice.current) {
-      toast.dismiss(accessNotice.current);
+    const available = availableIds.split(" ");
+    if (accessNotice.current && available.includes(accessNotice.current.area)) {
+      toast.dismiss(accessNotice.current.toast);
       accessNotice.current = undefined;
     }
-    const leftPeople = previousArea.current === "people" && !peopleAvailable;
+    const lost = isStandalone(previousArea.current) && !available.includes(previousArea.current) ? previousArea.current : undefined;
     previousArea.current = area;
     const recovered = !retryAccess && retryFocused.current;
     if (recovered) retryFocused.current = false;
-    if ((!leftPeople && !recovered) || isEditorLocked()) return;
+    if ((!lost && !recovered) || isEditorLocked()) return;
     const frame = requestAnimationFrame(() => {
       if (document.activeElement === document.body) (accessRetry.current ?? document.querySelector<HTMLElement>('nav[aria-label="Site"] [aria-current="page"]'))?.focus();
-      if (leftPeople && !retryAccess) accessNotice.current = toast.push({
-        tone: "info", title: "People is no longer available", description: "Ask a site administrator about access.", duration: 8000
-      });
+      if (lost && !retryAccess) accessNotice.current = { area: lost, toast: toast.push({
+        tone: "info", title: `${SITE_AREAS.find(({ id }) => id === lost)!.label} is no longer available`, description: "Ask a site administrator about access.", duration: 8000
+      }) };
     });
     return () => cancelAnimationFrame(frame);
-  }, [area, peopleAvailable, retryAccess, toast]);
+  }, [area, availableIds, retryAccess, toast]);
   useEffect(() => {
     if (!requestedSubmission.current || loadingCollections || registryError) return;
     if (!inboxAvailable) {
@@ -354,10 +363,15 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     // Site settings stay on the page they show. Pages need theirs named.
     if (!isSettingsDirty) setSettingsEntry(({ revision }) => ({ revision: revision + 1, recordId: area === "pages" ? selectedSettingsId ?? undefined : undefined }));
   }, [actions, area, isSettingsDirty, selectedSettingsId]);
-  const handleRestored = useCallback(() => {
-    void actions.list.refresh();
+  // The site's languages are one of its settings.
+  const handleSettingsSaved = useCallback(() => {
+    void actions.languages.load();
     void actions.collections.refresh();
   }, [actions]);
+  const handleRestored = useCallback(() => {
+    void actions.list.refresh();
+    handleSettingsSaved();
+  }, [actions, handleSettingsSaved]);
 
   // A link to an area (`#ecommerce`) lands on one of its collections once they load,
   // and so does deleting the collection that's open.
@@ -465,10 +479,26 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     onAllWorkspaces: siteSwitcher.onAllWorkspaces && (() => guard(() => siteSwitcher.onAllWorkspaces?.()))
   };
 
+  /** Settings opens on the section in the address. */
+  function openSettings(section: SettingsSection) {
+    guard(() => {
+      setPreview(null);
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}#settings/${section}`);
+      setSettingsEntry(({ revision }) => ({ revision: revision + 1 }));
+      setArea("settings");
+    });
+  }
+
+  // The language never disappears from the top bar. Where it changes nothing, it says so.
+  const shownCollection = collectionView ? activeCollection : settingsCollection;
+  const sharedReason = preview || loadingCollections || isTranslatable(shownCollection) ? undefined
+    : `${(collectionView && activeCollection?.label) || availableAreas.find(({ id }) => id === area)?.label} are the same in every language.`;
+
   function renderTopBar(pageControls?: ReactNode, deviceControls?: ReactNode) {
     const loadingItem = !preview && collectionView && selectedRecordId && !hasRecord;
     return (
       <SiteTopBar
+        languages={<LanguageSwitcher onManage={() => openSettings("languages")} sharedReason={sharedReason} />}
         localReview={{
           flush: async () => {
             if (isSettingsDirty) throw new Error("Save your settings before staging the local release.");
@@ -562,10 +592,10 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
               title={inboxSuspended ? "We couldn’t check your inbox access" : registryError ? "We couldn’t load collections" : "This section isn’t available"}
             />
           </main>
-        ) : area === "people" ? (
+        ) : standalone ? (
           <main className="relative flex min-h-0 min-w-0 flex-1">
             <LazyArea fallback={settingsFallback} resetKey={area}>
-              <PeopleView />
+              {standalone === "people" ? <PeopleView /> : <AnalyticsView onOpenSettings={() => openSettings("analytics")} />}
             </LazyArea>
           </main>
         ) : settingsCollection ? (
@@ -597,7 +627,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
                 key={`${settingsCollection.id}-${settingsEntry.revision}`}
                 onDirtyChange={setSettingsDirty}
                 onRestored={handleRestored}
-                onSaved={actions.collections.refresh}
+                onSaved={handleSettingsSaved}
                 onSelectionChange={setSelectedSettingsId}
                 redirectCollection={redirectRulesCollection}
                 sells={features.includes("commerce")}
@@ -704,12 +734,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
           onClose={() => setStagingPreview(null)}
           onSetUp={administration?.manageSite ? () => {
             setStagingPreview(null);
-            guard(() => {
-              // Settings opens on the section in the address.
-              window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + "#settings/publishing");
-              setSettingsEntry(({ revision }) => ({ revision: revision + 1 }));
-              setArea("settings");
-            });
+            openSettings("publishing");
           } : undefined}
           target={stagingPreview.target}
         />

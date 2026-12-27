@@ -28,13 +28,14 @@ export const collectionDraft = ({ id, label, fields }: SchemaCollection): Collec
   id, label, fields: fields.map(({ format, ...field }) => ({ ...field, uid: field.key, type: format ?? field.type }))
 });
 
-function toField({ key, label, type, helpText, required, options, collectionId, cardinality }: FieldDraft): SchemaField {
+function toField({ key, label, type, helpText, required, localized, options, collectionId, cardinality }: FieldDraft): SchemaField {
   return {
     key,
     label: label.trim(),
     ...(type === RICH_TEXT ? { type: "textarea" as const, format: RICH_TEXT } : { type: type as SchemaFieldType }),
     ...(helpText?.trim() ? { helpText: helpText.trim() } : {}),
     ...(required === undefined ? {} : { required }),
+    ...(localized === undefined ? {} : { localized }),
     ...(type === "select" ? { options: keyedChoices(options) } : {}),
     ...(type === "reference" ? { collectionId, ...(cardinality ? { cardinality } : {}) } : {})
   };

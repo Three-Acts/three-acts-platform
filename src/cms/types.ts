@@ -8,10 +8,11 @@ export type PublishScope = "selected" | "preview";
 
 // The shared adapter exposes selected publishing. Source also supports staging
 // a preview through the same call, which the REST adapter sends as preview=true.
+import type { CmsAnalyticsAdapter } from "./analytics";
 import type { CmsBackend as SharedBackend, CmsDataAdapter as SharedData, PublishTarget, ReviewedRecord } from "@three-acts/authoring/cms";
 
 export type CmsDataAdapter = Omit<SharedData, "publishQueued"> & {
   publishQueued: (collectionId?: string, reviewed?: ReviewedRecord[], target?: PublishTarget, version?: string, scope?: PublishScope) => ReturnType<SharedData["publishQueued"]>;
 };
 
-export type CmsBackend = Omit<SharedBackend, "data"> & { data: CmsDataAdapter };
+export type CmsBackend = Omit<SharedBackend, "data"> & { data: CmsDataAdapter; analytics?: CmsAnalyticsAdapter };

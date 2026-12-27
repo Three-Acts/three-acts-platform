@@ -121,7 +121,8 @@ export const duplicateSite: Command<Target & { name: string; slug: string }, voi
   const copy: MockSite = createSite(doc, context, { key: workspace.key, name, slug, projectKey: source.projectKey });
   if (source.features) copy.features = [...source.features];
   else delete copy.features;
-  if (source.config) copy.config = { ...structuredClone(source.config), version: 1 };
+  // Reports belong to the source's visitors.
+  if (source.config) copy.config = { ...structuredClone(source.config), version: 1, analytics: undefined };
 };
 
 export const archiveSite: Command<Target, void> = (doc, context, { key, siteSlug }) => {

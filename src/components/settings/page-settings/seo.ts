@@ -1,4 +1,4 @@
-import { collectionRegistry } from "../../../cms/registry";
+import { collectionRegistry } from "@three-acts/authoring/cms";
 import type { CmsCollection, CmsRecord, CmsRecordValue, PageRouteManifest } from "../../../cms/types";
 import { applyTitleTemplate, parseImageValue } from "../../../cms/types";
 

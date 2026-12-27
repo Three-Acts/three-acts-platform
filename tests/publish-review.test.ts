@@ -65,6 +65,21 @@ test("a changed slug stays with the reviewed article and distinguishes an opted-
   ]);
 });
 
+test("a queued item names the languages that change, unless only the original does", async () => {
+  const collection = { ...articles, fields: [{ key: "title", label: "Title", type: "text" as const }] };
+  const live = { title: "Hello", translations: '{"fr":{"title":"Bonjour"}}' };
+  const values = [
+    { ...live, title: "Hi" },
+    { ...live, translations: '{"fr":{"title":"Salut"},"de":{"title":"Hallo"}}' },
+    { title: "Hi", translations: "" }
+  ];
+  const records = values.map((next, index) => ({ ...row(`a${index}`, 9 - index), values: next, liveValues: live }));
+  const changes = await loadQueuedChanges({
+    listCollections: async () => [{ ...collection, count: 3, queuedCount: 3 }], listRecords: async () => ({ records, total: 3 })
+  }, new AbortController().signal);
+  assert.deepEqual(changes.map(({ languages }) => languages), [undefined, ["fr", "de"], ["", "fr"]]);
+});
+
 test("destination links accept secure site URLs and local playground addresses", () => {
   assert.equal(destinationUrl("https://shop.vercel.app"), "https://shop.vercel.app/");
   assert.equal(destinationUrl("http://127.0.0.1:4371"), "http://127.0.0.1:4371/");

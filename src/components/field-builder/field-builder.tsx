@@ -19,6 +19,8 @@ type FieldBuilderProps = {
   disabled?: boolean;
   /** Each row also takes a one-line description. */
   describable?: boolean;
+  /** The site has several languages, so each row can say whether it differs between them. */
+  multilingual?: boolean;
   /** Whether a row may become another type. Any may, unless something stored depends on it. */
   allowsType?: (field: FieldDraft, type: string) => boolean;
   /** Saved items may use a saved choice, so it can be renamed but not removed. */
@@ -36,7 +38,7 @@ type FieldBuilderProps = {
  * Names and descriptions are edited in place, the button in front of a row
  * changes its type or deletes it, and dragging a row moves it.
  */
-export function FieldBuilder({ allowsType = () => true, asksToDelete = () => false, describable, disabled, extra, fields, keepsChoices, max, noun, onChange, onDelete, problems, types }: FieldBuilderProps) {
+export function FieldBuilder({ allowsType = () => true, asksToDelete = () => false, describable, disabled, extra, fields, keepsChoices, max, multilingual, noun, onChange, onDelete, problems, types }: FieldBuilderProps) {
   const add = useRef<HTMLButtonElement>(null);
   // The row to type in next, or "" for the button that adds one.
   const focus = useRef<string | null>(null);
@@ -78,6 +80,7 @@ export function FieldBuilder({ allowsType = () => true, asksToDelete = () => fal
                 keepsChoices={keepsChoices}
                 key={field.uid}
                 lifted={lifted === index}
+                multilingual={multilingual}
                 name={nameOf(index)}
                 noun={noun}
                 onDelete={() => {

@@ -93,12 +93,7 @@ export function StatusBadge(props: StatusBadgeProps) {
         ) : null}
       </span>
       <span className="min-w-0 truncate">
-        {status === "queued_to_publish" ? (
-          <>
-            <span className="lg:hidden">Queued<span className="sr-only"> to publish</span></span>
-            <span className="hidden lg:inline">{statusLabels[status]}</span>
-          </>
-        ) : statusLabels[status]}
+        {status === "queued_to_publish" ? <>Queued<span className="sr-only"> to publish</span></> : statusLabels[status]}
       </span>
     </span>
   );

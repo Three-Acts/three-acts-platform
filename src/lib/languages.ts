@@ -1,0 +1,97 @@
+import { displayLocale } from "@three-acts/sdk/content";
+import { isLocalizable, localizeValues, readTranslations, TRANSLATIONS, type CmsCollection, type CmsRecord } from "../cms/types";
+
+type Values = CmsRecord["values"];
+
+/** The languages of a site. `original` is the one its items are written in, the others are translated from it. */
+export type SiteLanguages = { original: string; others: readonly string[] };
+
+/** The languages chosen in Settings → Languages, as canonical tags. */
+export function siteLanguages(settings: Values = {}): SiteLanguages {
+  const original = displayLocale(String(settings.locale ?? "")) ?? "en";
+  const others = String(settings.languages ?? "").split(",").flatMap((tag) => displayLocale(tag) ?? []);
+  return { original, others: [...new Set(others)].filter((tag) => tag !== original) };
+}
+
+/** A language's name in itself, such as "Français", as the website's own menu writes it. The region only tells two of the `offered` ones apart. */
+export function languageName(tag: string, offered: readonly string[] = []): string {
+  const { language } = new Intl.Locale(tag);
+  const alone = offered.filter((other) => new Intl.Locale(other).language === language).length < 2;
+  const name = new Intl.DisplayNames(tag, { type: "language", languageDisplay: "standard" }).of(alone ? language : tag) ?? tag;
+  return name.charAt(0).toLocaleUpperCase(tag) + name.slice(1);
+}
+
+/** A language to choose from a long list: in itself, then in English to find it by, such as "Français (Canada) · French (Canada)". */
+export function languageLabel(tag: string): string {
+  const [own, english] = [tag, "en"].map((shown) => new Intl.DisplayNames(shown, { type: "language", languageDisplay: "standard" }).of(tag) ?? tag);
+  const name = own.charAt(0).toLocaleUpperCase(tag) + own.slice(1);
+  return name === english ? name : `${name} · ${english}`;
+}
+
+/** The address a language's pages start with: `/fr`. The original has none. */
+export const languageFolder = (language: string) => language && `/${language.toLowerCase()}`;
+
+/** Where one of the site's pages lives in a language: `/fr/about`. */
+export const languagePath = (path: string, language: string) => (language && path === "/" ? languageFolder(language) : languageFolder(language) + path);
+
+/** The page an address leads to, without its language. The inverse of `languagePath`. */
+export function pagePath(path: string, language: string): string {
+  const folder = languageFolder(language);
+  return folder && (path === folder || path.startsWith(`${folder}/`)) ? path.slice(folder.length) || "/" : path;
+}
+
+/** Whether a collection's items can be translated. Orders, submissions and other data are the same in every language. */
+export const isTranslatable = (collection: Pick<CmsCollection, "fields"> | undefined) => Boolean(collection?.fields.some(({ type }) => type === "translations"));
+
+/** Where a change to a field belongs while `language` is shown: there, or in the original for a field that all languages share. */
+export function fieldLanguage(collection: Pick<CmsCollection, "fields"> | undefined, key: string, language: string): string {
+  return language && collection?.fields.some((field) => field.key === key && isLocalizable(field)) ? language : "";
+}
+
+type Localized = { language: string; shown: CmsRecord; own: CmsRecord };
+const localized = new WeakMap<CmsRecord, Localized>();
+
+function inOneLanguage(record: CmsRecord, language: string): Localized {
+  const known = localized.get(record);
+  if (known?.language === language) return known;
+  const words = (values: Values): Values => readTranslations(values)[language] ?? {};
+  const next = {
+    language,
+    shown: { ...record, values: localizeValues(record.values, language), liveValues: record.liveValues && localizeValues(record.liveValues, language) },
+    own: { ...record, values: words(record.values), liveValues: record.liveValues && words(record.liveValues) }
+  };
+  localized.set(record, next);
+  return next;
+}
+
+/** An item as a visitor reads it in `language`. The same object until the item or the language changes, so lists only render what did. */
+export function inLanguage<T extends CmsRecord | null>(record: T, language: string): T {
+  return record && language ? inOneLanguage(record, language).shown as T : record;
+}
+
+/** Only what an item says in `language` itself, without the original it falls back to. */
+export function ownWords<T extends CmsRecord | null>(record: T, language: string): T {
+  return record && language ? inOneLanguage(record, language).own as T : record;
+}
+
+/** An item's stored values after an edit made in `language`. A null puts a translated value back to the original. */
+export function editValues(values: Values, edit: Values, language = ""): Values {
+  if (!language) return { ...values, ...edit };
+  const translations = readTranslations(values);
+  const words = { ...translations[language], ...edit };
+  const kept = Object.keys(words).filter((key) => words[key] !== null);
+  if (kept.length) translations[language] = Object.fromEntries(kept.map((key) => [key, words[key]]));
+  else delete translations[language];
+  return { ...values, [TRANSLATIONS]: Object.keys(translations).length ? JSON.stringify(translations) : "" };
+}
+
+/** The API stores no empty translations. A field someone just cleared stays empty, instead of filling with the original while they type. */
+export function keepCleared(sent: Values, saved: CmsRecord): CmsRecord {
+  let { values } = saved;
+  for (const [language, words] of Object.entries(readTranslations(sent))) {
+    const stored = readTranslations(values)[language] ?? {};
+    const cleared = Object.keys(words).filter((key) => words[key] === "" && !Object.hasOwn(stored, key));
+    if (cleared.length) values = editValues(values, Object.fromEntries(cleared.map((key) => [key, ""])), language);
+  }
+  return values === saved.values ? saved : { ...saved, values };
+}

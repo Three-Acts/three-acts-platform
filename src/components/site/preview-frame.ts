@@ -75,7 +75,7 @@ export function previewDocument(page: PreviewPage, channel: string, siteUrl?: st
   const bootstrap = doc.createElement("script");
   bootstrap.setAttribute("nonce", nonce);
   bootstrap.dataset.preview = JSON.stringify({
-    channel, editorOrigin: window.location.origin, current: websiteUrl(page, siteUrl), anchor, paths: page.paths, runtime: page.runtime
+    channel, editorOrigin: window.location.origin, current: websiteUrl(page, siteUrl), anchor, runtime: page.runtime
   });
   bootstrap.textContent = bridge;
   head.prepend(csp, referrer, base, bootstrap);

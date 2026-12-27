@@ -87,6 +87,9 @@
   --text-field--line-height: 18px;
   --text-display: 26px;
   --text-display--line-height: 30px;
+  /* The figures of the Analytics overview. */
+  --text-figure: 24px;
+  --text-figure--line-height: 32px;
 
   /* 4px grid: control 32 (compact control 28), row 32, chrome header 40. */
   --radius-cms-sm: 3px;

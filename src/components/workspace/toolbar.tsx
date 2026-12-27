@@ -129,18 +129,15 @@ export function CancelSelection(props: ActionProps) {
   );
 }
 
-/**
- * Selection mode hides the search box; an active query still filters what
- * can be selected, so it stays visible as a chip that clears it.
- */
-export function SearchChip({ onClear, query }: { onClear: () => void; query: string }) {
+/** Something that narrows the list, with a button that clears it. Selection mode hides the search box, so an active query shows as one. */
+export function SearchChip({ label = "Search", onClear, query }: { label?: string; onClear: () => void; query: string }) {
   if (!query.trim()) return null;
   return (
     <span className="inline-flex h-control-sm max-w-55 min-w-0 items-center gap-1 rounded-cms border border-cms-line-strong bg-cms-surface pl-2 text-ui text-cms-muted" data-search-chip="">
       <span className="min-w-0 truncate">
-        Search: <span className="text-cms-text">{query}</span>
+        {label}: <span className="text-cms-text">{query}</span>
       </span>
-      <button aria-label={`Clear search “${query}”`} className={cn("grid size-6.5 shrink-0 place-items-center rounded-cms-sm text-cms-subtle hover:text-cms-text", focusRing)} onClick={onClear} type="button">
+      <button aria-label={`Clear ${label.toLowerCase()} “${query}”`} className={cn("grid size-6.5 shrink-0 place-items-center rounded-cms-sm text-cms-subtle hover:text-cms-text", focusRing)} onClick={onClear} type="button">
         <XIcon aria-hidden="true" size={12} />
       </button>
     </span>

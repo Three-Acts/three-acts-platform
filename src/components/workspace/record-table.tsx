@@ -7,6 +7,7 @@ import { discountStatus, discountStatusLabels, discountStatusTones, formatDiscou
 import { formatDateTime, inSentence, recordNoun } from "../../lib/format";
 import { isTestPayment } from "../../lib/order-editor";
 import { getRecordTitle, sourceDescription } from "../../lib/records";
+import { OriginalMark } from "./original-mark";
 import { formatCellMoney, formatCellNumber, linkLabel, selectOptionLabel, sitePath, tableColumns } from "../../lib/table-values";
 import { useReferenceLabels, type ReferenceLabels } from "../../hooks/use-reference-labels";
 import { resolveReferenceLabel } from "../../lib/reference-labels";
@@ -523,7 +524,7 @@ function renderColumnValue(collection: CmsCollectionSummary, record: CmsRecord, 
       return <span className="font-semibold text-cms-text"><span className="mr-2 rounded-cms-sm bg-cms-raised px-1 text-ui">Unread</span>{title}</span>;
     }
     const isPlaceholder = !value;
-    return <span className={cn("font-medium", isPlaceholder ? "text-cms-subtle italic" : "text-cms-text")}>{isPlaceholder || valueType !== "path" ? title : sitePath(title)}</span>;
+    return <><OriginalMark collection={collection} record={record} /><span className={cn("font-medium", isPlaceholder ? "text-cms-subtle italic" : "text-cms-text")}>{isPlaceholder || valueType !== "path" ? title : sitePath(title)}</span></>;
   }
 
   if (valueType === "path") {

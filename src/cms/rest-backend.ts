@@ -1,4 +1,6 @@
 import { ApiRequestError } from "@three-acts/sdk";
+import type { AnalyticsReport } from "@three-acts/sdk/analytics";
+import { reportPath } from "./analytics";
 import { CmsError, cmsApiPaths, listRecordsQuery, MAX_DIRECT_ASSET_UPLOAD_BYTES } from "./types";
 import type {
   AssetUploadResult,
@@ -220,6 +222,12 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
 
         const body: UploadAssetBody = { ...metadata, data: await readFileAsBase64(file) };
         return cmsRequest<AssetUploadResult>(path, jsonInit(body));
+      }
+    },
+
+    analytics: {
+      report(query, signal) {
+        return cmsRequest<AnalyticsReport>(reportPath(query), { signal });
       }
     },
 

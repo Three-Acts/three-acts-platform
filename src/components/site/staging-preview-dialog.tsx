@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useCmsBackend } from "../../cms/backend-context";
 import type { CmsCollection } from "../../cms/types";
+import { languagePath } from "../../lib/languages";
 import { useSitePublishing } from "../../hooks/use-site-publishing";
+import { useLanguages } from "../../workspace";
 import { Button, Modal } from "../atoms";
 import { recordPath, type PreviewTarget } from "./preview-document";
 
@@ -18,6 +20,7 @@ type Props = {
 /** Previews a saved draft on the staging site, for sites that can't show drafts here. */
 export function StagingPreviewDialog({ collection, finalFocus, onClose, onSetUp, target }: Props) {
   const { data } = useCmsBackend();
+  const { current: language } = useLanguages();
   const { info, infoState, previewOnStaging, refresh, running } = useSitePublishing();
   const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
   const ready = Boolean(info?.destinations?.staging && info.environments?.staging?.version);
@@ -27,7 +30,7 @@ export function StagingPreviewDialog({ collection, finalFocus, onClose, onSetUp,
     try {
       const record = target && await data.getRecord(target.collectionId, target.recordId);
       previewOnStaging({
-        path: recordPath(collection, record?.values),
+        path: languagePath(recordPath(collection, record?.values), language),
         record: record && target ? { collectionId: target.collectionId, id: record.id, modifiedAt: record.modifiedAt } : undefined
       });
       onClose();

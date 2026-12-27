@@ -99,19 +99,15 @@ test("the preview selector uses Source titles, keeps duplicate titles addressabl
   assert.deepEqual(previewItems(page).map(item => item.label), ["Home", "Journal"]);
 });
 
-test("FAQ editions use native language names alongside the Source page, independent of SEO or unrelated slugs", () => {
-  const items = previewItems({ paths: ["/faq/fr", "/faq/de", "/faq", "/news/fr", "/faq/fr-CA-u-ca-gregory"] });
-  assert.deepEqual(items.map(item => item.label), ["FAQ", "FAQ · Deutsch", "FAQ · français", "FAQ · français canadien", "Fr"]);
-  assert.ok(items.every(item => item.group === "Static pages"));
-  assert.ok(items.every(item => item.publishStatus === undefined));
-  const renamed = previewItems({
-    paths: ["/faq", "/faq/fr", "/faq/de"],
-    pages: [
-      { path: "/faq", kind: "page", label: "Help centre", publishStatus: "published" },
-      { path: "/faq/de", kind: "page", label: "Hilfe", publishStatus: "draft" }
-    ]
-  });
-  assert.deepEqual(renamed.map(item => item.label), ["Help centre", "Help centre · français", "Hilfe"]);
+test("a page keeps its name and place in the selector whichever language it is shown in", () => {
+  const pages = [
+    { path: "/fr", label: "Welcome", kind: "page" as const, publishStatus: "published" as const },
+    { path: "/fr/blog/story", label: "From the coast", kind: "cms" as const, publishStatus: "draft" as const }
+  ];
+  const items = previewItems({ paths: ["/fr/blog/story", "/fr/faq", "/fr", "/fr/sign-in"], pages }, "fr");
+  assert.deepEqual(items.map(item => [item.path, item.label]), [["/", "Welcome"], ["/faq", "FAQ"], ["/sign-in", "Sign in"], ["/blog/story", "From the coast"]]);
+  // A renderer from before languages answers with the page's own address.
+  assert.deepEqual(previewItems(page, "fr").map(item => item.path), ["/", "/blog"]);
 });
 
 test("preview groups by the actual collection identity, with readable labels and no URL text", () => {
@@ -136,10 +132,10 @@ test("preview groups by the actual collection identity, with readable labels and
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
 
 test("page changes coalesce behind an active render, discard stale failures and preserve the most recent anchor", () => {
-  const request = { path: "/first" };
-  const latest = { path: "/blog", anchor: "#details", navigation: true };
+  const request = { path: "/first", language: "" };
+  const latest = { path: "/blog", language: "", anchor: "#details", navigation: true };
   const first = previewNavigation({}, { type: "open", request });
-  const second = previewNavigation(first, { type: "open", request: { path: "/skipped" } });
+  const second = previewNavigation(first, { type: "open", request: { path: "/skipped", language: "" } });
   const third = previewNavigation(second, { type: "open", request: latest });
   assert.equal(third.request, request);
   assert.equal(third.queued, latest);
@@ -150,9 +146,9 @@ test("page changes coalesce behind an active render, discard stale failures and 
 });
 
 test("losing access clears visible drafts and queued choices even when a new page was selected", () => {
-  const request = { path: "/first" };
-  const current = { selection: { path: "/" }, channel: "old", document: "Private", path: "/", items: previewItems(page) };
-  const queued = { path: "/next" };
+  const request = { path: "/first", language: "" };
+  const current = { selection: { path: "/", language: "" }, channel: "old", document: "Private", path: "/", items: previewItems(page) };
+  const queued = { path: "/next", language: "" };
   for (const error of [{ status: 401 }, { status: 403 }, { code: "forbidden" }, { code: "unauthorized" }]) {
     const next = previewNavigation({ current, request, queued }, { type: "failed", request, error });
     assert.deepEqual(next, { failure: { request, problem: previewProblem({ code: "forbidden" }) } });
