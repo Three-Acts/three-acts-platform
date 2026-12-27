@@ -7,7 +7,7 @@ export const LANGUAGE_RULES = ["browser", "country", "either", "both", "never"] 
 
 export type LanguageRule = {
   by: (typeof LANGUAGE_RULES)[number];
-  /** Two-letter codes, such as FR. Empty unless the rule looks at the country. */
+  /** Two-letter codes, such as FR. Only for a rule that looks at the country: without any, it matches nobody there. */
   countries: string[];
 };
 
@@ -31,7 +31,6 @@ export function readLanguageRules(raw: unknown): Record<string, LanguageRule> {
     const by = LANGUAGE_RULES.find((name) => name === rule?.by);
     if (!by) return [];
     const listed: unknown[] = usesCountry(by) && Array.isArray(rule?.countries) ? rule.countries : [];
-    const countries = listed.filter((code): code is string => typeof code === "string" && /^[A-Z]{2}$/.test(code));
-    return usesCountry(by) && !countries.length ? [] : [[language, { by, countries }]];
+    return [[language, { by, countries: listed.filter((code): code is string => typeof code === "string" && /^[A-Z]{2}$/.test(code)) }]];
   }));
 }

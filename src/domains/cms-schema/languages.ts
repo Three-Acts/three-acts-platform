@@ -27,6 +27,13 @@ export function validateLanguages(field: PrimitiveField, text: string): string {
 }
 
 const countryNames = new Intl.DisplayNames("en", { type: "region", fallback: "none" });
+const languageNames = new Intl.DisplayNames("en", { type: "language" });
+
+/** The code a visitor's country arrives as: UK is GB. */
+function countryCode(input: unknown): string | undefined {
+  const code = typeof input === "string" && /^[a-z]{2}$/i.test(input.trim()) && new Intl.Locale(`und-${input.trim()}`).region;
+  return code && countryNames.of(code) ? code : undefined;
+}
 
 /** Stores each language's rule in one form, so an unchanged choice never reads as a change. */
 export function validateLanguageRules(field: PrimitiveField, text: string): string {
@@ -49,11 +56,10 @@ export function validateLanguageRules(field: PrimitiveField, text: string): stri
       rules.set(language, { by });
       continue;
     }
-    const countries = Array.isArray(rule?.countries) ? [...new Set(rule.countries.map((code) => String(code).trim().toUpperCase()))] : [];
-    if (!countries.length) invalid(field.key, `Choose at least one country for ${language}.`);
-    const unknown = countries.find((code) => !/^[A-Z]{2}$/.test(code) || !countryNames.of(code));
-    if (unknown !== undefined) invalid(field.key, `${unknown || "An empty value"} isn’t a two-letter country code, such as FR.`);
-    rules.set(language, { by, countries });
+    const listed: unknown[] = Array.isArray(rule?.countries) ? rule.countries : [];
+    if (!listed.length) invalid(field.key, `Choose at least one country for ${languageNames.of(language)}.`);
+    const countries = listed.map((code) => countryCode(code) ?? invalid(field.key, `“${code}” isn’t a two-letter country code, such as FR.`));
+    rules.set(language, { by, countries: [...new Set(countries)] });
   }
   return rules.size ? JSON.stringify(Object.fromEntries(rules)) : "";
 }

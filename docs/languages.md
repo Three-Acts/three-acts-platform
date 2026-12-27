@@ -4,7 +4,7 @@ A website has one default language and up to ten others. Every other language ha
 
 ## Settings
 
-They are in **Settings → General** in Source.
+They are in **Settings → Languages** in Source.
 
 | Field | Meaning |
 | --- | --- |
