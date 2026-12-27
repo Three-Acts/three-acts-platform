@@ -21,7 +21,7 @@ import { DeleteRecordsDialog } from "../components/editor/delete-records-dialog"
 import { onOpenSite } from "../components/assets/library-uploads";
 import { useCmsBackend, useCmsConnection, useSiteAdministration } from "../cms/backend-context";
 import { journalWarning } from "../lib/journal-warning";
-import { BareIconButton, Button, ConfirmDialog, CONTEXT_MENU_HINT, ContextMenu, focusRing, NavItem, ToastProvider, Tooltip, useToast, ViewportBarrier, type MenuItemOption } from "../components/atoms";
+import { BareIconButton, Button, ConfirmDialog, CONTEXT_MENU_HINT, ContextMenu, focusRing, NavItem, TextLanguage, ToastProvider, Tooltip, useToast, ViewportBarrier, type MenuItemOption } from "../components/atoms";
 import { CollectionSidebar, RecordListPane, Toolbar, RecordTable, type LeadingRow } from "../components/workspace";
 import { paymentRow } from "../components/finance/payment-row";
 import { matchesPayment } from "../cms/payment-recovery";
@@ -182,6 +182,7 @@ type WorkspaceScreenProps = Omit<CmsWorkspaceProps, "loadFeatures"> & { features
 function WorkspaceScreen({ features: { features, managesShopAccounts, managesAnalytics, operations }, onOpenWorkspace, onSignOut, revision, retryAccess, siteSwitcher, user }: WorkspaceScreenProps) {
   const inboxAvailable = useCollections(selectInboxAvailable);
   const inboxUnread = useCollections(selectInboxUnread);
+  const siteLanguage = useWorkspaceState((state) => state.languages.original);
   const inboxSuspended = useWorkspaceState((state) => state.collections.inboxSuspended);
   const registryError = useWorkspaceState((state) => state.collections.loadError);
   const loadingCollections = useCollections(selectCollectionsLoading);
@@ -524,6 +525,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
 
   return (
     <SitePublishingProvider beforePublish={handleBeforePublish} onPublished={handlePublished} person={user.email}>
+    <TextLanguage value={siteLanguage}>
     <div className="cms-workspace relative flex h-dvh flex-col overflow-clip bg-cms-bg text-ui text-cms-text">
       {(openPayment || (selectedRecordId && hasRecord)) && collectionView && !emptyArea && !preview ? (
         <a
@@ -744,6 +746,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
         />
       ) : null}
     </div>
+    </TextLanguage>
     </SitePublishingProvider>
   );
 }

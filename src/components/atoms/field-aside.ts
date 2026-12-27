@@ -6,7 +6,7 @@ import { createContext, useContext, type ReactNode } from "react";
  */
 export const FieldAside = createContext<ReactNode>(null);
 
-/** The language the words in a field are in, for spelling checks and screen readers. Nothing where it's the app's own. */
+/** The language the words in a field are in, for spelling checks and screen readers. Nothing outside a site, where it's the app's own. */
 export const TextLanguage = createContext<string | undefined>(undefined);
 
 /** Each text runs the way it's written, so Arabic starts at the right even in an English app. */
