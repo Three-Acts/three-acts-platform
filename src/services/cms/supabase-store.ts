@@ -163,7 +163,8 @@ const addedFields: Record<string, string> = {
   noindex: "page noindex",
   translations: "languages",
   languages: "languages",
-  startInDefaultLanguage: "languages",
+  languageRules: "languages",
+  languagePicker: "languages",
   analyticsTracking: "languages"
 };
 

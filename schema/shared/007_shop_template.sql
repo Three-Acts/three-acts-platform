@@ -5525,16 +5525,18 @@ alter table "site_settings" add constraint "site_settings_analytics_tracking_che
 
 alter table "site_settings" add column if not exists "languages" text;
 
-alter table "site_settings" add column if not exists "start_in_default_language" boolean;
+alter table "site_settings" add column if not exists "language_rules" text;
+
+alter table "site_settings" add column if not exists "language_picker" boolean;
 
 alter table "site_settings" add column if not exists "translations" text;
 
 alter table {{shop}}."site_settings" add column if not exists "published_data" jsonb;
-update {{shop}}."site_settings" set "published_data" = jsonb_build_object('siteName', "site_name", 'titleTemplate', "title_template", 'defaultMetaDescription', "default_meta_description", 'defaultOgImage', "default_og_image", 'favicon', "favicon", 'analyticsProvider', "analytics_provider", 'analyticsId', "analytics_id", 'analyticsTracking', "analytics_tracking", 'twitterHandle', "twitter_handle", 'locale', "locale", 'languages', "languages", 'startInDefaultLanguage', "start_in_default_language", 'allowIndexing', "allow_indexing", 'allowStagingIndexing', "allow_staging_indexing", 'blockAiSearch', "block_ai_search", 'blockAiTraining', "block_ai_training", 'hideLlmsTxt', "hide_llms_txt", 'schemaMarkup', "schema_markup", 'translations', "translations") where "publish_status" = 'published' and "published_data" is null;
+update {{shop}}."site_settings" set "published_data" = jsonb_build_object('siteName', "site_name", 'titleTemplate', "title_template", 'defaultMetaDescription', "default_meta_description", 'defaultOgImage', "default_og_image", 'favicon', "favicon", 'analyticsProvider', "analytics_provider", 'analyticsId', "analytics_id", 'analyticsTracking', "analytics_tracking", 'twitterHandle', "twitter_handle", 'locale', "locale", 'languages', "languages", 'languageRules', "language_rules", 'languagePicker', "language_picker", 'allowIndexing', "allow_indexing", 'allowStagingIndexing', "allow_staging_indexing", 'blockAiSearch', "block_ai_search", 'blockAiTraining', "block_ai_training", 'hideLlmsTxt', "hide_llms_txt", 'schemaMarkup', "schema_markup", 'translations', "translations") where "publish_status" = 'published' and "published_data" is null;
 create or replace function {{shop}}."cms_publish_site_settings"()
 returns bigint language sql security invoker set search_path = '' as $$
   with promoted as (
-    update {{shop}}."site_settings" set "published_data" = jsonb_build_object('siteName', "site_name", 'titleTemplate', "title_template", 'defaultMetaDescription', "default_meta_description", 'defaultOgImage', "default_og_image", 'favicon', "favicon", 'analyticsProvider', "analytics_provider", 'analyticsId', "analytics_id", 'analyticsTracking', "analytics_tracking", 'twitterHandle', "twitter_handle", 'locale', "locale", 'languages', "languages", 'startInDefaultLanguage', "start_in_default_language", 'allowIndexing', "allow_indexing", 'allowStagingIndexing', "allow_staging_indexing", 'blockAiSearch', "block_ai_search", 'blockAiTraining', "block_ai_training", 'hideLlmsTxt', "hide_llms_txt", 'schemaMarkup', "schema_markup", 'translations', "translations"), "publish_status" = 'published'
+    update {{shop}}."site_settings" set "published_data" = jsonb_build_object('siteName', "site_name", 'titleTemplate', "title_template", 'defaultMetaDescription', "default_meta_description", 'defaultOgImage', "default_og_image", 'favicon', "favicon", 'analyticsProvider', "analytics_provider", 'analyticsId', "analytics_id", 'analyticsTracking', "analytics_tracking", 'twitterHandle', "twitter_handle", 'locale', "locale", 'languages', "languages", 'languageRules', "language_rules", 'languagePicker', "language_picker", 'allowIndexing', "allow_indexing", 'allowStagingIndexing', "allow_staging_indexing", 'blockAiSearch', "block_ai_search", 'blockAiTraining', "block_ai_training", 'hideLlmsTxt', "hide_llms_txt", 'schemaMarkup', "schema_markup", 'translations', "translations"), "publish_status" = 'published'
     where "publish_status" = 'queued_to_publish' returning 1
   ) select count(*) from promoted;
 $$;

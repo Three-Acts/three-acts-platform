@@ -1,4 +1,5 @@
 import type { AnalyticsProvider, CmsRecord, Translated } from "../cms/index.js";
+import type { LanguageRule } from "./languages.js";
 
 /**
  * Typed read models for the editorial collections (articles, authors,
@@ -101,10 +102,12 @@ export type SiteSettings = {
   favicon?: ImageRef;
   twitterHandle: string;
   locale: string;
-  /** The site's other languages, in switcher order. */
+  /** The site's other languages, in the order visitors see them. */
   languages: string[];
-  /** False opens a first visit in the browser's language where the page has it. */
-  startInDefaultLanguage: boolean;
+  /** How new visitors are matched to each of them. A language without a rule follows the browser. */
+  languageRules: Record<string, LanguageRule>;
+  /** Whether the site shows a menu to change the language. */
+  languagePicker: boolean;
   allowIndexing: boolean;
   /** Applies to staging builds only. False for snapshots saved before the setting existed. */
   allowStagingIndexing: boolean;

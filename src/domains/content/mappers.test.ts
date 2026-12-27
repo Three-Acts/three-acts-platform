@@ -228,7 +228,7 @@ describe("toSiteSettings", () => {
     const legacy = toSiteSettings({ ...record, values: { allowIndexing: true } });
     assert.equal(legacy.hideLlmsTxt, false);
     assert.equal(legacy.allowStagingIndexing, false);
-    assert.deepEqual([legacy.languages, legacy.startInDefaultLanguage], [[], false]);
+    assert.deepEqual([legacy.languages, legacy.languageRules, legacy.languagePicker], [[], {}, false]);
     assert.equal(toSiteSettings(withValues(record, { allowStagingIndexing: true })).allowStagingIndexing, true);
   });
 

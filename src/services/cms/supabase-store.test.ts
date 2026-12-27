@@ -76,7 +76,7 @@ test("acknowledging an enquiry writes only its unread flag and leaves legacy nul
 for (const { id, key, column, base, migration } of [
   { id: "site-settings", key: "allowStagingIndexing", column: "allow_staging_indexing", base: { siteName: "Example" }, migration: /staging indexing migration/ },
   { id: "page-settings", key: "noindex", column: "noindex", base: { pageName: "About", pagePath: "/about" }, migration: /page noindex migration/ },
-  { id: "site-settings", key: "startInDefaultLanguage", column: "start_in_default_language", base: { siteName: "Example" }, migration: /languages migration/ }
+  { id: "site-settings", key: "languagePicker", column: "language_picker", base: { siteName: "Example" }, migration: /languages migration/ }
 ]) test(`${id} work before the ${key} migration, and turning it on names the migration`, async () => {
   const settings = collectionRegistry.find((item) => item.id === id)!;
   const writes: Record<string, unknown>[] = [];

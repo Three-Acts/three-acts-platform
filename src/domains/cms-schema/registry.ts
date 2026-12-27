@@ -695,11 +695,10 @@ const definitions: CmsCollection[] = [
         helpText: "Language codes in display order, such as fr, de. Each language gets its own web addresses, like /fr/about."
       },
       {
-        key: "startInDefaultLanguage",
-        label: "Start everyone in the default language",
-        type: "boolean",
-        helpText: "Off by default: a first visit opens in the browser’s language when the page has been translated. Visitors can always switch."
+        key: "languageRules", label: "Who sees each language", type: "text", format: "language-rules",
+        helpText: "Chosen for each language: by the visitor’s browser, by country, by either or both, or never automatically. A new language follows the browser."
       },
+      { key: "languagePicker", label: "Show a language picker", type: "boolean", helpText: "Adds a menu to the website’s header where visitors can change the language. Their choice is remembered." },
       {
         key: "allowIndexing",
         label: "Allow search engine indexing",

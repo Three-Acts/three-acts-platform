@@ -1,3 +1,4 @@
+import { readLanguageRules } from "./languages.js";
 import { previousArticleSlugs } from "./redirects.js";
 import { checkAnalyticsId, isAnalyticsProvider, parseImageValue, parseSchemaMarkup, translated, type CmsRecord, type CmsRecordValue } from "../cms/index.js";
 import type { Article, ArticleCategory, Author, Faq, ImageRef, PageSettings, RedirectRule, SiteAnalytics, SiteSettings, Testimonial } from "./models.js";
@@ -255,7 +256,8 @@ const SITE_SETTINGS_FIELD = fieldMap([
   "twitterHandle",
   "locale",
   "languages",
-  "startInDefaultLanguage",
+  "languageRules",
+  "languagePicker",
   "allowIndexing",
   "allowStagingIndexing",
   "blockAiSearch",
@@ -284,6 +286,8 @@ function readAnalytics(record: CmsRecord): SiteAnalytics | null {
 /** Site settings is a singleton with no publish-status-worthy identity of its own, so there's no `null` case. */
 export function toSiteSettings(record: CmsRecord): SiteSettings {
   const locale = readString(record.values[SITE_SETTINGS_FIELD.locale]);
+  // The default language already has its addresses, so listing it again adds none.
+  const languages = readTags(record.values[SITE_SETTINGS_FIELD.languages]).filter((language) => language !== displayLocale(locale));
   return {
     siteName: readString(record.values[SITE_SETTINGS_FIELD.siteName]),
     titleTemplate: readString(record.values[SITE_SETTINGS_FIELD.titleTemplate]),
@@ -292,9 +296,11 @@ export function toSiteSettings(record: CmsRecord): SiteSettings {
     favicon: readImageRef(record.values[SITE_SETTINGS_FIELD.favicon]),
     twitterHandle: readString(record.values[SITE_SETTINGS_FIELD.twitterHandle]),
     locale,
-    // The default language already has its addresses, so listing it again adds none.
-    languages: readTags(record.values[SITE_SETTINGS_FIELD.languages]).filter((language) => language !== displayLocale(locale)),
-    startInDefaultLanguage: readBoolean(record.values[SITE_SETTINGS_FIELD.startInDefaultLanguage]),
+    languages,
+    // A language that was removed keeps its rule in the settings, ready for when it returns.
+    languageRules: Object.fromEntries(Object.entries(readLanguageRules(record.values[SITE_SETTINGS_FIELD.languageRules]))
+      .filter(([language]) => languages.includes(language))),
+    languagePicker: readBoolean(record.values[SITE_SETTINGS_FIELD.languagePicker]),
     allowIndexing: readBoolean(record.values[SITE_SETTINGS_FIELD.allowIndexing]),
     allowStagingIndexing: readBoolean(record.values[SITE_SETTINGS_FIELD.allowStagingIndexing]),
     blockAiSearch: readBoolean(record.values[SITE_SETTINGS_FIELD.blockAiSearch]),

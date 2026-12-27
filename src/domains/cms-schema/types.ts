@@ -111,7 +111,7 @@ export type PrimitiveField = FieldBase<Exclude<FieldType, "object" | "reference"
    * fields the site renders that way. `"tags"` marks a comma-separated list
    * that editors manage as tokens; the stored value stays plain text.
    */
-  format?: "json-ld" | "json" | "rich-text" | "tags" | "locale" | "locale-list";
+  format?: "json-ld" | "json" | "rich-text" | "tags" | "locale" | "locale-list" | "language-rules";
   /**
    * A value derived on every save (API and mock adapter alike) from another
    * field, never typed by editors — so it is always read-only in the editor

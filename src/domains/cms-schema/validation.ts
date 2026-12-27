@@ -9,7 +9,7 @@ import { parseFileValue, parseVideoValue, serializeFileValue, serializeVideoValu
 import { parseImageGallery, parseImageValue, serializeImageGallery, serializeImageValue } from "./images.js";
 import { parseLinkValue, resolveLinkValue, serializeLinkValue, validateLinkValue } from "./links.js";
 import { parseSchemaMarkup } from "./schema-markup.js";
-import { validateLanguages } from "./languages.js";
+import { validateLanguageRules, validateLanguages } from "./languages.js";
 import { parseMultipleValue, parseObjectValue, readable } from "./structured.js";
 
 function validationError(field: CmsField, message: string): CmsError {
@@ -338,6 +338,7 @@ export function validateFieldValue(
       if (field.type === "text" && (field.format === "locale" || field.format === "locale-list")) {
         return validateLanguages(field, text);
       }
+      if (field.type === "text" && field.format === "language-rules") return validateLanguageRules(field, text);
       // Schema markup fields must hold valid JSON-LD on every save, drafts
       // included: a malformed value is a format error, not a missing one.
       if ((field.type === "text" || field.type === "textarea") && field.format === "json-ld") {

@@ -24,7 +24,7 @@ type FieldRules = {
 const localizableTypes = new Set(["text", "textarea", "image", "image-gallery", "video", "file", "link", "object"]);
 /** One value for every language, unless the field asks for more. */
 const optionalTypes = new Set(["number", "select", "datetime"]);
-const sharedFormats = new Set(["json", "locale", "locale-list"]);
+const sharedFormats = new Set(["json", "locale", "locale-list", "language-rules"]);
 
 /** Words and media differ by language. A number, choice or date can. Addresses and links between records never do. */
 export function isLocalizable(field: FieldRules): boolean {

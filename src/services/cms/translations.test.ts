@@ -38,6 +38,30 @@ test("site language settings validate full tags, preserve the locale spelling an
   assert.deepEqual(settings.languages, ["fr", "zh-Hant-TW"]);
 });
 
+test("each language keeps a rule for who sees it, in one stored form", async (t) => {
+  store(t);
+  const save = async (languageRules: unknown) => createRecord("site-settings", {
+    locale: "en_ZA", languages: "fr, de, ja", languageRules: typeof languageRules === "string" ? languageRules : JSON.stringify(languageRules)
+  });
+  for (const [rules, problem] of [
+    ["{", /object with a rule/], ["[]", /object with a rule/], [{ fr: "browser" }, /Choose browser/], [{ klingon: { by: "never" } }, /Choose browser/],
+    [{ fr: { by: "country" } }, /at least one country for fr/], [{ fr: { by: "both", countries: [] } }, /at least one country/],
+    [{ fr: { by: "either", countries: ["FR", "France"] } }, /FRANCE isn’t/], [{ fr: { by: "country", countries: ["F;"] } }, /two-letter/]
+  ] as const) {
+    await assert.rejects(save(rules), refused("languageRules", problem), JSON.stringify(rules));
+  }
+  const saved = await save({ fr: { by: "either", countries: ["fr", "BE", "FR"] }, de: { by: "browser", countries: ["DE"] }, ja: { by: "never", countries: ["JP"] }, it: { by: "never" } });
+  assert.equal(saved.values.languageRules, '{"fr":{"by":"either","countries":["FR","BE"]},"ja":{"by":"never"},"it":{"by":"never"}}');
+  assert.deepEqual(toSiteSettings(saved).languageRules, { fr: { by: "either", countries: ["FR", "BE"] }, ja: { by: "never", countries: [] } },
+    "a rule for a language the site no longer has is ignored");
+  const cleared = await saveRecord("site-settings", saved.id, { ...saved, values: { ...saved.values, languageRules: '{"de":{"by":"browser"}}' } });
+  assert.equal(cleared.values.languageRules, "", "following the browser is the default");
+  // Values that reached the database another way never reach a website's routes or scripts.
+  for (const raw of ["{", '{"fr":null}', '{"fr":{"by":"always"}}', '{"fr":{"by":"country","countries":["f$","FRA",7]}}', '{"fr":{"by":"country"}}']) {
+    assert.deepEqual(toSiteSettings({ ...saved, values: { ...saved.values, languageRules: raw } }).languageRules, {}, raw);
+  }
+});
+
 test("every published collection with words in it can be translated, and nothing else", () => {
   for (const item of collectionRegistry) {
     const has = item.fields.some(({ key }) => key === "translations");

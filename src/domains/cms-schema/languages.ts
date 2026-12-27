@@ -1,4 +1,4 @@
-import { displayLocale } from "../../contracts/content/index.js";
+import { displayLocale, LANGUAGE_RULES, usesCountry, type LanguageRule } from "../../contracts/content/index.js";
 import { isLocalizable, TRANSLATIONS } from "../../contracts/cms/index.js";
 import { hasPublishWorkflow } from "./columns.js";
 import { CmsError } from "./errors.js";
@@ -24,6 +24,38 @@ export function validateLanguages(field: PrimitiveField, text: string): string {
   }
   // Preserve existing site settings on unrelated saves. Translation keys are canonical.
   return field.key === "locale" ? text.trim() : [...languages].join(", ");
+}
+
+const countryNames = new Intl.DisplayNames("en", { type: "region", fallback: "none" });
+
+/** Stores each language's rule in one form, so an unchanged choice never reads as a change. */
+export function validateLanguageRules(field: PrimitiveField, text: string): string {
+  if (!text.trim()) return "";
+  let input: unknown;
+  try {
+    input = JSON.parse(text);
+  } catch {
+    input = undefined;
+  }
+  if (!input || typeof input !== "object" || Array.isArray(input)) invalid(field.key, `${field.label} must be an object with a rule for each language.`);
+  const rules = new Map<string, LanguageRule | { by: LanguageRule["by"] }>();
+  for (const [key, value] of Object.entries(input)) {
+    const language = displayLocale(key);
+    const rule = value as { by?: unknown; countries?: unknown } | null;
+    const by = LANGUAGE_RULES.find((name) => name === rule?.by);
+    if (!language || !by) invalid(field.key, `Choose ${LANGUAGE_RULES.join(", ")} for ${key}.`);
+    if (by === "browser") continue;
+    if (!usesCountry(by)) {
+      rules.set(language, { by });
+      continue;
+    }
+    const countries = Array.isArray(rule?.countries) ? [...new Set(rule.countries.map((code) => String(code).trim().toUpperCase()))] : [];
+    if (!countries.length) invalid(field.key, `Choose at least one country for ${language}.`);
+    const unknown = countries.find((code) => !/^[A-Z]{2}$/.test(code) || !countryNames.of(code));
+    if (unknown !== undefined) invalid(field.key, `${unknown || "An empty value"} isn’t a two-letter country code, such as FR.`);
+    rules.set(language, { by, countries });
+  }
+  return rules.size ? JSON.stringify(Object.fromEntries(rules)) : "";
 }
 
 /**

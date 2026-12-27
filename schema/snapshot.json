@@ -2165,11 +2165,17 @@
           "fieldType": "text",
           "fieldKey": "languages"
         },
-        "start_in_default_language": {
+        "language_rules": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "text",
+          "fieldKey": "languageRules"
+        },
+        "language_picker": {
           "type": "boolean",
           "kind": "field",
           "fieldType": "boolean",
-          "fieldKey": "startInDefaultLanguage"
+          "fieldKey": "languagePicker"
         },
         "allow_indexing": {
           "type": "boolean",
