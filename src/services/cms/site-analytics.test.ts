@@ -26,7 +26,7 @@ test("explicitly disabling analytics hides its public settings and preserves con
 
   process.env.PLATFORM_FEATURES = "forms";
   const publicSettings = await fetchSettings();
-  for (const key of ["analyticsProvider", "analyticsId", "analyticsConsent", "analyticsPaused"]) {
+  for (const key of ["analyticsProvider", "analyticsId", "analyticsTracking"]) {
     assert.equal(Object.hasOwn(publicSettings.values, key), false);
     assert.equal(Object.hasOwn(publicSettings.liveValues ?? {}, key), false);
   }
@@ -35,11 +35,11 @@ test("explicitly disabling analytics hides its public settings and preserves con
   const saved = await saveRecord("site-settings", existing.id, {
     ...existing,
     publishStatus: "draft",
-    values: { ...existing.values, analyticsPaused: true, analyticsProvider: "none", defaultMetaDescription: "New SEO description" }
+    values: { ...existing.values, analyticsTracking: "off", analyticsProvider: "none", defaultMetaDescription: "New SEO description" }
   });
   assert.equal(saved.values.defaultMetaDescription, "New SEO description");
   assert.equal(saved.values.analyticsProvider, existing.values.analyticsProvider);
-  assert.equal(saved.values.analyticsPaused, false);
+  assert.equal(saved.values.analyticsTracking, existing.values.analyticsTracking);
   assert.equal(saved.values.analyticsId, existing.values.analyticsId);
 
   process.env.PLATFORM_FEATURES = "forms,analytics";
@@ -60,7 +60,7 @@ test("only published site controls affect analytics and discovery on the website
   const existing = await read();
   const paused = await saveRecord("site-settings", existing.id, {
     ...existing, publishStatus: "queued_to_publish",
-    values: { ...existing.values, analyticsPaused: true, blockAiSearch: true, blockAiTraining: true, hideLlmsTxt: true }
+    values: { ...existing.values, analyticsTracking: "off", blockAiSearch: true, blockAiTraining: true, hideLlmsTxt: true }
   });
   assert.equal((await read()).values.analyticsId, existing.values.analyticsId);
   assert.equal((await read()).values.blockAiSearch, false);
@@ -72,7 +72,7 @@ test("only published site controls affect analytics and discovery on the website
   assert.equal(off.values.blockAiTraining, true);
   assert.equal(off.values.hideLlmsTxt, true);
   await saveRecord("site-settings", existing.id, {
-    ...paused, publishStatus: "queued_to_publish", values: { ...paused.values, analyticsPaused: false }
+    ...paused, publishStatus: "queued_to_publish", values: { ...paused.values, analyticsTracking: "always" }
   });
   await publishQueued("site-settings");
   assert.equal((await read()).values.analyticsId, existing.values.analyticsId);

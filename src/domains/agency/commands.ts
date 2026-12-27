@@ -632,7 +632,11 @@ export const duplicateSite: Command<DuplicateSiteInput, Site> = (doc, context, i
   if (source.collections) copy.collections = structuredClone(source.collections);
   if (source.schemaVersion !== undefined) copy.schemaVersion = source.schemaVersion;
   if (source.forms !== undefined) copy.forms = structuredClone(source.forms);
-  if (source.config) copy.config = structuredClone(source.config);
+  if (source.config) {
+    copy.config = structuredClone(source.config);
+    // Reports belong to the source's visitors.
+    delete copy.config.analytics;
+  }
   return copy;
 };
 

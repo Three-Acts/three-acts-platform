@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-22T08:57:02.566Z",
+  "generatedAt": "2026-12-27T05:39:56.697Z",
   "tables": {
     "articles": {
       "collectionId": "articles",
@@ -114,6 +114,12 @@
           "kind": "field",
           "fieldType": "textarea",
           "fieldKey": "seoDescription"
+        },
+        "translations": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "translations",
+          "fieldKey": "translations"
         }
       },
       "publishStatuses": [
@@ -212,6 +218,12 @@
           "kind": "field",
           "fieldType": "text",
           "fieldKey": "linkedinUrl"
+        },
+        "translations": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "translations",
+          "fieldKey": "translations"
         }
       },
       "publishStatuses": [
@@ -273,6 +285,12 @@
           "kind": "field",
           "fieldType": "number",
           "fieldKey": "sortOrder"
+        },
+        "translations": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "translations",
+          "fieldKey": "translations"
         }
       },
       "publishStatuses": [
@@ -342,17 +360,11 @@
           "fieldType": "number",
           "fieldKey": "sortOrder"
         },
-        "translation_of": {
+        "translations": {
           "type": "text",
           "kind": "field",
-          "fieldType": "reference",
-          "fieldKey": "translationOf"
-        },
-        "language": {
-          "type": "text",
-          "kind": "field",
-          "fieldType": "text",
-          "fieldKey": "language"
+          "fieldType": "translations",
+          "fieldKey": "translations"
         }
       },
       "publishStatuses": [
@@ -450,6 +462,12 @@
           "kind": "field",
           "fieldType": "number",
           "fieldKey": "sortOrder"
+        },
+        "translations": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "translations",
+          "fieldKey": "translations"
         }
       },
       "publishStatuses": [
@@ -498,6 +516,12 @@
           "kind": "field",
           "fieldType": "link",
           "fieldKey": "website"
+        },
+        "translations": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "translations",
+          "fieldKey": "translations"
         }
       },
       "publishStatuses": [
@@ -546,6 +570,12 @@
           "kind": "field",
           "fieldType": "textarea",
           "fieldKey": "description"
+        },
+        "translations": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "translations",
+          "fieldKey": "translations"
         }
       },
       "publishStatuses": [
@@ -681,6 +711,12 @@
           "fieldType": "object",
           "fieldKey": "results",
           "cardinality": "multiple"
+        },
+        "translations": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "translations",
+          "fieldKey": "translations"
         }
       },
       "publishStatuses": [
@@ -863,6 +899,12 @@
           "kind": "field",
           "fieldType": "textarea",
           "fieldKey": "schemaMarkup"
+        },
+        "translations": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "translations",
+          "fieldKey": "translations"
         }
       },
       "publishStatuses": [
@@ -1016,6 +1058,12 @@
           "kind": "field",
           "fieldType": "boolean",
           "fieldKey": "featured"
+        },
+        "translations": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "translations",
+          "fieldKey": "translations"
         }
       },
       "publishStatuses": [
@@ -1083,6 +1131,12 @@
           "kind": "field",
           "fieldType": "number",
           "fieldKey": "sortOrder"
+        },
+        "translations": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "translations",
+          "fieldKey": "translations"
         }
       },
       "publishStatuses": [
@@ -2072,6 +2126,7 @@
             "none",
             "plausible",
             "ga4",
+            "gtm",
             "fathom"
           ]
         },
@@ -2081,17 +2136,16 @@
           "fieldType": "text",
           "fieldKey": "analyticsId"
         },
-        "analytics_paused": {
-          "type": "boolean",
+        "analytics_tracking": {
+          "type": "text",
           "kind": "field",
-          "fieldType": "boolean",
-          "fieldKey": "analyticsPaused"
-        },
-        "analytics_consent": {
-          "type": "boolean",
-          "kind": "field",
-          "fieldType": "boolean",
-          "fieldKey": "analyticsConsent"
+          "fieldType": "select",
+          "fieldKey": "analyticsTracking",
+          "selectOptions": [
+            "ask",
+            "always",
+            "off"
+          ]
         },
         "twitter_handle": {
           "type": "text",
@@ -2105,11 +2159,17 @@
           "fieldType": "text",
           "fieldKey": "locale"
         },
-        "faq_languages": {
+        "languages": {
           "type": "text",
           "kind": "field",
           "fieldType": "text",
-          "fieldKey": "faqLanguages"
+          "fieldKey": "languages"
+        },
+        "start_in_default_language": {
+          "type": "boolean",
+          "kind": "field",
+          "fieldType": "boolean",
+          "fieldKey": "startInDefaultLanguage"
         },
         "allow_indexing": {
           "type": "boolean",
@@ -2146,6 +2206,12 @@
           "kind": "field",
           "fieldType": "textarea",
           "fieldKey": "schemaMarkup"
+        },
+        "translations": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "translations",
+          "fieldKey": "translations"
         }
       },
       "publishStatuses": [
@@ -2261,6 +2327,12 @@
           "kind": "field",
           "fieldType": "textarea",
           "fieldKey": "schemaMarkup"
+        },
+        "translations": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "translations",
+          "fieldKey": "translations"
         }
       },
       "publishStatuses": [

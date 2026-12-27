@@ -82,6 +82,13 @@ insert into public.articles (title, slug, publish_status) values
   ('Private draft', 'snapshot-fixture-draft', 'draft');
 SQL
     fi
+    if [[ "$site" == courses && "$migration" == *_languages.sql && "$migration" != *faq_languages.sql ]]; then
+      db "$database" --file=integration/languages-before.sql
+      db "$database" --file="$migration"
+      db "$database" --file=integration/languages-after.sql
+      printf 'Moved the FAQ pilot and the analytics settings.\n'
+      continue
+    fi
     db "$database" --file="$migration"
   done
 
@@ -170,7 +177,7 @@ begin
     raise exception 'Expected one queued course to publish';
   end if;
   if (select published_data from public.cms_extra_courses where slug = 'intro') is distinct from
-     '{"title":"First course","slug":"intro","summary":"First snapshot","durationMinutes":45}'::jsonb then
+     '{"title":"First course","slug":"intro","summary":"First snapshot","durationMinutes":45,"translations":null}'::jsonb then
     raise exception 'Published course snapshot does not match the generated schema';
   end if;
   if (select published_data from public.cms_extra_courses where slug = 'draft') is not null then
@@ -206,7 +213,7 @@ begin
     raise exception 'Expected one lesson with references to publish';
   end if;
   if (select published_data from public.cms_extra_lessons where slug = 'first-lesson') is distinct from
-     jsonb_build_object('title', 'Introduction', 'slug', 'first-lesson', 'course', course_id, 'relatedCourses', related_courses_json) then
+     jsonb_build_object('title', 'Introduction', 'slug', 'first-lesson', 'course', course_id, 'relatedCourses', related_courses_json, 'translations', null) then
     raise exception 'Published lesson did not preserve the single and ordered references';
   end if;
   update public.cms_extra_lessons set related_courses = jsonb_build_array(course_id, draft_id)::text, publish_status = 'draft'
@@ -245,7 +252,7 @@ begin
     raise exception 'Expected one queued event to publish';
   end if;
   if (select published_data from public.cms_extra_courses where slug = 'intro') is distinct from
-     '{"title":"First event","slug":"intro","venue":"Online","remote":true}'::jsonb then
+     '{"title":"First event","slug":"intro","venue":"Online","remote":true,"translations":null}'::jsonb then
     raise exception 'The second site did not publish its own field shape';
   end if;
 end $$;

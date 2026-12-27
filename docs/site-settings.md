@@ -1,6 +1,6 @@
 # Site settings saved in Source
 
-Source can hold a site's prices and its email sender, so the site doesn't need its own environment variables for them. A saved section replaces the environment's values for that section. The two are never mixed.
+Source can hold a site's prices, its email sender and where its reports come from, so the site doesn't need its own environment variables for them. A saved section replaces the environment's values for that section. The two are never mixed.
 
 Source stores no keys. A payment provider and its keys belong to the [website](finance.md). Email always goes through the agency's account.
 
@@ -8,6 +8,7 @@ Source stores no keys. A payment provider and its keys belong to the [website](f
 | --- | --- | --- |
 | `shop` | Anyone who manages the workspace's sites | `SHOP_PRICING` |
 | `email` | Agency owners and admins | `EMAIL_FROM`, for this site's own emails |
+| `analytics` | Agency owners and admins | `GA4_PROPERTY_ID` |
 
 ## API
 
@@ -18,17 +19,19 @@ Source stores no keys. A payment provider and its keys belong to the [website](f
   "version": 4,
   "shop": { "currency": "ZAR", "vatRate": 0.15, "pricesIncludeVat": true, "shipping": {} },
   "email": { "from": "Shop <orders@example.com>", "replyTo": "help@example.com" },
-  "source": { "shop": "stored", "email": "stored" }
+  "analytics": { "propertyId": "412345678" },
+  "analyticsAccount": "reports@example.iam.gserviceaccount.com",
+  "source": { "shop": "stored", "email": "stored", "analytics": "stored" }
 }
 ```
 
-`shop` and `email` hold the values in use, or `null`. `source` is `stored`, `environment` or `none`. Someone who isn't an agency admin gets `version`, `shop` and `source.shop` only.
+`shop`, `email` and `analytics` hold the values in use, or `null`. `analyticsAccount` is the address that needs access to the property. See [analytics](analytics.md). `source` is `stored`, `environment` or `none`. Someone who isn't an agency admin gets `version`, `shop` and `source.shop` only.
 
-A change sends `expectedVersion` and `shop`, `email` or both. Each section is replaced as a whole. `null` clears it, and the environment's values apply again. See [site pricing](site-pricing.md) for the `shop` fields.
+A change sends `expectedVersion` and one or more sections. Each section is replaced as a whole. `null` clears it, and the environment's values apply again. See [site pricing](site-pricing.md) for the `shop` fields.
 
 | Code | Meaning |
 | --- | --- |
-| `403 forbidden` | You can't manage this site, or you sent `email` without being an agency admin. |
+| `403 forbidden` | You can't manage this site, or you sent `email` or `analytics` without being an agency admin. |
 | `409 config_changed` | Someone else saved first. Load the settings again. |
 | `422 invalid` | A value isn't valid, or a name isn't supported. |
 

@@ -4,11 +4,13 @@
  * site only loads a provider whose ID passes the same check, so a typo turns
  * analytics off visibly rather than silently losing page views.
  */
-export type AnalyticsProvider = "plausible" | "ga4" | "fathom";
+export type AnalyticsProvider = "plausible" | "ga4" | "gtm" | "fathom";
 
 const FORMATS: Record<AnalyticsProvider, { clean: (raw: string) => string; valid: RegExp; hint: string }> = {
   // GA4 measurement IDs are G- and letters or digits, upper case.
   ga4: { clean: (raw) => raw.toUpperCase(), valid: /^G-[A-Z0-9]{4,}$/, hint: "A Measurement ID looks like G-XXXXXXXXXX." },
+  // Tag Manager containers are GTM- and letters or digits, upper case.
+  gtm: { clean: (raw) => raw.toUpperCase(), valid: /^GTM-[A-Z0-9]{4,}$/, hint: "A container ID looks like GTM-XXXXXXX." },
   // Plausible names a site by its domain; a pasted address is cut down to the domain.
   plausible: {
     clean: (raw) => raw.toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/[/?#].*$/, "").replace(/\.$/, ""),

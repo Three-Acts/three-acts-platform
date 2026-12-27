@@ -1,5 +1,5 @@
 import { previousArticleSlugs } from "./redirects.js";
-import { checkAnalyticsId, isAnalyticsProvider, parseImageValue, parseSchemaMarkup, type CmsRecord, type CmsRecordValue } from "../cms/index.js";
+import { checkAnalyticsId, isAnalyticsProvider, parseImageValue, parseSchemaMarkup, translated, type CmsRecord, type CmsRecordValue } from "../cms/index.js";
 import type { Article, ArticleCategory, Author, Faq, ImageRef, PageSettings, RedirectRule, SiteAnalytics, SiteSettings, Testimonial } from "./models.js";
 
 /**
@@ -96,6 +96,7 @@ export function toArticle(record: CmsRecord): Article | null {
     id: record.id,
     slug,
     ...(previousSlugs.length ? { previousSlugs } : {}),
+    ...translated(record, "title", "body"),
     title: readString(record.values[ARTICLE_FIELD.title]),
     excerpt: readString(record.values[ARTICLE_FIELD.excerpt]),
     body: readString(record.values[ARTICLE_FIELD.body]),
@@ -140,6 +141,7 @@ export function toAuthor(record: CmsRecord): Author | null {
   return {
     id: record.id,
     slug,
+    ...translated(record, "bio"),
     name: readString(record.values[AUTHOR_FIELD.name]),
     role: readString(record.values[AUTHOR_FIELD.role]),
     bio: readString(record.values[AUTHOR_FIELD.bio]),
@@ -164,6 +166,7 @@ export function toArticleCategory(record: CmsRecord): ArticleCategory | null {
   return {
     id: record.id,
     slug,
+    ...translated(record, "name"),
     name: readString(record.values[ARTICLE_CATEGORY_FIELD.name]),
     description: readString(record.values[ARTICLE_CATEGORY_FIELD.description]),
     sortOrder: readNumber(record.values[ARTICLE_CATEGORY_FIELD.sortOrder])
@@ -177,15 +180,12 @@ export function sortArticleCategories(categories: ArticleCategory[]): ArticleCat
 
 // --- FAQs --------------------------------------------------------------------
 
-const FAQ_FIELD = fieldMap(["question", "answer", "topic", "sortOrder", "language", "translationOf"] as const);
+const FAQ_FIELD = fieldMap(["question", "answer", "topic", "sortOrder"] as const);
 
 export function toFaq(record: CmsRecord): Faq | null {
-  const language = readOptionalString(record.values[FAQ_FIELD.language]);
-  const translationOf = readOptionalString(record.values[FAQ_FIELD.translationOf]);
   return {
     id: record.id,
-    ...(language && { language }),
-    ...(translationOf && { translationOf }),
+    ...translated(record, "question", "answer"),
     question: readString(record.values[FAQ_FIELD.question]),
     answer: readString(record.values[FAQ_FIELD.answer]),
     topic: readString(record.values[FAQ_FIELD.topic]),
@@ -254,34 +254,36 @@ const SITE_SETTINGS_FIELD = fieldMap([
   "favicon",
   "twitterHandle",
   "locale",
-  "faqLanguages",
+  "languages",
+  "startInDefaultLanguage",
   "allowIndexing",
   "allowStagingIndexing",
   "blockAiSearch",
   "blockAiTraining",
   "hideLlmsTxt",
   "schemaMarkup",
-  "analyticsPaused",
   "analyticsProvider",
   "analyticsId",
-  "analyticsConsent"
+  "analyticsTracking"
 ] as const);
 
 
 /** Tracking is on only with a known provider and an ID; anything else is off. */
 function readAnalytics(record: CmsRecord): SiteAnalytics | null {
-  if (readBoolean(record.values[SITE_SETTINGS_FIELD.analyticsPaused])) return null;
+  const tracking = readString(record.values[SITE_SETTINGS_FIELD.analyticsTracking]);
+  if (tracking === "off") return null;
   const provider = readString(record.values[SITE_SETTINGS_FIELD.analyticsProvider]);
   if (!isAnalyticsProvider(provider)) return null;
   // An ID in the wrong shape turns analytics off rather than loading a script that records nothing.
   const { id } = checkAnalyticsId(provider, readString(record.values[SITE_SETTINGS_FIELD.analyticsId]));
   if (!id) return null;
-  return { provider, id, waitForConsent: readBoolean(record.values[SITE_SETTINGS_FIELD.analyticsConsent]) };
+  // Only an explicit choice tracks without asking.
+  return { provider, id, consent: tracking === "always" ? "always" : "ask" };
 }
 
 /** Site settings is a singleton with no publish-status-worthy identity of its own, so there's no `null` case. */
 export function toSiteSettings(record: CmsRecord): SiteSettings {
-  const faqLanguages = readTags(record.values[SITE_SETTINGS_FIELD.faqLanguages]);
+  const locale = readString(record.values[SITE_SETTINGS_FIELD.locale]);
   return {
     siteName: readString(record.values[SITE_SETTINGS_FIELD.siteName]),
     titleTemplate: readString(record.values[SITE_SETTINGS_FIELD.titleTemplate]),
@@ -289,8 +291,10 @@ export function toSiteSettings(record: CmsRecord): SiteSettings {
     defaultOgImage: readImageRef(record.values[SITE_SETTINGS_FIELD.defaultOgImage]),
     favicon: readImageRef(record.values[SITE_SETTINGS_FIELD.favicon]),
     twitterHandle: readString(record.values[SITE_SETTINGS_FIELD.twitterHandle]),
-    locale: readString(record.values[SITE_SETTINGS_FIELD.locale]),
-    ...(faqLanguages.length && { faqLanguages }),
+    locale,
+    // The default language already has its addresses, so listing it again adds none.
+    languages: readTags(record.values[SITE_SETTINGS_FIELD.languages]).filter((language) => language !== displayLocale(locale)),
+    startInDefaultLanguage: readBoolean(record.values[SITE_SETTINGS_FIELD.startInDefaultLanguage]),
     allowIndexing: readBoolean(record.values[SITE_SETTINGS_FIELD.allowIndexing]),
     allowStagingIndexing: readBoolean(record.values[SITE_SETTINGS_FIELD.allowStagingIndexing]),
     blockAiSearch: readBoolean(record.values[SITE_SETTINGS_FIELD.blockAiSearch]),

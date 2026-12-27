@@ -37,7 +37,7 @@ test("operator descriptors can only add validated editorial collections", () => 
   const [collection] = parseEditorialCollections(JSON.stringify([descriptor]));
   assert.equal(collection.tableName, "cms_extra_courses");
   assert.equal(collection.mode, "editorial");
-  assert.deepEqual(collection.fields.map(({ key }) => key), ["title", "slug", "summary", "startsAt"]);
+  assert.deepEqual(collection.fields.map(({ key }) => key), ["title", "slug", "summary", "startsAt", "translations"]);
   const sql = fullSchemaSql([collection]);
   assert.match(sql, /create table if not exists "cms_extra_courses"/);
   assert.match(sql, /"starts_at" timestamptz/);
@@ -61,7 +61,7 @@ test("operator descriptors can only add validated editorial collections", () => 
 test("descriptors provision single and ordered references to declared editorial collections", () => {
   // Forward references use the entire set of declarations for the current site.
   const [collection] = parseEditorialCollections(JSON.stringify([lessons, descriptor]));
-  assert.deepEqual(collection.fields.slice(2), lessons.fields);
+  assert.deepEqual(collection.fields.slice(2, -1), lessons.fields);
   const sql = fullSchemaSql([collection]);
   assert.match(sql, /"course" text/);
   assert.match(sql, /"related_courses" text/);
@@ -95,7 +95,7 @@ test("media, link and select descriptors use the built-in field kinds and valida
   ];
   const parse = (list: unknown[]) => parseEditorialCollections(JSON.stringify([{ ...descriptor, fields: list }]))[0];
   const collection = parse(fields);
-  assert.deepEqual(collection.fields.slice(2), [
+  assert.deepEqual(collection.fields.slice(2, -1), [
     { ...fields[0], bucket: "cms-assets", accept: "image/*" },
     { ...fields[1], bucket: "cms-assets", accept: "video/*" },
     { ...fields[2], bucket: "cms-assets" },
@@ -229,8 +229,8 @@ test("the HTTP CMS serves a different editorial schema and published snapshot fo
   })).token;
   const [main, portal] = await Promise.all([request<CmsCollectionSummary[]>("/cms/collections", { token }),
     request<CmsCollectionSummary[]>("/cms/collections", { site: "portal", token })]);
-  assert.deepEqual(data(main).find(({ id }) => id === extensionId)?.fields.map(({ key }) => key), ["title", "slug", "summary", "startsAt"]);
-  assert.deepEqual(data(portal).find(({ id }) => id === extensionId)?.fields.map(({ key }) => key), ["title", "slug", "durationMinutes"]);
+  assert.deepEqual(data(main).find(({ id }) => id === extensionId)?.fields.map(({ key }) => key), ["title", "slug", "summary", "startsAt", "translations"]);
+  assert.deepEqual(data(portal).find(({ id }) => id === extensionId)?.fields.map(({ key }) => key), ["title", "slug", "durationMinutes", "translations"]);
   assert.equal((await request("/cms/collections", { workspace: "beta", token })).status, 403);
   assert.equal((await request(published, { workspace: "beta" })).status, 404);
   const broken = await request(published, { site: "broken" });
@@ -258,7 +258,7 @@ test("the HTTP CMS serves a different editorial schema and published snapshot fo
   assert.equal(data(await request<ListRecordsResult>(published)).records[0]?.values.summary, "First summary");
   assert.deepEqual(data(await request<ListRecordsResult>(published, { site: "portal" })).records, []);
 
-  assert.deepEqual(data(main).find(({ id }) => id === lessons.id)?.fields.slice(2), lessons.fields);
+  assert.deepEqual(data(main).find(({ id }) => id === lessons.id)?.fields.slice(2, -1), lessons.fields);
   const lessonRecords = `/cms/collections/${lessons.id}/records`;
   const publishedLessons = `/content/collections/${lessons.id}/records`;
   const pending = data(await request<CmsRecord>(`${cms}/records`, {

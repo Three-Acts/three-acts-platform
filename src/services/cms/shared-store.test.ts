@@ -314,7 +314,7 @@ test("restoring a version brings back the whole website and keeps everything it 
     assert.deepEqual([replaced.values.title, replaced.values.place], ["My draft", "York"]);
   });
   // Deleted: back under its own ID. Fields it never had start at their default.
-  assert.deepEqual([row("gone").values, row("gone").publishStatus], [{ title: "Gone", slug: "gone", copy: "Kept", place: "" }, "published"]);
+  assert.deepEqual([row("gone").values, row("gone").publishStatus], [{ title: "Gone", slug: "gone", copy: "Kept", place: "", translations: "" }, "published"]);
   // Added: off the website, with its text kept.
   assert.deepEqual([row("later").publishStatus, row("later").liveValues, row("later").values.title], ["not_published", null, "Later"]);
   // Never live, or the same in both: untouched.

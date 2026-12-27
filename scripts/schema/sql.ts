@@ -296,8 +296,11 @@ export function serviceTableAccessSql(tableName: string): string {
 }
 
 function tableBlockSql(collection: CmsCollection): string {
+  // A site's own table can predate translations, and "create if not exists" leaves it as it is.
+  const translations = collection.fields.find(({ type }) => type === "translations");
   return [
     createTableSql(collection),
+    translations ? `alter table ${quoteIdent(collection.tableName)} add column if not exists ${fieldColumnLine(collection, translations)};` : "",
     constraintSql(collection),
     triggerSql(collection),
     collectionSnapshotSql(collection),

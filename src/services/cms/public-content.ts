@@ -44,3 +44,13 @@ export function publishedCollectionQuery(request: Pick<VercelRequest, "query">):
 
   return { collectionId, options };
 }
+
+/** The host refuses a response over 4.5 MB, and an item carries every language. */
+const RESPONSE_BYTES = 3_500_000;
+
+/** Ends a page early rather than failing a website's build. A client asks for the rest by its offset. */
+export function withinResponse<T extends { records: unknown[] }>(page: T, limit = RESPONSE_BYTES): T {
+  let size = 0;
+  const end = page.records.findIndex((record) => (size += Buffer.byteLength(JSON.stringify(record))) > limit);
+  return end < 0 ? page : { ...page, records: page.records.slice(0, Math.max(end, 1)) };
+}

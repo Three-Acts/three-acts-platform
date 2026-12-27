@@ -40,7 +40,7 @@ type Snapshot = {
   workspace: string; site: string; features: string[]; path?: string;
   target?: { collectionId: string; recordId: string };
   collections: Record<string, CmsRecord[]>;
-  faqBaseline?: CmsRecord;
+  locale?: string;
 };
 
 async function fixture(t: TestContext) {
@@ -64,8 +64,8 @@ async function fixture(t: TestContext) {
     faqs: [
       { ...row("a"), values: { question: "Private original" }, liveValues: { question: "Live original", extra: "outside-schema" } },
       {
-        ...row("fr", "queued_to_publish"), values: { question: "Private translation", language: "fr", translationOf: "a" },
-        liveValues: { question: "Live translation", language: "fr", translationOf: "a" }
+        ...row("queued", "queued_to_publish"), values: { question: "Queued", translations: '{"fr":{"question":"En attente"}}' },
+        liveValues: { question: "Live" }
       },
       { ...row("b"), values: { question: "Selected draft" }, liveValues: null },
       { ...row("withdrawn", "not_published"), values: { question: "Withdrawn" }, liveValues: null }
@@ -76,7 +76,7 @@ async function fixture(t: TestContext) {
       row("second-hidden", "not_published")
     ],
     "site-settings": [{ ...row("settings"), values: {
-      siteName: "Example", analyticsProvider: "plausible", analyticsId: "tracker.example.test", analyticsConsent: true
+      siteName: "Example", analyticsProvider: "plausible", analyticsId: "tracker.example.test", analyticsTracking: "always"
     } }],
     "custom-guides": [row("guide")], products: [row("product")],
     "redirect-rules": [row("redirect")], customers: [row("customer")], orders: [row("purchase")],
@@ -167,27 +167,25 @@ test("saved draft previews send only the selected website's editorial working va
   assert.equal(calls[2].input.path, "/blog/story");
 });
 
-test("only the selected FAQ overlays its own projected live snapshot in a scoped saved preview", async t => {
-  const { preview, calls, scopes } = await fixture(t);
-  const target = (recordId: string) => ({ collectionId: "faqs", recordId });
-  assert.equal((await preview({ target: target("b") })).status, 200);
-  const unrelated = calls[0].input;
-  assert.deepEqual(new Set(scopes), new Set(["alpha/blog"]));
-  assert.equal(unrelated.faqBaseline, undefined);
-  assert.deepEqual(unrelated.collections.faqs.map(row => [row.id, row.publishStatus, row.values.question]).sort(), [
-    ["a", "published", "Live original"], ["b", "draft", "Selected draft"], ["fr", "published", "Live translation"]
+test("a preview can open a record in one of the site's languages, with every saved translation", async t => {
+  const { preview, calls } = await fixture(t);
+  const target = { collectionId: "faqs", recordId: "queued" };
+  assert.equal((await preview({ target, locale: "fr" })).status, 200);
+  const [{ input }] = calls;
+  assert.equal(input.locale, "fr");
+  assert.deepEqual(input.collections.faqs.map(row => [row.id, row.values.question]).sort(), [
+    ["a", "Private original"], ["b", "Selected draft"], ["queued", "Queued"]
   ]);
-  assert.doesNotMatch(JSON.stringify(unrelated), /Private original|Private translation|liveValues|outside-schema|Withdrawn/);
+  assert.equal(input.collections.faqs.find(row => row.id === "queued")?.values.translations, '{"fr":{"question":"En attente"}}');
+  assert.doesNotMatch(JSON.stringify(input), /liveValues|outside-schema|Withdrawn/);
 
-  assert.equal((await preview({ target: target("a") })).status, 200);
-  const selected = calls[1].input;
-  assert.equal(selected.collections.faqs.find(row => row.id === "a")?.values.question, "Private original");
-  assert.equal(selected.faqBaseline?.publishStatus, "published");
-  assert.deepEqual(selected.faqBaseline?.values, { question: "Live original" });
-  assert.doesNotMatch(JSON.stringify(selected), /Private translation|liveValues|outside-schema|Selected draft|Withdrawn/);
-
-  assert.equal((await preview({ path: "/faq/fr" })).status, 200);
-  assert.deepEqual(calls[2].input.collections.faqs.map(row => row.id).sort(), ["a", "fr"]);
+  assert.equal((await preview({ path: "/fr/faq" })).status, 200);
+  assert.equal(calls[1].input.path, "/fr/faq");
+  assert.equal(calls[1].input.locale, undefined);
+  for (const locale of ["fr_FR", "xx-invented", "../fr", "", 1, null]) {
+    assert.equal((await preview({ target, locale })).status, 400, String(locale));
+  }
+  assert.equal(calls.length, 2);
 });
 
 test("only signed CMS members can preview, with server-selected site credentials and safe paths", async (t) => {

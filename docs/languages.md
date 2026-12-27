@@ -1,0 +1,43 @@
+# Languages
+
+A website has one default language and up to ten others. Every other language has its own address, such as `/fr/about`, and is built from the same published content.
+
+## Settings
+
+Both are in **Settings → General** in Source.
+
+| Field | Meaning |
+| --- | --- |
+| `locale` | The default language, such as `en_ZA`. It also sets how dates and prices appear. It never converts money. |
+| `languages` | The other languages, such as `fr, de`, in the order visitors see them. |
+| `startInDefaultLanguage` | Off by default: a first visit opens in the browser's language when that page has been translated. |
+
+Each language is one more build of the whole website.
+
+## How translations are stored
+
+Every published collection with words or media in it has one reserved text field, `translations`:
+
+```json
+{ "fr": { "title": "Tasse", "description": "Une tasse bleue" }, "zh-Hant": { "title": "杯子" } }
+```
+
+- Languages use canonical tags. Fields use their own keys and the same stored form as the original.
+- Text, rich text, images, video, files and links can differ. Slugs, SKUs, handles, prices, choices, dates and links between records are shared. `isLocalizable` in the [contract](../src/contracts/cms/translations.ts) decides.
+- A field of a site's own collection can set `"localized": true` on a number, choice or date, or `"localized": false` to share text.
+- A translated value follows the rules of its field, except that none is required. An empty one is not stored, so the visitor reads the original.
+- All languages of an item are saved, published, scheduled and restored together.
+
+A refused value is reported as `translations.<language>.<field>`.
+
+## Where an item is available
+
+`localizeValues` gives a website the values for its language, field by field. An item also reports the `languages` in which all of its main text is translated: the title and body of an article, for example. Search engines and visitors are only sent to those. Anything else still opens in the other language, shows the original where there is no translation, and names the default address as the one to index.
+
+Orders, emails, receipts and form questions use the default language.
+
+## Upgrading
+
+Shared sites are updated by the [database updates](cms/database-updates.md). Apply `20261227053956_languages.sql` to each dedicated database **before** deploying this API. Until then everything else keeps saving and publishing, and saving a translation names the missing migration.
+
+The migration also replaces the earlier FAQ pilot. It copies each translated question into the question it translates, and keeps the old rows as withdrawn. A question whose translation had unpublished changes becomes a draft, so review and publish those. After the website is updated, `/faq/fr` redirects to `/fr/faq`. A website that still uses an older SDK loses `/faq/fr` at its next build, so update both together.

@@ -1,3 +1,4 @@
+import { withTranslations } from "./languages.js";
 import { studioCollections } from "./studio.js";
 import type { CmsCollection, SelectOption } from "./types.js";
 
@@ -31,7 +32,7 @@ const ratingOptions: SelectOption[] = [
   { label: "1 — Terrible", value: "1" }
 ];
 
-export const collectionRegistry: CmsCollection[] = [
+const definitions: CmsCollection[] = [
   // --- Content ---------------------------------------------------------------
   {
     id: "articles",
@@ -80,10 +81,10 @@ export const collectionRegistry: CmsCollection[] = [
       { key: "bio", label: "Bio", type: "textarea", required: true, helpText: "Short biography for the author page and article footers." },
       { key: "avatar", label: "Avatar", type: "image", bucket: "cms-assets", accept: "image/*" },
       { key: "email", label: "Email", type: "text", unique: true, helpText: "Contact address; not shown on the site." },
-      { key: "websiteUrl", label: "Website", type: "text", helpText: "Absolute URL, e.g. https://amarastone.com." },
-      { key: "xHandle", label: "X (Twitter) handle", type: "text", helpText: "Without the URL, e.g. @amarastone." },
-      { key: "instagramHandle", label: "Instagram handle", type: "text", helpText: "Without the URL, e.g. @amarastone." },
-      { key: "linkedinUrl", label: "LinkedIn URL", type: "text", helpText: "Absolute profile URL." }
+      { key: "websiteUrl", label: "Website", type: "text", localized: false, helpText: "Absolute URL, e.g. https://amarastone.com." },
+      { key: "xHandle", label: "X (Twitter) handle", type: "text", localized: false, helpText: "Without the URL, e.g. @amarastone." },
+      { key: "instagramHandle", label: "Instagram handle", type: "text", localized: false, helpText: "Without the URL, e.g. @amarastone." },
+      { key: "linkedinUrl", label: "LinkedIn URL", type: "text", localized: false, helpText: "Absolute profile URL." }
     ],
     listColumns: [
       { key: "name", label: "Name", width: "minmax(200px, 1.3fr)" },
@@ -137,17 +138,7 @@ export const collectionRegistry: CmsCollection[] = [
           { label: "Account", value: "account" }
         ]
       },
-      { key: "sortOrder", label: "Sort order", type: "number", helpText: "Order within the topic; lower numbers appear first." },
-      {
-        key: "translationOf", label: "Original question", type: "reference", collectionId: "faqs",
-        editorSection: "Translation (optional)",
-        helpText: "Leave both fields empty for an original. A translation uses the original’s topic and order."
-      },
-      {
-        key: "language", label: "Translation language", type: "text", format: "locale",
-        editorSection: "Translation (optional)",
-        helpText: "Use a language from Settings → General, such as fr. Save to preview, then publish this question separately."
-      }
+      { key: "sortOrder", label: "Sort order", type: "number", helpText: "Order within the topic; lower numbers appear first." }
     ],
     listColumns: [
       { key: "question", label: "Question", width: "minmax(280px, 2fr)" },
@@ -663,6 +654,7 @@ export const collectionRegistry: CmsCollection[] = [
         key: "favicon",
         label: "Favicon",
         type: "image",
+        localized: false,
         bucket: "cms-assets",
         accept: "image/png,image/svg+xml,image/x-icon",
         altText: false,
@@ -676,21 +668,37 @@ export const collectionRegistry: CmsCollection[] = [
           { label: "None", value: "none" },
           { label: "Plausible", value: "plausible" },
           { label: "Google Analytics 4", value: "ga4" },
+          { label: "Google Tag Manager", value: "gtm" },
           { label: "Fathom", value: "fathom" }
         ],
-        helpText: "Where page views are sent. None turns tracking off."
+        helpText: "Where visits and events are sent. None turns tracking off."
       },
-      { key: "analyticsId", label: "Site ID", type: "text", helpText: "The ID the provider gives this site." },
-      { key: "analyticsPaused", label: "Pause analytics", type: "boolean", helpText: "Stop tracking after publishing. Keep the provider and ID for later." },
-      { key: "analyticsConsent", label: "Open consent preferences on first visit", type: "boolean", helpText: "Show the footer choices expanded until a visitor decides. Tracking always requires permission. Visitors can withdraw it in the footer." },
-      { key: "twitterHandle", label: "Twitter handle", type: "text", helpText: "e.g. @threeacts" },
+      { key: "analyticsId", label: "Site ID", type: "text", localized: false, helpText: "The ID the provider gives this site." },
       {
-        key: "locale", label: "Locale", type: "text", format: "locale",
-        helpText: "Sets the website language and how dates and prices appear. Use en_ZA or zh-Hant-TW. The currency stays the same."
+        key: "analyticsTracking",
+        label: "Visitor consent",
+        type: "select",
+        options: [
+          { label: "Ask visitors first", value: "ask" },
+          { label: "Track without asking", value: "always" },
+          { label: "Don’t track", value: "off" }
+        ],
+        helpText: "Empty asks first. Visitors can change their choice in the footer."
+      },
+      { key: "twitterHandle", label: "Twitter handle", type: "text", localized: false, helpText: "e.g. @threeacts" },
+      {
+        key: "locale", label: "Default language", type: "text", format: "locale",
+        helpText: "The language your content is written in, and how dates and prices appear. Use en_ZA or zh-Hant-TW. The currency stays the same."
       },
       {
-        key: "faqLanguages", label: "Additional FAQ languages", type: "text", format: "locale-list",
-        helpText: "Optional. List language codes in display order, such as fr, de. A language appears after its first published translation. Missing answers show the original with its language. Topic headings stay in the website’s language."
+        key: "languages", label: "Other languages", type: "text", format: "locale-list",
+        helpText: "Language codes in display order, such as fr, de. Each language gets its own web addresses, like /fr/about."
+      },
+      {
+        key: "startInDefaultLanguage",
+        label: "Start everyone in the default language",
+        type: "boolean",
+        helpText: "Off by default: a first visit opens in the browser’s language when the page has been translated. Visitors can always switch."
       },
       {
         key: "allowIndexing",
@@ -730,7 +738,7 @@ export const collectionRegistry: CmsCollection[] = [
     settingsView: "pages",
     description: "Search and sharing settings for static website routes. Empty meta fields use the website’s route defaults.",
     fields: [
-      { key: "pageName", label: "Page name", type: "text", required: true },
+      { key: "pageName", label: "Page name", type: "text", required: true, localized: false },
       {
         key: "pagePath",
         label: "Page path",
@@ -755,6 +763,7 @@ export const collectionRegistry: CmsCollection[] = [
         key: "canonicalUrl",
         label: "Canonical URL",
         type: "text",
+        localized: false,
         helpText: "Absolute URL or path. Empty uses the page path."
       },
       {
@@ -811,3 +820,5 @@ export const collectionRegistry: CmsCollection[] = [
     ]
   }
 ];
+
+export const collectionRegistry = definitions.map(withTranslations);

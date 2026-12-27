@@ -32,6 +32,7 @@ run_query -f schema/shared/011_member_events.sql
 run_query -f schema/shared/012_site_automation.sql
 run_query -f schema/shared/013_live_data.sql
 run_query -f schema/shared/014_site_services.sql
+for _ in first second; do run_query -f schema/shared/015_languages.sql; done
 run_query -f integration/content-capacity.sql
 run_query -f integration/member-access.sql
 run_query -f integration/member-events.sql

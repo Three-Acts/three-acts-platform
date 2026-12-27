@@ -102,6 +102,7 @@ const siteSettingsValues: Record<string, CmsRecordValue> = {
   favicon: serializeImageValue({ src: `${origin}/favicon.svg`, fileName: "favicon.svg", size: 1_184 }),
   twitterHandle: "@threeacts",
   locale: "en_US",
+  languages: "fr",
   allowIndexing: true,
   allowStagingIndexing: false,
   blockAiSearch: false,
@@ -109,9 +110,8 @@ const siteSettingsValues: Record<string, CmsRecordValue> = {
   hideLlmsTxt: false,
   schemaMarkup: jsonLd([organizationLd, websiteLd, softwareLd]),
   analyticsProvider: "ga4",
-  analyticsPaused: false,
   analyticsId: "G-7Q2K4M1XPL",
-  analyticsConsent: true
+  analyticsTracking: "ask"
 };
 
 const siteSettings: CmsRecord[] = [

@@ -195,6 +195,8 @@ describe("toSiteSettings", () => {
     assert.equal(settings.siteName, record.values.siteName);
     assert.equal(settings.twitterHandle, record.values.twitterHandle);
     assert.equal(settings.allowIndexing, true);
+    assert.deepEqual(settings.languages, ["fr"]);
+    assert.deepEqual(toSiteSettings(withValues(record, { locale: "fr_FR", languages: "de, fr-FR" })).languages, ["de"], "the default language isn't another one");
     assert.ok(Array.isArray(settings.schemaMarkup));
     assert.ok(settings.schemaMarkup.length > 0);
     assert.ok(settings.defaultOgImage);
@@ -203,14 +205,17 @@ describe("toSiteSettings", () => {
 
   it("reads analytics only with a known provider and an ID", () => {
     const record = live(seed["site-settings"][0]!);
-    assert.deepEqual(toSiteSettings(record).analytics, { provider: "ga4", id: "G-7Q2K4M1XPL", waitForConsent: true });
+    assert.deepEqual(toSiteSettings(record).analytics, { provider: "ga4", id: "G-7Q2K4M1XPL", consent: "ask" });
     assert.equal(toSiteSettings({ ...record, values: { ...record.values, analyticsProvider: "none" } }).analytics, null);
-    assert.equal(toSiteSettings({ ...record, values: { ...record.values, analyticsPaused: true } }).analytics, null);
+    assert.equal(toSiteSettings({ ...record, values: { ...record.values, analyticsTracking: "off" } }).analytics, null);
+    for (const [choice, consent] of [["always", "always"], ["", "ask"], [undefined, "ask"], ["anything", "ask"]]) {
+      assert.equal(toSiteSettings({ ...record, values: { ...record.values, analyticsTracking: choice } }).analytics?.consent, consent);
+    }
     assert.equal(toSiteSettings({ ...record, values: { ...record.values, analyticsId: " " } }).analytics, null);
     assert.equal(toSiteSettings({ ...record, values: { ...record.values, analyticsId: "UA-12345-1" } }).analytics, null);
     assert.deepEqual(
       toSiteSettings({ ...record, values: { ...record.values, analyticsProvider: "plausible", analyticsId: "https://Example.com/" } }).analytics,
-      { provider: "plausible", id: "example.com", waitForConsent: true }
+      { provider: "plausible", id: "example.com", consent: "ask" }
     );
   });
 
@@ -223,6 +228,7 @@ describe("toSiteSettings", () => {
     const legacy = toSiteSettings({ ...record, values: { allowIndexing: true } });
     assert.equal(legacy.hideLlmsTxt, false);
     assert.equal(legacy.allowStagingIndexing, false);
+    assert.deepEqual([legacy.languages, legacy.startInDefaultLanguage], [[], false]);
     assert.equal(toSiteSettings(withValues(record, { allowStagingIndexing: true })).allowStagingIndexing, true);
   });
 

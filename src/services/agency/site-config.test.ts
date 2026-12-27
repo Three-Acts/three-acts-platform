@@ -83,17 +83,35 @@ test("site admins edit pricing, only agency admins see or change the sender, and
 });
 
 test("a read shows where each section comes from", async () => {
-  assert.deepEqual(await read(), { version: 0, shop: null, email: null, source: { shop: "none", email: "none" } });
+  const none = { analytics: null, analyticsAccount: null };
+  assert.deepEqual(await read(), { version: 0, shop: null, email: null, ...none, source: { shop: "none", email: "none", analytics: "none" } });
   Object.assign(process.env, { [PREFIX + "SHOP_PRICING"]: JSON.stringify(shop), EMAIL_PROVIDER: "resend", EMAIL_FROM: "agency@example.test" });
   assert.deepEqual(await read(), {
-    version: 0, shop: saved, email: { from: "agency@example.test" }, source: { shop: "environment", email: "environment" }
+    version: 0, shop: saved, email: { from: "agency@example.test" }, ...none, source: { shop: "environment", email: "environment", analytics: "none" }
   });
   data(await patch({ email: { from: "Cedar House <Shop@Example.test>", replyTo: "help@example.test" }, shop: { ...shop, currency: "EUR" } }));
   const view = await read();
   assert.deepEqual(view.email, { from: "Cedar House <shop@example.test>", replyTo: "help@example.test" });
   assert.equal(view.shop?.currency, "EUR");
-  assert.deepEqual(view.source, { shop: "stored", email: "stored" });
-  assert.deepEqual(data(await patch({ email: null, shop: null })).source, { shop: "environment", email: "environment" });
+  assert.deepEqual(view.source, { shop: "stored", email: "stored", analytics: "none" });
+  assert.deepEqual(data(await patch({ email: null, shop: null })).source, { shop: "environment", email: "environment", analytics: "none" });
+});
+
+test("only agency admins choose the property reports come from, and see who needs access to it", async () => {
+  Object.assign(process.env, {
+    [PREFIX + "GA4_PROPERTY_ID"]: "1001", GA4_SERVICE_ACCOUNT: JSON.stringify({ client_email: "reports@agency.example", private_key: "never shown" })
+  });
+  const view = await read();
+  assert.deepEqual([view.analytics, view.source.analytics, view.analyticsAccount], [{ propertyId: "1001" }, "environment", "reports@agency.example"]);
+  assert.doesNotMatch(JSON.stringify(view), /never shown/);
+  for (const analytics of [{ propertyId: "2002" }, null]) refused(await patch({ analytics }, siteAdmin), 403, "forbidden");
+  assert.doesNotMatch(JSON.stringify(await read(siteAdmin)), /1001|agency\.example/);
+  for (const analytics of [{ propertyId: "G-ABCDEF" }, { propertyId: 2002 }, { propertyId: "../2002" }, { propertyId: "2002", other: true }, "2002", {}]) {
+    refused(await patch({ analytics }), 422, "invalid");
+  }
+  assert.deepEqual(data(await patch({ analytics: { propertyId: " 2002 " } })).analytics, { propertyId: "2002" });
+  assert.deepEqual(data(await patch({ shop })).analytics, { propertyId: "2002" }, "saving another section keeps it");
+  assert.equal(data(await patch({ analytics: null })).source.analytics, "environment");
 });
 
 test("payment settings, keys, unknown names, bad values and stale versions change nothing", async () => {

@@ -2,6 +2,7 @@ import { parseFileValue } from "./files.js";
 import { parseImageGallery, parseImageValue } from "./images.js";
 import { parseLinkValue } from "./links.js";
 import { parseMultipleValue, parseObjectValue } from "./structured.js";
+import { readTranslations, TRANSLATIONS } from "../../contracts/cms/index.js";
 import type { CmsCollection, CmsField, CmsRecord } from "./types.js";
 
 /** Signed query strings and fragments do not select different stored objects. */
@@ -132,8 +133,13 @@ export function findAssetUses(collection: CmsCollection, records: readonly CmsRe
         }
       }
     }
-    visit(collection.fields, record.values, "working");
-    if (record.liveValues) visit(collection.fields, record.liveValues, "live");
+    for (const [snapshot, values] of [["working", record.values], ["live", record.liveValues]] as const) {
+      if (!values) continue;
+      visit(collection.fields, values, snapshot);
+      for (const [language, translated] of Object.entries(readTranslations(values))) {
+        visit(collection.fields, translated, snapshot, `${TRANSLATIONS}.${language}.`, `${language} › `);
+      }
+    }
   }
   return [...uses.values()];
 }

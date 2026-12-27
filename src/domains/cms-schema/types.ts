@@ -36,6 +36,7 @@ export type FieldType =
   | "video"
   | "file"
   | "link"
+  | "translations"
   | "readonly";
 
 export type SelectOption = {
@@ -73,6 +74,11 @@ type FieldBase<TType extends FieldType> = {
    * editors must not be able to falsify.
    */
   readOnly?: boolean;
+  /**
+   * Whether languages can have their own value, where that differs from what
+   * the type does by itself. See `isLocalizable`.
+   */
+  localized?: boolean;
   /**
    * The editor section heading this field sits under. Collections that name
    * sections get exactly those, in order of first appearance; fields without

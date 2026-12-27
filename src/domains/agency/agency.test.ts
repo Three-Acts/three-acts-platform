@@ -545,7 +545,7 @@ test("duplicating copies the setup without its shop, addresses or another person
   const source = Object.assign(cedar(doc).sites.find(({ slug }) => slug === "shop")!, {
     collections: [{ id: "custom-shows", fields: [] }], schemaVersion: 4, previewImageUrl: "https://images.example/shop.jpg",
     forms: { version: 2, definitions: [{ id: "contact" }] },
-    config: { version: 5, shop: { currency: "EUR" }, email: { from: "shop@cedar.example" } }, shopOffAt: NOW
+    config: { version: 5, shop: { currency: "EUR" }, email: { from: "shop@cedar.example" }, analytics: { propertyId: "412345678" } }, shopOffAt: NOW
   });
   const input = { key, siteSlug: "shop", name: "Second shop", slug: "shop-two" };
   refused(doc, P.hannah.id, duplicateSite, input, "forbidden", 403);
