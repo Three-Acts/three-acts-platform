@@ -21,6 +21,7 @@ dist/
 /src/commerce/presentation.ts
 /src/commerce/read-models.ts
 /src/commerce/website-payments.ts
+/src/content/languages.ts
 /src/content/mappers.ts
 /src/content/models.ts
 /src/content/redirects.ts
