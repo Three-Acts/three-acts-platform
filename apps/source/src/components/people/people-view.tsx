@@ -652,11 +652,7 @@ function AccessHistory({ adapter, personId, refused }: {
   );
 }
 
-const dateFormat = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" });
-function formatDate(value: string): string {
-  const time = Date.parse(value);
-  return Number.isNaN(time) ? "—" : dateFormat.format(time);
-}
+const formatDate = (value: string) => formatDateTime(value, { dateOnly: true }) || "—";
 
 function actionToast(person: SitePerson, action: SitePersonAction, delivery: "email" | "none" | undefined) {
   if ((action === "password-reset" || action === "invite") && delivery === "none") {

@@ -40,8 +40,8 @@ describe("publish toasts", () => {
 
   it("dates builds from another year with the year", () => {
     const now = new Date("2026-12-09T12:00:00");
-    assert.equal(shortDate("2026-12-08T16:12:00", now), "Dec 8");
-    assert.equal(shortDate("2025-12-08T16:12:00", now), "Dec 8, 2025");
+    assert.equal(shortDate("2026-12-08T16:12:00", now), "8 Dec");
+    assert.equal(shortDate("2025-12-08T16:12:00", now), "8 Dec 2025");
   });
 });
 

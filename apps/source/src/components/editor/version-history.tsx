@@ -9,8 +9,8 @@ import { selectOptionLabel } from "../../lib/table-values";
 import { useLanguages } from "../../workspace";
 import { Button, ConfirmDialog, insetFocusRing, Modal, ScrollArea, useToast } from "../atoms";
 
-const timestamp = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "medium" });
-const preciseTimestamp = new Intl.DateTimeFormat("en", {
+const timestamp = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "medium" });
+const preciseTimestamp = new Intl.DateTimeFormat("en-GB", {
   month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3
 });
 
