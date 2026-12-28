@@ -91,7 +91,7 @@ function Cell({ bar, column, heat, name, onFilter, row }: CellProps) {
       {value && onFilter && isReportFilter(key) ? (
         <button
           aria-label={`Show only ${text}`}
-          className={cn("block max-w-full truncate rounded-cms-sm text-left underline-offset-2 hover:underline", focusRing)}
+          className={cn("-mx-1.5 block max-w-[calc(100%+var(--spacing)*3)] truncate rounded-cms-sm px-1.5 py-0.5 text-left transition-colors hover:bg-cms-raised", focusRing)}
           onClick={() => onFilter(key, value)}
           title={text}
           type="button"

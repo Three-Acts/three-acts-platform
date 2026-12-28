@@ -81,12 +81,12 @@ test("Button shows a Counter after its label, and none at zero", () => {
   assert.doesNotMatch(renderToStaticMarkup(createElement(Button, { count: 0 }, "Filter")), /bg-cms-accent/);
 });
 
-test("Tab underlines the current dashboard page", () => {
+test("Tab marks the current dashboard page", () => {
   const current = renderToStaticMarkup(createElement(Tab, { active: true, href: "/team" }, "Team"));
   assert.match(current, /^<a aria-current="page"[^>]*href="\/team"/);
-  assert.match(current, /class="[^"]*border-cms-text/);
+  assert.match(current, /class="[^"]*bg-cms-raised/);
   const other = renderToStaticMarkup(createElement(Tab, { href: "/" }, "Dashboard"));
-  assert.match(other, /class="[^"]*border-transparent/);
+  assert.doesNotMatch(other, /class="(?:[^"]* )?bg-cms-raised/);
   assert.doesNotMatch(other, /aria-current/);
 });
 

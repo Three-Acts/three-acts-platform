@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ComponentProps } from "react";
-import { ArrowUpRightIcon, CaretDownIcon, CaretRightIcon, DatabaseIcon, FileIcon, GearSixIcon, GitBranchIcon, ImageIcon, ShoppingCartIcon, SpinnerGapIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowUpRightIcon, CaretDownIcon, CaretRightIcon, DatabaseIcon, FileIcon, GearSixIcon, GitBranchIcon, ImageIcon, ShoppingCartIcon, SpinnerGapIcon, WarningCircleIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
 import { Popover } from "@base-ui/react/popover";
 import { useCmsBackend } from "../../cms/backend-context";
 import type { PublishTarget } from "../../cms/types";
@@ -222,7 +222,7 @@ function DestinationReview({ anchor, homepageSource, destinations, initialPanel 
               {href ? (
                 <a
                   aria-label={`Open ${label} in a new tab, ${href}`}
-                  className={cn("flex min-w-0 items-center justify-self-end gap-1 rounded-cms-sm text-cms-muted hover:text-cms-text hover:underline", branch && "col-span-2 ml-6", focusRing)}
+                  className={cn("flex min-w-0 items-center justify-self-end gap-1 rounded-cms-sm text-cms-muted transition-colors hover:text-cms-text", branch && "col-span-2 ml-6", focusRing)}
                   href={href}
                   rel="noopener noreferrer"
                   target="_blank"
@@ -233,6 +233,11 @@ function DestinationReview({ anchor, homepageSource, destinations, initialPanel 
                 </a>
               ) : null}
               {reason ? <span className="ml-auto text-right text-cms-subtle">{reason}</span> : null}
+              {id === "production" && info?.status === "failed" ? (
+                <p className="col-span-2 m-0 ml-6 flex items-start gap-1.5 text-cms-draft">
+                  <WarningIcon aria-hidden="true" className="mt-0.5 shrink-0" size={13} />The last build failed. The previous site is still up.
+                </p>
+              ) : null}
             </div>
           ))}
           {homepageSource === "launch" ? <p className="m-0 mt-2 text-cms-muted">{launchCopyNotice}</p> : null}

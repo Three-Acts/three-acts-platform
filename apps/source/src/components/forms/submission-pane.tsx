@@ -119,7 +119,7 @@ export function SubmissionPane() {
             {!anonymousSignup ? <DetailRow label="Name">{sender}</DetailRow> : null}
             <DetailRow label="Email">
               {email ? (
-                <a className={cn("rounded-cms-sm text-cms-text underline underline-offset-2 hover:text-cms-accent", focusRing)} href={emailHref(email)}>
+                <a className={cn("rounded-cms-sm text-cms-text underline underline-offset-2 hover:text-cms-light", focusRing)} href={emailHref(email)}>
                   {email}
                 </a>
               ) : (

@@ -70,7 +70,7 @@ export function PageHeader({ actions, back, description, kind, loading, mark, se
         ) : null}
         {mark ? mark.name ? <Avatar name={mark.name} shape="workspace" size="lg" src={mark.src} /> : <Skeleton className="size-10 shrink-0 rounded-cms" /> : null}
         <div className="flex min-w-0 flex-col gap-0.5">
-          {title ? <h1 className="m-0 truncate text-title font-semibold text-cms-text" ref={titleRef} tabIndex={-1}>{title}</h1> : <Skeleton className="my-1 h-3.5 w-40" />}
+          {title ? <h1 className="m-0 truncate text-title font-semibold text-cms-text outline-none" ref={titleRef} tabIndex={-1}>{title}</h1> : <Skeleton className="my-1 h-3.5 w-40" />}
           {title && description ? <p className="m-0 truncate text-ui text-cms-muted">{description}</p> : null}
         </div>
       </div>
