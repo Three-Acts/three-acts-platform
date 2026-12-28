@@ -3,6 +3,7 @@ dist/
 *.tgz
 
 # Copied from apps/api/src/contracts by scripts/sync-contracts.mjs.
+/src/analytics/index.ts
 /src/auth/api-contract.ts
 /src/auth/models.ts
 /src/cms/analytics.ts
@@ -13,11 +14,13 @@ dist/
 /src/cms/rich-text.ts
 /src/cms/schema-markup.ts
 /src/cms/title-template.ts
+/src/cms/translations.ts
 /src/commerce/api-contract.ts
 /src/commerce/models.ts
 /src/commerce/presentation.ts
 /src/commerce/read-models.ts
 /src/commerce/website-payments.ts
+/src/content/languages.ts
 /src/content/mappers.ts
 /src/content/models.ts
 /src/content/redirects.ts

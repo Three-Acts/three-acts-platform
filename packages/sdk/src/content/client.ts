@@ -1,5 +1,6 @@
 import { absoluteApiUrl, websiteHeaders, type WebsiteIdentity } from "../scope.js";
 import { parseImageGallery } from "../cms/images.js";
+import { localizeValues } from "../cms/translations.js";
 import { contentApiPaths, type CmsRecord } from "../cms/contracts.js";
 import { createApiClient } from "../transport/api-client.js";
 import { ApiRequestError, isRecord, readApiData } from "../transport/response.js";
@@ -30,6 +31,9 @@ const PAGE_SETTINGS_COLLECTION_ID = "page-settings";
  * tests and `createSeedContentFetch()` pass a lighter stand-in.
  */
 export type ContentFetch = (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+
+/** Reads every item in one of the website's languages. Whatever isn't translated keeps the original. */
+export type ContentLanguage = { language?: string };
 
 type ListRecordsResultBody = { records: CmsRecord[]; total: number };
 type ContentRequest = (path: `/${string}`) => Promise<unknown>;
@@ -76,18 +80,20 @@ function isCmsRecord(value: unknown): value is CmsRecord {
       value.publishStatus === "queued_to_publish" || value.publishStatus === "not_published");
 }
 
-function readRecordsPage(body: unknown, publishedOnly: boolean): ListRecordsResultBody {
+function readRecordsPage(body: unknown, publishedOnly: boolean, language?: string): ListRecordsResultBody {
   if (!isRecord(body) || typeof body.total !== "number" || !Number.isSafeInteger(body.total) || body.total < 0 ||
       !Array.isArray(body.records) || !body.records.every(isCmsRecord)) {
     throw new ApiRequestError("unreadable", "unreadable_response", "The API returned an invalid content page.");
   }
-  if (!publishedOnly) return { records: body.records, total: body.total };
+  if (!publishedOnly) {
+    return { records: body.records.map((record) => ({ ...record, values: localizeValues(record.values, language) })), total: body.total };
+  }
   const records = body.records.map((record) => {
     if (record.publishStatus !== "published") {
       throw new ApiRequestError("unreadable", "unreadable_response", "The published content endpoint returned an unpublished record.");
     }
     const { id, publishStatus, createdAt, modifiedAt, values } = record;
-    return { id, publishStatus, createdAt, modifiedAt, values };
+    return { id, publishStatus, createdAt, modifiedAt, values: localizeValues(values, language) };
   });
   return { records, total: body.total };
 }
@@ -97,6 +103,7 @@ async function fetchAllRecords(
   request: ContentRequest,
   path: `/${string}`,
   publishedOnly: boolean,
+  language?: string,
   sort?: { key: string; direction: "asc" | "desc" },
   projectReader?: WebsiteIdentity,
   expectedSourceSite?: string
@@ -117,7 +124,7 @@ async function fetchAllRecords(
     params.set("offset", String(offset));
 
     const body = await request(`${path}?${params}`);
-    const data = readRecordsPage(body, publishedOnly);
+    const data = readRecordsPage(body, publishedOnly, language);
     if (projectReader) {
       const source = tagProjectPage(body, data.records, projectReader);
       if (expectedSourceSite !== undefined && source !== expectedSourceSite) {
@@ -187,7 +194,7 @@ function resolveFetch(explicit: ContentFetch | undefined): ContentFetch {
   throw new Error("@three-acts/content: no `fetch` was provided and no global `fetch` is available.");
 }
 
-export function createContentClient(options: { origin: string; fetch?: ContentFetch }): ContentClient {
+export function createContentClient(options: { origin: string; fetch?: ContentFetch } & ContentLanguage): ContentClient {
   const origin = options.origin.replace(/\/+$/, "");
   const fetchImpl = resolveFetch(options.fetch);
   return makeContentClient(async (path) => {
@@ -203,10 +210,10 @@ export function createContentClient(options: { origin: string; fetch?: ContentFe
       }
       throw new ApiRequestError("network", "network_error", `The API could not be reached at ${url}.`, undefined, undefined, { cause: error });
     }
-  }, false);
+  }, false, options.language);
 }
 
-function makeContentClient(request: ContentRequest, publishedOnly: boolean, reader?: WebsiteIdentity): PublishedContentClient {
+function makeContentClient(request: ContentRequest, publishedOnly: boolean, language?: string, reader?: WebsiteIdentity): PublishedContentClient {
   // Raw-record fetches are cached per collection id; every typed listX below
   // shares that cache instead of re-fetching the same collection.
   const recordsCache = new Map<string, Promise<CmsRecord[]>>();
@@ -218,7 +225,7 @@ function makeContentClient(request: ContentRequest, publishedOnly: boolean, read
     if (cached) {
       return cached;
     }
-    const promise = fetchAllRecords(request, path, publishedOnly, sort, projectReader, expectedSourceSite).catch((error: unknown) => {
+    const promise = fetchAllRecords(request, path, publishedOnly, language, sort, projectReader, expectedSourceSite).catch((error: unknown) => {
       if (recordsCache.get(cacheKey) === promise) recordsCache.delete(cacheKey);
       throw error;
     });
@@ -343,7 +350,7 @@ function makeContentClient(request: ContentRequest, publishedOnly: boolean, read
 
 
 /** Build-time client for the public published snapshots of one website. */
-export function createPublishedContent(options: WebsiteIdentity & {
+export function createPublishedContent(options: WebsiteIdentity & ContentLanguage & {
   origin: string;
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
@@ -359,5 +366,5 @@ export function createPublishedContent(options: WebsiteIdentity & {
     timeoutMs: options.timeoutMs,
     fetch: (input, init) => fetchImpl(input, { ...init, credentials: "omit" })
   });
-  return makeContentClient(apiFetch, true, { workspace: options.workspace, site: options.site });
+  return makeContentClient(apiFetch, true, options.language, { workspace: options.workspace, site: options.site });
 }

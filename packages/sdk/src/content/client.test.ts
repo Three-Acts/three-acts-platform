@@ -42,6 +42,31 @@ test("published site and project content paginate and cache independently withou
   assert.equal("liveValues" in project[0], false);
 });
 
+test("a build reads every collection in its own language, including shared project content", async () => {
+  const image = (name: string) => JSON.stringify({ src: `https://media.example.com/${name}.webp` });
+  const row = {
+    ...record("post"),
+    values: {
+      title: "Hello", body: "Morning", slug: "hello", coverImage: image("en"),
+      translations: JSON.stringify({ fr: { title: "Bonjour", body: "Matin", coverImage: image("fr") }, de: { title: "Hallo" } })
+    }
+  };
+  const read = (language?: string) => createPublishedContent({
+    origin: "https://api.example.com", workspace: "acme", language,
+    fetch: async (input) => Response.json({
+      ok: true, data: { records: [row], total: 1, ...(String(input).includes("/project/") && { sourceSite: "store", mediaFields: ["coverImage"] }) }
+    })
+  });
+  const titles = async (language?: string) => (await read(language).listArticles()).map(({ title, body, slug, languages }) => [title, body, slug, languages]);
+  assert.deepEqual(await titles(), [["Hello", "Morning", "hello", ["fr"]]]);
+  assert.deepEqual(await titles("fr"), [["Bonjour", "Matin", "hello", ["fr"]]]);
+  assert.deepEqual(await titles("de"), [["Hallo", "Morning", "hello", ["fr"]]]);
+  assert.equal(row.values.title, "Hello");
+  const [shared] = await read("fr").listProjectRecords("articles");
+  assert.equal(projectMediaSource(shared, "https://media.example.com/fr.webp")?.sourceSite, "store");
+  assert.equal(projectMediaSource(shared, "https://media.example.com/en.webp"), undefined);
+});
+
 test("the build fails closed on unpublished records and can retry after a failed fetch", async () => {
   let attempts = 0;
   const client = createPublishedContent({
