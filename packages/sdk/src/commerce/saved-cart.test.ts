@@ -19,9 +19,9 @@ function setup(storage: KeyValueStorage | null = null) {
     revision: 1, lineRevisions: { book: "first" }
   };
   let combined = false;
-  const hooks = {
-    async before(_action?: string) {},
-    async after(_action?: string) {}
+  const hooks: Record<"before" | "after", (action?: string) => Promise<void>> = {
+    async before() {},
+    async after() {}
   };
 
   const apiFetch: ApiFetch = async <T>(path: string, init?: RequestInit) => {

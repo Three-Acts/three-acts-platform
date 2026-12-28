@@ -33,7 +33,7 @@ test("fixed devices rotate in CSS pixels and fit without stretching or clipping"
 });
 
 function frame(path: string): PreviewFrame {
-  return { selection: { path }, channel: path, document: "<body>Site</body>", path, items: [] };
+  return { selection: { path, language: "en" }, channel: path, document: "<body>Site</body>", path, items: [] };
 }
 
 test("navigation holds the visible frame until its replacement is ready, including on failure", () => {
@@ -56,9 +56,9 @@ test("rapid page switches skip superseded renders and preserve the last visible 
   const current = frame("/");
   const slow = frame("/blog");
   const first = previewNavigation({ current }, { type: "open", request: slow.selection });
-  const second = previewNavigation(first, { type: "open", request: { path: "/shop" } });
-  const final = previewNavigation(second, { type: "open", request: { path: "/faq" } });
+  const second = previewNavigation(first, { type: "open", request: { path: "/shop", language: "en" } });
+  const final = previewNavigation(second, { type: "open", request: { path: "/faq", language: "en" } });
   const next = previewNavigation(final, { type: "rendered", request: slow.selection, frame: slow });
-  assert.deepEqual(next, { current, request: { path: "/faq" } });
+  assert.deepEqual(next, { current, request: { path: "/faq", language: "en" } });
   assert.equal(previewNavigation(next, { type: "failed", request: slow.selection, error: {} }), next);
 });

@@ -3,6 +3,7 @@ import { afterEach, test } from "node:test";
 import { ApiRequestError, createApiClient } from "@three-acts/sdk";
 import type { ApiFetch } from "@three-acts/sdk/auth";
 import { createRestAgencyClient } from "../src/cms/agency-client.ts";
+import type { ClientSite } from "../src/cms/resolve-backend.ts";
 import { createMockAgencyClient, resetMockAgency } from "../src/cms/mock-agency.ts";
 import { archiveSiteCopy, deleteWorkspaceCopy, duplicateSiteCopy, siteManagement } from "../src/components/dashboard/site-text.ts";
 
@@ -98,12 +99,12 @@ test("an archived site is listed for admins, keeps its address and comes back as
 });
 
 test("a paused setup says why it stopped, and a retry finishes it", async () => {
-  const wholesale = async (agency: typeof owner) => (await agency.workspace("northline-goods")).sites.find(({ slug }) => slug === "wholesale")?.hosting;
+  const wholesale = async (agency: typeof owner) => ((await agency.workspace("northline-goods")).sites as ClientSite[]).find(({ slug }) => slug === "wholesale")?.hosting;
   const hosting = await wholesale(owner);
   assert.equal(hosting?.state, "failed");
   assert.equal(hosting?.problem?.message, "GitHub refused the connection.");
   const next = await owner.retrySetup!("northline-goods", "wholesale");
-  assert.equal(next.sites.find(({ slug }) => slug === "wholesale")?.hosting?.state, "ready");
+  assert.equal((next.sites as ClientSite[]).find(({ slug }) => slug === "wholesale")?.hosting?.state, "ready");
 });
 
 test("editor access keeps a grant for an archived site only while it stays selected", async () => {

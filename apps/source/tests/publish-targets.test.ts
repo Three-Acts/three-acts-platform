@@ -218,7 +218,7 @@ test("a branch change on the same URL blocks promotion and exact Git deployments
 });
 
 test("selected media uses the reviewed environment for preparation and verifies only the returned deployment", async () => {
-  const environments = { staging: { version: "v1", repository: "agency/website", branch: "main", domains: [], managed: true } };
+  const environments = { staging: { version: "v1", repository: "agency/website", branch: "main", domains: [], managed: true as const } };
   const selected = [{ ...reviewed[0], collectionId: "media-library" }];
   const triggeredAt = "2026-12-12T06:16:00.000Z";
   const calls: string[] = [];

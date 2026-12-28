@@ -118,7 +118,7 @@ test("only server-designated project media carries the approved reader and sourc
 });
 
 test("a pinned project read verifies even cached and empty collections, then retries safely", async () => {
-  let sourceSite: string | undefined;
+  let sourceSite: string | undefined = undefined;
   const client = createPublishedContent({
     origin: "https://api.example.com", workspace: "acme", site: "portal",
     fetch: async () => Response.json({ ok: true, data: { sourceSite, total: 0, records: [] } })

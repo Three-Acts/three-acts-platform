@@ -9,7 +9,8 @@ Object.defineProperty(globalThis, "window", {
 });
 const { mockCmsBackend, mockFileDeletions, mockFileStored } = await import("../src/cms/mock-adapter.ts");
 const { MOCK_DEPLOY_KEY } = await import("../src/cms/mock-faults.ts");
-const { data, publishing, storage } = mockCmsBackend;
+const { data, storage } = mockCmsBackend;
+const publishing = mockCmsBackend.publishing!;
 
 async function uploadedAsset(name: string) {
   const { url } = await storage.uploadAsset("media-library", "file", new File([new Uint8Array([1, 2, 3])], name, { type: "image/jpeg" }));

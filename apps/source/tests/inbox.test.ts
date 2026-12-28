@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CmsError, collectionRegistry, type CmsCollectionSummary, type CmsDataAdapter, type CmsRecord, type CmsStorageAdapter } from "@three-acts/authoring/cms";
+import { CmsError, collectionRegistry, type CmsCollectionSummary, type CmsDataAdapter, type CmsRecord, type CmsStorageAdapter } from "../src/cms/types";
 import { canExportRecords, consentText } from "../src/components/forms/submissions";
 import { createWorkspaceController } from "../src/workspace/controller";
 import { lockInbox } from "../src/workspace/collections";
@@ -39,7 +39,7 @@ test("a stale export uses the server gate and a revoked role clears the pane and
       requests.push(id + "/" + options?.purpose);
       throw new CmsError("forbidden", "Access changed");
     }
-  } as CmsDataAdapter;
+  } as Partial<CmsDataAdapter> as CmsDataAdapter;
   const { store, actions } = createWorkspaceController({ data, storage: {} as CmsStorageAdapter });
   store.set((state) => ({
     ...state,
@@ -62,7 +62,7 @@ test("a stale export uses the server gate and a revoked role clears the pane and
 test("locking clears the inbox and stale grants cannot return after a session renewal", async () => {
   let release!: (items: CmsCollectionSummary[]) => void;
   const pending = new Promise<CmsCollectionSummary[]>((resolve) => { release = resolve; });
-  const data = { listCollections: () => pending } as CmsDataAdapter;
+  const data = { listCollections: () => pending } as Partial<CmsDataAdapter> as CmsDataAdapter;
   const { store, actions } = createWorkspaceController({ data, storage: {} as CmsStorageAdapter });
   store.set((state) => ({
     ...state,
@@ -94,7 +94,7 @@ test("locking clears the inbox and stale grants cannot return after a session re
 });
 
 test("locking removes the inbox badge without disturbing an unsaved article", () => {
-  const { store } = createWorkspaceController({ data: {} as CmsDataAdapter, storage: {} as CmsStorageAdapter });
+  const { store } = createWorkspaceController({ data: {} as Partial<CmsDataAdapter> as CmsDataAdapter, storage: {} as CmsStorageAdapter });
   const draft = { ...row, values: { title: "Still editing" } };
   store.set((state) => ({
     ...state,
@@ -158,7 +158,7 @@ test("a restored session keeps the inbox closed through a failed check and a ret
       if (offline) throw new Error("Offline");
       return [article];
     }
-  } as CmsDataAdapter;
+  } as Partial<CmsDataAdapter> as CmsDataAdapter;
   const { store, actions } = createWorkspaceController({ data, storage: {} as CmsStorageAdapter });
   store.set((state) => ({
     ...state,

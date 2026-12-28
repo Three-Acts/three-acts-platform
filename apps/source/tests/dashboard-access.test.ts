@@ -6,7 +6,7 @@ import { sampleAgency, SAMPLE_PEOPLE } from "@three-acts/authoring/agency/sample
 import { createRestAgencyClient } from "../src/cms/agency-client.ts";
 import { observeDashboardRefusals, suspendManagement } from "../src/cms/dashboard-access.ts";
 import { invitationSummary } from "../src/components/dashboard/team-text.ts";
-import { CmsError, collectionRegistry, type CmsDataAdapter, type CmsRecord, type CmsStorageAdapter } from "@three-acts/authoring/cms";
+import { CmsError, collectionRegistry, type CmsDataAdapter, type CmsRecord, type CmsStorageAdapter } from "../src/cms/types";
 import { createWorkspaceController } from "../src/workspace/controller";
 import { removeOperationalCollections } from "../src/workspace/collections";
 import { setEditorLocked } from "../src/auth/editor-lock";
@@ -86,7 +86,7 @@ const row: CmsRecord = {
 
 function activeWorkspace(id: string, listRecords?: CmsDataAdapter["listRecords"]) {
   const article = summary("articles");
-  const data = { async listCollections() { return [article]; }, listRecords } as CmsDataAdapter;
+  const data = { async listCollections() { return [article]; }, listRecords } as Partial<CmsDataAdapter> as CmsDataAdapter;
   const controller = createWorkspaceController({ data, storage: {} as CmsStorageAdapter });
   controller.store.set((state) => ({
     ...state,

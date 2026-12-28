@@ -15,7 +15,7 @@ const team = toCollection({ id: "custom-team", label: "Team", fields: [
 
 function preview(row: Record<string, string>) {
   const headers = Object.keys(row);
-  return previewImport({ headers, rows: [row], rowNumbers: [2] }, team, autoMapColumns(headers, team));
+  return previewImport({ headers, rows: [row], rowNumbers: [2], warnings: [], errors: [] }, team, autoMapColumns(headers, team));
 }
 
 test("a spreadsheet written by hand fills images, files, videos, links and choices", () => {

@@ -27,7 +27,7 @@ test("parse historic configured answers without using live form labels or interp
 
 test("Forms backup preview maps the answer snapshot and preserves a retired form ID", () => {
   const headers = ["submittedBy", "email", "form", "customFields", "submissionId"];
-  const valid = { headers, rows: [{ submittedBy: "Former visitor", email: "person@example.test", form: "custom-retired", customFields: JSON.stringify(snapshot), submissionId: "old" }], rowNumbers: [2] };
+  const valid = { headers, rows: [{ submittedBy: "Former visitor", email: "person@example.test", form: "custom-retired", customFields: JSON.stringify(snapshot), submissionId: "old" }], rowNumbers: [2], warnings: [], errors: [] };
   const setup = submissionImport("Contact", "contact");
   const target = { ...forms, fields: forms.fields.filter(({ key }) => setup.fieldKeys.includes(key)) };
   const mapping = autoMapColumns(headers, target);

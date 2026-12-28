@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { collectionRegistry } from "@three-acts/authoring/cms";
 import type { CmsCollectionSummary, CmsDataAdapter, CmsStorageAdapter } from "../src/cms/types.ts";
-import { SETTINGS_SECTIONS, SITE_AREAS, areaFromHash, areaGroups, collectionArea, isAreaEmpty, landingCollection, recordDestination, settingsSectionFromHash } from "../src/components/site/site-areas.ts";
+import { SETTINGS_SECTIONS, SITE_AREAS, areaFromHash, areaGroups, collectionArea, isAreaEmpty, itemFromHash, itemHash, landingCollection, recordDestination, settingsSectionFromHash } from "../src/components/site/site-areas.ts";
 import type { CollectionGroup } from "../src/components/workspace/collection-sidebar.tsx";
 import { createWorkspaceController } from "../src/workspace/controller.ts";
 
@@ -12,7 +12,7 @@ for (const collection of collectionRegistry.filter((entry) => !entry.settingsVie
   const summary = { id: collection.id, label: collection.label, count: 1 } as CmsCollectionSummary;
   const group = groups.find((entry) => entry.group === collection.group);
   if (group) group.collections.push(summary);
-  else groups.push({ group: collection.group, collections: [summary] });
+  else groups.push({ group: collection.group ?? "", collections: [summary] });
 }
 
 describe("site areas", () => {
@@ -138,5 +138,24 @@ describe("site areas", () => {
     assert.deepEqual(SETTINGS_SECTIONS.map(({ label }) => label), ["General", "Languages", "Publishing", "Analytics & SEO", "Redirects", "Shop", "Emails", "Website members", "Live values", "Website activity", "Published versions"]);
     for (const { id } of SETTINGS_SECTIONS) assert.equal(settingsSectionFromHash(`#settings/${id}`), id);
     for (const hash of ["#settings", "#settings/usage", "#pages/shop", ""]) assert.equal(settingsSectionFromHash(hash), "general");
+  });
+});
+
+describe("an open item's address", () => {
+  it("survives a reload, for content, orders and form messages", () => {
+    const items = [
+      ["cms", { collectionId: "articles", recordId: "9b2f/é 1" }, "#cms/articles/9b2f%2F%C3%A9%201"],
+      ["ecommerce", { collectionId: "orders", recordId: "order-1" }, "#ecommerce/orders/order-1"],
+      ["forms", { collectionId: "form-submissions", recordId: "m1" }, "#forms/m1"]
+    ] as const;
+    for (const [area, item, hash] of items) {
+      assert.equal(itemHash(area, item), hash);
+      assert.deepEqual(itemFromHash(hash), item);
+      assert.equal(areaFromHash(hash), area);
+    }
+  });
+
+  it("ignores addresses that name no item", () => {
+    for (const hash of ["", "#cms", "#cms/articles", "#cms/articles/%", "#forms", "#settings/publishing", "#nope/a/b"]) assert.equal(itemFromHash(hash), null, hash);
   });
 });

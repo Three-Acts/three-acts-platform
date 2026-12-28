@@ -39,17 +39,23 @@
     }
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.1",
     "@types/node": "^24.0.0",
     "@types/react": "^19.2.7",
+    "eslint": "^9.39.1",
+    "globals": "^16.5.0",
     "react": "^19.2.7",
     "tsx": "^4.21.0",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.46.3"
   },
   "engines": {
     "node": ">=22"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "tsx --test 'src/**/*.test.ts' 'scripts/*.test.mjs'",
     "prepack": "npm run build",
     "sync:contracts": "node scripts/sync-contracts.mjs",

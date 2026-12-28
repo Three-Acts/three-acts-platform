@@ -26,7 +26,7 @@ test("blur, toggle, navigate, fail, reopen and retry against the last confirmed 
       server = { ...next, modifiedAt: "2026-01-0" + (requests.length + 1) };
       return server;
     }
-  } as CmsDataAdapter;
+  } as Partial<CmsDataAdapter> as CmsDataAdapter;
   const queue = assetEdits(data, collection);
   const leave = queue.subscribe(() => {});
   const first = queue.save(asset, { altText: "Orange sunset" });
@@ -107,7 +107,7 @@ test("upload retries reuse the receipt and reconcile missing responses", async (
           if (creates === 1) throw new Error("Offline");
           return record;
         }
-      } as CmsDataAdapter
+      } as Partial<CmsDataAdapter> as CmsDataAdapter
     }, collection, file);
     await assert.rejects(attempt.create(), /Offline/);
     const result = await attempt.create();
@@ -121,7 +121,7 @@ test("upload retries reuse the receipt and reconcile missing responses", async (
 test("a replacement and queued alt change share revisions and a single upload after interruption", async () => {
   let uploads = 0;
   const attempt = prepareLibraryFile({
-    storage: { uploadAsset: () => { uploads++; return upload(); } }, data: {} as CmsDataAdapter
+    storage: { uploadAsset: () => { uploads++; return upload(); } }, data: {} as Partial<CmsDataAdapter> as CmsDataAdapter
   }, collection, file);
   let server = asset;
   let writes = 0;
