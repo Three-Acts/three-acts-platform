@@ -49,7 +49,7 @@ function fakeBackend(options: { validationDetails?: boolean } = {}) {
   const sameAsLive = (values: CmsRecord["values"], live: CmsRecord["values"]) => Object.keys({ ...values, ...live }).every((key) => (values[key] ?? "") === (live[key] ?? ""));
   const backendOptions = options;
   const extraRecords: CmsRecord[] = [];
-  const control = { holdGet: null as Promise<void> | null, holdSave: null as Promise<void> | null, holdCreate: null as Promise<void> | null, holdList: null as Promise<void> | null, missing: false, failSave: false, loseAnswer: false, inFlight: 0, maxInFlight: 0, saves: [] as CmsRecord[] };
+  const control = { holdGet: null as Promise<void> | null, holdSave: null as Promise<void> | null, holdCreate: null as Promise<void> | null, holdList: null as Promise<void> | null, missing: false, failSave: false, loseAnswer: false, failRead: false, inFlight: 0, maxInFlight: 0, saves: [] as CmsRecord[] };
   const data = {
     listCollections: async () => [collection],
     listRecords: async () => {
@@ -57,6 +57,7 @@ function fakeBackend(options: { validationDetails?: boolean } = {}) {
       return { records: [clone(stored), ...extraRecords.map(clone)], total: 1 + extraRecords.length };
     },
     getRecord: async (_collectionId: string, id: string) => {
+      if (control.failRead) throw new CmsError("unavailable", "No answer.");
       const current = [stored, ...extraRecords].find((record) => record.id === id);
       if (!current) throw new CmsError("not_found", `Unknown record: ${id}`);
       const snapshot = clone(current);
@@ -720,6 +721,44 @@ test("a save whose answer was lost is recognised, and typing since then is kept"
   const view = controller.views.session(controller.store.get());
   assert.deepEqual([view.hasConflict, view.saveIssue, view.isDirty], [false, null, false]);
   assert.equal(stored.values.title, "First, then more typing");
+});
+
+test("a save whose answer was lost is recognised however the API wrote it down", async () => {
+  const { controller, control, session, stored } = await openRecord();
+  const loseOneThenType = async (field: string, value: string, title: string, writeDown?: () => void) => {
+    control.loseAnswer = true;
+    session.updateValue(field, value);
+    assert.equal(await session.flush(), false);
+    writeDown?.();
+    control.loseAnswer = false;
+    session.updateValue("title", title);
+    assert.equal(await session.flush(), true, field);
+    assert.equal(controller.views.session(controller.store.get()).hasConflict, false);
+    assert.equal(stored.values.title, title);
+  };
+  session.updateValue("title", "First");
+  assert.equal(await session.flush(), true);
+  // Back to what's live: sent as a draft, stored as published.
+  await loseOneThenType("title", "Live", "And on", () => assert.equal(stored.publishStatus, "published"));
+  // The database writes a time its own way.
+  await loseOneThenType("publishedAt", "2026-11-06T10:00:00.000Z", "Further on", () => { stored.values.publishedAt = "2026-11-06T10:00:00+00:00"; });
+});
+
+test("when the check for our own save gets no answer either, it isn't a conflict", async () => {
+  const { controller, control, session, stored } = await openRecord();
+  control.loseAnswer = true;
+  session.updateValue("title", "First");
+  assert.equal(await session.flush(), false);
+  control.loseAnswer = false;
+  control.failRead = true;
+  session.updateValue("title", "First, then more");
+  assert.equal(await session.flush(), false);
+  let view = controller.views.session(controller.store.get());
+  assert.deepEqual([view.hasConflict, view.autosave.phase], [false, "failed"]);
+  control.failRead = false;
+  assert.equal(await session.flush(), true);
+  view = controller.views.session(controller.store.get());
+  assert.deepEqual([view.hasConflict, view.isDirty, stored.values.title], [false, false, "First, then more"]);
 });
 
 test("a colleague's change after a lost answer is still a conflict", async () => {

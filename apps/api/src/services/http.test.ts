@@ -38,6 +38,30 @@ test("a database that doesn't answer is reported as unavailable, with what to do
   assert.match((await answer(t, "POST", error)).message!, /Check whether your change was saved/);
 });
 
+test("an answer from the gateway in front of the database counts as no answer, and a refused key doesn't", async (t) => {
+  let reply = { status: 502, body: "<html><title>502 Bad Gateway</title></html>" };
+  const gateway = createServer((_request, response) => response.writeHead(reply.status).end(reply.body)).listen(0, "127.0.0.1");
+  await new Promise((resolve) => gateway.once("listening", resolve));
+  t.after(() => { gateway.closeAllConnections(); gateway.close(); });
+  const failure = async () => (await createClient(`http://127.0.0.1:${(gateway.address() as AddressInfo).port}`, "key", {
+    auth: { persistSession: false, autoRefreshToken: false }
+  }).from("articles").select().retry(false)).error;
+  for (const body of [reply.body, "error code: 522", '{"message":"An invalid response was received from the upstream server"}']) {
+    reply = { status: 502, body };
+    const { status, code } = await answer(t, "GET", await failure());
+    assert.deepEqual([status, code], [503, "unavailable"], body);
+  }
+  reply = { status: 401, body: '{"message":"Invalid API key","hint":"Double check your Supabase API key."}' };
+  assert.equal((await answer(t, "GET", await failure())).status, 500);
+});
+
+test("the log says why the database didn't answer", async (t) => {
+  const { error } = await createClient("http://127.0.0.1:1", "key", {
+    auth: { persistSession: false, autoRefreshToken: false }
+  }).from("articles").select().retry(false);
+  assert.match((await answer(t, "GET", error)).log, /ECONNREFUSED|bad port/);
+});
+
 test("a refused row is logged by its reason, without the person's details", async (t) => {
   const refused = {
     code: "23514", message: 'new row for relation "reviews" violates check constraint "reviews_rating"',

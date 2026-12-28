@@ -47,16 +47,22 @@ export const toApiError = (caughtError: unknown): unknown => {
   return caughtError;
 };
 
-/** What to log. A refused row can hold a person's details, and the database quotes it in `details`. */
+/** What to log. A refused row can hold a person's details, and the database quotes it in `details`. Without an answer they hold the cause. */
 export function loggable(caughtError: unknown): unknown {
-  if (!caughtError || typeof caughtError !== "object" || !("details" in caughtError)) return caughtError;
+  if (!caughtError || typeof caughtError !== "object" || !("details" in caughtError) || unanswered(caughtError)) return caughtError;
   const { code, message, stack } = caughtError as { code?: unknown; message?: unknown; stack?: unknown };
   return { code, message, stack };
 }
 
-/** supabase-js gives this empty code only to a request that failed or ran out of time before an answer. */
-const unanswered = (caughtError: unknown): boolean =>
-  Boolean(caughtError) && typeof caughtError === "object" && "hint" in caughtError! && "code" in caughtError && caughtError.code === "";
+/**
+ * Whether the database never answered. supabase-js gives an empty code to a request that failed or ran out of
+ * time, and only a message to an answer from the gateway in front of the database, such as a 502 page.
+ */
+function unanswered(caughtError: unknown): boolean {
+  if (!caughtError || typeof caughtError !== "object") return false;
+  if ("hint" in caughtError) return "code" in caughtError && caughtError.code === "";
+  return "message" in caughtError && !("code" in caughtError) && !(caughtError instanceof Error);
+}
 
 export const withApi = (
   methods: string[],

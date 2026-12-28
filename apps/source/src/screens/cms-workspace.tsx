@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { EnvelopeSimpleIcon, PencilLineIcon, PlusIcon, SlidersHorizontalIcon, TrashIcon } from "@phosphor-icons/react";
 import { cn } from "../lib/class-names";
 import type { SiteFeature } from "@three-acts/sdk";
@@ -110,7 +110,10 @@ function PageTitle({ area }: { area: SiteArea }) {
   return null;
 }
 
-/** Keeps what's open in the address without adding history entries, so a reload or a shared link reopens it. */
+/**
+ * Keeps what's open in the address without adding history entries, so a reload or a shared link reopens it.
+ * An item that was only just made isn't in it yet: a reload removes one that nothing was typed in.
+ */
 function showInAddress(area: SiteArea, collectionId: string, recordId: string | null) {
   const hash = isCollectionArea(area) && recordId && recordId !== UNSAVED_ID && collectionArea(collectionId) === area
     ? itemHash(area, { collectionId, recordId }) : areaHash(area, window.location.hash);
@@ -178,6 +181,7 @@ const selectInboxUnread = (view: CollectionsView) => Boolean(view.items.find(({ 
 const selectGroups = (view: CollectionsView) => view.groups;
 const selectSettingsCollections = (view: CollectionsView) => view.settingsCollections;
 const selectSelectedId = (view: RecordSessionView) => view.selectedId;
+const selectIsUntouchedNew = (view: RecordSessionView) => view.isUntouchedNew;
 const selectHasRecord = (view: RecordSessionView) => view.record !== null;
 
 const skipLinkClass = cn(
@@ -212,6 +216,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
   const settingsCollections = useCollections(selectSettingsCollections);
   const collectionGroups = useCollections(selectGroups);
   const selectedRecordId = useRecordSession(selectSelectedId);
+  const isUntouchedNew = useRecordSession(selectIsUntouchedNew);
   const hasRecord = useRecordSession(selectHasRecord);
   const openPaymentId = useWorkspaceState(selectOpenPayment);
   // The dashboard's "Site settings" opens a site with `#site-settings`.
@@ -219,6 +224,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     features.includes("forms") && areaFromHash(window.location.hash) === "forms" ? "forms" : openingArea(availableAreas)
   );
   const requestedItem = useRef(itemFromHash(window.location.hash));
+  const [addressReads, setAddressReads] = useState(0);
   const administration = useSiteAdministration();
   const openForm = useRecordList(selectFieldFilter)?.value;
   // The collection or form being made or changed, in place of its records. `beside` is the one open in the
@@ -355,7 +361,18 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
       requestedItem.current = null;
       toast.push({ tone: "error", title: "This item is no longer available", description: "It may have been deleted, or you may not have access." });
     }
-  }, [actions, activeId, inboxAvailable, loadingCollections, registryError, store, toast, views]);
+  }, [actions, activeId, addressReads, inboxAvailable, loadingCollections, registryError, store, toast, views]);
+  // A link pasted into this tab only changes the end of the address, which doesn't load the page again.
+  const followAddress = useEffectEvent(() => guard(() => {
+    requestedItem.current = itemFromHash(window.location.hash);
+    setArea(openingArea(availableAreas));
+    setAddressReads((count) => count + 1);
+  }));
+  useEffect(() => {
+    const follow = () => followAddress();
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
   // The collection last open in each collection area, so the rail reopens it.
   const [lastOpen, setLastOpen] = useState<Partial<Record<CollectionArea, string>>>({});
   // The rail follows the open collection: a reference into another area's
@@ -407,8 +424,8 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
 
   useEffect(() => {
     if (requestedItem.current) return;
-    showInAddress(area, activeId, selectedRecordId);
-  }, [activeId, area, selectedRecordId]);
+    showInAddress(area, activeId, isUntouchedNew ? null : selectedRecordId);
+  }, [activeId, area, isUntouchedNew, selectedRecordId]);
 
   useEffect(() => () => previewRequest.current?.abort(), [activeId, area, isSettingsDirty, selectedSettingsId]);
 

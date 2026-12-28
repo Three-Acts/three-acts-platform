@@ -298,10 +298,13 @@ function outcomeOf(error: unknown): SaveOutcome {
 const hasChanges = (collection: CmsCollectionSummary, record: CmsRecord) =>
   collection.fields.some((field) => !isReadOnlyField(field) && fieldDiffersFromLive(record, field));
 
-/** Whether `stored` is what a save of `sent` leaves behind. An edit to a published item comes back as a draft. */
+/**
+ * Whether `stored` is what a save of `sent` leaves behind. The API works out itself whether the item
+ * is a draft or matches its published copy, and may write the same value another way.
+ */
 const isStoredCopy = (collection: CmsCollectionSummary, sent: CmsRecord, stored: CmsRecord) =>
-  (sent.publishStatus === stored.publishStatus || (sent.publishStatus === "published" && stored.publishStatus === "draft")) &&
-  collection.fields.every((field) => isReadOnlyField(field) || (sent.values[field.key] ?? "") === (stored.values[field.key] ?? ""));
+  (sent.publishStatus === stored.publishStatus || [sent, stored].every(({ publishStatus }) => publishStatus === "draft" || publishStatus === "published")) &&
+  collection.fields.every((field) => isReadOnlyField(field) || comparableFieldValue(field, sent.values[field.key]) === comparableFieldValue(field, stored.values[field.key]));
 
 export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: (collectionId: string, record: CmsRecord) => void; setRecords: (collectionId: string, records: CmsRecord[]) => void }, workspaceSlug?: string): RecordSession {
   const { store, data, storage, selectors, setError, refreshCollections } = deps;
@@ -343,6 +346,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
    */
   function setUntouchedNew(next: { collectionId: string; recordId: string; modifiedAt?: string } | null): void | Promise<void> {
     const had = untouchedNew !== null;
+    if (store.get().session.isUntouchedNew !== (next !== null)) setSession({ isUntouchedNew: next !== null });
     if (!next) {
       untouchedNew = null;
       if (had) rememberUntouchedNew(untouchedNewKey, null);
@@ -654,8 +658,8 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         const sent = unanswered.filter(({ id }) => id === recordToSave.id);
         if (outcomeOf(error) !== "conflict" || !sent.length) throw error;
         // What got in the way may be our own earlier save, whose answer never arrived.
-        const current = await data.getRecord(collectionId, recordToSave.id).catch(() => null);
-        if (!current || !sent.some((earlier) => isStoredCopy(collection, earlier, current))) throw error;
+        const current = await data.getRecord(collectionId, recordToSave.id);
+        if (!sent.some((earlier) => isStoredCopy(collection, earlier, current))) throw error;
         if (isEditorLocked() || editGeneration !== editorGeneration()) throw error;
         return send(current.modifiedAt);
       });

@@ -1,13 +1,14 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type { OrderLine } from "../../lib/order-editor";
 import { formatCellMoney } from "../../lib/table-values";
 import { FormField } from "../atoms";
 
 /** What was bought, as read from checkout's record of it. */
 export function OrderLines({ label, lines }: { label: ReactNode; lines: OrderLine[] }) {
+  const labelId = useId();
   return (
-    <FormField label={label}>
-      <ul className="m-0 list-none divide-y divide-cms-line rounded-cms border border-cms-line p-0">
+    <FormField label={label} labelId={labelId}>
+      <ul aria-labelledby={labelId} className="m-0 list-none divide-y divide-cms-line rounded-cms border border-cms-line p-0">
         {lines.map(({ currency, lineTotal, quantity, sku, title, unitPrice }, index) => (
           <li className="flex items-baseline gap-3 px-2.5 py-2" key={index}>
             <span className="grid min-w-0 flex-1 gap-0.5">

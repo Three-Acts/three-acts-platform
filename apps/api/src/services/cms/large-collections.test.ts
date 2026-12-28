@@ -12,7 +12,11 @@ const articles = collectionRegistry.find(({ id }) => id === "articles")!;
 
 async function largeSite(t: TestContext, body: string) {
   const store = Object.assign(new MemoryDataStore(), {
-    recordsByIds: async (_collection: unknown, ids: string[]) => found.filter(({ id }) => ids.includes(id))
+    recordsByIds: async (_collection: unknown, ids: string[]) => {
+      // PostgreSQL refuses the whole question when one id isn't a UUID.
+      if (ids.includes("missing")) throw { code: "22P02", message: 'invalid input syntax for type uuid: "missing"', details: null, hint: null };
+      return found.filter(({ id }) => ids.includes(id));
+    }
   });
   setDataStoreForTests(store);
   const original = { ...process.env };

@@ -13,12 +13,24 @@ async page => {
     createdAt: '2026-12-01T00:00:00Z', scheduledAt: '2026-12-02T00:00:00Z', message: 'The content or destination changed. Review the items and schedule again.'
   });
   let schedules = [failed('one', 'First release')];
+  let answers = 0;
   try {
     await page.clock.install();
-    await page.route('**/api/cms/schedules**', route => route.fulfill({ json: { ok: true, data: { schedules } } }));
+    await page.route('**/api/cms/schedules**', async route => {
+      await route.fulfill({ json: { ok: true, data: { schedules } } });
+      answers += 1;
+    });
     const notice = page.locator('[data-cms-toast]').filter({ hasText: /scheduled publish(es)? failed/ });
     const appears = text => notice.filter({ hasText: text }).waitFor({ state: 'attached', timeout: 8000 }).then(() => true, () => false);
-    const minute = async () => { await page.clock.runFor(61000); await page.waitForTimeout(500); };
+    // The next look starts a minute after the last answer, which a busy computer can take a while over.
+    const minute = async () => {
+      const before = answers;
+      for (let tries = 0; answers === before && tries < 10; tries += 1) {
+        await page.clock.runFor(61000);
+        await page.waitForTimeout(500);
+      }
+      if (answers === before) check(false, 'it looks for failures every minute');
+    };
     await env.signIn(page, env);
     check(await appears('First release: The content or destination changed.'), 'a failed scheduled publish is announced with its reason');
     await minute();

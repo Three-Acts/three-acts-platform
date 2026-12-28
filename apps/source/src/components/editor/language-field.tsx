@@ -39,7 +39,7 @@ export function LanguageField({ children, editable, field, onChange, original, o
   if (!isLocalizable(field)) {
     const changed = before.current === current && (before.original ?? "") !== (original ?? "");
     return (
-      <FieldAside value={<span className={cn(noteClass, changed && "text-cms-draft")} role="status">{changed ? `Also changed in ${source}` : "Same in every language"}</span>}>
+      <FieldAside value={<span className={cn(noteClass, changed && "text-cms-draft")}>{changed ? null : "Same in every language"}<span role="status">{changed ? `Also changed in ${source}` : null}</span></span>}>
         {children}
       </FieldAside>
     );

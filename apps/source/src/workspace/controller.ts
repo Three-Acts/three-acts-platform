@@ -72,6 +72,8 @@ export type RecordSessionView = {
   own: CmsRecord | null;
   /** The whole item, in every language. */
   stored: CmsRecord | null;
+  /** Made with New and not changed yet. Leaving it removes it. */
+  isUntouchedNew: boolean;
   isDirty: boolean;
   isSaving: boolean;
   saveIssue: string | null;
@@ -213,6 +215,7 @@ export function createWorkspaceController(backend: Pick<CmsBackend, "data" | "st
       language,
       own: ownWords(record, language),
       stored: record,
+      isUntouchedNew: sessionState.isUntouchedNew,
       isDirty,
       isSaving: sessionState.isSaving,
       saveIssue: sessionState.saveIssue,

@@ -94,6 +94,8 @@ export type RecordSessionState = {
   draft: CmsRecord | null;
   /** The last snapshot known to be saved on the server; never mutated by edits. */
   lastSaved: CmsRecord | null;
+  /** Made with New and not changed yet. Leaving it removes it. */
+  isUntouchedNew: boolean;
   isSaving: boolean;
   saveIssue: string | null;
   hasConflict: boolean;
@@ -139,6 +141,7 @@ export const initialSessionState: RecordSessionState = {
   paymentId: null,
   draft: null,
   lastSaved: null,
+  isUntouchedNew: false,
   isSaving: false,
   saveIssue: null,
   hasConflict: false,

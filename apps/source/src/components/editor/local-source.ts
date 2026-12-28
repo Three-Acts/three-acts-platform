@@ -34,6 +34,7 @@ export function useLocalSource(state: LocalEditorState, actions: EditorActions):
     language: "",
     own: state.record,
     stored: state.record,
+    isUntouchedNew: false,
     isDirty: state.isDirty,
     isSaving: state.isSaving,
     saveIssue: state.saveIssue,

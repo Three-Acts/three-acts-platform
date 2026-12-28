@@ -37,6 +37,7 @@ const suiteDir = process.env.CMS_BROWSER_SUITE_DIR
 const defaultSuite = [
   "never-dirty.js",
   "autosave.js",
+  "item-address.js",
   "status-validation.js",
   "publish-actions.js",
   "publish-busy.js",

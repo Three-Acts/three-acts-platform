@@ -1785,7 +1785,10 @@ async function setStatusOnce(collectionId: string, recordIds: string[], status: 
   const store = getDataStore();
   const selectedRecords: CmsRecord[] = [];
   const selectedIds = [...new Set(recordIds)];
-  const found = new Map((await store.recordsByIds?.(collection, selectedIds))?.map((record) => [record.id, record]));
+  const found = new Map((await store.recordsByIds?.(collection, selectedIds).catch((error: { code?: string }) => {
+    if (error.code === "22P02") return []; // An id that can't exist. The reads below say which.
+    throw error;
+  }))?.map((record) => [record.id, record]));
   // Resolve every requested id before mutating any selection, including draft/unpublish actions.
   for (const recordId of selectedIds) {
     const record = found.get(recordId) ?? await store.getRecord(collection, recordId);
