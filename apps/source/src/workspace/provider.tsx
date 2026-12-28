@@ -72,15 +72,21 @@ export function WorkspaceProvider({ children, controller: injected }: { children
     const onVisibility = () => {
       if (document.visibilityState === "hidden") flush();
     };
+    // A failed save waits up to half a minute to try again. Being back online is the reason to do it now.
+    const onOnline = () => {
+      if (store.get().session.autosave.retryInMs !== null) void actions.session.retry();
+    };
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", flush);
+    window.addEventListener("online", onOnline);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", flush);
+      window.removeEventListener("online", onOnline);
       // Final flush, then stop the queue's timers so no backoff retry outlives the workspace.
       void actions.session.shutdown();
     };
-  }, [actions]);
+  }, [actions, store]);
 
   return <WorkspaceContext.Provider value={controller}>{children}</WorkspaceContext.Provider>;
 }

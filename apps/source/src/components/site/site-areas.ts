@@ -87,6 +87,25 @@ export function areaFromHash(hash: string): SiteArea | null {
   return SITE_AREAS.find(({ id }) => id === requested)?.id ?? null;
 }
 
+type ItemAddress = { collectionId: string; recordId: string };
+
+/** The open item in the address, such as `#cms/articles/<id>`, so that a reload or a shared link opens it again. A form message is `#forms/<id>`. */
+export function itemHash(area: CollectionArea, { collectionId, recordId }: ItemAddress): string {
+  return `#${area}/${collectionId === FORM_SUBMISSIONS_ID ? "" : `${encodeURIComponent(collectionId)}/`}${encodeURIComponent(recordId)}`;
+}
+
+export function itemFromHash(hash: string): ItemAddress | null {
+  const area = areaFromHash(hash);
+  if (!area || !isCollectionArea(area)) return null;
+  const parts = hash.split("/").slice(1);
+  try {
+    const [collectionId, recordId] = (area === "forms" ? [FORM_SUBMISSIONS_ID, ...parts] : parts).map(decodeURIComponent);
+    return collectionId && recordId ? { collectionId, recordId } : null;
+  } catch {
+    return null; // Not an address we wrote.
+  }
+}
+
 /** The sections of Settings, in the panel's order. */
 export type SettingsSection = "general" | "languages" | "publishing" | "analytics" | "redirects" | "shop" | "emails" | "history" | "members" | "activity" | "live";
 
@@ -115,6 +134,7 @@ export function settingsSectionFromHash(hash: string): SettingsSection {
 /** The address for an area, keeping the part after the area (`/publishing`) when the area is already the one shown. */
 export function areaHash(area: SiteArea, currentHash: string): string {
   if (area === "cms") return "";
+  if (isCollectionArea(area)) return `#${area}`;
   const [current, ...rest] = currentHash.replace(/^#/, "").split("/");
   return current === area && rest.length > 0 ? `#${area}/${rest.join("/")}` : `#${area}`;
 }

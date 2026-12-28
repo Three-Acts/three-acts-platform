@@ -9,7 +9,8 @@ import { matchesQuery } from "../lib/matches-query";
 import { siteThumbnail } from "../lib/site-thumbnail";
 import { SiteGroups } from "../components/dashboard/site-groups";
 import type { ClientSite, ClientWorkspace } from "../cms/resolve-backend";
-import { SETTINGS_PATH, TEAM_PATH, WORKSPACES_PATH, workspacePath, workspaceTabPath, type WorkspaceTab } from "../cms/workspace-paths";
+import { SETTINGS_PATH, sitePath, TEAM_PATH, WORKSPACES_PATH, workspacePath, workspaceTabPath, type WorkspaceTab } from "../cms/workspace-paths";
+import { useDocumentTitle } from "../hooks/use-document-title";
 import { Button, ConfirmDialog, MenuButton } from "../components/atoms";
 import { SiteFeaturesDialog } from "../components/dashboard/site-features-dialog";
 import { useMemberFocus } from "../components/dashboard/use-member-focus";
@@ -115,6 +116,7 @@ export function WorkspacesDashboard({ agency, directory, navigate, notice, onLea
     [directory]
   );
   const workspace = workspaceSlug ? workspaces.find(({ slug }) => slug === workspaceSlug) : undefined;
+  useDocumentTitle(tab ? (tab === "team" ? "Team" : "Settings") : { overview: undefined, archived: "Archived sites", members: "Members", settings: "Settings" }[workspaceTab], workspace?.name);
   const canCreateWorkspace = Boolean(me?.capabilities.manageWorkspaces);
   const canAddSiteHere = Boolean(workspace?.capabilities.manageSites);
   const retryScope = JSON.stringify([canCreateWorkspace, workspace?.key, workspace?.setup?.allowed, workspaces.map(({ key, capabilities }) => [key, capabilities])]);
@@ -231,6 +233,9 @@ export function WorkspacesDashboard({ agency, directory, navigate, notice, onLea
     }
     return true;
   }
+
+  /** The way on from a toast about a new site. A site opens as a full page, as its card does. */
+  const openSite = (slug: string) => ({ label: "Open site", onClick: () => { if (workspace) window.location.assign(sitePath(workspace.slug, slug)); } });
 
   async function resume(target: DirectoryWorkspace, site: ClientSite) {
     if (!agency.retrySetup || retrying) return;
@@ -421,8 +426,8 @@ export function WorkspacesDashboard({ agency, directory, navigate, notice, onLea
     content = (
       <>
         <PageHeader
-          actions={create.length > 1 ? <MenuButton label="Create New" options={create} variant="primary" />
-            : create.length || loading ? <Button disabled={loading} onClick={create[0]?.onSelect} variant="primary">{create[0]?.label ?? "Create New"}</Button> : null}
+          actions={create.length > 1 ? <MenuButton label="New" options={create} variant="primary" />
+            : create.length || loading ? <Button disabled={loading} onClick={create[0]?.onSelect} variant="primary">{create[0]?.label ?? "New"}</Button> : null}
           description={workspace ? (
             <WorkspaceCounts
               archived={{ count: workspace.archivedSites?.length ?? 0, href: archivedPath, onOpen: linkClick(archivedPath, navigate) }}
@@ -602,7 +607,7 @@ export function WorkspacesDashboard({ agency, directory, navigate, notice, onLea
             if (features?.length !== 0) await chooseFeatures(workspace.key, input, features);
             if (showSetup(next, input.slug)) return;
             settled(`${input.name} couldn’t be created`);
-            toast.push({ tone: "success", title: `${input.name} added`, description: "Open it to start adding content.", duration: 6000 });
+            toast.push({ tone: "success", title: `${input.name} added`, actions: [openSite(input.slug)], duration: 8000 });
           }}
           initialProjectKey={newSite.subject}
           key={`new-site-${workspace.key}-${newSite.key}`}
@@ -623,7 +628,7 @@ export function WorkspacesDashboard({ agency, directory, navigate, notice, onLea
             const next = await agency.duplicateSite(workspace.key, duplicateDialog.subject.slug, { name, slug, confirm, visibility });
             settled(`${name} couldn’t be created`);
             if (showSetup(next, slug)) return;
-            toast.push({ tone: "success", title: `${name} added`, description: "The setup is copied. Open it to start adding content.", duration: 6000 });
+            toast.push({ tone: "success", title: `${name} added`, description: "The setup is copied.", actions: [openSite(slug)], duration: 8000 });
           }}
           key={`duplicate-site-${workspace.key}-${duplicateDialog.key}`}
           onClose={duplicateDialog.hide}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEv
 import { ArrowSquareOutIcon, ArrowsClockwiseIcon, CopyIcon, DownloadIcon, FileIcon, FileTextIcon, FilmStripIcon, ImageIcon, UploadIcon, XIcon } from "@phosphor-icons/react";
 import { ApiRequestError } from "@three-acts/sdk";
 import { cn } from "../../lib/class-names";
+import { formatDateTime } from "../../lib/format";
 import { plural } from "../../lib/plural";
 import { useCmsConnection } from "../../cms/backend-context";
 import { canRetry, describeCmsError, describeUploadError } from "../../cms/errors";
@@ -11,7 +12,7 @@ import type { CmsCollectionSummary, CmsRecord } from "../../cms/types";
 import { assetEdits, type AssetEdit } from "./asset-edits";
 import { prepareLibraryFile } from "./asset-uploads";
 import { onLibraryUpload, reportFromClosedSite, trackLibraryUpload, uploadScreen } from "./library-uploads";
-import { Bar, BareIconButton, Button, Checkbox, ConfirmDialog, DetailList, DetailRow, focusRing, FormField, iconButtonVariants, Input, NavItem, ScrollArea, Section, Select, Tooltip, useToast } from "../atoms";
+import { Bar, BareIconButton, Button, Checkbox, ConfirmDialog, DetailList, DetailRow, focusRing, FormField, iconButtonVariants, NavItem, ScrollArea, Section, Select, Textarea, Tooltip, useToast } from "../atoms";
 import { Toggle } from "../atoms/editor";
 import * as SitePanel from "../site/site-panel";
 import * as Toolbar from "../workspace/toolbar";
@@ -646,8 +647,6 @@ const licenseOptions = [
   { label: "Unknown", value: "unknown" }
 ];
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-
 type AssetDetailsProps = {
   asset: Asset;
   edit?: AssetEdit;
@@ -673,7 +672,7 @@ function AssetDetails({ asset, onOpenRecord, edit, removing, onClose, onDelete, 
     ["Type", typeLabel(asset)],
     ...(asset.width > 0 && asset.height > 0 ? [["Dimensions", `${asset.width} × ${asset.height}`] as [string, string]] : []),
     ...(asset.size > 0 ? [["Size", formatBytes(asset.size)] as [string, string]] : []),
-    ["Uploaded", asset.uploadedAt ? dateFormat.format(new Date(asset.uploadedAt)) : "—"]
+    ["Uploaded", formatDateTime(asset.uploadedAt ?? "") || "—"]
   ];
 
   function saveAlt() {
@@ -741,19 +740,23 @@ function AssetDetails({ asset, onOpenRecord, edit, removing, onClose, onDelete, 
         </div>
         {asset.kind === "image" ? (
           <FormField description="Describe the image for screen readers." label="Alt text">
-            <Input
+            <Textarea
+              className="field-sizing-content min-h-14 resize-none"
               disabled={locked}
               onBlur={saveAlt}
+              onChange={(event) => setAlt(event.target.value.replace(/\n/g, " "))}
               onKeyDown={(event) => {
-                if (event.key === "Enter") saveAlt();
+                if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                saveAlt();
               }}
-              onValueChange={setAlt}
               placeholder="What the image shows"
+              rows={2}
               value={alt ?? asset.alt}
             />
           </FormField>
         ) : null}
-        <FormField label="License">
+        <FormField label="Licence">
           <Select disabled={locked} onValueChange={(license) => onSave({ license })} options={licenseOptions} value={asset.license || "unknown"} />
         </FormField>
         <FormField description="Blurred until someone clicks it." inline label="Sensitive">

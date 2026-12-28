@@ -13,7 +13,8 @@ import { isTranslatable } from "../lib/languages";
 import { MAX_FORMS, OTHER_FORMS_ID } from "../cms/site-forms";
 import { isCustomCollection } from "../lib/field-keys";
 import { canDeleteEditorRecord } from "../lib/order-editor";
-import { canCreate, hasPublishWorkflow } from "../lib/records";
+import { canCreate, hasPublishWorkflow, getRecordTitle } from "../lib/records";
+import { UNSAVED_ID } from "../lib/unsaved-record";
 import { describeDeleteImpact, isReferencedCollection, loadReferenceUses, recordReferenceUses } from "../lib/reference-uses";
 import { useUnpublishImpact } from "../components/editor/use-unpublish-impact";
 import type { ReferenceUse } from "@three-acts/authoring/cms";
@@ -25,6 +26,7 @@ import { BareIconButton, Button, ConfirmDialog, CONTEXT_MENU_HINT, ContextMenu, 
 import { CollectionSidebar, RecordListPane, Toolbar, RecordTable, type LeadingRow } from "../components/workspace";
 import { paymentRow } from "../components/finance/payment-row";
 import { matchesPayment } from "../cms/payment-recovery";
+import { useDocumentTitle } from "../hooks/use-document-title";
 import { useOrderPayments } from "../hooks/use-order-payments";
 import { CardMenu } from "../components/dashboard/card-menu";
 import { EmptyState } from "../components/dashboard/empty-state";
@@ -36,7 +38,7 @@ import { SitePreview } from "../components/site/site-preview";
 import { StagingPreviewDialog } from "../components/site/staging-preview-dialog";
 import { preparePreview, type PreviewTarget } from "../components/site/preview-document";
 import type { SiteSwitcherProps } from "../components/site/site-switcher";
-import { areaFromHash, areaGroups, areaHash, collectionArea, FORM_SUBMISSIONS_ID, isAreaEmpty, isCollectionArea, landingCollection, recordDestination, SETTINGS_SECTIONS, SITE_AREAS, type CollectionArea, type SettingsSection, type SiteArea } from "../components/site/site-areas";
+import { areaFromHash, areaGroups, areaHash, collectionArea, FORM_SUBMISSIONS_ID, isAreaEmpty, isCollectionArea, itemFromHash, itemHash, landingCollection, recordDestination, SETTINGS_SECTIONS, SITE_AREAS, type CollectionArea, type SettingsSection, type SiteArea } from "../components/site/site-areas";
 import * as SitePanel from "../components/site/site-panel";
 import { RecordResultCount, RecordViewOptions } from "../components/workspace/record-filters";
 import { canExportRecords, countByForm, formFilter, formLabel, isDefinedForm, listedForms, recordCountLabel, type FormOption } from "../components/forms/submissions";
@@ -97,11 +99,21 @@ function openingArea(availableAreas: typeof registeredAreas): SiteArea {
   return availableAreas.find(({ id }) => id === requested)?.id ?? "cms";
 }
 
-/** Keeps the area in the address without adding history entries, so a reload reopens it. */
-function showArea(area: SiteArea, submissionId: string | null) {
-  const hash = area === "forms"
-    ? (submissionId && /^[a-f0-9-]{36}$/i.test(submissionId) ? `#forms/${submissionId}` : "#forms")
-    : areaHash(area, window.location.hash);
+/** Names the browser tab. Apart from the workspace, so that typing a title only renders this. */
+function PageTitle({ area }: { area: SiteArea }) {
+  const { site, workspace } = useCmsConnection();
+  const collection = useCollections(selectActive);
+  const label = SITE_AREAS.find(({ id }) => id === area)?.label;
+  const shown = isCollectionArea(area) ? collection : undefined;
+  const item = useRecordSession((view) => shown && view.record ? getRecordTitle(shown, view.record) : undefined);
+  useDocumentTitle(item, shown?.label ?? label, site?.name, workspace?.name);
+  return null;
+}
+
+/** Keeps what's open in the address without adding history entries, so a reload or a shared link reopens it. */
+function showInAddress(area: SiteArea, collectionId: string, recordId: string | null) {
+  const hash = isCollectionArea(area) && recordId && recordId !== UNSAVED_ID && collectionArea(collectionId) === area
+    ? itemHash(area, { collectionId, recordId }) : areaHash(area, window.location.hash);
   window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + hash);
 }
 
@@ -111,11 +123,6 @@ const settingsFallback = (
   </main>
 );
 
-/**
- * The CMS workspace. State lives in `WorkspaceProvider` (collections, record
- * list, record session) and navigation safety in `NavigationGuardProvider`;
- * this screen only composes the regions that read them.
- */
 export type SiteSwitcher = Omit<SiteSwitcherProps, "site" | "workspaceName" | "disabled">;
 
 type CmsWorkspaceProps = {
@@ -126,10 +133,14 @@ type CmsWorkspaceProps = {
   user: AuthUser;
 };
 
+/**
+ * The CMS workspace. State lives in `WorkspaceProvider` (collections, record
+ * list, record session) and navigation safety in `NavigationGuardProvider`;
+ * this screen only composes the regions that read them.
+ */
 export function CmsWorkspace({ loadFeatures, ...props }: CmsWorkspaceProps) {
   const { features, revision, refreshFailed, retry } = useSiteAccess(loadFeatures);
 
-  if (features === undefined) return <LoginLoadingScreen label="Loading site capabilities…" />;
   if (features === null) {
     return (
       <main className="grid min-h-dvh place-items-center bg-cms-bg p-6 text-cms-text">
@@ -148,10 +159,13 @@ export function CmsWorkspace({ loadFeatures, ...props }: CmsWorkspaceProps) {
   return (
     <ToastProvider>
       <ViewportBarrier>
+        {/* Reads the site's collections while its capabilities are still on their way. */}
         <WorkspaceProvider>
-          <NavigationGuardProvider>
-            <WorkspaceScreen {...props} features={features} revision={revision} retryAccess={refreshFailed ? retry : undefined} />
-          </NavigationGuardProvider>
+          {features === undefined ? <LoginLoadingScreen label="Loading site capabilities…" /> : (
+            <NavigationGuardProvider>
+              <WorkspaceScreen {...props} features={features} revision={revision} retryAccess={refreshFailed ? retry : undefined} />
+            </NavigationGuardProvider>
+          )}
         </WorkspaceProvider>
       </ViewportBarrier>
     </ToastProvider>
@@ -204,7 +218,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
   const [area, setArea] = useState<SiteArea>(() =>
     features.includes("forms") && areaFromHash(window.location.hash) === "forms" ? "forms" : openingArea(availableAreas)
   );
-  const requestedSubmission = useRef(/^#forms\/([a-f0-9-]{36})$/i.exec(window.location.hash)?.[1]);
+  const requestedItem = useRef(itemFromHash(window.location.hash));
   const administration = useSiteAdministration();
   const openForm = useRecordList(selectFieldFilter)?.value;
   // The collection or form being made or changed, in place of its records. `beside` is the one open in the
@@ -327,15 +341,21 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     return () => cancelAnimationFrame(frame);
   }, [area, availableIds, retryAccess, toast]);
   useEffect(() => {
-    if (!requestedSubmission.current || loadingCollections || registryError) return;
-    if (!inboxAvailable) {
-      requestedSubmission.current = undefined;
+    const item = requestedItem.current;
+    if (!item || loadingCollections || registryError) return;
+    if (item.collectionId === FORM_SUBMISSIONS_ID && !inboxAvailable) {
+      requestedItem.current = null;
       toast.push({ tone: "error", title: "This inbox isn’t available", description: "Ask a site administrator about access." });
-    } else if (activeId === FORM_SUBMISSIONS_ID && area === "forms") {
-      actions.session.select(requestedSubmission.current);
-      requestedSubmission.current = undefined;
+    } else if (activeId === item.collectionId) {
+      requestedItem.current = null;
+      actions.session.select(item.recordId);
+    } else if (views.collections(store.get()).items.some(({ id }) => id === item.collectionId)) {
+      actions.collections.select(item.collectionId);
+    } else {
+      requestedItem.current = null;
+      toast.push({ tone: "error", title: "This item is no longer available", description: "It may have been deleted, or you may not have access." });
     }
-  }, [actions, activeId, area, inboxAvailable, loadingCollections, registryError, toast]);
+  }, [actions, activeId, inboxAvailable, loadingCollections, registryError, store, toast, views]);
   // The collection last open in each collection area, so the rail reopens it.
   const [lastOpen, setLastOpen] = useState<Partial<Record<CollectionArea, string>>>({});
   // The rail follows the open collection: a reference into another area's
@@ -380,16 +400,15 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
   const openIsGone = !loadingCollections && activeId !== "" && !activeCollection;
   useEffect(() => {
     const owner = collectionArea(activeId);
-    if (!isCollectionArea(area) || (!openIsGone && (owner === null || owner === area))) return;
+    if (requestedItem.current || !isCollectionArea(area) || (!openIsGone && (owner === null || owner === area))) return;
     const target = landingCollection(area, views.collections(store.get()).groups, lastOpen[area]);
     if (target) actions.collections.select(target);
   }, [actions, activeId, area, lastOpen, openIsGone, store, views]);
 
-  const openSubmission = activeId === FORM_SUBMISSIONS_ID && inboxAvailable ? selectedRecordId : null;
   useEffect(() => {
-    if (area === "forms" && requestedSubmission.current) return;
-    showArea(area, openSubmission);
-  }, [area, openSubmission]);
+    if (requestedItem.current) return;
+    showInAddress(area, activeId, selectedRecordId);
+  }, [activeId, area, selectedRecordId]);
 
   useEffect(() => () => previewRequest.current?.abort(), [activeId, area, isSettingsDirty, selectedSettingsId]);
 
@@ -552,6 +571,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
           ) : null}
         </nav>
       ) : null}
+      <PageTitle area={area} />
       <ErrorToasts />
       <NoticeToasts />
       <BulkIssueToast />
@@ -1313,9 +1333,9 @@ function CollectionView({ collection, payments }: { collection: CmsCollectionSum
 function unpublishDescription(pending: { ids: string[]; selected: number; impact: string | null } | null) {
   if (!pending) return "";
   const live = pending.ids.length;
-  const scope = live < pending.selected ? `Only the ${live} live item${live === 1 ? "" : "s"} of the ${pending.selected} selected change; the others are left as they are. ` : "";
+  const scope = live < pending.selected ? `${live} of the ${pending.selected} selected ${live === 1 ? "is" : "are"} live. Only ${live === 1 ? "that one changes" : "those change"}. ` : "";
   const impact = pending.impact ? `${pending.impact} ` : "";
-  return `${scope}${impact}Unpublished items leave the site at the next rebuild and keep their current values as drafts.`;
+  return `${scope}${impact}${live === 1 ? "It comes" : "They come"} off the website at the next rebuild. The content stays here as ${live === 1 ? "an unpublished item" : "unpublished items"}.`;
 }
 
 function deleteDescription(pending: { ids: string[]; live: number; impact: string | null } | null) {

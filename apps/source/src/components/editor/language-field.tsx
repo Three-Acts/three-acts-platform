@@ -1,4 +1,4 @@
-import { useRef, type MouseEvent, type ReactNode } from "react";
+import { useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
 import { isLocalizable, isReadOnlyField, type CmsField, type CmsRecordValue } from "../../cms/types";
 import { cn } from "../../lib/class-names";
@@ -33,8 +33,17 @@ export function LanguageField({ children, editable, field, onChange, original, o
   const root = useRef<HTMLDivElement>(null);
   const confirm = useUndoToast(own === undefined ? current : null);
   const source = nameOf("");
+  const [before, setBefore] = useState({ current, original });
+  if (before.current !== current) setBefore({ current, original });
   if (isReadOnlyField(field)) return children;
-  if (!isLocalizable(field)) return <FieldAside value={<span className={noteClass}>All languages</span>}>{children}</FieldAside>;
+  if (!isLocalizable(field)) {
+    const changed = before.current === current && (before.original ?? "") !== (original ?? "");
+    return (
+      <FieldAside value={<span className={cn(noteClass, changed && "text-cms-draft")} role="status">{changed ? `Also changed in ${source}` : "Same in every language"}</span>}>
+        {children}
+      </FieldAside>
+    );
+  }
 
   const translated = !isEmpty(own);
   function useOriginal(event: MouseEvent) {

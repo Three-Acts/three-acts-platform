@@ -19,11 +19,7 @@ export type ToastEmphasis = "neutral" | "tinted";
 export type ToastAction = {
   label: string;
   onClick: () => void;
-  /**
-   * The button's look. By default it matches the toast: a tinted error toast
-   * gets the danger button (a neutral button reads as out of place on a red
-   * toast); every other toast gets the normal one.
-   */
+  /** Normal by default. Red is kept for actions that destroy something, not for a way out of an error. */
   variant?: ButtonVariant;
 };
 
@@ -128,7 +124,7 @@ function ToastList() {
           {data?.actions?.length ? (
             <div className="mt-2.5 flex flex-wrap gap-1.5">
               {data.actions.map((action) => (
-                <Button key={action.label} onClick={action.onClick} variant={action.variant ?? (tinted && tone === "error" ? "danger" : "normal")}>
+                <Button key={action.label} onClick={action.onClick} variant={action.variant}>
                   {action.label}
                 </Button>
               ))}

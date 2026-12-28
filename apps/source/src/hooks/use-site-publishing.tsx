@@ -7,7 +7,7 @@ import { useScheduleFailures } from "./use-schedule-failures";
 import { checkDeployment, deploymentChecks, expiredCheck, type DeploymentCheck } from "../cms/deployment-checks";
 import { publishTargets } from "../cms/publish-targets";
 import type { PublishTarget, ReviewedRecord, SitePublishing } from "../cms/types";
-import { reviewedVersions, type PublishChange } from "../components/workspace/publish-review-data";
+import { destinationUrl, reviewedVersions, type PublishChange } from "../components/workspace/publish-review-data";
 import type { SchedulePanel } from "../components/workspace/schedule-publish";
 import { publishToast, type PublishToast } from "../lib/publishing-copy";
 import { journalWarning } from "../lib/journal-warning";
@@ -243,7 +243,10 @@ export function SitePublishingProvider({ beforePublish, children, onPublished, p
           }
         });
         if (result.ok) {
-          finish({ kind: "success", count: records?.length ?? 0, targets: result.completed });
+          const live = result.completed.includes("production");
+          const address = destinationUrl(infoRef.current?.destinations?.[live ? "production" : "staging"] ?? undefined);
+          finish({ kind: "success", count: records?.length ?? 0, targets: result.completed }, address
+            ? [{ label: live ? "Open live site" : "Open staging site", onClick: () => { window.open(address, "_blank", "noopener"); } }] : undefined);
         } else {
           // Only retry the failed destination. A new review is required to
           // continue to production after an unsuccessful staging build.

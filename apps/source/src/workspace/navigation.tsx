@@ -5,7 +5,7 @@ import { discardPageCopy } from "../lib/discard-copy";
 import { useAfterSave } from "../hooks/use-after-save";
 import { useWorkspace } from "./hooks";
 
-type PendingNavigation = { action: () => void; reason: "page" | "unsaved" | "not-saved"; lost?: string };
+type PendingNavigation = { action: () => void; reason: "page" | "unsaved" | "not-saved"; lost?: string; /** What the API refused, such as "Title is required." */ issue?: string };
 
 export type NavigationGuard = {
   /**
@@ -76,7 +76,10 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
           const saved = await actions.session.flush();
           if (request !== latestRequest.current) return;
           if (saved) action();
-          else ask({ action, reason: "not-saved" });
+          else {
+            const { saveIssue, saveIssueKind } = views.session(store.get());
+            ask({ action, reason: "not-saved", issue: saveIssueKind === "invalid" && saveIssue ? saveIssue : undefined });
+          }
           return;
         }
         if (session.isDirty) {
@@ -93,11 +96,11 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
   const copy = pending?.reason === "page" ? {
     ...discardPageCopy, ...(pending.lost && { title: "Discard your changes?", description: pending.lost })
   } : {
-    title: pending?.reason === "not-saved" ? "Changes not saved" : "Discard unsaved changes?",
-    description: pending?.reason === "not-saved"
-      ? "Your latest edits could not be saved. Leave and discard them, or cancel to stay and retry."
-      : "You have unsaved changes. Discard them?",
-    confirmLabel: "Discard"
+    ...discardPageCopy,
+    ...(pending?.reason === "not-saved" ? {
+      title: "Leave without your latest edits?",
+      description: pending.issue ? `${pending.issue} Your latest edits aren’t saved.` : "Your latest edits couldn’t be saved. Keep editing to try again."
+    } : { description: "The changes you haven’t saved to this item will be lost." })
   };
   const value = useMemo(() => ({ guard, setSettingsDirty, isSettingsDirty, beginSettingsSave }), [guard, isSettingsDirty, setSettingsDirty, beginSettingsSave]);
 

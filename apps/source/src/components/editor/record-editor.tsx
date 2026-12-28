@@ -15,7 +15,8 @@ import { inventoryGuidance } from "../../lib/product-inventory";
 import { canCreate, getRecordTitle, hasPublishWorkflow, isEditable } from "../../lib/records";
 import { formatCellMoney, selectOptionLabel } from "../../lib/table-values";
 import { UNSAVED_ID } from "../../lib/unsaved-record";
-import { canDeleteEditorRecord, isTestPayment, orderEditorFields, orderRefundSummary } from "../../lib/order-editor";
+import { canDeleteEditorRecord, isTestPayment, orderEditorFields, orderLines, orderRefundSummary } from "../../lib/order-editor";
+import { OrderLines } from "../finance/order-lines";
 import { BareIconButton, Button, ConfirmDialog, DetailList, DetailRow, focusRing, MenuItems, showsLiveMarker, SplitButton, StatusBadge, StatusPill, Tooltip, useToast, type ToastOptions } from "../atoms";
 import { WorkspaceContext } from "../../workspace/controller";
 import type { RecordSessionView } from "../../workspace/controller";
@@ -311,7 +312,7 @@ function useEditorUiController(rootRef: RefObject<HTMLElement | null>) {
       title: `Unpublish ${title}?`,
       description: [
         unpublishImpact,
-        "This removes the live snapshot, so the next site rebuild takes this item off the website. Its current values are kept as an unpublished draft. To undo edits but stay live, use Revert to live version instead."
+        "This comes off the website at the next rebuild. The content stays here as an unpublished item."
       ].filter(Boolean).join(" "),
       label: "Unpublish",
       action: () => actions.changeStatus("not_published")
@@ -993,9 +994,11 @@ function FieldSlot({ editable, error, field: definition, fields }: { editable: b
     const record = view[source];
     return resettable && record !== null && fieldDiffersFromLive(record, field);
   }, [field, resettable, source]));
+  const lines = useMemo(() => collectionId === "orders" && key === "items" ? orderLines(value) : null, [collectionId, key, value]);
   const reset = useFieldReset(field, recordId, own, changed);
   const label = useMemo(() => (isContentItem ? <FieldLabel field={field} onReset={changed ? reset : undefined} /> : undefined), [changed, field, isContentItem, reset]);
   if (!recordId) return null;
+  if (lines) return <OrderLines label={field.label} lines={lines} />;
   const control = (
     <MemoFieldControl
       collectionId={collectionId ?? undefined}
@@ -1152,27 +1155,18 @@ export function Loading() {
   );
 }
 
-/** The default arrangement of the parts. */
-export function DefaultLayout() {
-  return (
-    <Root>
-      <Header>
-        <Heading>
-          <Back />
-          <Title />
-        </Heading>
-        <Actions>
-          <StatusLine>
-            <SaveState />
-          </StatusLine>
-          <Status />
-          <PublishActions><SaveButton /></PublishActions>
-        </Actions>
-      </Header>
-      <IssueToasts />
-      <Content />
-    </Root>
-  );
+/** Duplicate and Delete are at the end of the form as well, which on a long article is a long way down. */
+export function ItemActions() {
+  const { actions } = useEditorSource();
+  const { confirm } = useEditorUi();
+  const collection = useEditor(selectCollection);
+  const busy = useEditor(selectBusy);
+  const deletable = useEditor(selectCanDelete);
+  const more: CardMenuItem[] = [
+    ...(collection && isEditable(collection) && canCreate(collection) ? [{ label: "Duplicate", disabled: busy, onSelect: actions.duplicate }] : []),
+    ...(deletable ? [{ label: "Delete…", danger: true, disabled: busy, onSelect: () => confirm("delete") }] : [])
+  ];
+  return <PublishActions more={more}><SaveButton /></PublishActions>;
 }
 
 export { useLocalSource } from "./local-source";

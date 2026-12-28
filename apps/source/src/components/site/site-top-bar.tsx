@@ -157,7 +157,7 @@ export function SiteTopBar({ languages, localReview, onOpenRecord, onOpenWorkspa
             </Tooltip>
             <div className="inline-flex" ref={publishButton}>
               <SplitButton
-                aria-label={running === "preview" ? "Building preview" : isPublishing ? "Publishing site" : "Publish site"}
+                aria-label={running === "preview" ? "Building preview" : isPublishing ? "Publishing site" : info?.status === "failed" ? "Publish site, the last build failed" : "Publish site"}
                 disabled={isPublishing}
                 focusableWhenDisabled
                 menu={<PublishMenu destinations={destinations} />}
@@ -167,6 +167,7 @@ export function SiteTopBar({ languages, localReview, onOpenRecord, onOpenWorkspa
               >
                 {isPublishing ? <SpinnerGapIcon aria-hidden="true" className="animate-spin" size={12} /> : null}
                 {running === "preview" ? "Building preview…" : isPublishing ? "Publishing…" : "Publish"}
+                {!isPublishing && info?.status === "failed" ? <span aria-hidden="true" className="size-1.5 rounded-full bg-cms-draft forced-colors:bg-[Highlight]" /> : null}
               </SplitButton>
             </div>
             <DashboardAccountMenu email={user.email} name={user.name} onSignOut={onSignOut} />

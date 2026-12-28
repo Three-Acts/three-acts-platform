@@ -110,7 +110,7 @@ export function NotificationsPopover({ agency, navigate, onUnreadChange, unread 
                     <Avatar name={item.actor.name} />
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate text-ui" title={notificationText(item)}>{notificationText(item)}</span>
+                        <span className="line-clamp-2 min-w-0 flex-1 text-ui wrap-anywhere">{notificationText(item)}</span>
                         {item.unread ? <span className="size-1.5 shrink-0 rounded-full bg-cms-accent forced-colors:bg-[Highlight]"><span className="sr-only">Unread</span></span> : null}
                       </span>
                       <time className="text-micro text-cms-subtle" dateTime={item.at}>{relativeTime(item.at)}</time>
