@@ -191,6 +191,7 @@ export function Separator({ className, ...props }: ComponentPropsWithRef<"span">
 export function BrowseActions({
   children,
   create,
+  isLoading = false,
   onBackup,
   onExport,
   onImport,
@@ -201,6 +202,8 @@ export function BrowseActions({
 }: {
   children?: ReactNode;
   create?: { label: string; onClick: () => void } | null;
+  /** The list is still loading, so there is nothing to select or export yet. */
+  isLoading?: boolean;
   onBackup?: () => void;
   onExport?: () => void;
   onImport?: (() => void) | null;
@@ -214,14 +217,14 @@ export function BrowseActions({
     <Actions>
       <Search onChange={onSearch} placeholder={searchPlaceholder} value={search} />
       {children}
-      {onSelect ? <StartSelection onClick={onSelect} /> : null}
+      {onSelect ? <StartSelection disabled={isLoading} onClick={onSelect} /> : null}
       {onImport ? <Import onClick={onImport} /> : null}
       {onExport && onBackup ? (
         <MenuButton label="Export view" options={[
           { label: "Spreadsheet CSV", onSelect: onExport },
           { label: "Download backup…", onSelect: onBackup }
         ]} />
-      ) : onExport ? <ExportView onClick={onExport} /> : null}
+      ) : onExport ? <ExportView disabled={isLoading} onClick={onExport} /> : null}
       {create ? <Create label={create.label} onClick={create.onClick} /> : null}
     </Actions>
   );

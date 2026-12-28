@@ -40,6 +40,7 @@ import { createAutosaveQueue, idleAutosave, type AutosaveQueue, type SaveOutcome
 import { editorGeneration, isEditorLocked } from "../auth/editor-lock";
 import { linkedSlugUpdate } from "./slug";
 import { inboxRefused, removeInbox } from "./collections";
+import { createOwnSaves } from "./own-saves";
 import type { Store } from "./store";
 import {
   initialSessionState,
@@ -298,14 +299,6 @@ function outcomeOf(error: unknown): SaveOutcome {
 const hasChanges = (collection: CmsCollectionSummary, record: CmsRecord) =>
   collection.fields.some((field) => !isReadOnlyField(field) && fieldDiffersFromLive(record, field));
 
-/**
- * Whether `stored` is what a save of `sent` leaves behind. The API works out itself whether the item
- * is a draft or matches its published copy, and may write the same value another way.
- */
-const isStoredCopy = (collection: CmsCollectionSummary, sent: CmsRecord, stored: CmsRecord) =>
-  (sent.publishStatus === stored.publishStatus || [sent, stored].every(({ publishStatus }) => publishStatus === "draft" || publishStatus === "published")) &&
-  collection.fields.every((field) => isReadOnlyField(field) || comparableFieldValue(field, sent.values[field.key]) === comparableFieldValue(field, stored.values[field.key]));
-
 export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: (collectionId: string, record: CmsRecord) => void; setRecords: (collectionId: string, records: CmsRecord[]) => void }, workspaceSlug?: string): RecordSession {
   const { store, data, storage, selectors, setError, refreshCollections } = deps;
   // Draft markers survive reloads and Web Locks can outlive one editor. Always tag both with the workspace.
@@ -330,8 +323,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
   let recordClaimDone: Promise<void> | null = null;
   let claimedRecordId: string | null = null;
   const pendingStatusIssues = new Map<string, StatusIssue>();
-  /** What the open item was sent since its last answered save. The API may have stored any of it. */
-  let unanswered: CmsRecord[] = [];
+  const ownSaves = createOwnSaves(data);
   /**
    * The resets made on the open item since anything else changed it, and
    * whether they took it out of the queue. An edit, a chosen status or a fresh
@@ -647,25 +639,15 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
     }));
 
     try {
-      const send = (expectedModifiedAt?: string) => data.saveRecord(collectionId, recordToSave, {
-        expectedModifiedAt,
-        onJournalRebuildFailure: (journalRebuildFailures) => deps.setNotice({ journalRebuildFailures })
-      }).catch((error: unknown) => {
-        if (outcomeOf(error) === "failed" && isCurrentTarget(target)) unanswered.push(recordToSave);
-        throw error;
-      });
-      const request = send(lastSavedRecord?.modifiedAt).catch(async (error: unknown) => {
-        const sent = unanswered.filter(({ id }) => id === recordToSave.id);
-        if (outcomeOf(error) !== "conflict" || !sent.length) throw error;
-        // What got in the way may be our own earlier save, whose answer never arrived.
-        const current = await data.getRecord(collectionId, recordToSave.id);
-        if (!sent.some((earlier) => isStoredCopy(collection, earlier, current))) throw error;
-        if (isEditorLocked() || editGeneration !== editorGeneration()) throw error;
-        return send(current.modifiedAt);
+      const request = ownSaves.send(collection, recordToSave, lastSavedRecord?.modifiedAt, {
+        save: (expectedModifiedAt) => data.saveRecord(collectionId, recordToSave, {
+          expectedModifiedAt,
+          onJournalRebuildFailure: (journalRebuildFailures) => deps.setNotice({ journalRebuildFailures })
+        }),
+        isOpen: () => isCurrentTarget(target)
       });
       trackSave(target, request);
       const stored = await request;
-      if (isCurrentTarget(target)) unanswered = [];
       const savedRecord = keepCleared(recordToSave.values, stored);
       if (leavesQueue) run.leftQueue = true;
       // Only a change to a title or value field can change a reference label elsewhere.
@@ -761,7 +743,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
     viewGeneration += 1;
     editGeneration = editorGeneration();
     resetRun = null;
-    unanswered = [];
+    ownSaves.forget();
     focusIntent = recordId && focus ? { generation: viewGeneration, target: focus } : null;
     disposeQueue();
     setSession((session) => ({
@@ -772,7 +754,8 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
       isSaving: savesInFlight > 0,
       // Uploads started by the previous session are not this record's.
       uploadingField: uploadingFieldFor(viewGeneration),
-      loadAttempt: session.loadAttempt,
+      // Opening the same item again reads it again, also after it couldn't be read.
+      loadAttempt: session.loadAttempt + 1,
       autosave: idleAutosave
     }));
   }
@@ -1155,7 +1138,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
           hasConflict: false,
           saveIssueKind: null
         }));
-        unanswered = [];
+        ownSaves.forget();
         getQueue()?.resume();
       } catch (error) {
         setError(describeCmsError(error));

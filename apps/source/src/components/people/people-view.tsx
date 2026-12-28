@@ -88,7 +88,8 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
   const [filter, setFilter] = useState<PeopleFilter>("all");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<PeopleSort>("signed-in-desc");
-  const [openId, setOpenId] = useState<string | null>(() => openedFromHash("people", window.location.hash) ?? null);
+  const [requestedId] = useState(() => openedFromHash("people", window.location.hash) ?? null);
+  const [openId, setOpenId] = useState(requestedId);
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [deleting, setDeleting] = useState<SitePerson[] | null>(null);
   const [removedLogin, setRemovedLogin] = useState<CustomerReviewQuery | null>(null);
@@ -131,7 +132,11 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
     let cancelled = false;
     adapter.listPeople().then(
       (list) => {
-        if (!cancelled) setPeople(list);
+        if (cancelled) return;
+        setPeople(list);
+        if (requestedId && !list.some(({ id }) => id === requestedId)) {
+          toast.push({ tone: "error", title: "This person is no longer available", description: "They may have been deleted, or you may not have access." });
+        }
       },
       (error: unknown) => {
         if (!cancelled && !refused(error)) setLoadError(describeCmsError(error));
@@ -140,7 +145,7 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
     return () => {
       cancelled = true;
     };
-  }, [adapter, attempt, refused]);
+  }, [adapter, attempt, refused, requestedId, toast]);
   const retry = () => {
     setLoadError(null);
     setAttempt((count) => count + 1);
@@ -152,7 +157,7 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
   const open = people?.find((person) => person.id === openId) ?? null;
   const loaded = people !== null;
   useEffect(() => {
-    if (loaded) onOpenedChange({ id: open?.id ?? null, name: open?.name });
+    if (loaded) onOpenedChange({ area: "people", id: open?.id ?? null, name: open?.name });
     return () => onOpenedChange();
   }, [loaded, onOpenedChange, open?.id, open?.name]);
   const title = peopleFilters.find(({ id }) => id === filter)?.label ?? "All people";
@@ -416,7 +421,8 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
                   <>
                     <Toolbar.Title>{title}</Toolbar.Title>
                     <Toolbar.BrowseActions
-                      onExport={loadError ? undefined : () => { if (people) void exportView(shown); }}
+                      onExport={loadError ? undefined : () => void exportView(shown)}
+                      isLoading={people === null}
                       onImport={() => {
                         setOpenId(null);
                         setIsImportOpen(true);

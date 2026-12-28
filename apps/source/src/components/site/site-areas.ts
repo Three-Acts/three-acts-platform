@@ -107,7 +107,7 @@ export function itemFromHash(hash: string): ItemAddress | null {
 }
 
 /** What a screen with its own list has open. `id` is null for nothing. It isn't said until the list has loaded. */
-export type OpenedItem = { id: string | null; name?: string };
+export type OpenedItem = { area: SiteArea; id: string | null; name?: string };
 
 /** The page or person in the address, `#pages/<id>` or `#people/<id>`. These screens have a list of their own. */
 export function openedFromHash(area: "pages" | "people", hash: string): string | undefined {
@@ -117,6 +117,10 @@ export function openedFromHash(area: "pages" | "people", hash: string): string |
   } catch {
     return undefined;
   }
+}
+
+export function openedHash(area: "pages" | "people", id: string | null): string {
+  return id === null ? `#${area}` : `#${area}/${encodeURIComponent(id)}`;
 }
 
 /** The sections of Settings, in the panel's order. */

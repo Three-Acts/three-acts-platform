@@ -22,6 +22,7 @@ import { mergeRecordResponse } from "../lib/merge-record-response";
 import { isUnsaved, valuesToCreate } from "../lib/unsaved-record";
 import { useWorkspaceState } from "../workspace";
 import { useReportSaving } from "../workspace/navigation";
+import { createOwnSaves } from "../workspace/own-saves";
 import { languageOf } from "../workspace/state";
 
 type UseSettingsRecordOptions = {
@@ -81,6 +82,7 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
   const selection = useRef({ collectionId: collection.id, recordId: null as string | null, generation: 0 });
   const mounted = useRef(true);
   const saveRequest = useRef<RecordRequest | null>(null);
+  const [ownSaves] = useState(() => createOwnSaves(data));
   const reloadRequest = useRef<RecordRequest | null>(null);
   const uploadRequests = useRef(new Map<string, UploadRequest>());
   const pendingUploads = useRef(new Set<string>());
@@ -210,12 +212,13 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
     reloadRequest.current = null;
     uploadRequests.current.clear();
     pendingUploads.current.clear();
+    ownSaves.forget();
     setDraft(record);
     setLastSaved(record);
     setHasConflict(false);
     setIsSaving(false);
     setUploadingField(null);
-  }, []);
+  }, [ownSaves]);
 
   /** The record's values after one field changed in the language shown. */
   const edited = (record: CmsRecord, key: string, value: CmsRecordValue) => editValues(record.values, { [key]: value }, fieldLanguage(collection, key, language));
@@ -246,11 +249,11 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
 
     try {
       const created = isUnsaved(draft) ? await create(request, draft) : null;
-      const saved = created && !nextStatus ? created : await data.saveRecord(
-        collection.id,
-        created && nextStatus ? { ...created, publishStatus: nextStatus } : recordToSave,
-        { expectedModifiedAt: (created ?? lastSaved)?.modifiedAt }
-      );
+      const next = created && nextStatus ? { ...created, publishStatus: nextStatus } : recordToSave;
+      const saved = created && !nextStatus ? created : await ownSaves.send(collection, next, (created ?? lastSaved)?.modifiedAt, {
+        save: (expectedModifiedAt) => data.saveRecord(collection.id, next, { expectedModifiedAt }),
+        isOpen: () => isCurrent(request)
+      });
 
       if (isCurrent(request)) {
         setDraft((current) => isCurrent(request) && current?.id === saved.id ? mergeRecordResponse(created ?? sent, current, saved, { preserveConcurrentStatus: !nextStatus }) : current);
@@ -314,6 +317,7 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
       // would silently erase that newer work.
       setDraft((current) => isCurrent(request) && reloadRequest.current === request && current?.id === record.id ? mergeRecordResponse(draft, current, record) : current);
       setLastSaved((current) => isCurrent(request) && reloadRequest.current === request && current?.id === record.id ? record : current);
+      ownSaves.forget();
       setHasConflict(false);
     } catch (error) {
       if (isCurrent(request) && reloadRequest.current === request) reportError(error, "Unable to reload");

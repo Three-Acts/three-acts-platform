@@ -132,7 +132,7 @@ export function SiteSettingsView({
   const idByProvider = useRef<Record<string, string>>({});
 
   useEffect(() => {
-    if (lastSaved && !isUnsaved(lastSaved)) onSelectionChange?.({ id: lastSaved.id });
+    if (lastSaved && !isUnsaved(lastSaved)) onSelectionChange?.({ area: "settings", id: lastSaved.id });
     return () => onSelectionChange?.();
   }, [lastSaved, onSelectionChange]);
 

@@ -38,7 +38,7 @@ import { SitePreview } from "../components/site/site-preview";
 import { StagingPreviewDialog } from "../components/site/staging-preview-dialog";
 import { preparePreview, type PreviewTarget } from "../components/site/preview-document";
 import type { SiteSwitcherProps } from "../components/site/site-switcher";
-import { areaFromHash, areaGroups, areaHash, collectionArea, FORM_SUBMISSIONS_ID, isAreaEmpty, isCollectionArea, itemFromHash, itemHash, landingCollection, openedFromHash, recordDestination, SETTINGS_SECTIONS, SITE_AREAS, type CollectionArea, type OpenedItem, type SettingsSection, type SiteArea } from "../components/site/site-areas";
+import { areaFromHash, areaGroups, areaHash, collectionArea, FORM_SUBMISSIONS_ID, isAreaEmpty, isCollectionArea, itemFromHash, itemHash, landingCollection, openedFromHash, openedHash, recordDestination, SETTINGS_SECTIONS, SITE_AREAS, type CollectionArea, type OpenedItem, type SettingsSection, type SiteArea } from "../components/site/site-areas";
 import * as SitePanel from "../components/site/site-panel";
 import { RecordResultCount, RecordViewOptions } from "../components/workspace/record-filters";
 import { canExportRecords, countByForm, formFilter, formLabel, isDefinedForm, listedForms, recordCountLabel, type FormOption } from "../components/forms/submissions";
@@ -94,8 +94,8 @@ const areaFeatures: Partial<Record<SiteArea, SiteFeature>> = {
 const isStandalone = (area: SiteArea) => area === "people" || area === "analytics";
 
 /** The area in the address (`#pages`), or the CMS. */
-function openingArea(availableAreas: typeof registeredAreas): SiteArea {
-  const requested = areaFromHash(window.location.hash);
+function openingArea(availableAreas: typeof registeredAreas, hash = window.location.hash): SiteArea {
+  const requested = areaFromHash(hash);
   return availableAreas.find(({ id }) => id === requested)?.id ?? "cms";
 }
 
@@ -115,8 +115,12 @@ function PageTitle({ area, opened, section }: { area: SiteArea; opened?: string;
  * An item that was only just made isn't in it yet: a reload removes one that nothing was typed in.
  */
 function showInAddress(area: SiteArea, collectionId: string, recordId: string | null, opened?: OpenedItem) {
-  const hash = opened && (area === "pages" || area === "people") ? `#${area}${opened.id === null ? "" : `/${encodeURIComponent(opened.id)}`}` : isCollectionArea(area) && recordId && recordId !== UNSAVED_ID && collectionArea(collectionId) === area
-    ? itemHash(area, { collectionId, recordId }) : areaHash(area, window.location.hash);
+  if (opened && (area === "pages" || area === "people")) replaceHash(openedHash(area, opened.id));
+  else if (isCollectionArea(area) && recordId && recordId !== UNSAVED_ID && collectionArea(collectionId) === area) replaceHash(itemHash(area, { collectionId, recordId }));
+  else replaceHash(areaHash(area, window.location.hash));
+}
+
+function replaceHash(hash: string) {
   window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + hash);
 }
 
@@ -225,6 +229,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     features.includes("forms") && areaFromHash(window.location.hash) === "forms" ? "forms" : openingArea(availableAreas)
   );
   const requestedItem = useRef(itemFromHash(window.location.hash));
+  /** Goes up when a link is followed: its item opens, and People and Analytics start again from the address. */
   const [addressReads, setAddressReads] = useState(0);
   const administration = useSiteAdministration();
   const openForm = useRecordList(selectFieldFilter)?.value;
@@ -272,8 +277,9 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
   // Without a renderer, drafts are shown on the staging site instead.
   const [stagingPreview, setStagingPreview] = useState<{ target?: PreviewTarget } | null>(null);
   const lacksRenderer = useRef(false);
-  /** What the page list, the site settings or People has open. */
-  const [opened, setOpened] = useState<OpenedItem>();
+  /** What the page list, the site settings or People has open. The last area's is still here while the next one loads. */
+  const [lastOpened, setOpened] = useState<OpenedItem>();
+  const opened = lastOpened?.area === area ? lastOpened : undefined;
   const selectedSettingsId = opened?.id || undefined;
   const [preparingPreview, setPreparingPreview] = useState(false);
   const previewRequest = useRef<AbortController | null>(null);
@@ -369,18 +375,6 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
   // page chosen in the queue, even when another page was already open.
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
   const [settingsEntry, setSettingsEntry] = useState<{ revision: number; recordId?: string; redirectId?: string }>(() => ({ revision: 0, recordId: openedFromHash("pages", window.location.hash) }));
-  // A link pasted into this tab only changes the end of the address, which doesn't load the page again.
-  const followAddress = useEffectEvent(() => guard(() => {
-    requestedItem.current = itemFromHash(window.location.hash);
-    setArea(openingArea(availableAreas));
-    setSettingsEntry(({ revision }) => ({ revision: revision + 1, recordId: openedFromHash("pages", window.location.hash) }));
-    setAddressReads((count) => count + 1);
-  }));
-  useEffect(() => {
-    const follow = () => followAddress();
-    window.addEventListener("hashchange", follow);
-    return () => window.removeEventListener("hashchange", follow);
-  }, []);
   // The collection last open in each collection area, so the rail reopens it.
   const [lastOpen, setLastOpen] = useState<Partial<Record<CollectionArea, string>>>({});
   // The rail follows the open collection: a reference into another area's
@@ -425,10 +419,13 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     if (target) actions.collections.select(target);
   }, [actions, activeId, area, lastOpen, openIsGone, store, views]);
 
+  const showOpenInAddress = useCallback(
+    () => showInAddress(area, activeId, isUntouchedNew ? null : selectedRecordId, opened),
+    [activeId, area, isUntouchedNew, opened, selectedRecordId]
+  );
   useEffect(() => {
-    if (requestedItem.current) return;
-    showInAddress(area, activeId, isUntouchedNew ? null : selectedRecordId, opened);
-  }, [activeId, area, isUntouchedNew, opened, selectedRecordId]);
+    if (!requestedItem.current) showOpenInAddress();
+  }, [showOpenInAddress]);
 
   useEffect(() => () => previewRequest.current?.abort(), [activeId, area, isSettingsDirty, selectedSettingsId]);
 
@@ -507,6 +504,38 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
       actions.session.select(recordId);
     });
   }
+
+  // A link pasted into this tab, or Back, only changes the end of the address. That doesn't load the page again.
+  const followAddress = useEffectEvent(() => {
+    // The sign-in dialog keeps the address of what is open behind it. Nothing may open over that dialog.
+    if (isEditorLocked()) return;
+    const { hash } = window.location;
+    // Leaving may take a save or a question first. The address names what is open until then.
+    showOpenInAddress();
+    guard(() => {
+      const item = itemFromHash(hash);
+      const next = openingArea(availableAreas, hash);
+      requestedItem.current = item;
+      setPreview(null);
+      setArea(next);
+      if (item) {
+        // The list beside the item has to show it.
+        actions.list.resetView();
+        actions.list.setFieldFilter(null);
+      } else {
+        // Settings, Pages, People and Analytics read the rest themselves.
+        replaceHash(hash);
+        if (isCollectionArea(next)) actions.session.select(null);
+      }
+      setSettingsEntry(({ revision }) => ({ revision: revision + 1, recordId: openedFromHash("pages", hash) }));
+      setAddressReads((count) => count + 1);
+    });
+  });
+  useEffect(() => {
+    const follow = () => followAddress();
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
 
   function handleSignOutRequest(): Promise<void> {
     guard(() => void onSignOut());
@@ -640,7 +669,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
         ) : standalone ? (
           <main className="relative flex min-h-0 min-w-0 flex-1">
             <LazyArea fallback={settingsFallback} resetKey={area}>
-              {standalone === "people" ? <PeopleView key={addressReads} onOpenedChange={setOpened} /> : <AnalyticsView onOpenSettings={() => openSettings("analytics")} />}
+              {standalone === "people" ? <PeopleView key={addressReads} onOpenedChange={setOpened} /> : <AnalyticsView key={addressReads} onOpenSettings={() => openSettings("analytics")} />}
             </LazyArea>
           </main>
         ) : settingsCollection ? (

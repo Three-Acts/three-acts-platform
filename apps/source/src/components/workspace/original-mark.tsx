@@ -17,9 +17,13 @@ export function OriginalMark({ collection, record }: { collection: CmsCollection
     isLocalizable(field) && !isReadOnlyField(field) && isEmpty(own[field.key]) && !isEmpty(record.values[field.key]));
   if (!missing.length) return null;
   const started = !isEmpty(own[collection.titleField]);
+  const meaning = started ? `${missing.length} ${missing.length === 1 ? "field is" : "fields are"} still in ${nameOf("")}.` : `Not translated yet. This is the ${nameOf("")} title.`;
   return (
-    <span className={cn("mr-2 inline-block rounded-cms-sm px-1 text-micro font-medium uppercase text-cms-muted inset-ring", started ? "inset-ring-cms-line-strong" : "bg-cms-raised inset-ring-transparent")} title={started ? `${missing.length} ${missing.length === 1 ? "field is" : "fields are"} still in ${nameOf("")}.` : `Not translated yet. This is the ${nameOf("")} title.`}>
-      {new Intl.Locale(original).language}
-    </span>
+    <>
+      <span aria-hidden="true" className={cn("mr-2 inline-block rounded-cms-sm px-1 text-micro font-medium uppercase text-cms-muted inset-ring", started ? "inset-ring-cms-line-strong" : "bg-cms-raised inset-ring-transparent")} title={meaning}>
+        {new Intl.Locale(original).language}
+      </span>
+      <span className="sr-only">{started ? `${missing.length} ${missing.length === 1 ? "field" : "fields"} to translate: ` : "Not translated: "}</span>
+    </>
   );
 }
