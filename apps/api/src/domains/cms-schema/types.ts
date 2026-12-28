@@ -106,7 +106,7 @@ export type PrimitiveField = FieldBase<Exclude<FieldType, "object" | "reference"
    * code-style input for both.
    *
    * `"rich-text"` marks long-form copy stored in the safe Markdown subset
-   * that `@three-acts/content` parses (`parseArticleBody`): editors get a
+   * that `@three-acts/sdk/content` parses (`parseArticleBody`): editors get a
    * formatting editor and the site renders it through `Prose`. Only mark
    * fields the site renders that way. `"tags"` marks a comma-separated list
    * that editors manage as tokens; the stored value stays plain text.
@@ -278,7 +278,7 @@ export type ListColumn = {
   limitField?: string;
   /** What an empty cell says, e.g. "No end date"; blank when omitted. */
   emptyLabel?: string;
-  /** `datetime` columns: show the day only ("Jan 15, 2027"). */
+  /** `datetime` columns: show the day only ("15 Jan 2027"), with the time on hover. */
   dateOnly?: boolean;
 };
 

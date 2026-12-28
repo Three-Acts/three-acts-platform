@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CmsField, CmsRecord } from "../src/cms/types";
 import { markSampleTestPayment } from "../src/cms/mock-test-payment";
-import { canDeleteEditorRecord, isTestPayment, orderEditorFields, orderRefundSummary } from "../src/lib/order-editor";
+import { canDeleteEditorRecord, isTestPayment, orderEditorFields, orderLines, orderRefundSummary } from "../src/lib/order-editor";
 
 const trackingNumber = { key: "trackingNumber", type: "text", label: "Tracking number" } as const;
 const paymentAttemptId = { key: "paymentAttemptId", type: "readonly", label: "Payment attempt ID" } as const;
@@ -99,4 +99,10 @@ test("the sample test payment stays out of its customer’s totals", () => {
   markSampleTestPayment(records);
   assert.deepEqual(records.orders.map(({ values }) => values.testPayment), [undefined, true]);
   assert.deepEqual([records.customers[0].values.totalOrders, records.customers[0].values.lifetimeValue], [1, 10.1]);
+});
+
+test("line items read as rows only when they are the list checkout writes", () => {
+  const line = { slug: "mug", sku: "MUG-1", title: "Mug", quantity: 2, unitPrice: 50, lineTotal: 100, currency: "ZAR" };
+  assert.deepEqual(orderLines(JSON.stringify([line])), [line]);
+  for (const other of [undefined, "", "[]", "[null]", "{", "3 mugs", JSON.stringify([line, { title: "Mug" }])]) assert.equal(orderLines(other), null, String(other));
 });

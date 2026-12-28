@@ -59,12 +59,12 @@ const definitions: CmsCollection[] = [
     ],
     listColumns: [
       { key: "title", label: "Name", width: "minmax(240px, 1.6fr)" },
-      { key: "publishStatus", label: "Status", valueType: "status", width: "200px" },
+      { key: "publishStatus", label: "Status", valueType: "status", width: "128px" },
       { key: "author", label: "Author", width: "140px" },
       { key: "category", label: "Category", width: "130px" },
       { key: "featured", label: "Featured", valueType: "boolean", width: "100px" },
-      { key: "publishedAt", label: "Published", valueType: "datetime", width: "170px" },
-      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "170px" }
+      { key: "publishedAt", label: "Published", valueType: "datetime", width: "110px", dateOnly: true },
+      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -89,8 +89,8 @@ const definitions: CmsCollection[] = [
     listColumns: [
       { key: "name", label: "Name", width: "minmax(200px, 1.3fr)" },
       { key: "role", label: "Role", width: "minmax(160px, 1fr)" },
-      { key: "publishStatus", label: "Status", valueType: "status", width: "200px" },
-      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "170px" }
+      { key: "publishStatus", label: "Status", valueType: "status", width: "128px" },
+      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -110,8 +110,8 @@ const definitions: CmsCollection[] = [
       { key: "name", label: "Name", width: "minmax(200px, 1.4fr)" },
       { key: "slug", label: "Slug", width: "minmax(160px, 1fr)" },
       { key: "sortOrder", label: "Order", valueType: "number", width: "90px" },
-      { key: "publishStatus", label: "Status", valueType: "status", width: "200px" },
-      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "170px" }
+      { key: "publishStatus", label: "Status", valueType: "status", width: "128px" },
+      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -144,8 +144,8 @@ const definitions: CmsCollection[] = [
       { key: "question", label: "Question", width: "minmax(280px, 2fr)" },
       { key: "topic", label: "Topic", width: "150px" },
       { key: "sortOrder", label: "Order", valueType: "number", width: "90px" },
-      { key: "publishStatus", label: "Status", valueType: "status", width: "200px" },
-      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "170px" }
+      { key: "publishStatus", label: "Status", valueType: "status", width: "128px" },
+      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -171,7 +171,7 @@ const definitions: CmsCollection[] = [
       { key: "quote", label: "Quote", width: "minmax(260px, 2fr)" },
       { key: "rating", label: "Rating", width: "120px" },
       { key: "featured", label: "Featured", valueType: "boolean", width: "100px" },
-      { key: "publishStatus", label: "Status", valueType: "status", width: "200px" }
+      { key: "publishStatus", label: "Status", valueType: "status", width: "128px" }
     ]
   },
 
@@ -231,8 +231,8 @@ const definitions: CmsCollection[] = [
       { key: "price", label: "Price", valueType: "currency", currencyField: "currency", width: "110px" },
       { key: "inventory", label: "Stock", valueType: "number", width: "90px" },
       { key: "availability", label: "Availability", width: "130px" },
-      { key: "publishStatus", label: "Status", valueType: "status", width: "200px" },
-      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "170px" }
+      { key: "publishStatus", label: "Status", valueType: "status", width: "128px" },
+      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -253,7 +253,7 @@ const definitions: CmsCollection[] = [
       { key: "name", label: "Name", width: "minmax(200px, 1.4fr)" },
       { key: "slug", label: "Slug", width: "minmax(160px, 1fr)" },
       { key: "sortOrder", label: "Order", valueType: "number", width: "90px" },
-      { key: "publishStatus", label: "Status", valueType: "status", width: "200px" }
+      { key: "publishStatus", label: "Status", valueType: "status", width: "128px" }
     ]
   },
   {
@@ -293,7 +293,7 @@ const definitions: CmsCollection[] = [
       { key: "customerName", label: "Customer", width: "140px" },
       { key: "rating", label: "Rating", width: "120px" },
       { key: "approved", label: "Approved", valueType: "boolean", width: "100px" },
-      { key: "submittedAt", label: "Submitted", valueType: "datetime", width: "170px" }
+      { key: "submittedAt", label: "Submitted", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -374,19 +374,19 @@ const definitions: CmsCollection[] = [
       { key: "testPayment", label: "Test payment", type: "boolean", readOnly: true, helpText: "Paid in the provider’s test mode. No money was taken, and sales totals leave it out." },
       { key: "currency", label: "Currency", type: "select", required: true, readOnly: true, options: currencyOptions },
       { key: "placedAt", label: "Placed at", type: "datetime", required: true, readOnly: true },
-      { key: "shippingCity", label: "Shipping city", type: "text" },
-      { key: "shippingCountry", label: "Shipping country", type: "text", helpText: "ISO country code, e.g. ZA." },
-      { key: "trackingNumber", label: "Tracking number", type: "text" },
-      { key: "notes", label: "Internal notes", type: "textarea" },
       { key: "shippingName", label: "Shipping name", type: "text" },
       { key: "shippingAddress", label: "Shipping address", type: "textarea" },
+      { key: "shippingCity", label: "Shipping city", type: "text" },
       { key: "shippingPostalCode", label: "Shipping postal code", type: "text" },
+      { key: "shippingCountry", label: "Shipping country", type: "text", helpText: "ISO country code, e.g. ZA." },
+      { key: "customerPhone", label: "Customer phone", type: "text" },
+      { key: "trackingNumber", label: "Tracking number", type: "text" },
+      { key: "notes", label: "Internal notes", type: "textarea" },
       { key: "billingName", label: "Billing name", type: "text", readOnly: true },
       { key: "billingAddress", label: "Billing address", type: "textarea", readOnly: true },
       { key: "billingCity", label: "Billing city", type: "text", readOnly: true },
       { key: "billingPostalCode", label: "Billing postal code", type: "text", readOnly: true },
-      { key: "billingCountry", label: "Billing country", type: "text", readOnly: true },
-      { key: "customerPhone", label: "Customer phone", type: "text" }
+      { key: "billingCountry", label: "Billing country", type: "text", readOnly: true }
     ],
     listColumns: [
       { key: "orderNumber", label: "Order", width: "120px" },
@@ -442,7 +442,7 @@ const definitions: CmsCollection[] = [
       { key: "totalOrders", label: "Orders", valueType: "number", width: "90px" },
       { key: "lifetimeValue", label: "Lifetime value", valueType: "currency", width: "150px" },
       { key: "marketingOptIn", label: "Opt-in", valueType: "boolean", width: "90px" },
-      { key: "lastOrderAt", label: "Last order", valueType: "datetime", width: "170px" }
+      { key: "lastOrderAt", label: "Last order", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -551,7 +551,7 @@ const definitions: CmsCollection[] = [
       { key: "altText", label: "Alt text", type: "textarea" },
       {
         key: "license",
-        label: "License",
+        label: "Licence",
         type: "select",
         options: [
           { label: "Owned", value: "owned" },
@@ -572,11 +572,11 @@ const definitions: CmsCollection[] = [
     ],
     listColumns: [
       { key: "assetName", label: "Name", width: "minmax(220px, 1.5fr)" },
-      { key: "license", label: "License", width: "150px" },
+      { key: "license", label: "Licence", width: "150px" },
       { key: "width", label: "Width", width: "90px" },
       { key: "height", label: "Height", width: "90px" },
       { key: "sensitive", label: "Sensitive", valueType: "boolean", width: "100px" },
-      { key: "uploadedAt", label: "Uploaded", valueType: "datetime", width: "170px" }
+      { key: "uploadedAt", label: "Uploaded", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -618,7 +618,7 @@ const definitions: CmsCollection[] = [
       // The code's label already says permanent or temporary, so there is no separate Permanent column.
       { key: "statusCode", label: "Code", width: "150px" },
       { key: "hits", label: "Hits", valueType: "number", width: "90px" },
-      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "170px" }
+      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -724,8 +724,8 @@ const definitions: CmsCollection[] = [
     ],
     listColumns: [
       { key: "siteName", label: "Name", width: "minmax(220px, 1.5fr)" },
-      { key: "publishStatus", label: "Status", valueType: "status", width: "200px" },
-      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "170px" }
+      { key: "publishStatus", label: "Status", valueType: "status", width: "128px" },
+      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -814,8 +814,8 @@ const definitions: CmsCollection[] = [
     listColumns: [
       { key: "pageName", label: "Name", width: "minmax(200px, 1.3fr)" },
       { key: "pagePath", label: "Path", width: "minmax(160px, 1fr)" },
-      { key: "publishStatus", label: "Status", valueType: "status", width: "200px" },
-      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "170px" }
+      { key: "publishStatus", label: "Status", valueType: "status", width: "128px" },
+      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   }
 ];
