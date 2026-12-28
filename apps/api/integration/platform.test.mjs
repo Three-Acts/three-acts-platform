@@ -243,7 +243,8 @@ test("packaged SDK and Source use one real HTTP API across workspaces and sites"
     const values = { title: "Fixture course", slug: "fixture-course", summary: "Editorial extension for the launch site." };
     const course = await publish(backend, collection, values);
     const records = await publicContent(marketingSite).listRecords(collection);
-    assert.deepEqual(records.map((record) => record.values), [values]);
+    // Every field comes back, and a collection with text to translate has one for its translations.
+    assert.deepEqual(records.map((record) => record.values), [{ ...values, translations: "" }]);
     assert.ok(!(await source(shopSite).data.listCollections()).some(({ id }) => id === collection));
 
     const lessonSchema = (await backend.data.listCollections()).find(({ id }) => id === "custom-lessons");
