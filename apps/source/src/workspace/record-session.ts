@@ -869,7 +869,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
     },
 
     retryLoad() {
-      setSession((session) => ({ loadError: null, loadAttempt: session.loadAttempt + 1 }));
+      setSession((session) => ({ loadError: null, isGone: false, loadAttempt: session.loadAttempt + 1 }));
     },
 
     async settleUploads() {
