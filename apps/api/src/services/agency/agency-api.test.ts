@@ -1414,6 +1414,7 @@ test("hosted MCP sends its instructions to the agent", async (t) => {
   } as unknown as VercelRequest, response as unknown as VercelResponse);
   assert.equal(status, 200, text);
   assert.match(JSON.parse(text).result.instructions, /Source manages website content/);
+  assert.match(JSON.parse(text).result.instructions, /translations field holds them all as JSON text/);
 });
 
 test("an agency administrator can manage a large collection schema without a plan quota", async t => {

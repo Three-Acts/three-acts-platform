@@ -8,7 +8,10 @@ import { publishing } from "./publishing.mjs";
 export const serverInfo = { name: "three_acts_source", title: "Three Acts Source", version: "2.0.0" };
 export const serverOptions = {
   instructions: "Source manages website content. Layout and design live in the website's code. " + richText +
-    " Long values in list_items and review_queue are previews: read get_item before changing one."
+    " Long values in list_items and review_queue are previews: read get_item before changing one." +
+    " A site’s languages are in its settings, such as languages: \"es, ar\". An item’s translations field holds them all as JSON text by language and field key," +
+    " such as {\"es\":{\"title\":\"Hola\"}}, and is replaced as a whole, so keep the languages already there." +
+    " Words that aren’t in Source are in the website’s code, in src/text."
 };
 
 export function registerCatalog(server, options) {
