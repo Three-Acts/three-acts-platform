@@ -24,7 +24,7 @@ async page => {
       if (collection) await p.getByRole('button', { name: new RegExp(`^${collection}\\s+\\d+$`) }).click();
       const alert = p.getByRole('alert').filter({ hasText: `Couldn’t load ${noun}.` });
       await alert.waitFor({ timeout: 30000 });
-      check(await p.getByText(/No records yet|No submissions yet|^0 (authors|orders|articles)$/).count() === 0, `${noun}: a failed load shows no empty state and no count`);
+      check(await p.getByText(/No items yet|No submissions yet|^0 (authors|orders|articles)$/).count() === 0, `${noun}: a failed load shows no empty state and no count`);
       check(await p.getByRole('button', { name: 'Import', exact: true }).count() === 0, `${noun}: nothing to import into while the list is unknown`);
       const retry = p.getByRole('button', { name: 'Retry', exact: true });
       await retry.focus();
@@ -36,7 +36,7 @@ async page => {
       await alert.waitFor({ state: 'detached', timeout: 30000 });
       await p.waitForFunction(() => document.activeElement?.hasAttribute('data-record-id'), null, { timeout: 10000 }).catch(() => {});
       check(await p.evaluate(() => document.activeElement !== document.body), `${noun}: after a Retry that works, focus is in the list`);
-      check(await p.getByRole('status').filter({ hasText: 'Loading records' }).count() === 0, `${noun}: Retry reads the list again`);
+      check(await p.getByRole('status').filter({ hasText: 'Loading items' }).count() === 0, `${noun}: Retry reads the list again`);
     }
   } finally {
     await ctx.close();

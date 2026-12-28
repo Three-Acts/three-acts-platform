@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { collectionRegistry } from "@three-acts/authoring/cms";
 import type { CmsCollectionSummary, CmsDataAdapter, CmsStorageAdapter } from "../src/cms/types.ts";
-import { SETTINGS_SECTIONS, SITE_AREAS, areaFromHash, areaGroups, collectionArea, isAreaEmpty, itemFromHash, itemHash, landingCollection, recordDestination, settingsSectionFromHash } from "../src/components/site/site-areas.ts";
+import { SETTINGS_SECTIONS, SITE_AREAS, areaFromHash, areaGroups, collectionArea, isAreaEmpty, itemFromHash, itemHash, landingCollection, openedFromHash, recordDestination, settingsSectionFromHash } from "../src/components/site/site-areas.ts";
 import type { CollectionGroup } from "../src/components/workspace/collection-sidebar.tsx";
 import { createWorkspaceController } from "../src/workspace/controller.ts";
 
@@ -157,5 +157,11 @@ describe("an open item's address", () => {
 
   it("ignores addresses that name no item", () => {
     for (const hash of ["", "#cms", "#cms/articles", "#cms/articles/%", "#forms", "#settings/publishing", "#nope/a/b"]) assert.equal(itemFromHash(hash), null, hash);
+  });
+
+  it("names the open page or person, whose screens have a list of their own", () => {
+    assert.equal(openedFromHash("pages", "#pages/page-about"), "page-about");
+    assert.equal(openedFromHash("people", "#people/a%2Fb"), "a/b");
+    for (const hash of ["", "#pages", "#pages/", "#pages/%", "#people/ada", "#cms/articles/a"]) assert.equal(openedFromHash("pages", hash), undefined, hash);
   });
 });

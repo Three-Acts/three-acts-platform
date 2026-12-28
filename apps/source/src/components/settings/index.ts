@@ -1,4 +1,5 @@
 import type { CmsCollectionSummary } from "../../cms/types";
+import type { OpenedItem } from "../site/site-areas";
 
 /** Props shared by every dedicated settings screen the workspace mounts in place of the table. */
 export type SettingsViewProps = {
@@ -9,8 +10,8 @@ export type SettingsViewProps = {
   redirectCollection?: CmsCollectionSummary;
   /** Lets the workspace guard navigation away from unsaved edits. */
   onDirtyChange: (dirty: boolean) => void;
-  /** Identifies the saved settings record in a draft preview. */
-  onSelectionChange?: (id: string | null) => void;
+  /** Says which saved settings item is open, for a draft preview, the address and the browser tab. */
+  onSelectionChange?: (opened?: OpenedItem) => void;
   /** Called after a save/status change so the workspace can refresh summaries (queued counts). */
   onSaved: () => void;
 };

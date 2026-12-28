@@ -49,6 +49,7 @@ export function useLocalSource(state: LocalEditorState, actions: EditorActions):
       : null,
     fieldErrors: state.fieldErrors ?? NO_FIELD_ERRORS,
     loadError: null,
+    isGone: false,
     referenceUses: [],
     uploadingField: state.uploadingField,
     autosave: idleAutosave,

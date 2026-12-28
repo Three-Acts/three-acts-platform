@@ -234,14 +234,14 @@ function DestinationReview({ anchor, homepageSource, destinations, initialPanel 
               ) : null}
               {reason ? <span className="ml-auto text-right text-cms-subtle">{reason}</span> : null}
               {id === "production" && info?.status === "failed" ? (
-                <p className="col-span-2 m-0 ml-6 flex items-start gap-1.5 text-cms-draft">
+                <p className="col-span-2 m-0 ml-6 mt-1 flex items-start gap-1.5 text-cms-draft">
                   <WarningIcon aria-hidden="true" className="mt-0.5 shrink-0" size={13} />The last build failed. The previous site is still up.
                 </p>
               ) : null}
             </div>
           ))}
           {homepageSource === "launch" ? <p className="m-0 mt-2 text-cms-muted">{launchCopyNotice}</p> : null}
-          {mode === "publish" && review.state === "ready" && review.changes.length > 0 && options.some(option => option.id === "staging" && !option.reason) ? (
+          {mode === "publish" && review.state === "ready" && review.changes.length > 0 && selected.includes("staging") && !selected.includes("production") ? (
             <p className="m-0 mt-2 text-cms-muted">Publishing to Staging keeps changes in the queue until you publish to Production.</p>
           ) : null}
         </section>

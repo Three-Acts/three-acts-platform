@@ -107,6 +107,8 @@ export type RecordSessionState = {
   uploadingField: string | null;
   /** The selected record could not be fetched; shown with Retry instead of an endless "Loading record…". */
   loadError: string | null;
+  /** It couldn't be read because it no longer exists. Trying again won't help. */
+  isGone: boolean;
   /**
    * Records (in other collections) pointing at this record's saved values —
    * e.g. articles using an author's slug. `[]` when none or nothing can point
@@ -150,6 +152,7 @@ export const initialSessionState: RecordSessionState = {
   fieldErrors: NO_FIELD_ERRORS,
   uploadingField: null,
   loadError: null,
+  isGone: false,
   referenceUses: null,
   loadAttempt: 0,
   autosave: idleAutosave

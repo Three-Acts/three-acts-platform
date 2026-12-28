@@ -303,7 +303,7 @@ export function previewImport(
         const seen = uniqueValues.get(field.key) ?? new Map<string, number>();
         const priorRow = seen.get(value);
         if (existing.some((record) => String(uniqueFieldValue(field, record.values[field.key]) ?? "").trim() === value)) {
-          issues.push({ row: rowNumber, field: field.label, message: `${field.label} “${value}” is already used by an existing record. Each value must be unique.` });
+          issues.push({ row: rowNumber, field: field.label, message: `${field.label} “${value}” is already used by an existing item. Each value must be unique.` });
         } else if (priorRow !== undefined) {
           issues.push({ row: rowNumber, field: field.label, message: `${field.label} duplicates row ${priorRow}. Each value must be unique.` });
         } else {

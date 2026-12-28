@@ -91,13 +91,11 @@ export function SubmissionPane() {
           ) : null
         }
         leading={
-          <span className="xl:hidden">
-            <Tooltip content="Back to submissions">
-              <BareIconButton aria-label="Back to submissions" onClick={() => guard(() => session.select(null))}>
-                <ArrowLeftIcon aria-hidden="true" size={16} />
-              </BareIconButton>
-            </Tooltip>
-          </span>
+          <Tooltip content="Back to submissions">
+            <BareIconButton aria-label="Back to submissions" onClick={() => guard(() => session.select(null))}>
+              <ArrowLeftIcon aria-hidden="true" size={16} />
+            </BareIconButton>
+          </Tooltip>
         }
         more={[
           ...(email ? [{ label: "Copy email address", icon: <CopyIcon aria-hidden="true" size={13} />, onSelect: () => void copyEmail() }] : []),

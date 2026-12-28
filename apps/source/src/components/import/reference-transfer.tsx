@@ -33,7 +33,7 @@ export function ReferenceTransferPanel({ fields, mapping, table, indexes, disabl
           return (
             <div className="grid min-w-0 gap-1" key={key}>
               <span className="break-words font-medium">{field.label} · {source}</span>
-              {!choices?.size ? <span className="text-cms-danger">{choices ? "No destination records. Import those records first." : "Destination records unavailable."}</span> :
+              {!choices?.size ? <span className="text-cms-danger">{choices ? "No destination items. Import those items first." : "Destination items unavailable."}</span> :
                 <Select
                   ariaLabel={`Destination for ${field.label} ${source}`}
                   disabled={disabled}

@@ -73,7 +73,7 @@ export async function publishTargets(run: Run): Promise<PublicationResult> {
       }
       if (reviewed) {
         if (completed.length === 0 && await run.beforePublish?.() === false) {
-          throw new Error("Save or resolve the open record before publishing.");
+          throw new Error("Save or resolve the open item before publishing.");
         }
         const result = await backend.data.publishQueued(undefined, reviewed, target, version, run.scope);
         revision = result.revision;

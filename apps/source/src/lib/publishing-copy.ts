@@ -78,7 +78,7 @@ export function domainNote(domain: SiteDomain): string {
 /** "8 Dec 2026, 16:12 · 14 records, 2 pages". */
 export function lastPublishText(lastPublish: SitePublishing["lastPublish"]): string {
   if (!lastPublish) return "Not published yet";
-  return `${formatDateTime(lastPublish.at)} · ${plural(lastPublish.records, "record")}, ${plural(lastPublish.pages, "page")}`;
+  return `${formatDateTime(lastPublish.at)} · ${plural(lastPublish.records, "item")}, ${plural(lastPublish.pages, "page")}`;
 }
 
 type Settings = SitePublishing["domainSettings"];

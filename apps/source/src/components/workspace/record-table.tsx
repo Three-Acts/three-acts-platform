@@ -257,7 +257,7 @@ function RecordGrid({
   if (isLoading) {
     return (
       <div className="flex-1 overflow-hidden" role={page ? "status" : undefined}>
-        <span className="sr-only">Loading records…</span>
+        <span className="sr-only">Loading items…</span>
         <LoadingRows />
       </div>
     );
@@ -282,7 +282,7 @@ function RecordGrid({
           </div>
         ) : (
           <div className="grid gap-1">
-            <p className="m-0 text-ui text-cms-subtle">No records yet.</p>
+            <p className="m-0 text-ui text-cms-subtle">No items yet.</p>
             <p className="m-0 text-micro text-cms-subtle">{sourceDescription(collection) ?? "Create one or import a CSV."}</p>
           </div>
         )}
@@ -292,7 +292,7 @@ function RecordGrid({
 
   return (
     <ScrollArea className="min-h-0 flex-1">
-      <p className="sr-only" id={instructionsId}>Use Up and Down arrows to move between records, Home and End for the first and last record, and Enter to open or select a record.</p>
+      <p className="sr-only" id={instructionsId}>Use Up and Down arrows to move between items, Home and End for the first and last item, and Enter to open or select one.</p>
       <div
         aria-describedby={instructionsId}
         aria-label={`${collection.label} table`}
@@ -413,7 +413,7 @@ const RecordRow = memo(function RecordRow({
     <div
       aria-selected={selectionMode ? selected : undefined}
       aria-rowindex={rowIndex}
-      className={cn(rowClass, openableRowClass, selected && "bg-cms-raised text-cms-text")}
+      className={cn(rowClass, openableRowClass, selected && "bg-cms-raised text-cms-text hover:bg-cms-raised")}
       data-record-id={record.id}
       onFocus={() => onFocus(record.id)}
       onClick={() => activate(record.id)}
@@ -430,10 +430,10 @@ const RecordRow = memo(function RecordRow({
             aria-hidden="true"
             className={cn(
               "grid size-4 place-items-center rounded-cms-sm border",
-              selected ? "border-cms-accent bg-cms-accent text-cms-accent-ink" : "border-cms-track text-transparent"
+              selected ? "border-cms-accent bg-cms-accent text-cms-accent-ink" : "border-cms-track"
             )}
           >
-            <CheckIcon aria-hidden="true" size={11} weight="bold" />
+            {selected ? <CheckIcon aria-hidden="true" size={11} weight="bold" /> : null}
           </span>
         </span>
       ) : null}
@@ -598,7 +598,7 @@ function ReferenceCell({ loading, resolved }: { loading: boolean; resolved: Retu
   }
   if (resolved.kind === "raw") return <span>{resolved.value}</span>;
   return (
-    <Tooltip content={`No record named "${resolved.value}" exists in the related collection. The saved value is kept.`}>
+    <Tooltip content={`No item named "${resolved.value}" exists in the related collection. The saved value is kept.`}>
       <span className="inline-flex max-w-full items-center gap-1.5 align-middle italic text-cms-subtle">
         <WarningCircleIcon aria-hidden="true" className="shrink-0 text-cms-draft" size={12} />
         <span className="truncate">{resolved.value}</span>

@@ -294,7 +294,7 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
         title: `Replaced with ${file.name}`,
         description: saved.publishStatus === "queued_to_publish"
           ? "Image replacement queued. Publish to update the website."
-          : usedIn > 0 ? `The old file is still used in ${plural(usedIn, "place")}. Choose the replacement in the affected records to update them.` : undefined,
+          : usedIn > 0 ? `The old file is still used in ${plural(usedIn, "place")}. Choose the replacement in the affected items to update them.` : undefined,
         duration: usedIn > 0 || saved.publishStatus === "queued_to_publish" ? 8000 : 4000
       })
     });
@@ -818,7 +818,7 @@ function DeleteAssets({ assets, onClose, onConfirm }: { assets: Asset[]; onClose
     : !lookup.complete
       ? lookup.problem ?? "Some uses couldn’t be checked. Check again before deleting."
       : uses.length
-        ? `Still in use by ${describeUses(uses).toLowerCase()}. Remove those references first.${uses.some(use => use.live) ? " Publish the updated live records." : ""}${uses.some(use => use.snapshot === "staging") ? " Publish the changes to staging." : ""}${many ? " To delete other assets, cancel and deselect the ones in use." : ""}`
+        ? `Still in use by ${describeUses(uses).toLowerCase()}. Remove those references first.${uses.some(use => use.live) ? " Publish the updated live items." : ""}${uses.some(use => use.snapshot === "staging") ? " Publish the changes to staging." : ""}${many ? " To delete other assets, cancel and deselect the ones in use." : ""}`
         : "Unused files, including earlier versions, are removed after the next publish goes live. This can’t be undone.";
   return (
     <ConfirmDialog

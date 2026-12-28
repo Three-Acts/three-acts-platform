@@ -98,9 +98,9 @@ async page => {
     let failing = true;
     await page.route(failPattern, route => (failing && route.request().method() === 'GET' ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, error: { code: 'unavailable', message: 'Isolated audit: record read unavailable' } }) }) : route.continue()));
     await page.getByRole('gridcell', { name: 'Getting the most out of Field', exact: true }).click();
-    const loadAlert = page.getByRole('alert').filter({ hasText: 'This record could not be loaded.' });
+    const loadAlert = page.getByRole('alert').filter({ hasText: 'This item could not be loaded.' });
     await loadAlert.waitFor();
-    check(await page.getByText('Loading record…', { exact: true }).count() === 0, 'no endless "Loading record…" after a failed fetch');
+    check(await page.getByText('Loading item…', { exact: true }).count() === 0, 'no endless "Loading item…" after a failed fetch');
     await page.screenshot({ path: `${env.out}/${env.tag}-record-load-error.png` });
     failing = false;
     await loadAlert.getByRole('button', { name: 'Retry', exact: true }).click();

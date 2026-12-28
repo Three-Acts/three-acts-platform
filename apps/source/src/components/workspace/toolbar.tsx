@@ -97,7 +97,7 @@ export function Search({ className, onChange, placeholder, value, ...inputProps 
   const title = useContext(TitleContext);
   return (
     <Input
-      aria-label={inputProps["aria-label"] ?? "Search records"}
+      aria-label={inputProps["aria-label"] ?? "Search items"}
       frameClassName={cn("w-55 min-w-36 shrink", className)}
       onValueChange={(next) => onChange(next)}
       placeholder={placeholder ?? `Search ${inSentence(title)}…`}

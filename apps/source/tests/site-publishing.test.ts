@@ -55,7 +55,7 @@ describe("publishing settings copy", () => {
 
   it("describes the last publish", () => {
     assert.equal(lastPublishText(null), "Not published yet");
-    assert.match(lastPublishText({ at: "2026-12-08T16:12:00", records: 1, pages: 2 }), /· 1 record, 2 pages$/);
+    assert.match(lastPublishText({ at: "2026-12-08T16:12:00", records: 1, pages: 2 }), /· 1 item, 2 pages$/);
   });
 });
 

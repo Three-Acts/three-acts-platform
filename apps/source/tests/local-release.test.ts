@@ -11,7 +11,7 @@ const collection: CmsCollectionSummary = {
 test("failed record save and dirty settings leave the editor open and never read or stage the queue", async () => {
   const signal = new AbortController().signal;
   const data = { listCollections: async () => assert.fail("read queue"), listRecords: async () => assert.fail("read records") };
-  await assert.rejects(savedReleaseQueue(data, async () => false, signal), /resolve the open record/);
+  await assert.rejects(savedReleaseQueue(data, async () => false, signal), /resolve the open item/);
   await assert.rejects(savedReleaseQueue(data, async () => { throw new Error("Save your settings"); }, signal), /Save your settings/);
 });
 

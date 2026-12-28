@@ -61,7 +61,7 @@ export function usePageSettings(collection: CmsCollectionSummary, { initialRecor
         setPages(sorted);
         const selected = initialRecordId ? sorted.find(({ id }) => id === initialRecordId) : sorted[0];
         load(selected ?? null);
-        if (initialRecordId && !selected) reportError(new Error("Reopen Publish to see the latest changes."), "This page is no longer available");
+        if (initialRecordId && !selected) reportError(new Error("It may have been deleted."), "This page is no longer available");
       })
       .catch(() => {
         if (isMounted) {

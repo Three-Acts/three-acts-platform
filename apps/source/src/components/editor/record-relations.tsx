@@ -21,7 +21,7 @@ export function ReferenceUsesNote({ onOpen, uses }: { onOpen?: (use: ReferenceUs
         <LinkSimpleIcon aria-hidden="true" className="mt-0.5 shrink-0 text-cms-connection" size={13} />
         <span className="min-w-0">Used by {describeReferenceCount([...uses])}.{onOpen ? " Open an item to manage its reference." : null}</span>
       </p>
-      <ul aria-label="Items using this record" className="m-0 grid list-none gap-2 p-0">
+      <ul aria-label="Items using this one" className="m-0 grid list-none gap-2 p-0">
         {shown.map((use) => (
           <li className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5" key={`${use.collectionId}:${use.id}`}>
             {onOpen ? (

@@ -132,8 +132,8 @@ export function SiteSettingsView({
   const idByProvider = useRef<Record<string, string>>({});
 
   useEffect(() => {
-    onSelectionChange?.(lastSaved && !isUnsaved(lastSaved) ? lastSaved.id : null);
-    return () => onSelectionChange?.(null);
+    if (lastSaved && !isUnsaved(lastSaved)) onSelectionChange?.({ id: lastSaved.id });
+    return () => onSelectionChange?.();
   }, [lastSaved, onSelectionChange]);
 
   // General's hook remains mounted while another section is visible. Aggregate

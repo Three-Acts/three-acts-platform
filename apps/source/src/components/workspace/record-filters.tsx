@@ -160,7 +160,7 @@ export function RecordViewOptions({ publishable, status, sort, onStatusChange, o
 }
 
 /** Announces how many items the current search and filter leave (the footer shows the same count). */
-export function RecordResultCount({ className, count, noun = "record", nouns = `${noun}s`, total }: { className?: string; count: number; noun?: string; nouns?: string; total: number }) {
+export function RecordResultCount({ className, count, noun = "item", nouns = `${noun}s`, total }: { className?: string; count: number; noun?: string; nouns?: string; total: number }) {
   return (
     <span aria-atomic="true" aria-live="polite" className={cn("text-ui tabular-nums text-cms-muted", className)} role="status">
       {count === total ? `${total} ${total === 1 ? noun : nouns}` : `${count} of ${total} ${nouns}`}

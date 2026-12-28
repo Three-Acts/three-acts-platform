@@ -75,7 +75,7 @@ import * as Layout from "./record-editor-layout";
  *   </RecordEditor.Root>
  */
 
-const READ_ONLY_HINT = "Records in this collection are created by the site and cannot be edited.";
+const READ_ONLY_HINT = "Items in this collection are created by the site and can’t be edited.";
 
 /** What the parts can ask of the session that owns the record. Optional actions hide their controls. */
 export type EditorActions = {
@@ -293,7 +293,7 @@ function useEditorUiController(rootRef: RefObject<HTMLElement | null>) {
     impact,
     hasLive
       ? `“${title}” is live on the site. Deleting it removes it from the site at the next rebuild. To keep the item but take it off the site, Unpublish instead. This cannot be undone.`
-      : "This record will be deleted. This cannot be undone."
+      : "This item will be deleted. This can’t be undone."
   ]
     .filter(Boolean)
     .join(" ");
@@ -1120,6 +1120,7 @@ export function Delete() {
 }
 
 const selectLoadError = (view: RecordSessionView) => view.loadError;
+const selectIsGone = (view: RecordSessionView) => view.isGone;
 
 /**
  * Placeholder while the workspace fetches the selected record. A failed fetch
@@ -1129,6 +1130,7 @@ export function Loading() {
   const { guard } = useNavigationGuard();
   const { session } = useWorkspaceActions();
   const loadError = useRecordSession(selectLoadError);
+  const isGone = useRecordSession(selectIsGone);
   return (
     <div aria-busy={loadError ? undefined : "true"} className="flex min-h-0 min-w-0 flex-1 flex-col bg-cms-bg">
       <Layout.Header>
@@ -1141,14 +1143,14 @@ export function Loading() {
       <div className="grid flex-1 place-items-center p-8 text-center">
         {loadError ? (
           <div className="grid justify-items-center gap-3" role="alert">
-            <p className="m-0 text-ui text-cms-text">This record could not be loaded. {loadError}</p>
+            <p className="m-0 text-ui text-cms-text">{isGone ? "This item is no longer available. It may have been deleted, or you may not have access." : `This item could not be loaded. ${loadError}`}</p>
             <div className="flex gap-2">
-              <Button onClick={session.retryLoad}>Retry</Button>
+              {isGone ? null : <Button onClick={session.retryLoad}>Retry</Button>}
               <Button onClick={() => guard(() => session.select(null))}>Back to table</Button>
             </div>
           </div>
         ) : (
-          <p className="m-0 text-ui text-cms-subtle" role="status">Loading record…</p>
+          <p className="m-0 text-ui text-cms-subtle" role="status">Loading item…</p>
         )}
       </div>
     </div>

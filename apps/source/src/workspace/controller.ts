@@ -84,6 +84,7 @@ export type RecordSessionView = {
   fieldErrors: readonly FieldError[];
   uploadingField: string | null;
   loadError: string | null;
+  isGone: boolean;
   /** Records pointing at this record's saved values (null while unknown). See `RecordSessionState`. */
   referenceUses: ReferenceUse[] | null;
   autosave: AutosaveSnapshot;
@@ -224,6 +225,7 @@ export function createWorkspaceController(backend: Pick<CmsBackend, "data" | "st
       saveIssueKind: sessionState.saveIssueKind,
       fieldErrors: sessionState.fieldErrors,
       loadError: sessionState.loadError,
+      isGone: sessionState.isGone,
       referenceUses: sessionState.referenceUses,
       uploadingField: sessionState.uploadingField,
       autosave: sessionState.autosave,

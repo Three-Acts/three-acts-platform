@@ -72,7 +72,7 @@ async page => {
     await page.reload();
     await env.openCollection(page, 'Composer examples');
     const open = async (title) => {
-      await page.getByRole('searchbox', { name: 'Search records', exact: true }).fill(title);
+      await page.getByRole('searchbox', { name: 'Search items', exact: true }).fill(title);
       await page.getByRole('gridcell', { name: title, exact: true }).click();
     };
     const back = () => page.getByRole('button', { name: 'Back to table', exact: true }).first().click();
@@ -134,7 +134,7 @@ async page => {
     // Pending tags are saved by Ctrl+S; input-method keys are left alone.
     await back();
     await env.openCollection(page, 'Articles');
-    await page.getByRole('searchbox', { name: 'Search records', exact: true }).fill('');
+    await page.getByRole('searchbox', { name: 'Search items', exact: true }).fill('');
     const article = (await (await page.request.get(records('articles'), { headers })).json()).data.records[0];
     const copy = await create('articles', { ...article.values, title: `Guard article ${stamp}`, slug: `guard-article-${stamp}`, previousSlugs: '' });
     await page.reload();

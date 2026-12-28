@@ -134,12 +134,12 @@ ${mso(1, 2, '3.', 'Step three')}<!--EndFragment--></body></html>`;
 
     // CSV: export the two fixtures, import the file again under new slugs.
     await page.getByRole('button', { name: 'Back to table', exact: true }).first().click();
-    await page.getByRole('searchbox', { name: 'Search records', exact: true }).fill(String(stamp));
+    await page.getByRole('searchbox', { name: 'Search items', exact: true }).fill(String(stamp));
     await page.waitForTimeout(500);
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export view', exact: true }).click()]);
     const csv = (await (await download.createReadStream()).toArray().then((chunks) => Buffer.concat(chunks).toString('utf8')));
     check(csv.includes(`'=1+1 ${stamp}`) && csv.includes("'-30% winter sale"), 'the export still guards formula characters');
-    await page.getByRole('searchbox', { name: 'Search records', exact: true }).fill('');
+    await page.getByRole('searchbox', { name: 'Search items', exact: true }).fill('');
     await page.getByRole('button', { name: 'Import', exact: true }).click();
     await page.locator('input[type=file]').setInputFiles({ name: 'round-trip.csv', mimeType: 'text/csv', buffer: Buffer.from(csv.replaceAll('-fixture-', '-again-')) });
     await page.getByRole('button', { name: 'Continue', exact: true }).click();

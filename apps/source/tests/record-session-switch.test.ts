@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { CmsCollectionSummary, CmsDataAdapter, CmsRecord, CmsStorageAdapter } from "../src/cms/types";
+import { CmsError, type CmsCollectionSummary, type CmsDataAdapter, type CmsRecord, type CmsStorageAdapter } from "../src/cms/types";
 import { createWorkspaceController } from "../src/workspace/controller";
 import { selectDraftRecord, selectIsDirty, selectLastSavedRecord } from "../src/workspace/state";
 
@@ -216,7 +216,7 @@ test("an upload that finishes after an unguarded switch is reported, and never c
   pending.shift()!(); // r1's upload finishes while r2 is open
   await tick();
   assert.equal(controller.views.session(controller.store.get()).uploadingField, "cover", "r1's cleanup leaves r2's upload flag alone");
-  assert.match(controller.store.get().error ?? "", /first\.pdf.*not added/, "the dropped upload is reported, not silent");
+  assert.match(controller.store.get().error ?? "", /first\.pdf.*wasn’t added/, "the dropped upload is reported, not silent");
   assert.equal(rows[0].values.cover, "");
   pending.shift()!();
   await tick();
@@ -278,6 +278,30 @@ test("a failed record fetch is shown with Retry instead of loading forever (F12)
   session.load("articles", "r1");
   await tick();
   assert.equal(controller.views.session(controller.store.get()).record?.values.title, "A");
+});
+
+test("an item that was deleted says so, unlike one that couldn't be fetched", async () => {
+  let refusal: Error = new Error("The API is unavailable right now.");
+  const data = {
+    listCollections: async () => [articles],
+    listRecords: async () => ({ records: [], total: 0 }),
+    getRecord: async () => { throw refusal; }
+  } as unknown as CmsDataAdapter;
+  const controller = createWorkspaceController({ data, storage: {} as CmsStorageAdapter });
+  const { session } = controller.actions;
+  const view = () => controller.views.session(controller.store.get());
+  controller.actions.collections.load();
+  await tick();
+  session.select("r1");
+  session.load("articles", "r1");
+  await tick();
+  assert.equal(view().isGone, false);
+  refusal = new CmsError("not_found", "Unknown record: r1");
+  session.load("articles", "r1");
+  await tick();
+  assert.equal(view().isGone, true);
+  session.retryLoad();
+  assert.equal(view().isGone, false, "a new attempt starts without the old answer");
 });
 
 // --- Explicit-save ("data") collections: final review N1 -------------------

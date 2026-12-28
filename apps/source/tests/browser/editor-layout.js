@@ -33,7 +33,7 @@ async page => {
     const p = await desktop.newPage();
     await login(p);
     await p.getByRole('gridcell', { name: 'Getting the most out of Field', exact: true }).click();
-    const list = p.getByRole('list', { name: 'Articles records', exact: true });
+    const list = p.getByRole('list', { name: 'Articles list', exact: true });
     await list.waitFor();
     const pane = await list.evaluate(ul => {
       const rows = [...ul.querySelectorAll('button')];

@@ -143,7 +143,7 @@ test("switching language loses neither an upload nor what was typed while saving
 
   await upload(() => session.updateValue("answer", "Autre chose"));
   assert.equal(view().own!.values.answer, "Autre chose", "newer words stay");
-  assert.match(controller.store.get().error ?? "", /plan\.pdf.*was not added/);
+  assert.match(controller.store.get().error ?? "", /plan\.pdf.*wasn’t added/);
 
   const saving = session.save();
   languages.select("");

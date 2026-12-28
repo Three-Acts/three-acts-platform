@@ -94,7 +94,7 @@ export function createRecordListWriter({ store }: Pick<WorkspaceDeps, "store">, 
 
 export function createRecordList(deps: WorkspaceDeps, session: RecordSession, writer: RecordListWriter, pages?: ArticlePages): RecordListActions {
   const { store, data, selectors, setError, setNotice, refreshCollections } = deps;
-  const noun = (count: number) => recordNoun(activeCollection() ?? { id: "", label: "records" }, count);
+  const noun = (count: number) => recordNoun(activeCollection() ?? { id: "", label: "items" }, count);
   let statusAttempt = 0;
   let loadRequest = 0;
   const setList = (patch: Partial<RecordListState> | ((list: RecordListState) => Partial<RecordListState>)) =>
@@ -262,7 +262,7 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
         const skipped = ids.length - deletedCount - failedCount;
         const subject = failedCount === 1 && skipped > 0
           ? `“${titles.get(failedId) ?? "Untitled"}”`
-          : `${failedCount} of ${ids.length} record${ids.length === 1 ? "" : "s"}`;
+          : `${failedCount} of ${ids.length} item${ids.length === 1 ? "" : "s"}`;
         const detail = skipped > 0
           ? ` ${skipped} related deletion${skipped === 1 ? " was" : "s were"} not attempted because an earlier deletion failed.`
           : "";
@@ -359,7 +359,7 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
           const byId = new Map(current.map((row) => [row.id, row]));
           const rows = records.flatMap(({ id }) => byId.get(id) ?? []);
           if (rows.length !== records.length) {
-            setError(`A ${inbox ? "submission" : "record"} is no longer available. Review the updated list and export again.`);
+            setError(`A ${inbox ? "submission" : "item"} is no longer available. Review the updated list and export again.`);
             return void actions.refresh();
           }
           download(rows);

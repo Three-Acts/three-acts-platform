@@ -115,7 +115,8 @@ export function SiteTopBar({ languages, localReview, onOpenRecord, onOpenWorkspa
     // A retry opened from a toast anchors to the Publish button too.
     <Popover.Root
       open={review.open}
-      onOpenChange={(open) => (open ? openReview("publish") : closeReview())}
+      // The dot on Publish is about Production, so that's what it opens on.
+      onOpenChange={(open) => (open ? openReview("publish", info?.status === "failed" ? { initialTargets: ["production"] } : undefined) : closeReview())}
       triggerId={publishTriggerId}
     >
       <Bar

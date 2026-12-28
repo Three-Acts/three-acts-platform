@@ -1,5 +1,5 @@
 // Final interface review UXF-05 / 06 / 11 / 14 / 16: keyboard and focus residue.
-// - UXF-11: the table view's first Tab stops are "Skip to records" and "Skip to New Article".
+// - UXF-11: the table view's first Tab stops are "Skip to items" and "Skip to New Article".
 // - UXF-06: focus never drops to <body> after entering or cancelling Select mode, after
 //   dismissing a bulk refusal toast, on opening a redirect rule, or on Back from an untouched New record.
 // - UXF-14: in Select mode an active search stays visible as a chip that clears it.
@@ -51,9 +51,9 @@ async page => {
     };
     await freshLoad();
     await page.keyboard.press('Tab');
-    check((await active()).text === 'Skip to records', `the first Tab stop is "Skip to records" (${(await active()).text})`);
+    check((await active()).text === 'Skip to items', `the first Tab stop is "Skip to items" (${(await active()).text})`);
     await page.keyboard.press('Enter');
-    check((await active()).role === 'row', 'Skip to records puts focus on a records row');
+    check((await active()).role === 'row', 'Skip to items puts focus on a records row');
     await freshLoad();
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');

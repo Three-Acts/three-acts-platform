@@ -78,7 +78,7 @@ export function RecordListPane({ collection, leading, loadError, onRetry, onCrea
       />
       <div className={cn(columnHeaderClass, "flex px-3")}>{redirects ? "Source → Target" : columnLabel}</div>
       {loadError ? <LoadFailure className="p-4" error={loadError} noun={recordNoun(collection, 2)} onRetry={onRetry!} /> : <ScrollArea className="min-h-0 flex-1">
-        <ul aria-label={`${collection.label} records`} className="m-0 list-none p-0">
+        <ul aria-label={`${collection.label} list`} className="m-0 list-none p-0">
           {leading?.map(({ badge, id, summary, title: rowTitle }) => {
             const selected = id === selectedRecordId;
             return (

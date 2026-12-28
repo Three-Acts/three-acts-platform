@@ -96,13 +96,13 @@ type PreviewSession = {
 export async function preparePreview(
   flush: () => Promise<boolean>, read: () => PreviewSession, targetRecord: boolean
 ): Promise<PreviewTarget | undefined> {
-  if (!await flush()) throw new Error("Save the open record before previewing.");
+  if (!await flush()) throw new Error("Save the open item before previewing.");
   const current = read();
   if (current.isDirty || current.isSaving || current.hasConflict || current.uploadingField !== null) {
-    throw new Error("The open record still has pending edits.");
+    throw new Error("The open item still has pending edits.");
   }
   if (!targetRecord || !current.selectedId) return;
-  if (!current.collection || current.record?.id !== current.selectedId) throw new Error("The record is still loading.");
+  if (!current.collection || current.record?.id !== current.selectedId) throw new Error("The item is still loading.");
   return { collectionId: current.collection.id, recordId: current.record.id };
 }
 

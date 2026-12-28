@@ -47,10 +47,12 @@ export function PageSettingsView({
 }: SettingsViewProps) {
   const settings = usePageSettings(collection, { initialRecordId, onDirtyChange, onSaved });
   const { draft, isDirty, isSaving, pages, selectedId } = settings;
+  const selectedPage = pages.find(({ id }) => id === selectedId);
+  const selectedName = selectedPage && text(selectedPage.values, "pageName");
   useEffect(() => {
-    onSelectionChange?.(selectedId);
-    return () => onSelectionChange?.(null);
-  }, [onSelectionChange, selectedId]);
+    if (!settings.isLoading) onSelectionChange?.({ id: selectedId, name: selectedName });
+    return () => onSelectionChange?.();
+  }, [onSelectionChange, selectedId, selectedName, settings.isLoading]);
   const toast = useToast();
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
   // Required-but-empty errors only appear once a save has been attempted;

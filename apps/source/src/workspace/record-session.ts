@@ -574,7 +574,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         });
         if (applied) getQueue()?.edit();
       } else {
-        setError(`${fileLabel} finished uploading after you left that record, so it was not added. Open the record and upload it again.`);
+        setError(`${fileLabel} finished uploading after you left that item, so it wasn’t added. Open the item and upload it again.`);
       }
     } catch (error) {
       setError(describeCmsError(error));
@@ -850,7 +850,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
           if (!overlapped || attempt >= 2) return record;
         }
       };
-      setSession({ loadError: null });
+      setSession({ loadError: null, isGone: false });
       read()
         .then((record) => {
           if (active && record && meta.isCurrentRecord(collectionId, recordId)) {
@@ -861,7 +861,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         })
         .catch((error) => {
           if (active && inboxRefused(collectionId, error)) return store.set(removeInbox);
-          if (active) setSession({ loadError: describeCmsError(error) });
+          if (active) setSession({ loadError: describeCmsError(error), isGone: isCmsError(error) && error.code === "not_found" });
         });
       return () => {
         active = false;
@@ -1353,7 +1353,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         if (!meta.isCurrentRecord(target.collectionId, target.recordId)) return () => null;
         // The new value was made from the old one, so it would undo any change since.
         if (shown() === before) actions.updateValue(fieldKey, next, language);
-        else setError(`${fileLabel} finished uploading but was not added. Upload it again.`);
+        else setError(`${fileLabel} finished uploading but wasn’t added. Upload it again.`);
         return null;
       });
     },
@@ -1379,7 +1379,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
           return nextItems && serializeImageGallery(nextItems);
         };
       });
-      if (removed) setError(`"${file.name}" finished uploading after the image it replaces was removed, so it was not added.`);
+      if (removed) setError(`"${file.name}" finished uploading after the image it replaces was removed, so it wasn’t added.`);
     },
 
     reset() {

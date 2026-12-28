@@ -874,5 +874,5 @@ test("an upload inside a list or group is busy, waited for, and reported if its 
   session.select(null);
   hold.resolve();
   await Promise.all([upload, settling]);
-  assert.match(controller.store.get().error ?? "", /a\.png.*was not added/);
+  assert.match(controller.store.get().error ?? "", /a\.png.*wasn’t added/);
 });

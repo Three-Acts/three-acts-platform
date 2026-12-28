@@ -1,7 +1,7 @@
 import { ApiRequestError } from "@three-acts/sdk";
 import { isCmsError } from "./types";
 
-const RECORD_CHANGED = "This record was changed elsewhere. Reload it to see the latest version before saving again.";
+const RECORD_CHANGED = "This item was changed elsewhere. Reload it to see the latest version before saving again.";
 
 /**
  * Every 409 from the API arrives as `conflict`: a record someone else saved,
@@ -64,7 +64,7 @@ export function describeCmsError(error: unknown): string {
       case "conflict":
         return conflictMessage(message);
       case "not_found":
-        return "That record no longer exists. It may have been deleted elsewhere.";
+        return "That item no longer exists. It may have been deleted elsewhere.";
       case "readonly":
         return message || "This collection is read-only.";
       case "validation":
