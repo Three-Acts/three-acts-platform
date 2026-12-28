@@ -11,8 +11,6 @@ import { idleAutosave } from "./autosave-queue";
 /** Confirm completed actions, or direct editors to recover a partial journal withdrawal. */
 export type WorkspaceNotice = string | { title: string; description: string } | { journalRebuildFailures: JournalRebuildFailure[] } | { inboxAccessChanged: true };
 
-/** Collection registry summaries (counts, queued counts) and which one is open. */
-
 /** `language` is set when the problem is in a translation, not in the original. */
 export type FieldError = { field: string; message: string; language?: string };
 
@@ -22,6 +20,7 @@ export type FieldError = { field: string; message: string; language?: string };
  */
 export const NO_FIELD_ERRORS: readonly FieldError[] = Object.freeze([]);
 
+/** Collection registry summaries (counts, queued counts) and which one is open. */
 export type CollectionsState = {
   items: CmsCollectionSummary[];
   activeId: string;
@@ -231,10 +230,6 @@ export function fieldValueKeys(collectionId: string, fieldKey: string): string[]
  */
 export function changedFields(collection: Pick<CmsCollectionSummary, "id" | "fields">, record: CmsRecord): CmsField[] {
   return collection.fields.filter((field) => !isReadOnlyField(field) && !(collection.id === "articles" && field.key === "previousSlugs") && fieldDiffersFromLive(record, field));
-}
-
-export function updateSlice<K extends keyof WorkspaceState>(state: WorkspaceState, key: K, patch: Partial<WorkspaceState[K]>): WorkspaceState {
-  return { ...state, [key]: { ...(state[key] as object), ...patch } };
 }
 
 /**

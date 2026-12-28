@@ -127,10 +127,10 @@ function parseDate(value: unknown): number | undefined {
 const discountKinds: readonly DiscountKind[] = ["percentage", "fixed_amount", "free_shipping"];
 
 /**
- * `@three-acts/ecommerce` doesn't map `discount-codes` (it isn't a
+ * `domains/ecommerce` doesn't map `discount-codes` (it isn't a
  * storefront read model shared with the client the way products/orders are —
  * `Discount` only ever travels inside a priced response), so this record ->
- * `Discount` mapping lives here instead of in the package's `mappers.ts`.
+ * `Discount` mapping lives here instead of in its `mappers.ts`.
  */
 function toDiscount(record: CmsRecord): Discount {
   const kindRaw = String(record.values.discountType ?? "");

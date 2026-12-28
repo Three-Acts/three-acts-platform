@@ -6,9 +6,8 @@ import type { LanguageRule } from "./languages.js";
  * article categories, FAQs, testimonials, site/page settings, redirects).
  *
  * Products and product categories are deliberately NOT modelled here — that
- * domain belongs to `@three-acts/ecommerce` (built in parallel). Instead this
- * package exposes a generic, collection-agnostic path through the content
- * client:
+ * domain belongs to `../commerce`. Instead this module supports a generic,
+ * collection-agnostic path through the content client:
  *
  *   - `client.listRecords(collectionId)` returns raw `CmsRecord[]` for any
  *     collection served by the public content route.
@@ -18,10 +17,10 @@ import type { LanguageRule } from "./languages.js";
  *   - `listProducts`, `getProduct` and `listProductCategories` are thin
  *     wrappers over those two: called with no arguments they return raw
  *     `CmsRecord[]` (or `CmsRecord | null` for `getProduct`); called with a
- *     mapper (e.g. `@three-acts/ecommerce`'s `toProduct`) they return the
- *     mapped, typed shape instead. This lets `@three-acts/ecommerce` own the
+ *     mapper (e.g. `@three-acts/sdk/commerce`'s `toProduct`) they return the
+ *     mapped, typed shape instead. This lets `../commerce` own the
  *     `Product`/`ProductCategory` types and mapping logic without this
- *     package depending on it (or vice versa).
+ *     module depending on it (or vice versa).
  */
 
 /** A single image reference, already resolved from a Collection Schema `ImageValue`. */

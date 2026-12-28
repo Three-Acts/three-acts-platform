@@ -193,12 +193,6 @@ function fieldByLabelPrefix(collection: CmsCollectionSummary, text: string) {
   return collection.fields.filter((field) => text.startsWith(`${field.label} `)).sort((a, b) => b.label.length - a.label.length)[0];
 }
 
-/**
- * Every field a validation error is about, each with its own message:
- * `details.fields` (several problems), `details.field` (one), or — when a
- * transport drops `details` — parsed from the message ("2 fields need
- * attention: Cover image is required; Published at is required.").
- */
 const UNTOUCHED_NEW_KEY = "three-acts:cms-untouched-new:v1";
 
 type RememberedNew = { collectionId: string; recordId: string; modifiedAt: string };
@@ -273,6 +267,12 @@ export function namedFieldErrors(collection: Pick<CmsCollectionSummary, "fields"
   });
 }
 
+/**
+ * Every field a validation error is about, each with its own message:
+ * `details.fields` (several problems), `details.field` (one), or — when a
+ * transport drops `details` — parsed from the message ("2 fields need
+ * attention: Cover image is required; Published at is required.").
+ */
 export function fieldsOfError(collection: CmsCollectionSummary, error: unknown): FieldError[] {
   if (!isCmsError(error) || error.code !== "validation") return [];
   const details = error.details as { field?: unknown; fields?: unknown } | undefined;
@@ -1338,10 +1338,6 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
       if (failure) setError(failure);
     },
 
-    /**
-     * Replaces one gallery item, keeping its alt text. The gallery may change
-     * while the file uploads, so the image is found again by its file.
-     */
     async trackUpload(fieldKey, fileLabel, work) {
       const language = editLanguage(fieldKey);
       const shown = () => inLanguage(selectDraftRecord(store.get()), language)?.values[fieldKey];
@@ -1358,6 +1354,10 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
       });
     },
 
+    /**
+     * Replaces one gallery item, keeping its alt text. The gallery may change
+     * while the file uploads, so the image is found again by its file.
+     */
     async uploadGalleryItem(field, index, file) {
       const collection = activeCollection();
       const draft = inLanguage(selectDraftRecord(store.get()), shownLanguage());

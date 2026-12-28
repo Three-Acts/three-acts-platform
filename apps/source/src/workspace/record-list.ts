@@ -45,11 +45,6 @@ export type RecordListActions = {
   refresh: () => Promise<void>;
 };
 
-/**
- * `onExisting: "skip"` leaves out rows whose unique values are taken (see
- * ImportRecordsBody). `notice` words the toast once it's done, from the
- * number imported and the number skipped.
- */
 /** An import that failed. `refused`: the API turned it down, so nothing was saved. */
 export class ImportFailedError extends Error {
   constructor(message: string, readonly refused: boolean) {
@@ -62,6 +57,11 @@ function isImportRefusal(error: unknown): boolean {
   return isCmsError(error) && error.code !== "unavailable" && error.code !== "unknown";
 }
 
+/**
+ * `onExisting: "skip"` leaves out rows whose unique values are taken (see
+ * ImportRecordsBody). `notice` words the toast once it's done, from the
+ * number imported and the number skipped.
+ */
 export type ListImportOptions = {
   restore?: ImportRecordsOptions["restore"];
   isCurrent?: () => boolean;

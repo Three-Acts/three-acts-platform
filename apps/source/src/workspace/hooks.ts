@@ -61,6 +61,3 @@ export function useWorkspaceActions() {
   return useWorkspace().actions;
 }
 
-export function useRecordSessionMeta() {
-  return useWorkspace().meta.session;
-}

@@ -396,9 +396,6 @@ export async function listPublishedRecords(
   };
 }
 
-/** Alias for `listPublishedRecords`: what the live site renders for a collection, by its public name. */
-export const listLiveRecords = listPublishedRecords;
-
 /**
  * Internal convenience for callers that need every record matching a
  * predicate (e.g. the redirects route, or a future order-number lookup) —

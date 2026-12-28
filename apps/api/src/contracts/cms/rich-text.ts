@@ -2,7 +2,7 @@
  * The stored format of `format: "rich-text"` Collection Fields: a small,
  * documented Markdown subset with no HTML. It lives in the schema package
  * because it is part of the field contract — the API (reading time), the CMS
- * editor and the public site (`@three-acts/content` re-exports it) all read
+ * editor and the public site (`@three-acts/sdk/content` re-exports it) all read
  * the same parser.
  */
 /**

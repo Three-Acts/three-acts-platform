@@ -181,7 +181,7 @@ export type PublishedContentClient = ContentClient & {
 };
 
 function warnSkipped(collectionId: string, recordId: string): void {
-  console.warn(`[@three-acts/content] skipping record "${recordId}" in "${collectionId}" — the mapper returned null.`);
+  console.warn(`[@three-acts/sdk/content] skipping record "${recordId}" in "${collectionId}" — the mapper returned null.`);
 }
 
 function resolveFetch(explicit: ContentFetch | undefined): ContentFetch {
@@ -191,7 +191,7 @@ function resolveFetch(explicit: ContentFetch | undefined): ContentFetch {
   if (typeof fetch === "function") {
     return fetch as ContentFetch;
   }
-  throw new Error("@three-acts/content: no `fetch` was provided and no global `fetch` is available.");
+  throw new Error("@three-acts/sdk/content: no `fetch` was provided and no global `fetch` is available.");
 }
 
 export function createContentClient(options: { origin: string; fetch?: ContentFetch } & ContentLanguage): ContentClient {

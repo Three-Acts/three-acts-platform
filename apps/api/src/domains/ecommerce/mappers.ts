@@ -17,22 +17,22 @@ import { money } from "./pricing.js";
 function collection(id: string) {
   const found = collectionRegistry.find((c) => c.id === id);
   if (!found) {
-    throw new Error(`@three-acts/ecommerce: the collection registry has no "${id}" collection.`);
+    throw new Error(`domains/ecommerce: the collection registry has no "${id}" collection.`);
   }
   return found;
 }
 
 /**
  * Fails fast at module init when a field one of these mappers reads is
- * missing from `@three-acts/cms-schema`'s collection registry, so drift
- * between the two packages surfaces at import time rather than as a silent
+ * missing from `domains/cms-schema`'s collection registry, so drift
+ * between the two surfaces at import time rather than as a silent
  * `undefined` deep in a mapped record.
  */
 function requireFields(collectionId: string, keys: readonly string[]): void {
   const fields = new Set(collection(collectionId).fields.map((f) => f.key));
   const missing = keys.filter((key) => !fields.has(key));
   if (missing.length > 0) {
-    throw new Error(`@three-acts/ecommerce: collection "${collectionId}" is missing field(s): ${missing.join(", ")}.`);
+    throw new Error(`domains/ecommerce: collection "${collectionId}" is missing field(s): ${missing.join(", ")}.`);
   }
 }
 
