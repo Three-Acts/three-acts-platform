@@ -36,6 +36,7 @@ export type FieldType =
   | "video"
   | "file"
   | "link"
+  | "translations"
   | "readonly";
 
 export type SelectOption = {
@@ -74,6 +75,11 @@ type FieldBase<TType extends FieldType> = {
    */
   readOnly?: boolean;
   /**
+   * Whether languages can have their own value, where that differs from what
+   * the type does by itself. See `isLocalizable`.
+   */
+  localized?: boolean;
+  /**
    * The editor section heading this field sits under. Collections that name
    * sections get exactly those, in order of first appearance; fields without
    * one are grouped by task as usual.
@@ -105,7 +111,7 @@ export type PrimitiveField = FieldBase<Exclude<FieldType, "object" | "reference"
    * fields the site renders that way. `"tags"` marks a comma-separated list
    * that editors manage as tokens; the stored value stays plain text.
    */
-  format?: "json-ld" | "json" | "rich-text" | "tags" | "locale" | "locale-list";
+  format?: "json-ld" | "json" | "rich-text" | "tags" | "locale" | "locale-list" | "language-rules";
   /**
    * A value derived on every save (API and mock adapter alike) from another
    * field, never typed by editors — so it is always read-only in the editor

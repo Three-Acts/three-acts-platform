@@ -1,3 +1,5 @@
+import type { Translated } from "../cms/index.js";
+
 /**
  * Typed read models for the storefront domain, mapped from `CmsRecord`s by
  * `./mappers` and priced by `./pricing`.
@@ -15,7 +17,7 @@ export type ImageRef = {
 
 export type ProductAvailability = "in_stock" | "low_stock" | "out_of_stock" | "preorder" | "discontinued";
 
-export type Product = {
+export type Product = Translated & {
   id: string;
   slug: string;
   sku: string;
@@ -36,7 +38,7 @@ export type Product = {
   featured: boolean;
 };
 
-export type ProductCategory = {
+export type ProductCategory = Translated & {
   id: string;
   slug: string;
   name: string;

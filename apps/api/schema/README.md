@@ -146,6 +146,18 @@ Apply both migrations to each dedicated site database. Shared sites need neither
 Before a migration is applied, the other settings keep saving. Turning the new one on
 returns a message naming the migration.
 
+## Languages and visitor consent
+
+Apply `20261227053956_languages.sql` to each dedicated site database **before**
+deploying the API that uses it. It adds the translations and language settings,
+moves the FAQ pilot into them and turns "Pause tracking" into one choice.
+Regenerate and apply the extension SQL for sites with their own collections. It
+adds the translations column to their tables.
+
+Until then the site keeps saving and publishing, a paused site stays paused, and
+translating something returns a message naming the migration. See
+[languages](../docs/languages.md) for what happens to FAQ translations.
+
 ## Published snapshots (Supabase)
 
 The Supabase adapter now uses the same working/live split as the memory and
@@ -219,6 +231,7 @@ website database. Deploy the matching API, Web and Source revisions together.
 | [20261222085702](migrations/20261222085702_page-noindex.sql) | Add the page setting that hides a page from search engines |
 | [20261222093000](migrations/20261222093000_late_payments.sql) | Keep late payments for review and let an administrator close a payment |
 | [20261222100000](migrations/20261222100000_payment_review.sql) | Show who a payment to review is from, and what the provider reported. Clear a customer's details 30 days after an unpaid checkout ended |
+| [20261227053956](migrations/20261227053956_languages.sql) | Add translations, languages and the visitor consent choice. Move the FAQ pilot into them |
 
 Follow the [worker setup](../docs/cms/scheduled-publishing.md) to enable
 scheduling. Check the first heartbeat before offering scheduled publishing.

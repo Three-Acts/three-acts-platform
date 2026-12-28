@@ -4,6 +4,7 @@ import {
   defaultSystemColumns,
   hasPublishWorkflow,
   toSnakeCase,
+  withTranslations,
   type CmsCollection,
   type CmsField,
   type SelectOption
@@ -28,7 +29,7 @@ type MediaType = keyof typeof mediaFields;
 const fieldTypes = [...scalarTypes, ...Object.keys(mediaFields), "link", "select", "reference"];
 
 const collectionKeys = new Set(["id", "label", "fields"]);
-const fieldKeys = new Set(["key", "label", "helpText", "type", "required", "format", "collectionId", "cardinality", "options"]);
+const fieldKeys = new Set(["key", "label", "helpText", "type", "required", "format", "collectionId", "cardinality", "options", "localized"]);
 const optionKeys = new Set(["value", "label"]);
 const systemKeys = new Set([...Object.keys(defaultSystemColumns), "title", "slug"]);
 const systemColumns = new Set(["tableoid", "xmin", "cmin", "xmax", "cmax", "ctid"]);
@@ -86,7 +87,7 @@ function selectOptions(value: unknown, path: string): SelectOption[] {
 
 function extensionField(value: unknown, index: number, collectionId: string): CmsField {
   const path = `${collectionId}.fields[${index}]`;
-  const { key, label, helpText, type, required, format, collectionId: targetId, cardinality, options } = descriptor(value, fieldKeys, path);
+  const { key, label, helpText, type, required, format, collectionId: targetId, cardinality, options, localized } = descriptor(value, fieldKeys, path);
 
   if (typeof key !== "string" || !/^[a-z][A-Za-z0-9]{0,31}$/.test(key) ||
     systemKeys.has(key) || systemColumns.has(toSnakeCase(key)) ||
@@ -102,12 +103,16 @@ function extensionField(value: unknown, index: number, collectionId: string): Cm
   if (options !== undefined && type !== "select") {
     throw new Error(`${path}.options may only be used on a select field.`);
   }
+  if (localized !== undefined && (typeof localized !== "boolean" || type === "boolean" || type === "reference")) {
+    throw new Error(`${path}.localized must be a boolean, on a field other than a boolean or reference.`);
+  }
   const help = helpLine(helpText, `${path}.helpText`);
   const field = {
     key,
     label: displayLabel(label, `${path}.label`),
     ...(help && { helpText: help }),
-    ...(required === undefined ? {} : { required })
+    ...(required === undefined ? {} : { required }),
+    ...(localized === undefined ? {} : { localized })
   };
   if (type === "reference") {
     if (typeof targetId !== "string" || !targetId) {
@@ -169,7 +174,7 @@ function parseCollections(input: string, referenceTargets: CmsCollection[]): Cms
     ids.add(id);
     tables.add(tableName);
 
-    const collection: CmsCollection = {
+    const collection = withTranslations({
       id,
       label: displayLabel(label, `${id}.label`),
       tableName,
@@ -186,7 +191,7 @@ function parseCollections(input: string, referenceTargets: CmsCollection[]): Cms
         { key: "publishStatus", label: "Status", valueType: "status" },
         { key: "modifiedAt", label: "Modified", valueType: "datetime" }
       ]
-    };
+    });
 
     columnsForCollection(collection);
     return collection;
@@ -209,12 +214,12 @@ const isPlainText = (field: CmsField) => field.type === "text" || (field.type ==
 /**
  * What a saved field can never change, because its saved values depend on it.
  * Wording, and the order or labels of choices, can change. Whether it is
- * required, and short text or plain paragraphs, can too. The database checks
+ * required or differs by language, and short text or plain paragraphs, can too. The database checks
  * those against the saved values.
  */
 export function fieldContract(field: CmsField): string {
   return JSON.stringify({
-    ...field, label: undefined, helpText: undefined, required: undefined,
+    ...field, label: undefined, helpText: undefined, required: undefined, localized: undefined,
     ...(isPlainText(field) && { type: "text" }), ...(field.type === "select" && { options: [] })
   });
 }

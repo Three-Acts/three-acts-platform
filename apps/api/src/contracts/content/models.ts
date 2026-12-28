@@ -1,4 +1,5 @@
-import type { CmsRecord } from "../cms/index.js";
+import type { AnalyticsProvider, CmsRecord, Translated } from "../cms/index.js";
+import type { LanguageRule } from "./languages.js";
 
 /**
  * Typed read models for the editorial collections (articles, authors,
@@ -31,7 +32,7 @@ export type ImageRef = {
   height?: number;
 };
 
-export type Article = {
+export type Article = Translated & {
   id: string;
   slug: string;
   previousSlugs?: string[];
@@ -50,7 +51,7 @@ export type Article = {
   seoDescription?: string;
 };
 
-export type Author = {
+export type Author = Translated & {
   id: string;
   slug: string;
   name: string;
@@ -64,7 +65,7 @@ export type Author = {
   linkedinUrl?: string;
 };
 
-export type ArticleCategory = {
+export type ArticleCategory = Translated & {
   id: string;
   slug: string;
   name: string;
@@ -72,13 +73,10 @@ export type ArticleCategory = {
   sortOrder: number;
 };
 
-export type Faq = {
+export type Faq = Translated & {
   id: string;
   question: string;
   answer: string;
-  /** Translations are independent FAQ records linked to the original question. */
-  translationOf?: string;
-  language?: string;
   topic: string;
   sortOrder: number;
 };
@@ -104,8 +102,12 @@ export type SiteSettings = {
   favicon?: ImageRef;
   twitterHandle: string;
   locale: string;
-  /** Additional FAQ languages in switcher order. No entries disables the pilot. */
-  faqLanguages?: string[];
+  /** The site's other languages, in the order visitors see them. */
+  languages: string[];
+  /** How new visitors are matched to each of them. A language without a rule follows the browser. */
+  languageRules: Record<string, LanguageRule>;
+  /** Whether the site shows a menu to change the language. */
+  languagePicker: boolean;
   allowIndexing: boolean;
   /** Applies to staging builds only. False for snapshots saved before the setting existed. */
   allowStagingIndexing: boolean;
@@ -113,16 +115,16 @@ export type SiteSettings = {
   blockAiTraining?: boolean;
   hideLlmsTxt?: boolean;
   schemaMarkup: unknown[];
-  /** Null when tracking is paused or the provider or ID is unavailable. */
+  /** Null when tracking is off or the provider or ID is unavailable. */
   analytics: SiteAnalytics | null;
 };
 
 export type SiteAnalytics = {
-  provider: "plausible" | "ga4" | "fathom";
-  /** The Plausible domain, GA4 measurement ID or Fathom site ID. */
+  provider: AnalyticsProvider;
+  /** The Plausible domain, GA4 measurement ID, Tag Manager container or Fathom site ID. */
   id: string;
-  /** Open preferences on the first visit. Tracking always requires explicit consent. */
-  waitForConsent: boolean;
+  /** "ask" records nothing until the visitor agrees. Either way they can opt out in the footer. */
+  consent: "ask" | "always";
 };
 
 export type PageSettings = {

@@ -75,7 +75,8 @@ test("acknowledging an enquiry writes only its unread flag and leaves legacy nul
 
 for (const { id, key, column, base, migration } of [
   { id: "site-settings", key: "allowStagingIndexing", column: "allow_staging_indexing", base: { siteName: "Example" }, migration: /staging indexing migration/ },
-  { id: "page-settings", key: "noindex", column: "noindex", base: { pageName: "About", pagePath: "/about" }, migration: /page noindex migration/ }
+  { id: "page-settings", key: "noindex", column: "noindex", base: { pageName: "About", pagePath: "/about" }, migration: /page noindex migration/ },
+  { id: "site-settings", key: "languagePicker", column: "language_picker", base: { siteName: "Example" }, migration: /languages migration/ }
 ]) test(`${id} work before the ${key} migration, and turning it on names the migration`, async () => {
   const settings = collectionRegistry.find((item) => item.id === id)!;
   const writes: Record<string, unknown>[] = [];
@@ -267,4 +268,41 @@ test("a delete the database can't check says what to publish first", async () =>
       : new Response(JSON.stringify({ id: "a", publish_status: "draft", created_at: timestamp, updated_at: timestamp }), { headers: { "content-type": "application/json" } }) }
   }));
   await assert.rejects(store.deleteRecord(collection, "a"), { code: "conflict", message: /publish those items, then delete this one/ });
+});
+
+test("tracking that was paused stays off before and after the languages migration", async () => {
+  const { store, row } = fixture();
+  const settings = collectionRegistry.find(({ id }) => id === "site-settings")!;
+  const read = async (changes: object) => {
+    Object.assign(row(), changes);
+    const record = (await store.getRecord(settings, "article-1"))!;
+    return [record.values.analyticsTracking, record.liveValues?.analyticsTracking];
+  };
+  assert.deepEqual(await read({ analytics_paused: true, published_data: { siteName: "Example", analyticsPaused: true } }), ["off", "off"]);
+  assert.deepEqual(await read({ analytics_tracking: "ask" }), ["ask", "off"], "a new choice replaces it once published");
+  assert.deepEqual(await read({ analytics_paused: false, analytics_tracking: null, published_data: { siteName: "Example" } }), ["", ""]);
+});
+
+test("a selection publishes on a database without the newest columns, and only leaves those out", async () => {
+  const collections = ["articles", "faqs"].map((id) => collectionRegistry.find((item) => item.id === id)!);
+  const sent: Array<Record<string, Record<string, string>>> = [];
+  const store = new SupabaseDataStore(() => createClient("https://cms-provider.invalid", "local-test-key", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: async (_input, init) => {
+      const { columns_by_table: columns } = JSON.parse(String(init?.body));
+      sent.push(columns);
+      const missing = Object.values(columns as Record<string, object>).some((table) => "translations" in table);
+      return new Response(JSON.stringify(missing
+        ? { code: "42703", message: 'column "translations" does not exist' } : { published: 1, revision: "next" }),
+      { status: missing ? 400 : 200, headers: { "content-type": "application/json" } });
+    } }
+  }));
+  const queues = { articles: [{ id: "a", modifiedAt: timestamp }] };
+  assert.deepEqual(await store.publishSelected(collections, queues, "now"), { published: 1, revision: "next" });
+  assert.equal(sent.length, 2);
+  for (const id of ["articles", "faqs"]) {
+    const { translations, ...rest } = sent[0][id];
+    assert.equal(translations, "translations");
+    assert.deepEqual(sent[1][id], rest);
+  }
 });

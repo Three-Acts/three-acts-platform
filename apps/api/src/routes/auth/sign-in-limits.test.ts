@@ -8,7 +8,7 @@ import test, { type TestContext } from "node:test";
 import type { VercelRequest } from "@vercel/node";
 import handler from "../../../api/index.js";
 import { SAMPLE_PEOPLE, sampleAgency } from "../../domains/agency/sample.js";
-import { hashPassword } from "../../domains/auth/server/index.js";
+import { hashPassword, signSessionToken } from "../../domains/auth/server/index.js";
 import { invitationToken, setAgencyStoreForTests } from "../../services/agency/service.js";
 import { MemoryAgencyStore } from "../../services/agency/store.js";
 import { MemoryIdentityStore, setIdentityStoreForTests } from "../../services/auth/identity-store.js";
@@ -80,9 +80,14 @@ async function hosted(t: TestContext) {
     });
     return { status: response.status, body: await response.json() };
   }
+  async function read(path: string, personId: string, ip: string) {
+    const { email, name } = doc.people.find(({ id }) => id === personId)!;
+    const { token } = signSessionToken({ sub: personId, email, name, scope: "cms", ttlSeconds: 600 }, process.env.AUTH_SECRET!);
+    return (await fetch(api + path, { headers: { ...siteHeaders, authorization: `Bearer ${token}`, "x-vercel-forwarded-for": ip } })).status;
+  }
   const signIn = async (email: string, attempt: string, ip: string, scope: "cms" | "shop" = "cms") =>
     (await post("/api/auth/sign-in", { email, password: attempt, scope }, ip, scope === "shop" ? siteHeaders : {})).status;
-  return { doc, owner, post, signIn, siteHeaders, limitKeys: hits, attempts, scope: `${workspace.key}/${site.slug}`, on };
+  return { doc, owner, post, read, signIn, siteHeaders, limitKeys: hits, attempts, scope: `${workspace.key}/${site.slug}`, on };
 }
 
 /** How many of `count` attempts were answered rather than refused by a limit. */
@@ -306,4 +311,13 @@ test("a checkout refused by the limit is answered with the attempt its own key h
   const answer = await post("/api/shop/checkout", cart, "203.0.113.5", { ...siteHeaders, "idempotency-key": key });
   assert.equal(answer.status, 201, JSON.stringify(answer.body));
   assert.equal(answer.body.data.payment.orderNumber, "TA-2");
+});
+
+test("one editor can't use up a website's Google Analytics quota", async (t) => {
+  const { doc, read } = await hosted(t);
+  doc.workspaces[0].sites[0].features = ["analytics"];
+  setAgencyStoreForTests(new MemoryAgencyStore(doc));
+  const reports = (id: string) => read("/api/cms/analytics?report=pages&from=2026-03-01&to=2026-03-31", id, "203.0.113.5");
+  assert.equal(await reports(SAMPLE_PEOPLE.cameron.id), 503, "nothing is connected here");
+  assert.equal(await answered(320, () => reports(SAMPLE_PEOPLE.cameron.id)), 299);
 });

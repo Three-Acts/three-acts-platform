@@ -1093,6 +1093,9 @@ test("site schemas are site-scoped, versioned, additive and managed by the agenc
   refused(await api("PATCH", path, ama, update), 409);
   refused(await api("PATCH", path, ama, { expectedVersion: 1, collections: [] }), 422);
   refused(await api("PATCH", path, ama, { expectedVersion: 1, collections: [{ ...courses, fields: [] }] }), 422);
+  const reserved = await api("PATCH", path, ama, { expectedVersion: 1, collections: [{ ...courses, fields: [...courses.fields, { key: "translations", type: "text", label: "Mine" }] }] });
+  refused(reserved, 422);
+  assert.match(JSON.stringify(reserved.body), /other languages/);
   assert.deepEqual(data(await api("GET", path.replace("journal", "main"), ama)), { version: 0, collections: [] });
   assert.deepEqual(data(await api("GET", path, ama)), { version: 1, collections: [courses] });
 });

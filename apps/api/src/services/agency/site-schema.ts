@@ -1,7 +1,8 @@
 import {
   conflict, forbidden, invalid, notFound, workspaceCapabilities, type AgencyDocument, type Command, type Person
 } from "../../domains/agency/index.js";
-import type { CmsField } from "../../domains/cms-schema/index.js";
+import { TRANSLATIONS } from "../../contracts/cms/index.js";
+import type { CmsCollection, CmsField } from "../../domains/cms-schema/index.js";
 import { fieldContract, parseSharedCollections } from "../cms/site-registry.js";
 import { mutateAgency, queryAgency, requireSchemaGuard } from "./service.js";
 
@@ -10,6 +11,10 @@ function keepsChoices(field: CmsField, next: CmsField) {
   const values = new Set(next.options.map(({ value }) => value));
   return field.options.every(({ value }) => values.has(value));
 }
+
+/** A field someone defined under the name that now belongs to the item's translations. */
+const hasOwnTranslations = (collection?: CmsCollection) =>
+  Boolean(collection?.fields.some(({ key, type }) => key === TRANSLATIONS && type !== "translations"));
 
 type Target = { key: string; siteSlug: string };
 type Schema = { version: number; collections: unknown[] };
@@ -33,7 +38,10 @@ function validateChange(previous: unknown[], next: unknown): asserts next is unk
   }
   try {
     const definitions = parseSharedCollections(JSON.stringify(next));
-    for (const existing of parseSharedCollections(JSON.stringify(previous))) {
+    const current = parseSharedCollections(JSON.stringify(previous));
+    const taken = definitions.find((collection) => hasOwnTranslations(collection) && !hasOwnTranslations(current.find(({ id }) => id === collection.id)));
+    if (taken) throw new Error(`${taken.id} can’t have a field with the key ${TRANSLATIONS}. It holds the item in the website’s other languages.`);
+    for (const existing of current) {
       const collection = definitions.find(c => c.id === existing.id);
       if (!collection) throw new Error("Use the guarded removal command to remove a collection.");
       for (const field of existing.fields) {

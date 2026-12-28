@@ -1,8 +1,9 @@
 import type { VercelRequest } from "@vercel/node";
 import type { AuthUser } from "../../domains/auth/index.js";
+import type { CmsRecord } from "../../domains/cms-schema/index.js";
 import { ApiError } from "../http.js";
 import { agencyEnabled, isHosted, siteKey, workspaceEnv, workspacesEnabled } from "../workspaces.js";
-import { requireCmsAuth } from "./sessions.js";
+import { currentCmsUser, requireCmsAuth } from "./sessions.js";
 
 const operationsCollections = new Set(["customers", "orders", "discount-codes"]);
 
@@ -57,4 +58,11 @@ export function requireCollectionAccess(request: VercelRequest) {
   }
   if (typeof id === "string" && operationsCollections.has(id)) return requireOperator(request, id === "customers" ? "people" : "commerce");
   return requireCmsAuth(request);
+}
+
+/** A Tag Manager container runs any script its owner adds to it, for every visitor of the website. */
+export function requireTagManagerAccess(next: CmsRecord["values"], stored: Partial<CmsRecord["values"]> = {}) {
+  if (next.analyticsProvider !== "gtm" || (stored.analyticsProvider === "gtm" && stored.analyticsId === next.analyticsId)) return;
+  const user = currentCmsUser();
+  if (user && !mayOperate(user)) throw new ApiError(403, "forbidden", "Only a site administrator can choose a Tag Manager container, because it can run any script on the website.");
 }

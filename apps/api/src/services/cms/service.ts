@@ -1,4 +1,5 @@
 import { assetFileUrls, trackAssetReplacement } from "../../domains/cms-schema/asset-uses.js";
+import { requireTagManagerAccess } from "../auth/operations.js";
 import { referencedAssetUrls } from "./asset-references.js";
 import { randomUUID } from "node:crypto";
 import { validateRedirectPaths, validateRouteChanges } from "../../domains/cms-schema/redirects.js";
@@ -24,6 +25,7 @@ import {
   defaultValueForField,
   discountCodeKey,
   validateFieldValue,
+  validateTranslations,
   validateIndexedLength,
   referencingFields,
   referenceUses,
@@ -88,7 +90,7 @@ import { isLinkedRedirect, linkedPaths } from "./redirect-policy.js";
 /** How long a CDN may serve a content API answer outside workspaces: s-maxage=60 plus stale-while-revalidate=300. */
 const CONTENT_CACHE_WINDOW_MS = 360_000;
 
-const analyticsSettingFields = ["analyticsProvider", "analyticsId", "analyticsConsent", "analyticsPaused"] as const;
+const analyticsSettingFields = ["analyticsProvider", "analyticsId", "analyticsTracking"] as const;
 const analyticsSettingKeys = new Set<string>(analyticsSettingFields);
 
 export function siteSettingsAnalyticsDisabled(collectionId: string): boolean {
@@ -237,6 +239,13 @@ async function buildRecordValues(
       raw = defaultValueForField(field);
     }
 
+    if (field.type === "translations") {
+      values[field.key] = issues.attempt(() => validateTranslations(collection, { [field.key]: raw }, {
+        previous: existingValues, live: liveValues, publishing: enforceRequired
+      }), raw);
+      continue;
+    }
+
     // Only legacy submissions carry the former checkbox. Never invent a
     // negative answer when importing, writing or acknowledging an enquiry.
     if (collection.id === FORM_SUBMISSIONS && field.key === "consent" && (raw == null || (!provided && !existingValues))) {
@@ -257,6 +266,7 @@ async function buildRecordValues(
   }
   if (!allowReadOnlyInput) issues.attempt(() => validateCanonicalUrl(collection, values, existingValues), undefined);
   if (collection.id === "redirect-rules" && !allowReadOnlyInput && !listPathProblems) issues.attempt(() => validateRedirectPaths(values, existingValues), undefined);
+  if (collection.id === "site-settings") requireTagManagerAccess(values, existingValues);
   issues.attempt(() => validateIndexedLength(collection, values, existingValues), undefined);
   issues.throwIfAny();
   await checkReferences(getDataStore(), collection, values, liveValues);
@@ -374,9 +384,9 @@ export async function listPublishedRecords(
     records: live.records.map((record) => {
       // The public view is the published version, even if a draft is waiting.
       const published: CmsRecord = { ...record, publishStatus: "published" };
-      // Older site builds don't know the pause switch. Withhold the provider
-      // and its ID from them too, based only on this published snapshot.
-      if (!analyticsDisabled && !(collectionId === "site-settings" && published.values.analyticsPaused === true)) return published;
+      // Older site builds don't know this choice. Withhold the provider and
+      // its ID from them too, based only on this published snapshot.
+      if (!analyticsDisabled && !(collectionId === "site-settings" && published.values.analyticsTracking === "off")) return published;
       return {
         ...published,
         values: withoutAnalyticsSettings(published.values),
@@ -440,7 +450,7 @@ async function assertSingletonCapacity(collection: CmsCollection, incoming: numb
 
 /** Database indexes remain the concurrent-write authority; preflight supplies consistent editor errors. */
 async function assertUniqueValues(collection: CmsCollection, candidates: Array<{ id?: string; values: Record<string, CmsRecordValue> }>) {
-  if (collection.id !== "faqs" && !collection.fields.some(isUniqueField)) return;
+  if (!collection.fields.some(isUniqueField)) return;
   const { records } = await getDataStore().listRecords(collection, {});
   validateUniqueFieldValues(collection, candidates, records);
 }

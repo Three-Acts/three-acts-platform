@@ -8,6 +8,7 @@ export { studioSeed } from "./studio.js";
 import { contentSeed } from "./content.js";
 import { shopSeed } from "./shop.js";
 import { siteSeed } from "./site.js";
+import { withFrench } from "./translations.js";
 import type { SeedCollections } from "./types.js";
 
 export * from "./types.js";
@@ -20,7 +21,7 @@ export { siteSeed } from "./site.js";
  * Every seed collection, merged (content + shop + site). Treat as read-only —
  * backends that mutate records must start from `cloneSeedCollections()`.
  */
-export const seedCollections: SeedCollections = { ...contentSeed, ...shopSeed, ...siteSeed, ...studioSeed };
+export const seedCollections: SeedCollections = withFrench({ ...contentSeed, ...shopSeed, ...siteSeed, ...studioSeed });
 
 /** A fresh deep copy of every seed collection, safe to mutate (mock backends, memory stores, tests). */
 export function cloneSeedCollections(): SeedCollections {

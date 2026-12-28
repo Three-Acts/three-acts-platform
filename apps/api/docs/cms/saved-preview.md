@@ -17,7 +17,7 @@ Supply the same private random secret on the API and the matching Web renderer. 
 
 ## Requests and results
 
-An empty JSON object selects the website's default view. A saved record can be selected with `{"target":{"collectionId":"articles","recordId":"article-intro"}}`. To navigate, send a site-relative path such as `{"path":"/blog/intro"}`. Paths exclude queries, fragments and encoded separators. The browser cannot choose the renderer, credentials or snapshot content.
+An empty JSON object selects the website's default view. A saved record can be selected with `{"target":{"collectionId":"articles","recordId":"article-intro"}}`. To navigate, send a site-relative path such as `{"path":"/blog/intro"}`. A path names its own language, such as `/fr/blog/intro`. To open a record in another language, add its tag: `{"target":{…},"locale":"fr"}`. Paths exclude queries, fragments and encoded separators. The browser cannot choose the renderer, credentials or snapshot content.
 
 Working values come from the site's enabled editorial collections, including operator-defined collections and the catalogue on commerce sites. The payload excludes live snapshots, analytics settings, operational records, media library rows and redirects. An unpublished record marked `not_published` appears only when explicitly selected. A missing record or target outside the eligible collections returns `404 preview_page_missing` unless the request also specifies a path. In that case the renderer receives only the path selection. Default ordering matches published content, newest creation time first with IDs in ascending order for ties.
 

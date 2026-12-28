@@ -1,4 +1,6 @@
 import { isInventoryCount, isSellingPrice, MAX_SELLING_PRICE } from "../../contracts/commerce/index.js";
+import { displayLocale } from "../../contracts/content/index.js";
+import { isLocalizable, readTranslations, TRANSLATIONS, type Translations } from "../../contracts/cms/index.js";
 import { isUniqueField, uniqueFieldValue } from "./columns.js";
 import { discountCodeKey } from "./discounts.js";
 import { CmsError, isCmsError } from "./errors.js";
@@ -7,7 +9,7 @@ import { parseFileValue, parseVideoValue, serializeFileValue, serializeVideoValu
 import { parseImageGallery, parseImageValue, serializeImageGallery, serializeImageValue } from "./images.js";
 import { parseLinkValue, resolveLinkValue, serializeLinkValue, validateLinkValue } from "./links.js";
 import { parseSchemaMarkup } from "./schema-markup.js";
-import { validateFaqTranslations, validateLanguages } from "./languages.js";
+import { validateLanguageRules, validateLanguages } from "./languages.js";
 import { parseMultipleValue, parseObjectValue, readable } from "./structured.js";
 
 function validationError(field: CmsField, message: string): CmsError {
@@ -84,9 +86,13 @@ export function createValidationCollector() {
     throwIfAny(): void {
       if (errors.length === 0) return;
       if (errors.length === 1) throw errors[0];
-      const fields: FieldValidationIssue[] = errors.map((error) => ({ field: (error.details as { field?: string } | undefined)?.field, message: error.message }));
-      const summary = errors.map((error) => error.message.replace(/\.$/, "")).join("; ");
-      throw new CmsError("validation", `${errors.length} fields need attention: ${summary}.`, { details: { field: fields[0].field, fields } });
+      // Translations collect their own problems first.
+      const fields = errors.flatMap((error): FieldValidationIssue[] => {
+        const details = error.details as { field?: string; fields?: FieldValidationIssue[] } | undefined;
+        return details?.fields ?? [{ field: details?.field, message: error.message }];
+      });
+      const summary = fields.map(({ message }) => message.replace(/\.$/, "")).join("; ");
+      throw new CmsError("validation", `${fields.length} fields need attention: ${summary}.`, { details: { field: fields[0].field, fields } });
     }
   };
 }
@@ -332,6 +338,7 @@ export function validateFieldValue(
       if (field.type === "text" && (field.format === "locale" || field.format === "locale-list")) {
         return validateLanguages(field, text);
       }
+      if (field.type === "text" && field.format === "language-rules") return validateLanguageRules(field, text);
       // Schema markup fields must hold valid JSON-LD on every save, drafts
       // included: a malformed value is a format error, not a missing one.
       if ((field.type === "text" || field.type === "textarea") && field.format === "json-ld") {
@@ -479,6 +486,58 @@ export function validateFieldValue(
   }
 }
 
+const MAX_LANGUAGES = 40;
+
+function translationError(message: string, path = TRANSLATIONS): CmsError {
+  return new CmsError("validation", message, { details: { field: path } });
+}
+
+/** A translated value is checked by the rules of its own field, except that none is required: the original fills the gap. */
+export function validateTranslations(
+  collection: CmsCollection, values: CmsRecord["values"],
+  { previous = {}, live = {}, publishing = false }: { previous?: CmsRecord["values"]; live?: CmsRecord["values"] | null; publishing?: boolean } = {}
+): string {
+  const raw = values[TRANSLATIONS] ?? "";
+  if (raw === "") return "";
+  const input = readTranslations(values);
+  let given = -1;
+  try { given = Object.keys(JSON.parse(String(raw))).length; } catch { /* Reported below. */ }
+  if (Object.keys(input).length !== given) throw translationError("Translations must be a JSON object, such as {\"fr\":{\"title\":\"…\"}}.");
+  if (Object.keys(input).length > MAX_LANGUAGES) throw translationError(`An item can have up to ${MAX_LANGUAGES} translations.`);
+
+  const stored = readTranslations(previous);
+  const published = readTranslations(live ?? {});
+  const fields = collection.fields.filter(isLocalizable);
+  const issues = createValidationCollector();
+  const result: Translations = {};
+  for (const [name, translated] of Object.entries(input).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const language = displayLocale(name);
+    if (!language || Object.hasOwn(result, language)) throw translationError(language ? `Remove the repeated language ${language}.` : `“${name}” is not a supported language code.`);
+    // A field that no longer exists is dropped. One that languages share is a mistake, unless it became shared since.
+    const shared = collection.fields.find((field) => !isLocalizable(field) && Object.hasOwn(translated, field.key) && !Object.hasOwn(stored[language] ?? {}, field.key));
+    if (shared) throw translationError(`${shared.label} is the same in every language.`, `${TRANSLATIONS}.${language}.${shared.key}`);
+
+    const entries = fields.flatMap((field): Array<[string, CmsRecordValue]> => {
+      if (!Object.hasOwn(translated, field.key)) return [];
+      const value = translated[field.key];
+      // Only spaces would leave the page blank where the original belongs.
+      if (typeof value === "string" && !value.trim()) return [];
+      return issues.attempt(() => {
+        try {
+          const clean = validateFieldValue({ ...field, required: false }, value, publishing, value === stored[language]?.[field.key]);
+          if (publishing) requireLoadableImages(field, clean, published[language]?.[field.key]);
+          return clean === "" || clean === null || clean === "[]" ? [] : [[field.key, clean]];
+        } catch (error) {
+          if (!isCmsError(error)) throw error;
+          throw translationError(`${language}: ${error.message}`, `${TRANSLATIONS}.${language}.${field.key}`);
+        }
+      }, []);
+    });
+    if (entries.length) result[language] = Object.fromEntries(entries);
+  }
+  issues.throwIfAny();
+  return Object.keys(result).length ? JSON.stringify(result) : "";
+}
 
 /** Validates a whole proposed write against the collection and itself before mutation. */
 export function validateUniqueFieldValues(
@@ -487,7 +546,6 @@ export function validateUniqueFieldValues(
   existing: CmsRecord[]
 ): void {
   const replacingIds = new Set(candidates.flatMap((record) => record.id ? [record.id] : []));
-  if (collection.id === "faqs") validateFaqTranslations(candidates, existing);
   for (const field of collection.fields.filter(isUniqueField)) {
     const values = new Map<CmsRecordValue, CmsRecord | undefined>();
     for (const record of existing) {
