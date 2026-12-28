@@ -14,7 +14,7 @@ import { resolveReferenceLabel } from "../../lib/reference-labels";
 import { EmptyState } from "../dashboard/empty-state";
 import type { DashboardIconName } from "../dashboard/dashboard-icon";
 import { fileNameFromMedia } from "../atoms/file-utils";
-import { Button, Checkbox, columnHeaderClass, IconButton, insetFocusRing, ScrollArea, StatusBadge, Tooltip } from "../atoms";
+import { Button, Checkbox, columnHeaderClass, IconButton, insetFocusRing, ScrollArea, Skeleton, StatusBadge, Tooltip } from "../atoms";
 
 /**
  * A row above a collection's records that isn't one of them, like a payment
@@ -71,7 +71,8 @@ type RecordTableProps = {
  */
 const rowFocusClass = cn("scroll-mt-8 focus-visible:bg-cms-surface focus-visible:text-cms-text", insetFocusRing);
 
-const rowClass = "grid min-h-10 w-full items-center border-b border-cms-line text-left text-ui text-cms-muted transition-colors";
+// Rows out of view aren't laid out, which keeps lists of thousands quick.
+const rowClass = "[content-visibility:auto] [contain-intrinsic-size:auto_41px] grid min-h-10 w-full items-center border-b border-cms-line text-left text-ui text-cms-muted transition-colors";
 const openableRowClass = cn("cursor-pointer hover:bg-cms-surface hover:text-cms-text", rowFocusClass);
 
 type Move = (offset: number, edge: "first" | "last") => void;
@@ -152,6 +153,21 @@ export function LoadFailure({ className, error, noun, onRetry }: { className?: s
       >
         Retry
       </Button>
+    </div>
+  );
+}
+
+/** Where the rows will be. A list that loads at once shows nothing instead of a flash. */
+function LoadingRows() {
+  return (
+    <div aria-hidden="true" className="transition-opacity delay-150 duration-150 starting:opacity-0">
+      <div className={cn(columnHeaderClass, "flex items-center px-3")} />
+      {Array.from({ length: 12 }, (_, row) => (
+        <div className="flex min-h-10 items-center border-b border-cms-line px-3" key={row}>
+          <Skeleton className={cn("h-3", ["w-72", "w-56", "w-80", "w-64"][row % 4])} />
+          <Skeleton className="ml-auto h-3 w-16" />
+        </div>
+      ))}
     </div>
   );
 }
@@ -239,7 +255,12 @@ function RecordGrid({
   }, []);
 
   if (isLoading) {
-    return <div className="flex-1 p-4 text-ui text-cms-subtle" role={page ? "status" : undefined}>Loading records…</div>;
+    return (
+      <div className="flex-1 overflow-hidden" role={page ? "status" : undefined}>
+        <span className="sr-only">Loading records…</span>
+        <LoadingRows />
+      </div>
+    );
   }
 
   if (loadError && onRetry) {
@@ -476,7 +497,9 @@ function renderColumnValue(collection: CmsCollectionSummary, record: CmsRecord, 
   const value = key === "createdAt" || key === "modifiedAt" ? record[key] : record.values[key];
 
   if (valueType === "datetime") {
-    return formatDateTime(String(value ?? ""), { dateOnly: column.dateOnly }) || column.emptyLabel || "";
+    const at = String(value ?? "");
+    const shown = formatDateTime(at, { dateOnly: column.dateOnly }) || column.emptyLabel || "";
+    return column.dateOnly && at ? <time dateTime={at} title={formatDateTime(at)}>{shown}</time> : shown;
   }
 
   if (valueType === "discount-amount") {
