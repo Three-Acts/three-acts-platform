@@ -298,6 +298,11 @@ function outcomeOf(error: unknown): SaveOutcome {
 const hasChanges = (collection: CmsCollectionSummary, record: CmsRecord) =>
   collection.fields.some((field) => !isReadOnlyField(field) && fieldDiffersFromLive(record, field));
 
+/** Whether `stored` is what a save of `sent` leaves behind. An edit to a published item comes back as a draft. */
+const isStoredCopy = (collection: CmsCollectionSummary, sent: CmsRecord, stored: CmsRecord) =>
+  (sent.publishStatus === stored.publishStatus || (sent.publishStatus === "published" && stored.publishStatus === "draft")) &&
+  collection.fields.every((field) => isReadOnlyField(field) || (sent.values[field.key] ?? "") === (stored.values[field.key] ?? ""));
+
 export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: (collectionId: string, record: CmsRecord) => void; setRecords: (collectionId: string, records: CmsRecord[]) => void }, workspaceSlug?: string): RecordSession {
   const { store, data, storage, selectors, setError, refreshCollections } = deps;
   // Draft markers survive reloads and Web Locks can outlive one editor. Always tag both with the workspace.
@@ -322,6 +327,8 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
   let recordClaimDone: Promise<void> | null = null;
   let claimedRecordId: string | null = null;
   const pendingStatusIssues = new Map<string, StatusIssue>();
+  /** What the open item was sent since its last answered save. The API may have stored any of it. */
+  let unanswered: CmsRecord[] = [];
   /**
    * The resets made on the open item since anything else changed it, and
    * whether they took it out of the queue. An edit, a chosen status or a fresh
@@ -636,12 +643,25 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
     }));
 
     try {
-      const request = data.saveRecord(collectionId, recordToSave, {
-        expectedModifiedAt: lastSavedRecord?.modifiedAt,
+      const send = (expectedModifiedAt?: string) => data.saveRecord(collectionId, recordToSave, {
+        expectedModifiedAt,
         onJournalRebuildFailure: (journalRebuildFailures) => deps.setNotice({ journalRebuildFailures })
+      }).catch((error: unknown) => {
+        if (outcomeOf(error) === "failed" && isCurrentTarget(target)) unanswered.push(recordToSave);
+        throw error;
+      });
+      const request = send(lastSavedRecord?.modifiedAt).catch(async (error: unknown) => {
+        const sent = unanswered.filter(({ id }) => id === recordToSave.id);
+        if (outcomeOf(error) !== "conflict" || !sent.length) throw error;
+        // What got in the way may be our own earlier save, whose answer never arrived.
+        const current = await data.getRecord(collectionId, recordToSave.id).catch(() => null);
+        if (!current || !sent.some((earlier) => isStoredCopy(collection, earlier, current))) throw error;
+        if (isEditorLocked() || editGeneration !== editorGeneration()) throw error;
+        return send(current.modifiedAt);
       });
       trackSave(target, request);
       const stored = await request;
+      if (isCurrentTarget(target)) unanswered = [];
       const savedRecord = keepCleared(recordToSave.values, stored);
       if (leavesQueue) run.leftQueue = true;
       // Only a change to a title or value field can change a reference label elsewhere.
@@ -737,6 +757,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
     viewGeneration += 1;
     editGeneration = editorGeneration();
     resetRun = null;
+    unanswered = [];
     focusIntent = recordId && focus ? { generation: viewGeneration, target: focus } : null;
     disposeQueue();
     setSession((session) => ({
@@ -1119,7 +1140,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         if (generation !== viewGeneration || !meta.isCurrentRecord(collectionId, record.id)) return;
         // Never regress the saved baseline with a read older than a save that landed meanwhile.
         if (store.get().session.lastSaved !== lastSavedAtStart) {
-          setSession({ saveIssue: null, hasConflict: false });
+          setSession({ saveIssue: null, hasConflict: false, saveIssueKind: null });
           getQueue()?.resume();
           return;
         }
@@ -1127,8 +1148,10 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
           draft: session.draft?.id === record.id && draftAtStart ? mergeRecordResponse(draftAtStart, session.draft, record) : session.draft,
           lastSaved: session.lastSaved?.id === record.id ? record : session.lastSaved,
           saveIssue: null,
-          hasConflict: false
+          hasConflict: false,
+          saveIssueKind: null
         }));
+        unanswered = [];
         getQueue()?.resume();
       } catch (error) {
         setError(describeCmsError(error));

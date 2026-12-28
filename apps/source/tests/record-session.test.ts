@@ -49,7 +49,7 @@ function fakeBackend(options: { validationDetails?: boolean } = {}) {
   const sameAsLive = (values: CmsRecord["values"], live: CmsRecord["values"]) => Object.keys({ ...values, ...live }).every((key) => (values[key] ?? "") === (live[key] ?? ""));
   const backendOptions = options;
   const extraRecords: CmsRecord[] = [];
-  const control = { holdGet: null as Promise<void> | null, holdSave: null as Promise<void> | null, holdCreate: null as Promise<void> | null, holdList: null as Promise<void> | null, missing: false, failSave: false, inFlight: 0, maxInFlight: 0, saves: [] as CmsRecord[] };
+  const control = { holdGet: null as Promise<void> | null, holdSave: null as Promise<void> | null, holdCreate: null as Promise<void> | null, holdList: null as Promise<void> | null, missing: false, failSave: false, loseAnswer: false, inFlight: 0, maxInFlight: 0, saves: [] as CmsRecord[] };
   const data = {
     listCollections: async () => [collection],
     listRecords: async () => {
@@ -90,6 +90,7 @@ function fakeBackend(options: { validationDetails?: boolean } = {}) {
         else if (status === "draft" && live && sameAsLive(record.values, live)) status = "published";
         version += 1;
         Object.assign(target, { publishStatus: status, values: { ...record.values }, modifiedAt: `v${version}` });
+        if (control.loseAnswer) throw new CmsError("unavailable", "No answer.");
         return clone(target);
       } finally {
         control.inFlight -= 1;
@@ -703,6 +704,38 @@ test("a failed flush reports false and keeps the edit, so navigation can guard",
   assert.equal(view.record?.values.title, "Unsaved");
   assert.equal(view.autosave.phase, "failed");
   session.select(null); // dispose the queue's backoff timer
+});
+
+test("a save whose answer was lost is recognised, and typing since then is kept", async () => {
+  const { controller, control, session, stored } = await openRecord();
+  control.loseAnswer = true;
+  session.updateValue("title", "First");
+  assert.equal(await session.flush(), false);
+  assert.equal(stored.values.title, "First", "the server kept it");
+  session.updateValue("title", "First, then more");
+  assert.equal(await session.flush(), false, "still no answer");
+  control.loseAnswer = false;
+  session.updateValue("title", "First, then more typing");
+  assert.equal(await session.flush(), true);
+  const view = controller.views.session(controller.store.get());
+  assert.deepEqual([view.hasConflict, view.saveIssue, view.isDirty], [false, null, false]);
+  assert.equal(stored.values.title, "First, then more typing");
+});
+
+test("a colleague's change after a lost answer is still a conflict", async () => {
+  const { controller, control, session, stored } = await openRecord();
+  control.loseAnswer = true;
+  session.updateValue("title", "Mine");
+  assert.equal(await session.flush(), false);
+  control.loseAnswer = false;
+  stored.modifiedAt = "v-elsewhere";
+  stored.values = { ...stored.values, title: "Changed elsewhere" };
+  session.updateValue("title", "Mine, longer");
+  assert.equal(await session.flush(), false);
+  assert.equal(controller.views.session(controller.store.get()).hasConflict, true);
+  assert.equal(stored.values.title, "Changed elsewhere");
+  await session.reload();
+  assert.equal(controller.views.session(controller.store.get()).saveIssueKind, null);
 });
 
 test("a conflict pauses autosave; reload resumes it from the server copy", async () => {
