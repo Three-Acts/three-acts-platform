@@ -47,6 +47,17 @@ export const toApiError = (caughtError: unknown): unknown => {
   return caughtError;
 };
 
+/** What to log. A refused row can hold a person's details, and the database quotes it in `details`. */
+export function loggable(caughtError: unknown): unknown {
+  if (!caughtError || typeof caughtError !== "object" || !("details" in caughtError)) return caughtError;
+  const { code, message, stack } = caughtError as { code?: unknown; message?: unknown; stack?: unknown };
+  return { code, message, stack };
+}
+
+/** supabase-js gives this empty code only to a request that failed or ran out of time before an answer. */
+const unanswered = (caughtError: unknown): boolean =>
+  Boolean(caughtError) && typeof caughtError === "object" && "hint" in caughtError! && "code" in caughtError && caughtError.code === "";
+
 export const withApi = (
   methods: string[],
   handler: ApiHandler,
@@ -69,7 +80,7 @@ export const withApi = (
       }
     } catch (caughtError) {
       if (response.headersSent) {
-        console.error(caughtError);
+        console.error(loggable(caughtError));
         return;
       }
 
@@ -80,7 +91,13 @@ export const withApi = (
         return;
       }
 
-      console.error(caughtError);
+      console.error(loggable(caughtError));
+      if (unanswered(caughtError)) {
+        error(response, 503, "unavailable", request.method === "GET" || request.method === "HEAD"
+          ? "The database didn’t answer. Try again shortly."
+          : "The database didn’t answer. Check whether your change was saved before you try again.");
+        return;
+      }
       error(response, 500, "internal_server_error", "Unexpected API error.");
     }
   });

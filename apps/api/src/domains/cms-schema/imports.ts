@@ -71,9 +71,12 @@ export function redirectSourcePath(raw: string): string {
   return raw.trim().replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").replace(/^\/+/, "");
 }
 
-/** A plausible email address: something@domain.tld, no spaces. */
+/**
+ * A plausible email address: something@domain.tld, no spaces. The pattern has one way to
+ * match any text, so a long made-up address can't keep the server busy.
+ */
 export function isEmailAddress(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+  return /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(value.trim());
 }
 
 /** Why a person can't be imported, or null. */

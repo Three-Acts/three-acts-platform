@@ -5,5 +5,5 @@
  * (CMS previews, the public site) renders titles identically.
  */
 export function applyTitleTemplate(template: string | null | undefined, title: string): string {
-  return template?.includes("%s") ? template.replace("%s", title) : title;
+  return template?.includes("%s") ? template.replace("%s", () => title) : title;
 }
