@@ -11,7 +11,7 @@ import { ArrowBendUpLeftIcon, ArrowBendUpRightIcon, CodeIcon, LinkSimpleIcon, Li
 import { cn } from "../../lib/class-names";
 import { isMac } from "../../lib/platform";
 import { isSafeHref } from "@three-acts/sdk/content";
-import { Button, Tooltip, focusRing, inputVariants, PopoverPopup } from "../atoms";
+import { Button, Tooltip, focusRing, inputVariants, PopoverPopup, useTextLanguage } from "../atoms";
 import { bodyToDoc, canonicalBody, nodeToBody } from "./convert";
 import { normalizePastedHtml, pasteNotice } from "./paste";
 import { LINK_SHORTCUT_EVENT, bodyExtensions } from "./extensions";
@@ -522,6 +522,7 @@ export default function RichTextEditor({ id, labelledBy, describedBy, value, onC
   // The placeholder only shows while editable, so read-only mode needs no different schema.
   const extensions = useMemo(() => [...bodyExtensions({ placeholder: placeholder ?? "Start writing…", linkShortcut: true }), createLinkSelectionExtension()], [placeholder]);
 
+  const { dir, lang } = useTextLanguage();
   const editor = useEditor({
     extensions,
     content: initial.doc,
@@ -537,6 +538,7 @@ export default function RichTextEditor({ id, labelledBy, describedBy, value, onC
         ...(describedBy ? { "aria-describedby": `${describedBy} ${noticeId}` } : { "aria-describedby": noticeId }),
         ...(required ? { "aria-required": "true" } : {}),
         ...(readOnly ? { "aria-readonly": "true" } : {}),
+        dir,
         class: "cms-prose"
       },
       scrollThreshold: scrollEdges.threshold,
@@ -636,14 +638,16 @@ export default function RichTextEditor({ id, labelledBy, describedBy, value, onC
     if (editor && !editor.isDestroyed && editor.isEditable === Boolean(readOnly)) editor.setEditable(!readOnly, false);
   }, [editor, readOnly]);
 
-  // The editor's attributes are set once; an error comes and goes.
+  // The editor's attributes are set once; an error comes and goes, and a translation replaces the original.
   useEffect(() => {
     const dom = editor && !editor.isDestroyed ? editor.view.dom : null;
     if (!dom) return;
     if (errorId) dom.setAttribute("aria-invalid", "true");
     else dom.removeAttribute("aria-invalid");
+    if (lang) dom.setAttribute("lang", lang);
+    else dom.removeAttribute("lang");
     dom.setAttribute("aria-describedby", [describedBy, errorId, noticeId].filter(Boolean).join(" "));
-  }, [describedBy, editor, errorId, noticeId]);
+  }, [describedBy, editor, errorId, lang, noticeId]);
 
   useEffect(() => {
     if (!notice) return;

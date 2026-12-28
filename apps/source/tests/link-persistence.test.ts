@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { parseLinkValue, type CmsCollection } from "@three-acts/authoring/cms";
-import { collectionRegistry } from "../src/cms/registry";
+import { collectionRegistry } from "@three-acts/authoring/cms";
 import { mockCmsBackend } from "../src/cms/mock-adapter.ts";
 
 Object.defineProperty(globalThis, "window", {

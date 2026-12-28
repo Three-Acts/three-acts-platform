@@ -51,6 +51,12 @@ export const fileLabelFocusRing =
  */
 export const controlFrameClass = "cms-control-frame";
 
+/**
+ * On: a toggle that is pressed, or a choice that is away from its default
+ * (Figma State=On). Pale blue, so it never reads as hover or as a raised button.
+ */
+export const onClass = "bg-cms-accent/15 text-cms-light hover:bg-cms-accent/30 forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]";
+
 /** Raised bevel for controls that sit above a panel (buttons, steppers). */
 export const controlShadow = "shadow-cms-control";
 

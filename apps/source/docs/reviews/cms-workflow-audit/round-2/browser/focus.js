@@ -104,7 +104,7 @@ async page => {
     check(!afterDelete.isBody && Boolean(afterDelete.recordId) && afterDelete.recordId !== newId, 'after Delete, focus is on a neighbouring row');
     if (newId) createdIds.splice(createdIds.indexOf(newId), 1);
 
-    // A successful queue transfers focus to the persistent actions menu.
+    // Queueing turns the used button off, and Move to draft can take its menu away. Focus stays with the publish control.
     const template = (await (await page.request.get(base, { headers })).json()).data.records.find(record => record.publishStatus === 'published' && record.values.coverImage);
     const fixtureTitle = `Focus queue ${Date.now()}`;
     const created = await (await page.request.post(base, { headers, data: { values: { ...template.values, title: fixtureTitle, slug: `focus-queue-${Date.now()}` } } })).json();
@@ -116,9 +116,10 @@ async page => {
       await queue.focus();
       await page.keyboard.press('Enter');
       await page.locator('header').getByText('Queued — goes live at the next publish').waitFor();
-      const trigger = page.getByRole('button', { name: 'More actions', exact: true });
-      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More actions');
-      check(await trigger.evaluate(el => el === document.activeElement), 'after queueing, focus moves to the actions menu');
+      const publishControl = () => page.waitForFunction(() => document.activeElement?.closest('[data-publish-actions]'));
+      await publishControl();
+      check(await queue.isDisabled(), 'after queueing, focus stays with the publish control');
+      await page.getByRole('button', { name: 'More publish options', exact: true }).focus();
       await page.keyboard.press('Enter');
       const moveToDraft = page.getByRole('menuitem', { name: 'Move to draft', exact: true });
       const publish = page.getByRole('menuitem', { name: 'Publish this item…', exact: true });
@@ -133,9 +134,9 @@ async page => {
       check(await moveToDraft.evaluate(el => document.activeElement === el),
         versioned ? 'Move to draft follows the individual publish action' : 'Move to draft is first for a local site');
       await page.keyboard.press('Enter');
-      await queue.waitFor();
-      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More actions');
-      check(await trigger.evaluate(el => el === document.activeElement), 'after Move to draft, focus returns to the persistent menu trigger');
+      await page.locator('header').getByText('Not on the live site').waitFor();
+      await publishControl();
+      check(await queue.isEnabled(), 'after Move to draft, focus returns to the publish control');
     }
 
     await checkQueuedFocus(false);

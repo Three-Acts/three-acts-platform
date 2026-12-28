@@ -5,7 +5,7 @@
 //
 // The CMS opens on the agency's workspace dashboard. A site's editor lives at
 // /workspaces/<workspace>/<site>, with its sections (CMS, Pages, Assets, Forms,
-// Ecommerce, People, Settings) in the "Site" navigation.
+// Ecommerce, People, Analytics, Settings) in the "Site" navigation.
 
 /** Collections that live in the Ecommerce section rather than CMS, by their sidebar label. */
 const ECOMMERCE_COLLECTIONS = new Set(["Orders", "Discounts", "Products", "Categories"]);
@@ -56,7 +56,7 @@ export function cmsHelpers(env) {
     await emailBox.waitFor({ state: "detached", timeout: 60000 });
   }
 
-  /** Opens one of the site's sections: "CMS", "Pages", "Assets", "Forms", "Ecommerce", "People" or "Settings". */
+  /** Opens one of the site's sections: "CMS", "Pages", "Assets", "Forms", "Ecommerce", "People", "Analytics" or "Settings". */
   async function openSection(page, name) {
     const button = siteNav(page).getByRole("button", { name, exact: true });
     if ((await button.getAttribute("aria-current")) !== "page") await button.click();

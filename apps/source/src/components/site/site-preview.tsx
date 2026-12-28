@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { ArrowsClockwiseIcon, SpinnerGapIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { cn } from "../../lib/class-names";
+import { languagePath, pagePath } from "../../lib/languages";
+import { useLanguages, useWorkspaceActions } from "../../workspace";
 import { useCmsConnection } from "../../cms/backend-context";
 import { Button, IconButton, Tooltip } from "../atoms";
 import { previewDocument } from "./preview-frame";
@@ -30,6 +32,8 @@ function PreviewSession({ features: initialFeatures, onUnavailable, renderTopBar
   // handles changed capabilities. An equivalent list must not restart a build.
   const [features] = useState(initialFeatures);
   const { apiFetch, backend, site } = useCmsConnection();
+  const { current: language, nameOf, others } = useLanguages();
+  const { languages } = useWorkspaceActions();
   const siteName = site?.name ?? "Site";
   const isMock = backend.name === "mock";
   const siteUrl = site?.siteUrl;
@@ -37,7 +41,8 @@ function PreviewSession({ features: initialFeatures, onUnavailable, renderTopBar
   const canvas = useRef<HTMLElement>(null);
   const visible = useRef<HTMLIFrameElement>(null);
   const staging = useRef<HTMLIFrameElement>(null);
-  const [{ current, incoming, request, queued, failure }, dispatch] = useReducer(previewNavigation, { request: { target } });
+  const followed = useRef(language);
+  const [{ current, incoming, request, queued, failure }, dispatch] = useReducer(previewNavigation, { request: { target, language } });
 
   const unavailable = useRef(onUnavailable);
   useEffect(() => { unavailable.current = onUnavailable; });
@@ -46,7 +51,8 @@ function PreviewSession({ features: initialFeatures, onUnavailable, renderTopBar
     const controller = new AbortController();
     const { signal } = controller;
     async function load(selection: PreviewSelection) {
-      const { anchor, navigation, ...payload } = selection;
+      const { anchor, language, navigation, path, target } = selection;
+      const payload = { target, path: path && languagePath(path, language), locale: language || undefined };
       const page = await loadPreview(async () => isMock
         ? (await import("../../cms/mock-preview")).requestMockPreview(payload, features, signal, navigation)
         : requestPreview(apiFetch, payload, signal), signal);
@@ -54,7 +60,7 @@ function PreviewSession({ features: initialFeatures, onUnavailable, renderTopBar
       const channel = crypto.randomUUID();
       dispatch({
         type: "rendered", request: selection,
-        frame: { selection, channel, document: previewDocument(page, channel, siteUrl, anchor), path: page.path, items: previewItems(page) }
+        frame: { selection, channel, document: previewDocument(page, channel, siteUrl, anchor), path: pagePath(page.path, language), items: previewItems(page, language) }
       });
     }
     void load(request).catch((error: unknown) => {
@@ -81,13 +87,19 @@ function PreviewSession({ features: initialFeatures, onUnavailable, renderTopBar
       }
       if (!current || event.source !== visible.current?.contentWindow ||
           message?.type !== "three-acts:preview-link" || message.channel !== current.channel ||
-          !current.items.some(item => item.path === message.path) || typeof message.hash !== "string") return;
+          typeof message.path !== "string" || typeof message.hash !== "string") return;
+      // A link to the page in another language moves the whole workspace to it, like the switcher.
+      const language = others.find(tag => pagePath(message.path, tag) !== message.path) ?? "";
+      const path = pagePath(message.path, language);
+      if (!current.items.some(item => item.path === path)) return;
       restoreFocus();
-      dispatch({ type: "open", request: { target, path: message.path, anchor: message.hash, navigation: true } });
+      followed.current = language;
+      languages.select(language);
+      dispatch({ type: "open", request: { target, path, language, anchor: message.hash, navigation: true } });
     }
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, [current, incoming, target]);
+  }, [current, incoming, languages, others, target]);
 
   useEffect(() => {
     if (!incoming || !request) return;
@@ -96,16 +108,22 @@ function PreviewSession({ features: initialFeatures, onUnavailable, renderTopBar
   }, [incoming, request]);
 
   const selection = queued ?? request;
-  const selectedPath = selection?.path ?? current?.path;
+  const selectedPath = selection?.path ?? current?.path ?? failure?.request.path;
+  // The language chosen in the top bar opens the same page in it.
+  useEffect(() => {
+    if (followed.current === language) return;
+    followed.current = language;
+    dispatch({ type: "open", request: { target, path: selectedPath, language, navigation: true } });
+  }, [language, selectedPath, target]);
   const selected = current?.items.find(item => item.path === selectedPath);
-  const name = selected ? [selected.label, selected.position].filter(Boolean).join(" · ") : "preview";
+  const name = selected ? [selected.label, selected.position, language && nameOf(language)].filter(Boolean).join(" · ") : "preview";
   const progress = request ? `Loading ${name}…` : current && !failure ? `Loaded ${name}` : "";
   const retry = (request: PreviewSelection) => {
     restoreFocus();
     dispatch({ type: "open", request });
   };
   const refresh = () => dispatch({
-    type: "open", request: { ...(current?.selection ?? failure?.request ?? { target }), navigation: false }
+    type: "open", request: { ...(current?.selection ?? failure?.request ?? { target, language }), navigation: false }
   });
   const controls = (
     <>
@@ -114,7 +132,7 @@ function PreviewSession({ features: initialFeatures, onUnavailable, renderTopBar
         loading={Boolean(request)}
         triggerRef={picker}
         items={current?.items}
-        onChange={path => dispatch({ type: "open", request: { target, path, navigation: true } })}
+        onChange={path => dispatch({ type: "open", request: { target, path, language, navigation: true } })}
         value={selectedPath ?? ""}
       />
       <span className="sr-only" role="status" aria-atomic="true">{progress}</span>
@@ -134,7 +152,7 @@ function PreviewSession({ features: initialFeatures, onUnavailable, renderTopBar
       <div className="flex gap-2">
         <Button onClick={() => retry(failure.request)}>Retry</Button>
         {failure.problem.home && failure.request.path !== "/" ? (
-          <Button onClick={() => retry({ path: "/" })}>Preview home page</Button>
+          <Button onClick={() => retry({ path: "/", language })}>Preview home page</Button>
         ) : null}
       </div>
       {current && <IconButton className="absolute right-2 top-2" aria-label="Dismiss preview error" onClick={() => { restoreFocus(); dispatch({ type: "dismiss" }); }}>

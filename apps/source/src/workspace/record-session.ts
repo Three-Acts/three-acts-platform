@@ -15,6 +15,7 @@ import type {
   VideoField
 } from "../cms/types";
 import {
+  comparableFieldValue,
   isCmsError,
   isReadOnlyField,
   parseImageGallery,
@@ -29,6 +30,7 @@ import {
 } from "../cms/types";
 import { rememberAssetMeta } from "../components/atoms/asset-meta";
 import { assertShowableImage, getImageDimensions } from "../lib/image-dimensions";
+import { editValues, fieldLanguage, inLanguage, keepCleared, languageName, ownWords } from "../lib/languages";
 import { mergeRecordResponse } from "../lib/merge-record-response";
 import { canCreate, createDefaultsFor, hasPublishWorkflow, isEditable } from "../lib/records";
 import { invalidateReferenceLabels } from "../hooks/use-reference-labels";
@@ -52,9 +54,10 @@ import {
   type WorkspaceState,
   areValuesEqual,
   changedFields,
-  comparableValue,
   fieldDiffersFromLive,
-  fieldValueKeys
+  fieldValueKeys,
+  languageOf,
+  type FieldError
 } from "./state";
 
 export type UploadableField = AssetField | ImageField | VideoField | FileField | LinkField;
@@ -68,6 +71,7 @@ export type WorkspaceDeps = {
   setError: (message: string | null) => void;
   setNotice: (message: WorkspaceNotice | null) => void;
   refreshCollections: () => Promise<void>;
+  selectLanguage: (language: string) => void;
 };
 
 export type EditorFocusIntent = "title" | "heading" | { field: string };
@@ -96,7 +100,8 @@ export type RecordSessionActions = {
   settleUploads: () => Promise<void>;
   /** Final flush, then stops the save queue's timers (the workspace is going away). */
   shutdown: () => Promise<void>;
-  updateValue: (fieldKey: string, value: CmsRecordValue) => void;
+  /** Changes a field in the language shown, or the given one. Null puts a translated field back to the original. */
+  updateValue: (fieldKey: string, value: CmsRecordValue, language?: string) => void;
   /** Save now (Save button, ⌘S). Serialised with autosave. */
   save: () => Promise<boolean>;
   /** Saves any pending edits (navigation, blur, visibility, unmount). True when nothing is left unsaved. */
@@ -132,10 +137,11 @@ export type RecordSessionActions = {
   uploadGallery: (field: ImageGalleryField, files: File[]) => Promise<void>;
   uploadGalleryItem: (field: ImageGalleryField, index: number, file: File) => Promise<void>;
   /**
-   * An upload a control applies itself (inside a list or group): busy, waited
-   * for and reported like the others. `work` resolves false if it couldn't add the file.
+   * An upload inside a list or group: busy, waited for and reported like the
+   * others. `work` resolves to the field's new value, or null once it has said
+   * why there is none.
    */
-  trackUpload: (fieldKey: string, fileLabel: string, work: () => Promise<boolean>) => Promise<void>;
+  trackUpload: (fieldKey: string, fileLabel: string, work: () => Promise<CmsRecordValue | null>) => Promise<void>;
   /** Clears the session after its record was deleted or its collection changed. */
   reset: () => void;
 };
@@ -255,17 +261,23 @@ async function claimRecord(lockName: string, mode: "shared" | "exclusive", ifAva
   return { ...(await claim), done };
 }
 
-export function fieldsOfError(collection: CmsCollectionSummary, error: unknown): Array<{ field: string; message: string }> {
+/** The problems the API names as `{ field, message }`, as far as they are about this collection's fields. */
+export function namedFieldErrors(collection: Pick<CmsCollectionSummary, "fields">, named: unknown, fallback = ""): FieldError[] {
+  if (!Array.isArray(named)) return [];
+  return (named as Array<{ field?: unknown; message?: unknown } | null | undefined>).flatMap((item): FieldError[] => {
+    // A problem in a translation is named by its language too: "translations.fr.title", "fr: Title is too long".
+    const [, language, key] = /^translations\.([^.]+)\.(.+)$/.exec(String(item?.field)) ?? [undefined, undefined, item?.field];
+    const message = typeof item?.message === "string" && item.message ? item.message : fallback;
+    if (!message || !collection.fields.some((field) => field.key === key)) return [];
+    return [{ field: String(key), message: withPeriod(language ? message.replace(`${language}: `, "") : message), ...(language && { language }) }];
+  });
+}
+
+export function fieldsOfError(collection: CmsCollectionSummary, error: unknown): FieldError[] {
   if (!isCmsError(error) || error.code !== "validation") return [];
-  const known = (key: unknown): key is string => typeof key === "string" && collection.fields.some((field) => field.key === key);
   const details = error.details as { field?: unknown; fields?: unknown } | undefined;
-  if (details && Array.isArray(details.fields)) {
-    const listed = details.fields
-      .filter((item): item is { field: string; message?: unknown } => Boolean(item) && known((item as { field?: unknown }).field))
-      .map((item) => ({ field: item.field, message: withPeriod(typeof item.message === "string" && item.message ? item.message : error.message) }));
-    if (listed.length) return listed;
-  }
-  if (details && known(details.field)) return [{ field: details.field, message: withPeriod(error.message) }];
+  const listed = namedFieldErrors(collection, Array.isArray(details?.fields) ? details.fields : [details], error.message);
+  if (listed.length) return listed;
   const summary = /^\d+ fields? needs? attention:\s*(.+)$/i.exec(error.message.trim());
   const parts = summary ? summary[1].replace(/\.$/, "").split(/;\s*/) : [error.message];
   return parts.flatMap((part) => {
@@ -351,6 +363,9 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
   const uploads = new Map<number, { target: Target; field: string; done: Promise<unknown> }>();
 
   const activeCollection = () => selectors.activeCollection(store.get());
+  /** What the open item is shown in, and where a change to one of its fields belongs. */
+  const shownLanguage = () => languageOf(store.get(), activeCollection());
+  const editLanguage = (fieldKey: string) => fieldLanguage(activeCollection(), fieldKey, shownLanguage());
   const setSession = (patch: Partial<RecordSessionState> | ((session: RecordSessionState) => Partial<RecordSessionState>)) =>
     store.set((state) => ({ ...state, session: { ...state.session, ...(typeof patch === "function" ? patch(state.session) : patch) } }));
 
@@ -518,9 +533,11 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
    * (and loaded); otherwise the editor is told it was not added — never
    * silently dropped.
    */
-  async function runUpload(fieldKey: string, fileLabel: string, work: (target: Target) => Promise<((current: CmsRecord) => Record<string, CmsRecordValue> | null) | null>) {
+  async function runUpload(fieldKey: string, fileLabel: string, work: (target: Target) => Promise<((current: CmsRecord) => CmsRecordValue | null) | null>) {
     const target = currentTarget();
     if (!target) return;
+    // It belongs to the language it was added in, whichever is shown once it has uploaded.
+    const language = editLanguage(fieldKey);
     const id = nextUploadId++;
     setUntouchedNew(null);
     let finish!: () => void;
@@ -538,11 +555,11 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         let applied = false;
         setSession((session) => {
           if (!session.draft || session.draft.id !== target.recordId) return {};
-          const values = apply(session.draft);
-          if (!values) return {};
+          const value = apply(inLanguage(session.draft, language));
+          if (value === null) return {};
           applied = true;
           resetRun = null;
-          return { draft: { ...session.draft, values } };
+          return { draft: { ...session.draft, values: editValues(session.draft.values, { [fieldKey]: value }, language) } };
         });
         if (applied) getQueue()?.edit();
       } else {
@@ -556,6 +573,14 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
       // Only this session's flag is touched; a newer session's upload keeps its own.
       if (target.generation === viewGeneration) setSession({ uploadingField: uploadingFieldFor(viewGeneration) });
     }
+  }
+
+  /** An item starts in the original, whichever language was shown. */
+  function showOriginal(collection: CmsCollectionSummary, description: string) {
+    const { languages } = store.get();
+    if (!languageOf(store.get(), collection)) return;
+    deps.selectLanguage("");
+    deps.setNotice({ title: `Now in ${languageName(languages.original, languages.others)}`, description });
   }
 
   function disposeQueue() {
@@ -616,7 +641,8 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         onJournalRebuildFailure: (journalRebuildFailures) => deps.setNotice({ journalRebuildFailures })
       });
       trackSave(target, request);
-      const savedRecord = await request;
+      const stored = await request;
+      const savedRecord = keepCleared(recordToSave.values, stored);
       if (leavesQueue) run.leftQueue = true;
       // Only a change to a title or value field can change a reference label elsewhere.
       invalidateReferenceLabels(collectionId, lastSavedRecord ? { before: lastSavedRecord.values, after: savedRecord.values } : undefined);
@@ -635,7 +661,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
           ...(options.asStatusAction ? { statusIssue: null } : {})
         }));
       }
-      if (meta.isCurrentCollection(collectionId)) list.replaceRecord(collectionId, savedRecord);
+      if (meta.isCurrentCollection(collectionId)) list.replaceRecord(collectionId, stored);
 
       // A plain field-value save never moves a record in or out of
       // "queued_to_publish", so only a status-changing save needs to refresh
@@ -851,26 +877,28 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
       }
     },
 
-    updateValue(fieldKey, value) {
-      if ((selectDraftRecord(store.get())?.values[fieldKey] ?? null) !== value) resetRun = null;
-      if (!isEditorLocked()) editGeneration = editorGeneration();
-      const state = store.get();
-      if (!state.session.draft) return;
-      setUntouchedNew(null);
+    updateValue(fieldKey, value, language = editLanguage(fieldKey)) {
       const collection = activeCollection();
+      const { draft: before } = store.get().session;
+      if (before && (ownWords(before, language).values[fieldKey] ?? null) !== value) resetRun = null;
+      if (!isEditorLocked()) editGeneration = editorGeneration();
+      if (!before) return;
+      setUntouchedNew(null);
+      const isEdited = (item: FieldError) => item.field === fieldKey && (item.language ?? "") === language;
       setSession((session) => {
         if (!session.draft) return {};
         // A never-live record's slug follows its title until the slug is edited by hand —
         // and never once other records point at it.
-        const slug = collection ? linkedSlugUpdate(collection, session.draft, fieldKey, value, slugInUse(collection, session.lastSaved)) : null;
-        const draft = { ...session.draft, values: { ...session.draft.values, [fieldKey]: value, ...(slug ? { [slug.key]: slug.value } : {}) } };
+        const slug = collection && !language ? linkedSlugUpdate(collection, session.draft, fieldKey, value, slugInUse(collection, session.lastSaved)) : null;
+        const draft = { ...session.draft, values: editValues(session.draft.values, { [fieldKey]: value, ...(slug ? { [slug.key]: slug.value } : {}) }, language) };
         // A field a refused save named loses its inline error once edited (the banner stays until the next save).
-        const remaining = session.fieldErrors.some((item) => item.field === fieldKey) ? session.fieldErrors.filter((item) => item.field !== fieldKey) : session.fieldErrors;
+        const remaining = session.fieldErrors.some(isEdited) ? session.fieldErrors.filter((item) => !isEdited(item)) : session.fieldErrors;
         const fieldErrors = remaining.length ? remaining : NO_FIELD_ERRORS;
         // A field a refused status change named drops out once edited; with none left the issue clears.
         let statusIssue = session.statusIssue;
-        if (statusIssue && statusIssue.fields.some((item) => item.field === fieldKey || item.field === slug?.key)) {
-          const fields = statusIssue.fields.filter((item) => item.field !== fieldKey && item.field !== slug?.key);
+        const isSettled = (item: FieldError) => isEdited(item) || item.field === slug?.key;
+        if (statusIssue && statusIssue.fields.some(isSettled)) {
+          const fields = statusIssue.fields.filter((item) => !isSettled(item));
           statusIssue = fields.length ? { ...statusIssue, fields } : null;
         }
         return { draft, statusIssue, fieldErrors };
@@ -1033,7 +1061,10 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
 
     resetField(fieldKey) {
       const collection = activeCollection();
-      const before = selectDraftRecord(store.get());
+      const language = editLanguage(fieldKey);
+      // A translation goes back to what was live in its own language, which may be nothing.
+      const draft = selectDraftRecord(store.get());
+      const before = draft && ownWords(draft, language);
       const target = currentTarget();
       const field = collection?.fields.find(({ key }) => key === fieldKey);
       if (!collection || !field || !target || !before?.liveValues || !fieldDiffersFromLive(before, field)) return null;
@@ -1042,7 +1073,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
       const run = (resetRun ??= { leftQueue: false });
       const put = (values: Record<string, CmsRecordValue>) => {
         const sameRun = resetRun === run;
-        for (const key of keys) actions.updateValue(key, values[key] ?? null);
+        for (const key of keys) actions.updateValue(key, values[key] ?? null, language);
         if (sameRun) resetRun = run; // Part of the run, not an edit that ends it.
         void actions.flush();
       };
@@ -1052,7 +1083,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         undo() {
           const current = isCurrentTarget(target) ? selectDraftRecord(store.get()) : null;
           // Written again since the reset: the newer text stays.
-          if (!current || comparableValue(field, current.values[fieldKey]) !== comparableValue(field, live[fieldKey])) return;
+          if (!current || comparableFieldValue(field, ownWords(current, language).values[fieldKey]) !== comparableFieldValue(field, live[fieldKey])) return;
           put(before.values);
         }
       };
@@ -1127,6 +1158,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         if (generation !== viewGeneration || !meta.isCurrentCollection(collectionId)) return;
         list.setRecords(collectionId, records);
         openSession(record.id, record, "title");
+        showOriginal(collection, "Write a new item here first, then translate it.");
         await setUntouchedNew({ collectionId, recordId: record.id, modifiedAt: record.modifiedAt });
       } catch (error) {
         setError(describeCmsError(error));
@@ -1193,7 +1225,10 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         if (generation !== viewGeneration || !meta.isCurrentCollection(collectionId)) return;
         list.setRecords(collectionId, records);
 
-        if (copy) openSession(copy.id, copy, "title");
+        if (copy) {
+          openSession(copy.id, copy, "title");
+          showOriginal(collection, "Name the copy here first. Its translations were copied too.");
+        }
       } catch (error) {
         setError(describeCmsError(error));
       } finally {
@@ -1233,7 +1268,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
           } else {
             nextValue = result.url;
           }
-          return { ...current.values, [field.key]: nextValue };
+          return nextValue;
         };
       });
     },
@@ -1241,7 +1276,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
     /** Appends every successfully uploaded file to a gallery, in input order; failures keep the rest. */
     async uploadGallery(field, files) {
       const collection = activeCollection();
-      const draftRecord = selectDraftRecord(store.get());
+      const draftRecord = inLanguage(selectDraftRecord(store.get()), shownLanguage());
       if (!collection || !draftRecord || files.length === 0) return;
 
       const currentCount = parseImageGallery(draftRecord.values[field.key]).length;
@@ -1275,7 +1310,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
           if (reason) failure = `${failure} ${describeCmsError(reason)}`;
         }
         if (succeeded.length === 0) return null;
-        return (current) => ({ ...current.values, [field.key]: serializeImageGallery([...parseImageGallery(current.values[field.key]), ...succeeded]) });
+        return (current) => serializeImageGallery([...parseImageGallery(current.values[field.key]), ...succeeded]);
       });
       if (failure) setError(failure);
     },
@@ -1285,18 +1320,24 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
      * while the file uploads, so the image is found again by its file.
      */
     async trackUpload(fieldKey, fileLabel, work) {
+      const language = editLanguage(fieldKey);
+      const shown = () => inLanguage(selectDraftRecord(store.get()), language)?.values[fieldKey];
+      const before = shown();
       await runUpload(fieldKey, fileLabel, async (target) => {
-        if (await work()) return null;
-        // Left the record: runUpload says so. Still on it: the list changed or was reopened.
+        const next = await work();
+        if (next === null) return null;
+        // Left the record: runUpload says so.
         if (!meta.isCurrentRecord(target.collectionId, target.recordId)) return () => null;
-        setError(`${fileLabel} finished uploading but was not added. Upload it again.`);
+        // The new value was made from the old one, so it would undo any change since.
+        if (shown() === before) actions.updateValue(fieldKey, next, language);
+        else setError(`${fileLabel} finished uploading but was not added. Upload it again.`);
         return null;
       });
     },
 
     async uploadGalleryItem(field, index, file) {
       const collection = activeCollection();
-      const draft = selectDraftRecord(store.get());
+      const draft = inLanguage(selectDraftRecord(store.get()), shownLanguage());
       const original = draft ? parseImageGallery(draft.values[field.key])[index] : undefined;
       if (!collection || !original) return;
       let removed = false;
@@ -1308,7 +1349,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
           const replacement = { src: result.url, fileName: result.fileName, size: result.size, ...(dimensions ? { width: dimensions.width, height: dimensions.height } : {}) };
           const nextItems = replaceGalleryItem(parseImageGallery(current.values[field.key]), { index, src: original.src }, replacement);
           removed = nextItems === null;
-          return nextItems ? { ...current.values, [field.key]: serializeImageGallery(nextItems) } : null;
+          return nextItems && serializeImageGallery(nextItems);
         };
       });
       if (removed) setError(`"${file.name}" finished uploading after the image it replaces was removed, so it was not added.`);

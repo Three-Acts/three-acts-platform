@@ -3,9 +3,10 @@ import { ClockCounterClockwiseIcon } from "@phosphor-icons/react";
 import { useCmsConnection } from "../../cms/backend-context";
 import { describeCmsError } from "../../cms/errors";
 import { hasPublishWorkflow, type CmsCollection, type CmsField, type CmsRecord, type CmsRecordValue } from "../../cms/types";
-import { restVersionHistory, versionChanges, type RecordVersion, type VersionHistory } from "../../cms/version-history";
+import { restVersionHistory, versionChanges, type RecordVersion, type VersionChange, type VersionHistory } from "../../cms/version-history";
 import { cn } from "../../lib/class-names";
 import { selectOptionLabel } from "../../lib/table-values";
+import { useLanguages } from "../../workspace";
 import { Button, ConfirmDialog, insetFocusRing, Modal, ScrollArea, useToast } from "../atoms";
 
 const timestamp = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "medium" });
@@ -22,7 +23,13 @@ function savedAt(versions: RecordVersion[], index: number) {
   return (rapid ? preciseTimestamp : timestamp).format(at);
 }
 
-function FieldValue({ field, value }: { field: CmsField; value: CmsRecordValue }) {
+/** "Title", or "Title (Français)" for a translation. */
+function useChangeLabel() {
+  const { nameOf } = useLanguages();
+  return ({ field, language }: VersionChange) => (language ? `${field.label} (${nameOf(language)})` : field.label);
+}
+
+function FieldValue({ field, value }: { field: CmsField; value: CmsRecordValue | undefined }) {
   if (value == null || value === "") return <span className="text-cms-subtle">Empty</span>;
   const content = typeof value === "boolean" ? value ? "Yes" : "No" : selectOptionLabel(field, value);
   // Render stored text as text, including markup, so formatting-only changes remain visible.
@@ -30,23 +37,24 @@ function FieldValue({ field, value }: { field: CmsField; value: CmsRecordValue }
 }
 
 function Comparison({ collection, current, version }: { collection: CmsCollection; current: CmsRecord; version: RecordVersion }) {
-  const fields = versionChanges(collection, current.values, version.values);
+  const changes = versionChanges(collection, current.values, version.values);
+  const changeLabel = useChangeLabel();
   return (
     <ScrollArea className="flex-1" viewportClassName="isolate" viewportProps={{ "aria-label": "Version comparison" }}>
       <div className="sticky top-0 grid grid-cols-2 gap-4 border-b border-cms-line-strong bg-cms-bg px-4 py-3">
         <span className="font-medium">Current</span>
         <span className="font-medium text-cms-pending">Selected version</span>
       </div>
-      {fields.map(field => (
-        <section key={field.key} className="border-b border-cms-line p-4 last:border-b-0">
-          <h3 className="m-0 mb-2 text-ui font-medium text-cms-muted">{field.label}</h3>
+      {changes.map(change => (
+        <section key={`${change.language}:${change.field.key}`} className="border-b border-cms-line p-4 last:border-b-0">
+          <h3 className="m-0 mb-2 text-ui font-medium text-cms-muted">{changeLabel(change)}</h3>
           <div className="grid grid-cols-2 gap-4 leading-5">
-            <FieldValue field={field} value={current.values[field.key]} />
-            <FieldValue field={field} value={version.values[field.key]} />
+            <FieldValue field={change.field} value={change.current} />
+            <FieldValue field={change.field} value={change.previous} />
           </div>
         </section>
       ))}
-      {!fields.length && <p className="m-4 text-cms-muted">This version matches the current values.</p>}
+      {!changes.length && <p className="m-4 text-cms-muted">This version matches the current values.</p>}
     </ScrollArea>
   );
 }
@@ -61,6 +69,7 @@ type Props = {
 
 export function VersionHistoryDialog({ collection, record, blocked, onClose, onRestored }: Props) {
   const toast = useToast();
+  const changeLabel = useChangeLabel();
   const { backend, apiFetch } = useCmsConnection();
   const client = useMemo<Promise<VersionHistory>>(() => backend.name === "mock"
     ? import("../../cms/mock-adapter").then(module => module.mockVersionHistory)
@@ -148,8 +157,7 @@ export function VersionHistoryDialog({ collection, record, blocked, onClose, onR
           <ScrollArea className="w-56 shrink-0 border-r border-cms-line-strong" viewportClassName="isolate" viewportProps={{ "aria-label": "Previous saves" }}>
             <h3 className="sticky top-0 m-0 border-b border-cms-line-strong bg-cms-bg px-3 py-3 text-ui font-medium">Previous saves</h3>
             {versions.map((item, index) => {
-              const fields = versionChanges(collection, record.values, item.values);
-              const labels = fields.map(field => field.label).join(", ");
+              const labels = versionChanges(collection, record.values, item.values).map(changeLabel).join(", ");
               return (
                 <button
                   aria-current={selected === index ? "true" : undefined}

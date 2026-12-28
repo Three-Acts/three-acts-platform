@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useCallback, useContext, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { ArrowCounterClockwiseIcon, ArrowSquareOutIcon, CaretDownIcon, CaretUpDownIcon, CheckIcon, EnvelopeIcon, FileIcon, FileTextIcon, HashIcon, LinkSimpleIcon, PhoneIcon, SpinnerGapIcon, StackIcon, UploadIcon, XIcon, type Icon as PhosphorIcon } from "@phosphor-icons/react";
 import { cn } from "../../lib/class-names";
@@ -7,10 +7,11 @@ import { normalizeLinkHref, parseLinkValue, resolveLinkValue, serializeLinkValue
 import { collectionItemChoices, linkTypeChoices, selectedCollectionItemKey } from "../../lib/link-choices";
 import { acceptsMediaFile, contentTypeForFileName, fileNameFromUrl, type MediaFileOption } from "../../lib/media-files";
 import { formatFileSize, matchesAccept } from "./file-utils";
+import { FieldAside } from "./field-aside";
 import { FrameInput, InputFrame } from "./input";
 import { Select } from "./select";
 import { MenuItem, menuItemClass, menuLabelClass, MenuPopup, MenuSeparator } from "./menu";
-import { frameButtonClass, inputVariants } from "./styles";
+import { frameButtonClass, inputVariants, onClass } from "./styles";
 import { Tooltip } from "./tooltip";
 
 const LINK_TYPES: Record<LinkType, { label: string; Icon: PhosphorIcon }> = {
@@ -99,7 +100,7 @@ export function LinkControl({ error: externalError, field, label = field.label, 
 
   if (readOnly) {
     return (
-      <fieldset aria-describedby={field.helpText ? descriptionId : undefined} className="mb-4 min-w-0 border-0 p-0 last:mb-0">
+      <fieldset aria-describedby={field.helpText ? descriptionId : undefined} className="relative mb-4 min-w-0 border-0 p-0 last:mb-0">
         <Legend required={field.required}>{label}</Legend>
         {field.helpText ? <p className="mb-1 mt-0 text-ui text-cms-subtle" id={descriptionId}>{field.helpText}</p> : null}
         <div className={cn(inputVariants({ tone: "display" }), "min-h-control gap-1.5")}>
@@ -240,7 +241,7 @@ export function LinkControl({ error: externalError, field, label = field.label, 
   );
 
   return (
-    <fieldset aria-describedby={field.helpText ? descriptionId : undefined} className="mb-4 min-w-0 border-0 p-0 last:mb-0">
+    <fieldset aria-describedby={field.helpText ? descriptionId : undefined} className="relative mb-4 min-w-0 border-0 p-0 last:mb-0">
       <Legend required={field.required}>{label}</Legend>
       {field.helpText ? <p className="mb-1 mt-0 text-ui text-cms-subtle" id={descriptionId}>{field.helpText}</p> : null}
       {row}
@@ -276,11 +277,15 @@ function hasFiles(event: DragEvent) {
 
 /** Spaced as FormField: 4 under the legend, whether a description or the control comes next. */
 function Legend({ children, required }: { children: ReactNode; required?: boolean }) {
+  const aside = useContext(FieldAside);
   return (
-    <legend className={"mb-1 flex items-center gap-1 text-ui font-medium text-cms-muted"}>
-      {children}
-      {required ? <span aria-hidden="true" className="text-cms-danger">*</span> : null}
-    </legend>
+    <>
+      <legend className="mb-1 flex items-center gap-1 text-ui font-medium text-cms-muted">
+        {children}
+        {required ? <span aria-hidden="true" className="text-cms-danger">*</span> : null}
+      </legend>
+      {aside ? <div className="absolute right-0 top-0">{aside}</div> : null}
+    </>
   );
 }
 
@@ -331,7 +336,7 @@ function NewTabToggle({ disabled, onChange, pressed }: { disabled?: boolean; onC
       <button
         aria-label="Open in new tab"
         aria-pressed={pressed}
-        className={cn(frameButtonClass, "w-7 rounded-r-cms-sm border-l border-cms-line-strong", pressed && "bg-cms-raised text-cms-accent hover:text-cms-accent")}
+        className={cn(frameButtonClass, "w-7 rounded-r-cms-sm border-l border-cms-line-strong", pressed && cn(onClass, "hover:text-cms-light"))}
         disabled={disabled}
         onClick={() => onChange(!pressed)}
         type="button"

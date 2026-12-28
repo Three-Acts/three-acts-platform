@@ -4,8 +4,7 @@ import { DialogFooter, DialogForm } from "./dialog-form";
 import { useDialogForm } from "./use-dialog-form";
 import { plural } from "../../lib/plural";
 import { teamRoleCopy } from "./team-text";
-import type { PickableWorkspace } from "./workspace-picker";
-import { WorkspacePicker } from "./workspace-picker";
+import { MultiPicker } from "../atoms/multi-picker";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -16,7 +15,7 @@ type InviteTeammateDialogProps = {
   /** A failure that isn't about one field: a toast, with Try again when it can help. */
   onFailure: (email: string, error: unknown, retry: () => void) => void;
   open: boolean;
-  workspaces: PickableWorkspace[];
+  workspaces: Array<{ key: string; name: string }>;
 };
 
 /** Invite someone to the agency team. Editors get the workspaces they'll open; admins open everything, so the field goes. */
@@ -75,14 +74,15 @@ export function InviteTeammateDialog({ agencyName, invite, onClose, onFailure, o
         </FormField>
         {role === "editor" ? (
           <FormField className="mb-0" description={form.errors.workspaceKeys ? undefined : "Add more later from the Team tab."} descriptionBelow error={form.errors.workspaceKeys} label="Workspaces">
-            <WorkspacePicker
+            <MultiPicker
               disabled={form.busy}
+              noun={{ one: "workspace", many: "workspaces" }}
               onChange={(keys) => {
                 setWorkspaceKeys(keys);
                 form.setErrors({});
               }}
+              options={workspaces.map(({ key, name }) => ({ value: key, label: name }))}
               value={workspaceKeys}
-              workspaces={workspaces}
             />
           </FormField>
         ) : null}
@@ -91,7 +91,7 @@ export function InviteTeammateDialog({ agencyName, invite, onClose, onFailure, o
   );
 }
 
-export type AccessWorkspace = PickableWorkspace & { logoUrl?: string; siteCount: number };
+export type AccessWorkspace = { key: string; name: string; logoUrl?: string; siteCount: number };
 
 type WorkspaceAccessDialogProps = {
   /** The editor whose access this is. */

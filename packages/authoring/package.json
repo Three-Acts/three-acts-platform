@@ -1,6 +1,6 @@
 {
   "name": "@three-acts/authoring",
-  "version": "0.4.0-rc.4",
+  "version": "0.4.0-rc.5",
   "private": true,
   "description": "Collection definitions, types and sample data that Source shares with the API",
   "type": "module",
@@ -16,6 +16,6 @@
     "build": "node scripts/build.mjs"
   },
   "dependencies": {
-    "@three-acts/sdk": "0.4.0-rc.4"
+    "@three-acts/sdk": "*"
   }
 }

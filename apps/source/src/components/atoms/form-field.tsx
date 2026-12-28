@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 import { Field } from "@base-ui/react/field";
 import { cn } from "../../lib/class-names";
+import { FieldAside } from "./field-aside";
 
 export type FormFieldProps = {
   children: ReactNode;
@@ -44,7 +45,8 @@ export type ValidityKey = "valueMissing" | "typeMismatch" | "patternMismatch" | 
  * description automatically, so no id threading is needed for those.
  */
 export function FormField({ children, className, description, descriptionBelow, descriptionId, error, errorId, htmlFor, inline, label, labelId, messages, required }: FormFieldProps) {
-  const labelNode = (
+  const aside = useContext(FieldAside);
+  const name = (
     <Field.Label className="flex items-center gap-1 text-ui font-medium text-cms-muted" htmlFor={htmlFor} id={labelId}>
       {label}
       {/* The accent is reserved for actions, so "you must fill this in" borrows the danger hue. */}
@@ -55,6 +57,9 @@ export function FormField({ children, className, description, descriptionBelow, 
       ) : null}
     </Field.Label>
   );
+  // Lists and groups draw more fields inside this one, which aren't what it describes.
+  const inside = <FieldAside value={null}>{children}</FieldAside>;
+  const labelNode = aside ? <div className="flex min-w-0 items-center justify-between gap-3">{name}{aside}</div> : name;
   const descriptionNode = description ? <Field.Description className="m-0 text-ui text-cms-subtle" id={descriptionId}>{description}</Field.Description> : null;
   return (
     <Field.Root
@@ -83,7 +88,7 @@ export function FormField({ children, className, description, descriptionBelow, 
           {descriptionBelow ? null : descriptionNode}
         </>
       )}
-      {children}
+      {inside}
       {!inline && descriptionBelow ? descriptionNode : null}
       {error ? (
         <Field.Error className="m-0 text-ui text-cms-danger" data-field-error="" id={errorId} match>

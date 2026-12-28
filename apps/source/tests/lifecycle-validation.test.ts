@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CmsError, type CmsCollection } from "@three-acts/authoring/cms";
-import { collectionRegistry } from "../src/cms/registry";
+import { collectionRegistry } from "@three-acts/authoring/cms";
 import { mockCmsBackend } from "../src/cms/mock-adapter";
 
 Object.defineProperty(globalThis, "window", { configurable: true, value: { setTimeout: globalThis.setTimeout.bind(globalThis) } });

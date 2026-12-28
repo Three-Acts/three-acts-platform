@@ -6,6 +6,7 @@ import { sitePath } from "../../lib/table-values";
 import { recordNoun, singularize } from "../../lib/format";
 import { canCreate, getRecordTitle, hasPublishWorkflow } from "../../lib/records";
 import { BareIconButton, columnHeaderClass, currentRowBarClass, insetFocusRing, Bar, ScrollArea, StatusBadge, statusSummary, Tooltip } from "../atoms";
+import { OriginalMark } from "./original-mark";
 import { LoadFailure, type LeadingRow } from "./record-table";
 
 type RecordListPaneProps = {
@@ -26,7 +27,7 @@ type RecordListPaneProps = {
 };
 
 const rowClass = (selected: boolean) => cn(
-  "relative flex min-h-11 w-full items-start gap-2 border-b border-cms-line px-3 py-2 text-left text-ui leading-snug transition-colors xl:min-h-9",
+  "relative flex min-h-11 w-full items-center gap-2 border-b border-cms-line px-3 py-1.5 text-left text-ui leading-snug transition-colors xl:min-h-8",
   selected ? cn("bg-cms-raised font-medium text-cms-text", currentRowBarClass) : "text-cms-muted hover:bg-cms-surface hover:text-cms-text",
   insetFocusRing
 );
@@ -65,10 +66,7 @@ export function RecordListPane({ collection, leading, loadError, onRetry, onCrea
         render={<header />}
         start={<h1 className="m-0 min-w-0 truncate text-title font-semibold text-cms-text">{title}</h1>}
       />
-      <div className={cn(columnHeaderClass, "flex justify-between px-3")}>
-        <span>{redirects ? "Source → Target" : columnLabel}</span>
-        {publishable ? <span>Status</span> : null}
-      </div>
+      <div className={cn(columnHeaderClass, "flex px-3")}>{redirects ? "Source → Target" : columnLabel}</div>
       {loadError ? <LoadFailure className="p-4" error={loadError} noun={recordNoun(collection, 2)} onRetry={onRetry!} /> : <ScrollArea className="min-h-0 flex-1">
         <ul aria-label={`${collection.label} records`} className="m-0 list-none p-0">
           {leading?.map(({ badge, id, summary, title: rowTitle }) => {
@@ -85,7 +83,7 @@ export function RecordListPane({ collection, leading, loadError, onRetry, onCrea
                     type="button"
                   >
                     <span className="min-w-0 flex-1 truncate">{rowTitle}</span>
-                    <span className="flex h-[1.375em] shrink-0 items-center">{badge}</span>
+                    <span className="flex shrink-0">{badge}</span>
                   </button>
                 </Tooltip>
                 <span className="sr-only" id={`${idPrefix}-${id}-status`}>{summary}</span>
@@ -113,14 +111,9 @@ export function RecordListPane({ collection, leading, loadError, onRetry, onCrea
                       → {String(record.values.targetUrl || "No target")}
                     </span>
                   </span>
-                ) : <span className="min-w-0 flex-1 truncate">{rowTitle}</span>}
+                ) : <span className="min-w-0 flex-1 truncate"><OriginalMark collection={collection} record={record} />{rowTitle}</span>}
                 {collection.id === "form-submissions" && record.values.unread === "yes" ? <span className="font-medium text-cms-text">Unread</span> : null}
-                {publishable ? (
-                  // One line-height tall, so the glyph centres on the title's first line.
-                  <span className="flex h-[1.375em] shrink-0 items-center">
-                    <StatusBadge compact live={Boolean(record.liveValues)} status={record.publishStatus} />
-                  </span>
-                ) : null}
+                {publishable ? <StatusBadge compact live={Boolean(record.liveValues)} status={record.publishStatus} /> : null}
               </button>
             );
 

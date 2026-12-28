@@ -1,5 +1,6 @@
 import type { ReferenceUse } from "@three-acts/authoring/cms";
-import { defaultValueForField, isReadOnlyField, parseMultipleValue, parseObjectValue, type CmsCollectionSummary, type CmsField, type CmsRecord, type CmsRecordValue, type JournalRebuildFailure } from "../cms/types";
+import { comparableFieldValue, isReadOnlyField, type CmsCollectionSummary, type CmsField, type CmsRecord, type CmsRecordValue, type JournalRebuildFailure } from "../cms/types";
+import { inLanguage, isTranslatable, type SiteLanguages } from "../lib/languages";
 import { queryRecords, type RecordFieldFilter, type ReferenceLabelResolver, type RecordSort, type RecordStatusFilter } from "../lib/record-query";
 import type { CollectionGroup } from "../components/workspace/collection-sidebar";
 import { memoizeOne } from "./store";
@@ -12,7 +13,8 @@ export type WorkspaceNotice = string | { title: string; description: string } | 
 
 /** Collection registry summaries (counts, queued counts) and which one is open. */
 
-export type FieldError = { field: string; message: string };
+/** `language` is set when the problem is in a translation, not in the original. */
+export type FieldError = { field: string; message: string; language?: string };
 
 /**
  * The one empty field-error list. Every reset uses it, so a save or discard
@@ -80,7 +82,7 @@ export type StatusIssue = {
    * with its own message. A field drops out as soon as it is edited; when the
    * last one goes the issue clears (it is not re-validated, just not stale).
    */
-  fields: Array<{ field: string; message: string }>;
+  fields: FieldError[];
 };
 
 export type RecordSessionState = {
@@ -115,8 +117,16 @@ export type RecordSessionState = {
   autosave: AutosaveSnapshot;
 };
 
+/** The site's languages, and the one everything is shown and edited in. The top bar's switcher sets it for every screen. */
+export type LanguagesState = SiteLanguages & {
+  /** Empty for the original. */
+  current: string;
+  status: "loading" | "ready" | "failed";
+};
+
 export type WorkspaceState = {
   collections: CollectionsState;
+  languages: LanguagesState;
   list: RecordListState;
   session: RecordSessionState;
   /** Last unexpected failure, surfaced once as a toast then cleared. */
@@ -146,6 +156,7 @@ export const initialSessionState: RecordSessionState = {
 export function createInitialState(): WorkspaceState {
   return {
     collections: { items: [], activeId: "", isLoading: true },
+    languages: { original: "en", others: [], current: "", status: "loading" },
     list: {
       records: [],
       isLoading: false,
@@ -166,6 +177,11 @@ export function createInitialState(): WorkspaceState {
   };
 }
 
+/** The language a collection's items are shown and edited in: the chosen one, or empty for the original and for data every language shares. */
+export function languageOf({ languages }: Pick<WorkspaceState, "languages">, collection: Pick<CmsCollectionSummary, "fields"> | undefined): string {
+  return isTranslatable(collection) ? languages.current : "";
+}
+
 /** Shallow-compares two records' editable surface (field values). */
 export function areValuesEqual(a: Record<string, CmsRecordValue>, b: Record<string, CmsRecordValue>): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
@@ -177,30 +193,6 @@ export function areValuesEqual(a: Record<string, CmsRecordValue>, b: Record<stri
   }
 
   return true;
-}
-
-/**
- * A field's value in one form, so two copies of it can be compared. A blank
- * field is stored as its type's empty value (off, 0, no items), and is missing
- * altogether when the field was added after the copy was made. A date can carry
- * an offset or be in UTC. Lists and groups are compared by what their own
- * fields hold. The API compares the same way (`comparableFieldValue`).
- */
-export function comparableValue(field: CmsField, value: CmsRecordValue | undefined): CmsRecordValue {
-  try {
-    if (field.cardinality === "multiple") {
-      return JSON.stringify(parseMultipleValue(value).map((item) => comparableValue({ ...field, cardinality: "single" }, item)));
-    }
-    if (field.type === "object") {
-      const item = parseObjectValue(value);
-      return item ? JSON.stringify([item.id, ...field.fields.map((child) => comparableValue(child, item.values[child.key]))]) : "";
-    }
-  } catch {
-    return value ?? ""; // Not a list or group any more, so compare it as stored.
-  }
-  if (value === undefined || value === null || value === "") return defaultValueForField(field);
-  const time = field.type === "datetime" ? Date.parse(String(value)) : NaN;
-  return Number.isNaN(time) ? value : time;
 }
 
 /**
@@ -220,7 +212,7 @@ export function differsFromLive(record: CmsRecord, fields: readonly CmsField[]):
 export function fieldDiffersFromLive(record: CmsRecord, field: CmsField): boolean {
   const live = record.liveValues;
   if (!live || record.values[field.key] === live[field.key]) return false;
-  return comparableValue(field, record.values[field.key]) !== comparableValue(field, live[field.key]);
+  return comparableFieldValue(field, record.values[field.key]) !== comparableFieldValue(field, live[field.key]);
 }
 
 /**
@@ -255,6 +247,8 @@ export function createSelectors(resolveReference?: ReferenceLabelResolver) {
     items.find((collection) => collection.id === activeId)
   );
 
+  const localizedRecords = memoizeOne((records: CmsRecord[], language: string) => (language ? records.map((record) => inLanguage(record, language)) : records));
+
   const filteredRecords = memoizeOne(
     // `labelsVersion` is an input only so the result refreshes when reference labels arrive.
     (collection: CmsCollectionSummary | undefined, records: CmsRecord[], search: string, status: RecordStatusFilter, sort: RecordSort, field: RecordFieldFilter | null, labelsVersion: number) => {
@@ -280,27 +274,27 @@ export function createSelectors(resolveReference?: ReferenceLabelResolver) {
 
   const selectedRecords = memoizeOne((records: CmsRecord[], selectedIds: Set<string>) => records.filter((record) => selectedIds.has(record.id)));
 
-  return {
+  const selectors = {
     /** Raw memoized derivations, for composing views without a full state. */
     of: { activeCollection, groups, settingsCollections },
     activeCollection: (state: WorkspaceState) => activeCollection(state.collections.items, state.collections.activeId),
     filteredRecords: (state: WorkspaceState) => {
-      if (state.list.articlePage) return state.list.records;
-      const { records, search, status, sort, fieldFilter, labelsVersion } = state.list;
-      return filteredRecords(activeCollection(state.collections.items, state.collections.activeId), records, search, status, sort, fieldFilter, labelsVersion);
+      const collection = activeCollection(state.collections.items, state.collections.activeId);
+      const records = localizedRecords(state.list.records, languageOf(state, collection));
+      if (state.list.articlePage) return records;
+      const { search, status, sort, fieldFilter, labelsVersion } = state.list;
+      return filteredRecords(collection, records, search, status, sort, fieldFilter, labelsVersion);
     },
     groups: (state: WorkspaceState) => groups(state.collections.items),
     settingsCollections: (state: WorkspaceState) => settingsCollections(state.collections.items),
     /** Ticked records that are still visible under the current query. */
     selectedRecords(this: void, state: WorkspaceState) {
-      if (state.list.articlePage) return selectedRecords(state.list.articlePage.checked, state.list.selectedIds);
-      const { records, search, status, sort, fieldFilter, selectedIds, labelsVersion } = state.list;
-      const visible = filteredRecords(activeCollection(state.collections.items, state.collections.activeId), records, search, status, sort, fieldFilter, labelsVersion);
-      return selectedRecords(visible, selectedIds);
+      return selectedRecords(state.list.articlePage?.checked ?? selectors.filteredRecords(state), state.list.selectedIds);
     },
     // Drives the top bar's "Publish site" count across the whole registry.
     queuedCount: (state: WorkspaceState) => state.collections.items.reduce((sum, collection) => sum + collection.queuedCount, 0)
   };
+  return selectors;
 }
 
 export type WorkspaceSelectors = ReturnType<typeof createSelectors>;

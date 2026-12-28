@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useCmsBackend } from "../../../cms/backend-context";
 import type { CmsCollectionSummary, CmsRecord, CmsRecordValue, ImportUpdateResult, PageRouteManifest } from "../../../cms/types";
 import { useSettingsRecord } from "../../../hooks/use-settings-record";
+import { inLanguage } from "../../../lib/languages";
 import { readSiteDefaults, text } from "./seo";
 import type { SiteDefaults } from "./seo";
 
@@ -143,9 +144,9 @@ export function usePageSettings(collection: CmsCollectionSummary, { initialRecor
   }, [data]);
 
   const site: SiteDefaults = useMemo(() => {
-    const defaults = readSiteDefaults(siteRecord);
+    const defaults = readSiteDefaults(inLanguage(siteRecord, record.language));
     return manifest ? { ...defaults, titleTemplate: manifest.titleTemplate, canonicalOrigin: manifest.canonicalOrigin } : defaults;
-  }, [siteRecord, manifest]);
+  }, [siteRecord, manifest, record.language]);
 
   const missing = useMemo(() => {
     if (isLoading || pagesFailed) return [];

@@ -18,6 +18,8 @@ export type SchemaField = {
   /** One line under the field's name in the item editor. */
   helpText?: string;
   required?: boolean;
+  /** Whether it differs by language. Left out, words and media do and the rest doesn't. */
+  localized?: boolean;
   /** Long text only. */
   format?: "rich-text";
   /** References only. */
@@ -59,8 +61,8 @@ const media = {
   file: { type: "file", bucket: "cms-assets" }
 } as const;
 
-function toField({ key, label, type, helpText, required, format, collectionId = "", cardinality, options = [] }: SchemaField): CmsField {
-  const base = { key, label: label.trim(), ...(helpText ? { helpText } : {}), ...(required === undefined ? {} : { required }) };
+function toField({ key, label, type, helpText, required, localized, format, collectionId = "", cardinality, options = [] }: SchemaField): CmsField {
+  const base = { key, label: label.trim(), ...(helpText ? { helpText } : {}), ...(required === undefined ? {} : { required }), ...(localized === undefined ? {} : { localized }) };
   switch (type) {
     case "image":
     case "video":

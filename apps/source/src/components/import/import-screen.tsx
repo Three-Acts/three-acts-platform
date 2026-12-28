@@ -102,7 +102,8 @@ const typeLabels: Record<CmsField["type"], string> = {
   video: "Video",
   file: "File",
   link: "Link",
-  readonly: "Read-only"
+  readonly: "Read-only",
+  translations: "Translations"
 };
 
 function typeLabel(field: CmsField) {

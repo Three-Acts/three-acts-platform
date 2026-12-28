@@ -52,13 +52,13 @@ export function mockPreview(): Plugin {
             if (size > 3584 * 1024) return finish(413);
             chunks.push(chunk);
           }
-          const { collections, target, path, features, navigation } = JSON.parse(Buffer.concat(chunks).toString());
+          const { collections, target, path, locale, features, navigation } = JSON.parse(Buffer.concat(chunks).toString());
           renderer ??= startRenderer().catch((error) => { renderer = undefined; throw error; });
           const { assetOrigin, secret } = await renderer;
           const result = await fetch(assetOrigin + "/render", {
             method: "POST", redirect: "error", signal: controller.signal,
             headers: { Authorization: "Bearer " + secret, "Content-Type": "application/json" },
-            body: JSON.stringify({ workspace: "default", site: "main", features, collections, target, path, navigation })
+            body: JSON.stringify({ workspace: "default", site: "main", features, collections, target, path, locale, navigation })
           });
           finish(result.status, { ...await result.json(), assetOrigin });
         } catch {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowRightIcon, PencilLineIcon, PlusIcon, SlidersHorizontalIcon, TrashIcon, UserIcon, UsersIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, PencilLineIcon, PlusIcon, SlidersHorizontalIcon, TrashIcon, UsersIcon } from "@phosphor-icons/react";
 import type { SiteFeature } from "@three-acts/sdk";
 import type { AuthUser } from "@three-acts/sdk/auth";
 import type { MeView, WorkspaceCapabilities } from "@three-acts/authoring/agency";
@@ -10,7 +10,7 @@ import { siteThumbnail } from "../lib/site-thumbnail";
 import { SiteGroups } from "../components/dashboard/site-groups";
 import type { ClientSite, ClientWorkspace } from "../cms/resolve-backend";
 import { SETTINGS_PATH, TEAM_PATH, WORKSPACES_PATH, workspacePath, workspaceTabPath, type WorkspaceTab } from "../cms/workspace-paths";
-import { Button, ConfirmDialog, SplitButton } from "../components/atoms";
+import { Button, ConfirmDialog, MenuButton } from "../components/atoms";
 import { SiteFeaturesDialog } from "../components/dashboard/site-features-dialog";
 import { useMemberFocus } from "../components/dashboard/use-member-focus";
 import {
@@ -412,24 +412,17 @@ export function WorkspacesDashboard({ agency, directory, navigate, notice, onLea
     const archivedPath = workspaceTabPath(workspaceSlug, "archived");
     const canManageProjects = canAddSiteHere && workspace?.projects !== undefined;
     const hasSitesOrProjects = Boolean(workspace?.sites.length || workspace?.projects?.length);
+    const create = [
+      ...(canAddSite ? [{ label: "New site", onSelect: () => newSite.show() }] : []),
+      ...(canManageProjects ? [{ label: "New project", onSelect: () => newProject.show() }] : []),
+      ...(workspace?.capabilities.invite ? [{ label: "Invite people", onSelect: () => inviteDialog.show() }] : [])
+    ];
     const searchLabel = workspace?.projects === undefined ? "Find a site" : "Find a site or project";
     content = (
       <>
         <PageHeader
-          actions={canAddSite || canManageProjects || loading || workspace?.capabilities.invite ? (
-            <>
-              {workspace?.capabilities.invite ? <Button className="px-2" onClick={() => inviteDialog.show()}><UserIcon aria-hidden="true" size={13} />Invite</Button> : null}
-              {canManageProjects && canAddSite ? (
-                <SplitButton label="New site" onClick={() => newSite.show()} options={[
-                  { label: "New project", onSelect: () => newProject.show() }
-                ]} />
-              ) : canManageProjects ? (
-                <Button className="px-2" onClick={() => newProject.show()}><PlusIcon aria-hidden="true" size={13} />New project</Button>
-              ) : canAddSite || loading ? (
-                <Button disabled={loading} onClick={() => newSite.show()} className="px-2" variant="primary"><PlusIcon aria-hidden="true" size={13} />New site</Button>
-              ) : null}
-            </>
-          ) : null}
+          actions={create.length > 1 ? <MenuButton label="Create New" options={create} variant="primary" />
+            : create.length || loading ? <Button disabled={loading} onClick={create[0]?.onSelect} variant="primary">{create[0]?.label ?? "Create New"}</Button> : null}
           description={workspace ? (
             <WorkspaceCounts
               archived={{ count: workspace.archivedSites?.length ?? 0, href: archivedPath, onOpen: linkClick(archivedPath, navigate) }}

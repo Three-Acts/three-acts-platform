@@ -18,7 +18,8 @@ describe("editor task grouping", () => {
   });
 
   it("places the article body beside title and excerpt rather than among metadata", () => {
-    const fields = collectionRegistry.find((collection) => collection.id === "articles")!.fields;
+    // The editor shows translations in the fields they translate.
+    const fields = collectionRegistry.find((collection) => collection.id === "articles")!.fields.filter(({ type }) => type !== "translations");
     const groups = groupEditorFields(fields, true);
     assert.deepEqual(groups.find((group) => group.title === "Content")!.fields.map((field) => field.key), ["title", "slug", "excerpt", "body"]);
     assert.deepEqual(groups.find((group) => group.title === "Publishing")!.fields.map((field) => field.key), ["author", "category", "tags", "publishedAt", "readingTime", "featured"]);

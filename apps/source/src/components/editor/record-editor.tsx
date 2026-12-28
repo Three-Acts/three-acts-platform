@@ -1,25 +1,27 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentPropsWithRef, type ReactNode, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { ArrowCounterClockwiseIcon, ArrowLeftIcon, CopyIcon, LockIcon, TrashIcon } from "@phosphor-icons/react";
 import { CardMenu, type CardMenuItem } from "../dashboard/card-menu";
 import { cn } from "../../lib/class-names";
 import { useClientSiteOrigin } from "../../cms/backend-context";
 import type { CmsField, CmsRecord, CmsRecordValue, ImageGalleryField, PublishStatus } from "../../cms/types";
-import { isReadOnlyField } from "../../cms/types";
+import { comparableFieldValue, isLocalizable, isReadOnlyField } from "../../cms/types";
 import { hasVersionHistory } from "../../cms/version-history";
 import { VersionHistoryDialog } from "./version-history";
 import { formatDateTime } from "../../lib/format";
+import { fieldIn, fieldLanguage } from "../../lib/languages";
 import { inventoryGuidance } from "../../lib/product-inventory";
 import { canCreate, getRecordTitle, hasPublishWorkflow, isEditable } from "../../lib/records";
 import { formatCellMoney, selectOptionLabel } from "../../lib/table-values";
 import { UNSAVED_ID } from "../../lib/unsaved-record";
 import { canDeleteEditorRecord, isTestPayment, orderEditorFields, orderRefundSummary } from "../../lib/order-editor";
-import { BareIconButton, Button, ConfirmDialog, DetailList, DetailRow, focusRing, showsLiveMarker, StatusBadge, StatusPill, Tooltip, useToast, type ToastOptions } from "../atoms";
+import { BareIconButton, Button, ConfirmDialog, DetailList, DetailRow, focusRing, MenuItems, showsLiveMarker, SplitButton, StatusBadge, StatusPill, Tooltip, useToast, type ToastOptions } from "../atoms";
 import { WorkspaceContext } from "../../workspace/controller";
 import type { RecordSessionView } from "../../workspace/controller";
 import { useNavigationGuard, useOptionalNavigationGuard } from "../../workspace/navigation";
-import type { EditorFocusIntent, FieldReset, UploadableField } from "../../workspace/record-session";
-import { comparableValue, fieldDiffersFromLive } from "../../workspace/state";
+import type { EditorFocusIntent, FieldReset, RecordSessionActions, UploadableField } from "../../workspace/record-session";
+import { fieldDiffersFromLive, type FieldError } from "../../workspace/state";
 import { DeleteRecordsDialog } from "./delete-records-dialog";
 import { useStoreSelector, type Store } from "../../workspace/store";
 import { useRecordSession, useWorkspaceActions } from "../../workspace/hooks";
@@ -29,6 +31,8 @@ import { EditorSection } from "./editor-section";
 import { FieldControl } from "./field-control";
 import { fieldFocusTarget } from "./field-focus";
 import { FieldLabel } from "./field-label";
+import { LanguageField } from "./language-field";
+import { useUndoToast } from "./use-undo-toast";
 import { ArticleRedirect } from "./article-redirect";
 import { isManagedPath } from "../../cms/slug-redirect";
 import { groupEditorFields } from "./field-groups";
@@ -80,7 +84,7 @@ export type EditorActions = {
   uploadGallery: (field: ImageGalleryField, files: File[]) => void;
   uploadGalleryItem: (field: ImageGalleryField, index: number, file: File) => void;
   /** Keeps an upload made inside a list or group known to the session until it is added. */
-  trackUpload?: (fieldKey: string, fileLabel: string, work: () => Promise<boolean>) => Promise<void>;
+  trackUpload?: RecordSessionActions["trackUpload"];
   save: () => void;
   saveAsNew?: () => void;
   flush?: () => void;
@@ -95,6 +99,8 @@ export type EditorActions = {
   duplicate: () => void;
   delete: () => void;
   dismissStatusIssue?: () => void;
+  /** Shows the item in another language, such as the one with a problem. */
+  selectLanguage?: (language: string) => void;
   /** Opens a record that points at this one (e.g. an article using this author's slug). */
   openReference?: (use: { collectionId: string; id: string; field?: string }) => void;
   /** Where to put focus when the editor mounts (New/Duplicate → Title, open → heading). */
@@ -146,6 +152,7 @@ function useWorkspaceSource(): EditorSource | null {
         reload: () => void session.reload(),
         discard: session.discard,
         dismissStatusIssue: session.dismissStatusIssue,
+        selectLanguage: actions.languages.select,
         peekFocusIntent: session.peekFocusIntent,
         consumeFocusIntent: session.consumeFocusIntent,
         // Leaving the record: a dirty explicit-save record asks Discard / Cancel, like Back.
@@ -218,7 +225,9 @@ const selectDelivery = (view: RecordSessionView) =>
   view.collection?.id === "orders" && Boolean((view.lastSaved ?? view.record)?.values.billingName);
 const selectTestPayment = (view: RecordSessionView) => isTestPayment(view.collection?.id ?? "", view.lastSaved ?? view.record);
 const selectSavedValues = (view: RecordSessionView) => (view.lastSaved ?? view.record)?.values;
-const selectTitle = (view: RecordSessionView) => (view.collection && view.record ? getRecordTitle(view.collection, view.record) : "");
+/** A title emptied in another language goes by the original's, as on the website. */
+const selectTitle = ({ collection, record, stored }: RecordSessionView) =>
+  collection && record ? getRecordTitle(collection, record.values[collection.titleField ?? "name"] ? record : stored ?? record) : "";
 // Autosave sessions serialise every save, so only uploads block actions there;
 // explicit-save sessions also wait for the save in flight.
 const selectBusy = (view: RecordSessionView) => view.uploadingField !== null || (!view.autosaves && view.isSaving);
@@ -242,6 +251,7 @@ const selectStatusIssue = (view: RecordSessionView) => view.statusIssue;
 const selectSaveIssueKind = (view: RecordSessionView) => view.saveIssueKind;
 const selectFieldErrorCount = (view: RecordSessionView) => view.fieldErrors.length;
 const selectFieldErrors = (view: RecordSessionView) => view.fieldErrors;
+const selectLanguage = (view: RecordSessionView) => view.language;
 const sameSaveState = (a: ReturnType<typeof selectSaveState>, b: ReturnType<typeof selectSaveState>) => a.kind === b.kind && a.label === b.label;
 
 /**
@@ -326,6 +336,11 @@ function useEditorUiController(rootRef: RefObject<HTMLElement | null>) {
     () => ({
       confirm: (kind: ConfirmKind) => setConfirmation({ kind, open: true }),
       showErrorField: () => {
+        // The first problem may be in a language that isn't shown.
+        const named = [...(statusIssue?.fields ?? []), ...fieldErrors];
+        const { collection, language } = source.view(source.store.get());
+        const isShown = (item: FieldError) => (item.language ?? "") === fieldLanguage(collection, item.field, language);
+        if (named.length && !named.some(isShown)) flushSync(() => actions.selectLanguage?.(named[0].language ?? ""));
         const scope = rootRef.current?.closest("section") ?? rootRef.current;
         const fields = [...(scope?.querySelectorAll("[data-field-error]") ?? [])].flatMap((error) => (error.parentElement ? [error.parentElement] : []));
         // Repeated presses walk through the named fields, wrapping round.
@@ -354,7 +369,7 @@ function useEditorUiController(rootRef: RefObject<HTMLElement | null>) {
       },
       issueProgress: currentIssueProgress
     }),
-    [currentIssueProgress, fieldErrors, rootRef, statusIssue]
+    [actions, currentIssueProgress, fieldErrors, rootRef, source, statusIssue]
   );
   const dialog = confirmation.open && confirmation.kind === "delete" && actions.openReference && collectionId && recordId ? (
     <DeleteRecordsDialog
@@ -595,7 +610,7 @@ const actionLabels: Record<PublishActionKind, string> = {
   unpublish: "Unpublish"
 };
 
-const selectHistoryRecord = (view: RecordSessionView) => view.record;
+const selectHistoryRecord = (view: RecordSessionView) => view.stored;
 const selectHistoryBlock = (view: RecordSessionView) => {
   if (view.hasConflict) return "Reload the latest changes before restoring a version.";
   if (view.isSaving || view.uploadingField) return "Wait for your changes to finish saving before restoring.";
@@ -622,8 +637,9 @@ function History({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * Contextual publish actions (see `planPublishActions`): one primary action
- * only when there is something to publish, the rest in a menu, never a no-op.
+ * Publishing in one split button (see `planPublishActions`): Queue to publish,
+ * available when there is something to publish, with the other ways to publish
+ * or unpublish behind its arrow. Anything else is in the "…" menu after `children`.
  * Status changes are serialised behind any in-flight autosave.
  */
 export function PublishActions({ children, more = [], enabled = true }: { children?: ReactNode; more?: CardMenuItem[]; enabled?: boolean }) {
@@ -656,7 +672,7 @@ export function PublishActions({ children, more = [], enabled = true }: { childr
     pending.current = true;
     void Promise.resolve(actions.changeStatus(kind === "queue" ? "queued_to_publish" : "draft")).finally(() => {
       pending.current = false;
-      // The control that was used may have been replaced (Queue → "…" menu).
+      // The control that was used may be gone.
       restoreFocus();
     });
   };
@@ -675,23 +691,23 @@ export function PublishActions({ children, more = [], enabled = true }: { childr
   if (plan && hasLive && differs && actions.revertToLive) {
     options.push({ label: "Revert to live version", disabled: hasConflict, onSelect: () => confirm("revert") });
   }
+  const others = [...more];
   if (actions.onRestored && stored && editable && collection && hasVersionHistory(collection)) {
-    options.push({ label: "Version history", onSelect: () => setHistoryOpen(true) });
+    others.unshift({ label: "Version history", onSelect: () => setHistoryOpen(true) });
   }
-  options.push(...more);
+  const queue = { children: actionLabels.queue, focusableWhenDisabled: true, onClick: () => run("queue") };
+  const canQueue = Boolean(plan?.primary) && !hasConflict;
   return (
     <>
-      {plan?.primary ? (
+      {plan && (plan.primary || options.length) ? (
         <div className="contents" data-publish-actions="">
-          <Button disabled={hasConflict} onClick={() => run("queue")} variant="primary">{actionLabels[plan.primary]}</Button>
+          {options.length ? (
+            <SplitButton {...queue} menu={<MenuItems items={options} />} menuLabel="More publish options" primaryDisabled={!canQueue} />
+          ) : <Button {...queue} disabled={!canQueue} />}
         </div>
       ) : null}
       {children}
-      {options.length > 0 ? (
-        <div className="contents" data-publish-actions="">
-          <CardMenu items={options} label="More actions" />
-        </div>
-      ) : null}
+      {others.length ? <CardMenu items={others} label="More actions" /> : null}
       {historyOpen && <History onClose={() => setHistoryOpen(false)} />}
     </>
   );
@@ -877,24 +893,26 @@ export function Fields() {
   const testPayment = useEditor(selectTestPayment);
   const issue = useEditor(selectStatusIssue);
   const fieldErrors = useEditor(selectFieldErrors);
+  const language = useEditor(selectLanguage);
   const editorFields = useMemo(
     () => collection ? orderEditorFields(collection.id, collection.fields, savedOrderStatus, refundSummary, delivery, testPayment)
-      .filter(({ key }) => collection.id !== "articles" || key !== "previousSlugs") : [],
+      .filter(({ key, type }) => type !== "translations" && (collection.id !== "articles" || key !== "previousSlugs")) : [],
     [collection, savedOrderStatus, refundSummary, delivery, testPayment]
   );
   if (!collection || !hasRecord) return null;
   const editable = isEditable(collection);
   // Every field a refused status change or refused save named shows its reason inline until edited.
   const errors = new Map<string, string>();
-  for (const item of issue?.fields ?? []) errors.set(item.field, item.message);
-  for (const item of fieldErrors) errors.set(item.field, item.message);
+  for (const item of [...(issue?.fields ?? []), ...fieldErrors]) {
+    if ((item.language ?? "") === fieldLanguage(collection, item.field, language)) errors.set(item.field, item.message);
+  }
   return (
     <>
       {testPayment ? <TestPayment fields={collection.fields} /> : null}
       {groupEditorFields(editorFields, editable).map((group) => (
         <EditorSection key={group.title} level={3} title={group.title}>
           {group.fields.map((field) => (
-            <FieldSlot editable={editable} error={errors.get(field.key)} field={field} fields={collection.fields} key={field.key} />
+            <FieldSlot editable={editable} error={errors.get(field.key)} field={field} fields={collection.fields} key={`${language}:${field.key}`} />
           ))}
         </EditorSection>
       ))}
@@ -926,38 +944,25 @@ function resetSummary(otherChanges: number): string {
   return `It matches the live site again. ${others}`;
 }
 
-/**
- * Resets one field to its live value and confirms it with a toast that can
- * undo it. The toast goes as soon as the field holds anything else or the item
- * closes, so its message stays true.
- */
+/** Resets one field to its live value, and confirms it with a toast that can undo it. */
 function useFieldReset(field: CmsField, recordId: string | null, value: CmsRecordValue | undefined, changed: boolean): () => void {
   const { actions } = useEditorSource();
-  const toast = useToast();
-  const shown = useRef<string | null>(null);
-  const held = comparableValue(field, value);
-  useEffect(() => {
-    if (changed) return;
-    return () => {
-      const id = shown.current;
-      shown.current = null;
-      // Base UI's toast manager flushes synchronously, which React rejects inside an effect body.
-      if (id) window.setTimeout(() => toast.dismiss(id), 0);
-    };
-  }, [changed, held, recordId, toast]);
+  const confirm = useUndoToast(changed ? null : JSON.stringify([recordId, comparableFieldValue(field, value)]));
   return useCallback(() => {
     const reset = actions.resetField?.(field.key);
-    if (!reset) return;
-    shown.current = toast.push({
-      tone: "success", title: `${field.label} reset`, description: resetSummary(reset.otherChanges), duration: 10_000,
-      actions: [{ label: "Undo", onClick: reset.undo }]
-    });
-  }, [actions, field.key, field.label, toast]);
+    if (reset) confirm(`${field.label} reset`, resetSummary(reset.otherChanges), reset.undo);
+  }, [actions, confirm, field.key, field.label]);
 }
 
-function FieldSlot({ editable, error, field, fields }: { editable: boolean; error?: string; field: CmsField; fields: readonly CmsField[] }) {
+function FieldSlot({ editable, error, field: definition, fields }: { editable: boolean; error?: string; field: CmsField; fields: readonly CmsField[] }) {
   const { actions } = useEditorSource();
-  const key = field.key;
+  const key = definition.key;
+  const language = useEditor(selectLanguage);
+  const field = useMemo(() => fieldIn(definition, language), [definition, language]);
+  // A field all languages share has only the one value.
+  const source = language && isLocalizable(field) ? "own" : "stored";
+  const own = useEditor(useCallback((view: RecordSessionView) => view[source]?.values[key], [key, source]));
+  const original = useEditor(useCallback((view: RecordSessionView) => view.stored?.values[key], [key]));
   const recordId = useEditor(selectRecordId);
   const collectionId = useEditor(selectCollectionId);
   const value = useEditor(useCallback((view: RecordSessionView) => view.record?.values[key], [key]));
@@ -984,8 +989,11 @@ function FieldSlot({ editable, error, field, fields }: { editable: boolean; erro
   const isContentItem = useEditor(selectIsContentItem);
   // A slug other items point at is locked, so it is read-only here like any other.
   const resettable = isContentItem && editable && !isReadOnlyField(field) && !references?.length && Boolean(actions.resetField);
-  const changed = useEditor(useCallback((view: RecordSessionView) => resettable && view.record !== null && fieldDiffersFromLive(view.record, field), [field, resettable]));
-  const reset = useFieldReset(field, recordId, value, changed);
+  const changed = useEditor(useCallback((view: RecordSessionView) => {
+    const record = view[source];
+    return resettable && record !== null && fieldDiffersFromLive(record, field);
+  }, [field, resettable, source]));
+  const reset = useFieldReset(field, recordId, own, changed);
   const label = useMemo(() => (isContentItem ? <FieldLabel field={field} onReset={changed ? reset : undefined} /> : undefined), [changed, field, isContentItem, reset]);
   if (!recordId) return null;
   const control = (
@@ -996,6 +1004,7 @@ function FieldSlot({ editable, error, field, fields }: { editable: boolean; erro
       field={field}
       fields={fields}
       label={label}
+      language={language}
       onAssetUpload={actions.uploadAsset}
       onGalleryItemUpload={actions.uploadGalleryItem}
       onGalleryUpload={actions.uploadGallery}
@@ -1013,12 +1022,15 @@ function FieldSlot({ editable, error, field, fields }: { editable: boolean; erro
       value={value}
     />
   );
+  const framed = language
+    ? <LanguageField editable={editable} field={field} onChange={(next) => actions.updateValue(key, next)} original={original} own={own}>{control}</LanguageField>
+    : control;
   if (editable && !field.readOnly && !references?.length && collectionId === "articles" && key === "slug" && fields.some((item) => item.key === "previousSlugs")) {
-    return <>{control}<ArticleRedirectSlot /></>;
+    return <>{framed}<ArticleRedirectSlot /></>;
   }
   return field.type === "reference" || field.type === "object"
-    ? <div className="min-w-0" data-reference-field={field.key} tabIndex={-1}>{control}</div>
-    : control;
+    ? <div className="mb-4 min-w-0 last:mb-0" data-reference-field={field.key} tabIndex={-1}>{framed}</div>
+    : framed;
 }
 
 function ArticleRedirectSlot() {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { collectionRegistry } from "../src/cms/registry.ts";
+import { collectionRegistry } from "@three-acts/authoring/cms";
 import type { CmsCollection } from "../src/cms/types.ts";
 import { isUnsaved, unsavedRecord, valuesToCreate } from "../src/lib/unsaved-record.ts";
 

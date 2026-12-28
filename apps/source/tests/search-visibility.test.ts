@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { collectionRegistry } from "../src/cms/registry.ts";
+import { collectionRegistry } from "@three-acts/authoring/cms";
 import { searchWarning } from "../src/lib/search-warning.ts";
 
 test("the warning says whether the live site is hidden now or after publishing", () => {

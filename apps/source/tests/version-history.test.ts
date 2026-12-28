@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createApiClient } from "@three-acts/sdk";
 import { seedCollections } from "@three-acts/authoring/cms/seed";
 import { mockCmsBackend, mockVersionHistory } from "../src/cms/mock-adapter";
-import { collectionRegistry } from "../src/cms/registry";
+import { collectionRegistry } from "@three-acts/authoring/cms";
 import { hasVersionHistory, restVersionHistory, versionChanges } from "../src/cms/version-history";
 import type { CmsRecord } from "../src/cms/types";
 
@@ -71,13 +71,24 @@ test("page imports and site settings retain metadata but never restore page rout
   const [version] = (await mockVersionHistory.list("page-settings", page.id, 0)).versions;
   assert.ok(!("pagePath" in version.values));
   const fields = versionChanges(collectionRegistry.find(c => c.id === "page-settings")!, changed.values, version.values);
-  assert.deepEqual(fields.map(field => field.key).sort(), ["ogTitle", "pageName"]);
+  assert.deepEqual(fields.map(({ field }) => field.key).sort(), ["ogTitle", "pageName"]);
   const restored = await mockVersionHistory.restore("page-settings", page.id, version.id, changed.modifiedAt);
   assert.equal(restored.values.ogTitle, page.values.ogTitle);
   assert.equal(restored.values.pageName, page.values.pageName);
   const site = seedCollections["site-settings"][0];
   await edit("site-settings", site, { siteName: "Changed website" });
   assert.equal((await mockVersionHistory.list("site-settings", site.id, 0)).versions[0].values.siteName, site.values.siteName);
+});
+
+test("a version lists what changed in each language, and one from before translations leaves them alone", () => {
+  const faqs = collectionRegistry.find(({ id }) => id === "faqs")!;
+  const current = { question: "Now?", answer: "Yes.", translations: '{"fr":{"question":"Maintenant ?"},"de":{"question":"Jetzt?"}}' };
+  const list = (previous: CmsRecord["values"]) => versionChanges(faqs, current, previous).map(({ field, language, current: now, previous: then }) => [field.key, language, now, then]);
+  assert.deepEqual(list({ ...current, question: "When?", translations: '{"fr":{"question":"Quand ?"},"de":{"question":"Jetzt?"}}' }), [
+    ["question", "", "Now?", "When?"], ["question", "fr", "Maintenant ?", "Quand ?"]
+  ]);
+  assert.deepEqual(list({ question: "Now?", answer: "Yes.", translations: "" }).map(([key, language, , then]) => [key, language, then]), [["question", "fr", undefined], ["question", "de", undefined]]);
+  assert.deepEqual(list({ question: "Now?", answer: "Yes." }), []);
 });
 
 test("commerce and redirect restores never rewind usage tallies, stock, routing identities or analytics", async () => {

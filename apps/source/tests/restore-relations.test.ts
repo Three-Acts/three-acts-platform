@@ -121,10 +121,11 @@ test("late API rejection leaves only the unresolved row checked and its editor o
 });
 
 test("a refused draft deletion leaves its target unattempted and both records selected", async () => {
-  const faqs = collectionRegistry.find(({ id }) => id === "faqs")!;
+  const registered = collectionRegistry.find(({ id }) => id === "faqs")!;
+  const faqs = { ...registered, fields: [...registered.fields, { key: "follows", label: "Follows", type: "reference" as const, collectionId: "faqs" }] };
   const rows = [
     record("original", { question: "Original question" }),
-    record("draft", { question: "Translated question", translationOf: "original" })
+    record("draft", { question: "Follow-up question", follows: "original" })
   ];
   const calls: string[] = [];
   const data = {
@@ -155,7 +156,7 @@ test("a refused draft deletion leaves its target unattempted and both records se
   assert.ok(state.list.selectionMode);
   assert.equal(state.session.selectedId, "original");
   assert.equal(state.notice, null);
-  assert.equal(state.error, "Unable to delete “Translated question”. Server unavailable. 1 related deletion was not attempted because an earlier deletion failed.");
+  assert.equal(state.error, "Unable to delete “Follow-up question”. Server unavailable. 1 related deletion was not attempted because an earlier deletion failed.");
 });
 
 test("the response and initial reload both fail, then a check refreshes rows and counts without resending", async () => {

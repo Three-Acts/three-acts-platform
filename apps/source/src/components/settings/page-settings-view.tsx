@@ -1,15 +1,17 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowSquareOutIcon, PlusIcon, UploadIcon } from "@phosphor-icons/react";
 import { useClientSiteOrigin } from "../../cms/backend-context";
-import type { CmsField, CmsRecord, ImageField, PublishStatus } from "../../cms/types";
+import type { CmsField, CmsRecord, CmsRecordValue, ImageField, PublishStatus } from "../../cms/types";
 import { parseSchemaMarkup } from "../../cms/types";
 import { canCreate, isEditable } from "../../lib/records";
 import { cn } from "../../lib/class-names";
+import { languagePath } from "../../lib/languages";
 import { discardPageCopy } from "../../lib/discard-copy";
 import { useAfterSave } from "../../hooks/use-after-save";
 import { Button, ConfirmDialog, focusRing, FormField, ScrollArea, useToast } from "../atoms";
 import { Toggle } from "../atoms/editor";
 import { EditorSection, FieldControl } from "../editor";
+import { LanguageField } from "../editor/language-field";
 import { SettingsHeader } from "../editor/settings-header";
 import { SchemaMarkupField, SeoTextField } from "./page-settings/fields";
 import { PageList } from "./page-settings/page-list";
@@ -201,9 +203,11 @@ export function PageSettingsView({
                   canonicalError={canonicalError}
                   editable={editable}
                   fields={collection.fields}
+                  language={settings.language}
                   nameError={nameError}
                   onUpdateValue={settings.updateValue}
                   onUpload={settings.uploadAsset}
+                  own={settings.own}
                   pathError={pathError}
                   record={draft}
                   saved={settings.lastSaved}
@@ -211,6 +215,7 @@ export function PageSettingsView({
                   retired={Boolean(settings.manifest && !route)}
                   stale={settings.routeStatus === "failed"}
                   site={settings.site}
+                  stored={settings.stored}
                   uploadingField={settings.uploadingField}
                 />
               </div>
@@ -300,9 +305,13 @@ type PageSettingsFormProps = {
   canonicalError: string | null;
   editable: boolean;
   fields: CmsField[];
+  /** What the page is shown and edited in. Empty for the original. */
+  language: string;
   nameError: string | null;
-  onUpdateValue: (fieldKey: string, value: string | boolean) => void;
+  onUpdateValue: (fieldKey: string, value: CmsRecordValue) => void;
   onUpload: ReturnType<typeof usePageSettings>["uploadAsset"];
+  /** Only what the page says in `language`. */
+  own: CmsRecord | null;
   pathError: string | null;
   record: NonNullable<ReturnType<typeof usePageSettings>["draft"]>;
   retired: boolean;
@@ -310,6 +319,8 @@ type PageSettingsFormProps = {
   saved: CmsRecord | null;
   stale: boolean;
   site: SiteDefaults;
+  /** The page in every language. */
+  stored: CmsRecord | null;
   uploadingField: string | null;
 };
 
@@ -317,9 +328,11 @@ function PageSettingsForm({
   canonicalError,
   editable,
   fields,
+  language,
   nameError,
   onUpdateValue,
   onUpload,
+  own,
   pathError,
   record,
   retired,
@@ -327,13 +340,14 @@ function PageSettingsForm({
   saved,
   stale,
   site,
+  stored,
   uploadingField
 }: PageSettingsFormProps) {
   const siteUrl = useClientSiteOrigin();
   const values = record.values;
   const pagePath = text(values, "pagePath");
   const { title: titleFallback, description: descriptionFallback, renderedTitle, socialTitle, socialDescription, image } = pagePreview(values, site.titleTemplate, route);
-  const pageUrl = previewUrl(text(values, "canonicalUrl") || pagePath || "/", siteUrl, site.canonicalOrigin);
+  const pageUrl = previewUrl(text(values, "canonicalUrl") || languagePath(pagePath || "/", language), siteUrl, site.canonicalOrigin);
   const socialImage = image || site.defaultOgImage;
   // Values an earlier version of Source saved. Offered only while there's one to clear or change.
   const held = (key: string) => Boolean(text(values, key) || (saved?.id === record.id && text(saved.values, key)));
@@ -371,26 +385,37 @@ function PageSettingsForm({
     />
   );
 
+  // The same frame as an item's fields: where each value comes from while another language is shown.
+  const framed = (key: string, control: ReactNode) => {
+    const field = fields.find((candidate) => candidate.key === key);
+    if (!language || !field) return control;
+    return (
+      <LanguageField editable={editable} field={field} key={`${language}:${key}`} onChange={(value) => onUpdateValue(key, value)} original={stored?.values[key]} own={own?.values[key]}>
+        {control}
+      </LanguageField>
+    );
+  };
+
   const siteImageHint = site.defaultOgImage ? "Leave empty to use the site’s default share image." : "Recommended 1200 × 630.";
 
   return (
     <fieldset className="m-0 min-w-0 border-0 p-0" disabled={!editable}>
       <EditorSection title="Page">
         {retired ? <p className="mt-0 mb-4 text-ui leading-5 text-cms-muted">This route was missing from the last checked build. Its settings are preserved here. Publishing them won’t create a website page.</p> : null}
-        <SeoTextField {...bind("pageName")} error={nameError} hint="Only shown in the CMS." label={label("pageName", "Page name")} required />
-        <PageUrlField error={pathError} path={pagePath} siteUrl={retired ? "" : siteUrl} />
+        {framed("pageName", <SeoTextField {...bind("pageName")} error={nameError} hint="Only shown in the CMS." label={label("pageName", "Page name")} required />)}
+        <PageUrlField error={pathError} path={language && !pathError ? languagePath(pagePath, language) : pagePath} siteUrl={retired ? "" : siteUrl} />
       </EditorSection>
 
       <EditorSection title="SEO">
-        <SeoTextField
+        {framed("metaTitle", <SeoTextField
           {...bind("metaTitle")}
           countValue={renderedTitle}
           hint={site.titleTemplate.includes("%s") ? "The character count includes the site title template." : "The title tag for browser tabs and search results."}
           label={label("metaTitle", "Title tag")}
           limit={TITLE_LIMIT}
           placeholder={text(values, "searchTitle") || route?.title}
-        />
-        <SeoTextField
+        />)}
+        {framed("metaDescription", <SeoTextField
           {...bind("metaDescription")}
           countValue={descriptionFallback}
           hint={route ? "Leave empty to use this page’s default description." : "Summarise this page in a sentence or two."}
@@ -398,30 +423,26 @@ function PageSettingsForm({
           limit={DESCRIPTION_LIMIT}
           multiline
           placeholder={text(values, "searchDescription") || route?.description}
-        />
-        {held("searchTitle") ? (
-          <SeoTextField {...bind("searchTitle")} hint="Saved by an earlier version. The website uses it while Title tag is empty." label="Older search title" />
-        ) : null}
-        {held("searchDescription") ? (
-          <SeoTextField {...bind("searchDescription")} hint="Saved by an earlier version. The website uses it while Meta description is empty." label="Older search description" multiline />
-        ) : null}
-        {held("searchImage") ? renderImage({
+        />)}
+        {held("searchTitle") ? framed("searchTitle", <SeoTextField {...bind("searchTitle")} hint="Saved by an earlier version. The website uses it while Title tag is empty." label="Older search title" />) : null}
+        {held("searchDescription") ? framed("searchDescription", <SeoTextField {...bind("searchDescription")} hint="Saved by an earlier version. The website uses it while Meta description is empty." label="Older search description" multiline />) : null}
+        {held("searchImage") ? framed("searchImage", renderImage({
           ...imageField("searchImage", "Older search image", "Saved by an earlier version. The website uses it while Open Graph image is empty."),
           label: "Older search image"
-        }) : null}
-        <SeoTextField
+        })) : null}
+        {framed("canonicalUrl", <SeoTextField
           {...bind("canonicalUrl")}
           error={canonicalError}
           hint={site.canonicalOrigin && site.canonicalOrigin !== siteUrl
             ? `This site uses ${site.canonicalOrigin} for search and sharing. Leave empty to keep this page’s path.`
             : "Leave empty to use this page’s own URL. Set it only when another URL is the primary copy."}
           label={label("canonicalUrl", "Canonical URL")}
-          placeholder={pagePath ? previewUrl(pagePath, siteUrl, site.canonicalOrigin) : undefined}
-        />
+          placeholder={pagePath ? previewUrl(languagePath(pagePath, language), siteUrl, site.canonicalOrigin) : undefined}
+        />)}
         {fields.some(({ key }) => key === "noindex") ? (
-          <FormField description="Off by default. Visitors can still open the page. It’s also left out of the sitemap." inline label="Hide this page from search engines">
+          framed("noindex", <FormField description="Off by default. Visitors can still open the page. It’s also left out of the sitemap." inline label="Hide this page from search engines">
             <Toggle checked={Boolean(values.noindex)} disabled={!editable} onChange={(noindex) => onUpdateValue("noindex", noindex)} />
-          </FormField>
+          </FormField>)
         ) : null}
         {!retired && !values.noindex && renderedTitle && descriptionFallback ? (
           <SearchResultPreview description={descriptionFallback} faviconSrc={site.favicon} siteName={site.siteName} title={renderedTitle} url={pageUrl} />
@@ -435,15 +456,15 @@ function PageSettingsForm({
 
       <EditorSection title="Open Graph">
         <p className="-mt-1 mb-3 text-ui leading-5 text-cms-subtle">How this page looks when it’s shared on social platforms and in messages.</p>
-        <SeoTextField
+        {framed("ogTitle", <SeoTextField
           {...bind("ogTitle")}
           countValue={socialTitle}
           hint="Leave empty to use the meta title."
           label={label("ogTitle", "Open Graph title")}
           limit={TITLE_LIMIT}
           placeholder={titleFallback}
-        />
-        <SeoTextField
+        />)}
+        {framed("ogDescription", <SeoTextField
           {...bind("ogDescription")}
           countValue={socialDescription}
           hint="Leave empty to use the meta description."
@@ -451,13 +472,13 @@ function PageSettingsForm({
           limit={DESCRIPTION_LIMIT}
           multiline
           placeholder={descriptionFallback}
-        />
-        {renderImage(imageField("ogImage", "Open Graph image", siteImageHint))}
+        />)}
+        {framed("ogImage", renderImage(imageField("ogImage", "Open Graph image", siteImageHint)))}
         <SocialCardPreview description={socialDescription} imageSrc={socialImage} title={socialTitle} url={pageUrl} />
       </EditorSection>
 
       <EditorSection title="Schema markup">
-        <SchemaMarkupField key={record.id} readOnly={!editable} {...bind("schemaMarkup")} />
+        {framed("schemaMarkup", <SchemaMarkupField key={record.id} readOnly={!editable} {...bind("schemaMarkup")} />)}
       </EditorSection>
     </fieldset>
   );
@@ -475,7 +496,7 @@ function PageUrlField({ error, path, siteUrl }: { error: string | null; path: st
   const chipClass = "flex h-6 min-w-0 items-center gap-1.5 rounded-cms bg-cms-surface px-2 font-mono text-ui text-cms-subtle";
   return (
     <div className="mb-4 grid gap-1.5 last:mb-0">
-      <span className="text-ui font-medium text-cms-text">URL</span>
+      <span className="text-ui font-medium text-cms-muted">URL</span>
       <span className="-mt-1 text-ui leading-5 text-cms-subtle" id={hintId}>Set by the site’s code.{address ? " Open it to see the live page." : ""}</span>
       {address ? (
         <a aria-describedby={hintId} className={cn(chipClass, "transition-colors hover:bg-cms-raised hover:text-cms-text", focusRing)} href={address} rel="noreferrer" target="_blank">

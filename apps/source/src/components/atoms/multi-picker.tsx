@@ -2,31 +2,39 @@ import { useMemo } from "react";
 import { Combobox } from "@base-ui/react/combobox";
 import { CheckIcon, XIcon } from "@phosphor-icons/react";
 import { cn } from "../../lib/class-names";
-import { controlFrameClass, focusRing, inputVariants, popupClass } from "../atoms";
+import { controlFrameClass, focusRing, inputVariants, popupClass } from "./styles";
 
-export type PickableWorkspace = { key: string; name: string };
-
-type WorkspacePickerProps = {
+type MultiPickerProps = {
   disabled?: boolean;
-  onChange: (keys: string[]) => void;
-  placeholder?: string;
+  /** What an option is, such as "workspace" and "workspaces". */
+  noun: { one: string; many: string };
+  onChange: (values: string[]) => void;
+  options: ReadonlyArray<{ value: string; label: string }>;
   value: string[];
-  workspaces: PickableWorkspace[];
 };
 
 /**
- * Several client workspaces as chips in one field: type to find one, Enter
- * or a click adds it, Backspace or a chip's × removes it. Its label comes
- * from the surrounding `FormField`.
+ * Several choices as chips in one field: type to find one, Enter or a click
+ * adds it, Backspace or a chip's × removes it. Its label comes from the
+ * surrounding `FormField`.
  */
-export function WorkspacePicker({ disabled, onChange, placeholder = "Find a workspace", value, workspaces }: WorkspacePickerProps) {
-  const names = useMemo(() => new Map(workspaces.map(({ key, name }) => [key, name])), [workspaces]);
-  const keys = useMemo(() => workspaces.map(({ key }) => key), [workspaces]);
+export function MultiPicker({ disabled, noun, onChange, options, value }: MultiPickerProps) {
+  const names = useMemo(() => new Map(options.map((option) => [option.value, option.label])), [options]);
+  const keys = useMemo(() => options.map((option) => option.value), [options]);
   const nameOf = (key: string) => names.get(key) ?? key;
 
   return (
     // The first match is highlighted as you type, so Enter adds it.
-    <Combobox.Root autoHighlight disabled={disabled} items={keys} itemToStringLabel={nameOf} multiple onValueChange={onChange} value={value}>
+    <Combobox.Root
+      autoHighlight
+      disabled={disabled}
+      items={keys}
+      itemToStringLabel={nameOf}
+      multiple
+      // Escape closes the list. With the list closed it would clear every choice; it belongs to the dialog around it instead.
+      onValueChange={(next, details) => { if (details.reason === "escape-key") details.allowPropagation(); else onChange(next); }}
+      value={value}
+    >
       <Combobox.InputGroup
         className={cn(
           inputVariants(),
@@ -36,7 +44,7 @@ export function WorkspacePicker({ disabled, onChange, placeholder = "Find a work
           disabled && "cursor-not-allowed opacity-50"
         )}
       >
-        <Combobox.Chips aria-label={value.length ? "Chosen workspaces" : undefined} className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+        <Combobox.Chips aria-label={value.length ? `Chosen ${noun.many}` : undefined} className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
           {value.map((key) => (
             <Combobox.Chip
               aria-description="Press Backspace or Delete to remove"
@@ -53,19 +61,19 @@ export function WorkspacePicker({ disabled, onChange, placeholder = "Find a work
             </Combobox.Chip>
           ))}
           <Combobox.Input
-            // Enter picks a workspace here; it never sends the surrounding form.
+            // Enter picks an option here; it never sends the surrounding form.
             onKeyDown={(event) => {
               if (event.key === "Enter") event.preventDefault();
             }}
             className="h-6 min-w-24 flex-1 border-0 bg-transparent px-1 text-field text-cms-text outline-none placeholder:text-cms-subtle"
-            placeholder={value.length ? "" : placeholder}
+            placeholder={`${value.length ? "Add" : "Find"} a ${noun.one}`}
           />
         </Combobox.Chips>
       </Combobox.InputGroup>
       <Combobox.Portal>
         <Combobox.Positioner className="z-60 outline-none" sideOffset={4}>
           <Combobox.Popup className={cn(popupClass, "max-h-[min(var(--available-height),16rem)] w-(--anchor-width) overflow-y-auto p-1 text-ui")}>
-            <Combobox.Empty className="px-2 py-1.5 text-cms-subtle empty:hidden">No workspace by that name.</Combobox.Empty>
+            <Combobox.Empty className="px-2 py-1.5 text-cms-subtle empty:hidden">No {noun.one} by that name.</Combobox.Empty>
             <Combobox.List>
               {(key: string) => (
                 <Combobox.Item

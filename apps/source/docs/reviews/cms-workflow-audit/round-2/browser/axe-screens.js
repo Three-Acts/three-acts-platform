@@ -42,7 +42,7 @@ async page => {
       await step(path, async () => { await go(path); await ready(); });
     }
     await step('New workspace', async () => { await go('/workspaces'); await button('New workspace').click(); await page.getByRole('dialog').waitFor(); }, true);
-    await step('New site', async () => { await go('/workspaces/cedar-house'); await button('New site').first().click(); await page.getByRole('dialog').waitFor(); }, true);
+    await step('New site', async () => { await go('/workspaces/cedar-house'); await button('Create New').click(); await page.getByRole('menuitem', { name: 'New site', exact: true }).click(); await page.getByRole('dialog').waitFor(); }, true);
     await step('account menu', async () => { await go('/workspaces'); await page.getByRole('button', { name: /^Account/ }).click(); await page.getByRole('menu').waitFor(); }, true);
     await step('notifications', async () => { await go('/workspaces'); await page.getByRole('button', { name: /^Notifications/ }).click(); await page.getByRole('dialog').waitFor(); }, true);
     await step('archive confirmation', async () => {
@@ -64,6 +64,17 @@ async page => {
       await page.getByRole('status').filter({ hasText: /\d+ (people|person)$/ }).first().waitFor({ state: 'attached' });
     });
     await step('record editor', async () => { await site('CMS'); await page.getByRole('grid').getByRole('row').nth(1).getByRole('gridcell').nth(1).click(); await button('Back to table').waitFor(); });
+    await step('record editor in another language', async () => {
+      await button('Language: English').click();
+      await page.getByRole('menuitemradio', { name: /^Français/ }).click();
+      await page.getByText('From English', { exact: true }).first().waitFor();
+    });
+    for (const report of ['Overview', 'Pages', 'Scroll depth', 'Forms']) await step(`Analytics > ${report}`, async () => {
+      await go('/workspaces/fieldwork-studio/journal');
+      await env.openSection(page, 'Analytics');
+      await page.getByRole('complementary', { name: 'Reports' }).getByRole('button', { name: report, exact: true }).click();
+      await page.getByText(/^From Google Analytics/).waitFor();
+    });
     await step('site switcher', async () => { await site(); await page.getByRole('button', { name: /Switch site$/ }).click(); await page.getByRole('menu').waitFor(); }, true);
     await step('Publish', async () => { await site(); await page.getByRole('button', { name: /^Publish/ }).first().click(); await page.getByRole('dialog').waitFor(); }, true);
     const settings = page.getByRole('navigation', { name: 'Settings sections', exact: true }).getByRole('button');

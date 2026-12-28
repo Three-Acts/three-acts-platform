@@ -1,7 +1,7 @@
 import { useEffect, useMemo, type ReactNode } from "react";
 import { useCmsConnection } from "../cms/backend-context";
 import { lockInbox } from "./collections";
-import { selectIsDirty } from "./state";
+import { selectIsDirty, type WorkspaceState } from "./state";
 import { useStoreSelector } from "./store";
 import { createWorkspaceController, WorkspaceContext, type WorkspaceController } from "./controller";
 
@@ -36,6 +36,9 @@ export function WorkspaceProvider({ children, controller: injected }: { children
 
   const activeId = useStoreSelector(store, selectActiveId);
   useEffect(() => (activeId ? actions.list.load(activeId) : undefined), [actions, activeId]);
+
+  const settingsId = useStoreSelector(store, selectSettingsId);
+  useEffect(() => { if (settingsId) void actions.languages.load(); }, [actions, settingsId]);
 
   const selectedId = useStoreSelector(store, selectSelectedId);
   const draftId = useStoreSelector(store, selectDraftId);
@@ -83,6 +86,7 @@ export function WorkspaceProvider({ children, controller: injected }: { children
 }
 
 const selectActiveId = (state: { collections: { activeId: string } }) => state.collections.activeId;
+const selectSettingsId = (state: WorkspaceState) => state.collections.items.find(({ settingsView }) => settingsView === "site")?.id;
 const selectSelectedId = (state: { session: { selectedId: string | null } }) => state.session.selectedId;
 const selectIsUploading = (state: { session: { uploadingField: string | null } }) => state.session.uploadingField !== null;
 const selectDraftId = (state: { session: { draft: { id: string } | null } }) => state.session.draft?.id ?? null;

@@ -17,7 +17,7 @@ import {
 } from "../../cms/types";
 import { formatDateTime } from "../../lib/format";
 import { linkLabel } from "../../lib/table-values";
-import { Checkbox, ListFieldCell, PopoverPopup, Select, useToast } from "../atoms";
+import { Checkbox, ListFieldCell, PopoverPopup, Select, useTextLanguage, useToast } from "../atoms";
 import { fileNameFromImage, fileNameFromMedia, matchesAccept } from "../atoms/file-utils";
 import { ImageMenuPopup } from "../atoms/image-menu";
 import { focusRing } from "../atoms/styles";
@@ -151,6 +151,7 @@ function CellField({ children, invalid }: { children: ReactNode; invalid?: strin
 /** One child field of a list row, by type (Figma ListField / Value). */
 export function ListCell({ field, invalid, label, onChange, onImageFile, onKeepFocus, readOnly, renderEditor, uploading, value }: ListCellProps) {
   const kind = cellKind(field);
+  const text = useTextLanguage();
 
   if (uploading) {
     return (
@@ -186,7 +187,7 @@ export function ListCell({ field, invalid, label, onChange, onImageFile, onKeepF
   if (kind === "text") {
     return (
       <ListFieldCell editable flush invalid={invalid}>
-        <input aria-invalid={invalid ? true : undefined} aria-label={label} className={inlineInput} onChange={(event) => onChange(event.target.value)} placeholder="Empty" size={1} value={String(value ?? "")} />
+        <input aria-invalid={invalid ? true : undefined} aria-label={label} className={inlineInput} onChange={(event) => onChange(event.target.value)} placeholder="Empty" size={1} value={String(value ?? "")} {...text} />
       </ListFieldCell>
     );
   }

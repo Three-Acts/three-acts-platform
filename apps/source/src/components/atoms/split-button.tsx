@@ -1,72 +1,33 @@
-import type { ComponentPropsWithRef, ReactElement } from "react";
+import type { ComponentPropsWithRef, ReactElement, ReactNode } from "react";
 import { CaretDownIcon } from "@phosphor-icons/react";
 import { Menu } from "@base-ui/react/menu";
 import { cn } from "../../lib/class-names";
 import { buttonVariants, type ButtonSize, type ButtonVariant } from "./styles";
-import { MenuItems, MenuPopup } from "./menu";
+import { MenuItems, MenuPopup, type MenuItemOption } from "./menu";
 import { Button } from "./button";
 
-const splitDown = new URL("../../assets/icons/split-down.svg", import.meta.url).href;
-const splitUp = new URL("../../assets/icons/split-up.svg", import.meta.url).href;
-
-export type SplitButtonOption = {
-  disabled?: boolean;
-  label: string;
-  onSelect: () => void;
-};
-
-/** Same shape as `SplitButtonOption` — kept as its own name for `MenuButton` call sites. */
-export type MenuButtonOption = SplitButtonOption;
-
-type SplitButtonProps = {
-  /** Disables the whole control (both the primary action and the dropdown), e.g. while a request is in flight. */
-  disabled?: boolean;
-  label: string;
-  /** Omit when the label and chevron both open the same choice of actions. */
-  onClick?: () => void;
-  options: SplitButtonOption[];
-  /** Disables just the primary action (e.g. the record is already in that state) — the dropdown stays usable. */
+type SplitButtonProps = Omit<ComponentPropsWithRef<typeof Button>, "count" | "size" | "variant"> & {
+  /** What else can be done: menu items, behind the arrow. */
+  menu: ReactNode;
+  menuLabel: string;
+  /** Disables only the action, e.g. when it's already done. The menu stays usable. */
   primaryDisabled?: boolean;
 };
 
-export function SplitButton({ disabled, label, onClick, options, primaryDisabled }: SplitButtonProps) {
-  const chevron = (
-    <>
-      <img alt="" className="group-data-popup-open:hidden" src={splitDown} />
-      <img alt="" className="hidden group-data-popup-open:block" src={splitUp} />
-    </>
-  );
-  const popup = <MenuPopup className="min-w-46"><MenuItems items={options} /></MenuPopup>;
-  if (!onClick) {
-    return (
-      <Menu.Root>
-        <Menu.Trigger
-          className={cn(buttonVariants({ variant: "primary" }), "group gap-0 overflow-hidden p-0 aria-expanded:bg-cms-accent")}
-          disabled={disabled}
-        >
-          <span className="px-2">{label}</span>
-          <span className="grid h-full w-8 place-items-center border-l border-cms-accent-press group-data-popup-open:bg-cms-accent-press pointer-coarse:w-10">
-            {chevron}
-          </span>
-        </Menu.Trigger>
-        {popup}
-      </Menu.Root>
-    );
-  }
+/** One action with its alternatives behind an arrow (Figma SplitButton). `disabled` covers both halves; every other prop goes to the action. */
+export function SplitButton({ className, disabled, menu, menuLabel, primaryDisabled, ...action }: SplitButtonProps) {
   return (
-    <div className="inline-flex">
-      <Button className="rounded-r-none" disabled={disabled || primaryDisabled} onClick={onClick} variant="primary">
-        {label}
-      </Button>
+    <div className="inline-flex shrink-0">
+      <Button className={cn("rounded-r-none focus-visible:z-1", className)} disabled={disabled || primaryDisabled} {...action} />
       <Menu.Root>
         <Menu.Trigger
-          aria-label={`More options for ${label}`}
-          className={cn(buttonVariants({ variant: "primary" }), "group w-8 pointer-coarse:w-10 rounded-l-none border-l border-cms-accent-press px-1 pointer-coarse:min-h-10")}
+          aria-label={menuLabel}
+          className={cn(buttonVariants(), "group w-7.25 rounded-l-none border-l border-cms-elevated px-0")}
           disabled={disabled}
         >
-          {chevron}
+          <CaretDownIcon aria-hidden="true" className="transition-transform group-data-popup-open:rotate-180" size={12} />
         </Menu.Trigger>
-        {popup}
+        <MenuPopup className="min-w-46">{menu}</MenuPopup>
       </Menu.Root>
     </div>
   );
@@ -78,19 +39,23 @@ type MenuButtonProps = Omit<ComponentPropsWithRef<typeof Menu.Trigger>, "childre
   /** Compose the trigger with a Base UI part, e.g. `<Toolbar.Button />` for a toolbar-hosted menu. */
   render?: ReactElement<Record<string, unknown>>;
   label: string;
-  options: MenuButtonOption[];
+  options: MenuItemOption[];
   /** `md` when it shares a row with a text field (the records toolbar). */
   size?: ButtonSize;
   variant?: ButtonVariant;
 };
 
-/** A single trigger that opens a menu of actions — `SplitButton`'s non-split sibling. */
+/** A single trigger that opens a menu of actions, for when none of them is the usual one. The primary one is drawn like `SplitButton`. */
 export function MenuButton({ align = "end", className, disabled, label, options, render, size, variant = "normal", ...triggerProps }: MenuButtonProps) {
   return (
     <Menu.Root>
-      <Menu.Trigger {...triggerProps} className={cn(buttonVariants({ variant, size }), "gap-1.5 pointer-coarse:min-h-10", className)} disabled={disabled} render={render}>
+      <Menu.Trigger {...triggerProps} className={cn(buttonVariants({ variant, size }), "group gap-1.5 pointer-coarse:min-h-10", variant === "primary" && "gap-0 pr-0", className)} disabled={disabled} render={render}>
         {label}
-        <CaretDownIcon aria-hidden="true" size={13} />
+        {variant === "primary" ? (
+          <span className="ml-2 grid w-7.25 place-items-center self-stretch border-l border-cms-accent-press">
+            <CaretDownIcon aria-hidden="true" className="transition-transform group-data-popup-open:rotate-180" size={12} />
+          </span>
+        ) : <CaretDownIcon aria-hidden="true" size={13} />}
       </Menu.Trigger>
       <MenuPopup align={align} className="min-w-46">
         <MenuItems items={options} />

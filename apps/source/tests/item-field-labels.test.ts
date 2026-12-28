@@ -20,7 +20,7 @@ function renderFields({ fields, ...rest }: CmsCollection, locked = false) {
     field.type === "boolean" ? true : field.type === "number" ? 7 : field.type === "datetime" ? "2026-11-06T10:00:00.000Z" : field.type === "text" || field.type === "slug" ? "draft" : ""]));
   const record = { id: "r1", publishStatus: "draft", createdAt: "c", modifiedAt: "m", values, liveValues: {} };
   const view = () => ({
-    collection: { ...collection, count: 1, queuedCount: 0 }, record, lastSaved: record, selectedId: "r1", isDirty: false, isSaving: false, hasConflict: false,
+    collection: { ...collection, count: 1, queuedCount: 0 }, record, stored: record, own: null, language: "", lastSaved: record, selectedId: "r1", isDirty: false, isSaving: false, hasConflict: false,
     saveIssue: null, saveIssueKind: null, fieldErrors: [], statusIssue: null, loadError: null, autosaves: true, uploadingField: null, autosave: { phase: "idle" },
     differsFromLive: true, referenceUses: locked ? [{ collectionId: "articles", collectionLabel: "Articles", id: "a1", title: "An article" }] : []
   });

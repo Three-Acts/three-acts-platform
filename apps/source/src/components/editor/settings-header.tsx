@@ -7,7 +7,8 @@ import * as RecordEditor from "./record-editor";
 import * as Layout from "./record-editor-layout";
 
 type SettingsRecordState = {
-  draft: CmsRecord | null;
+  /** The whole record, in every language. */
+  stored: CmsRecord | null;
   isDirty: boolean;
   isSaving: boolean;
   hasConflict: boolean;
@@ -86,7 +87,7 @@ export function SettingsHeader({ action, editor, leading, meta, more, publishAct
   );
   return (
     <Layout.Header className="bg-cms-bg">
-      {editor?.settings.draft ? (
+      {editor?.settings.stored ? (
         <EditorHeader
           action={action}
           editor={editor}
@@ -178,7 +179,7 @@ function EditorHeader({
   const source = RecordEditor.useLocalSource(
     {
       collection,
-      record: settings.draft,
+      record: settings.stored,
       isDirty: settings.isDirty,
       isSaving: settings.isSaving,
       saveIssue: settings.hasConflict ? "Someone else saved this since you opened it. Reload to get the latest version, then reapply your edits." : null,
@@ -206,7 +207,7 @@ function EditorHeader({
         {heading}
         <div className="flex shrink-0 items-center gap-2">
           <RecordEditor.StatusLine>
-            {isUnsaved(settings.draft) && !settings.isDirty && !settings.isSaving ? <span className="text-cms-subtle">Using the defaults</span> : <RecordEditor.SaveState />}
+            {isUnsaved(settings.stored) && !settings.isDirty && !settings.isSaving ? <span className="text-cms-subtle">Using the defaults</span> : <RecordEditor.SaveState />}
           </RecordEditor.StatusLine>
           {statusBadge ? <RecordEditor.Status /> : null}
           <RecordEditor.PublishActions enabled={publishAction} more={more}>

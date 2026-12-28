@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { ApiRequestError } from "@three-acts/sdk";
 import { applyDraft, collectionDraft, emptyCollection, previewCollection } from "../src/components/site-content/collection-draft.ts";
 import { contentFailure } from "../src/components/site-content/content-errors.ts";
+import { isLocalizable } from "../src/cms/types.ts";
 import type { FieldDraft } from "../src/lib/field-drafts.ts";
 import { schemaChangeProblem, type SchemaCollection } from "../src/cms/site-schema.ts";
 
@@ -37,6 +38,13 @@ test("editing keeps saved keys and values, so the API accepts a rename, a reorde
   assert.deepEqual(collections[0].fields.map(({ key }) => key), ["bio", "office", "office2"]);
   assert.deepEqual(collections[0].fields[1].options, [{ value: "cape-town", label: "CPT" }, { value: "cape-town-2", label: "Cape Town" }]);
   assert.equal(schemaChangeProblem([team], collections), undefined);
+});
+
+test("editing a collection keeps whether each field differs by language", () => {
+  const saved: SchemaCollection = { ...team, fields: [{ ...team.fields[0], localized: true }, { ...team.fields[1], localized: false }] };
+  assert.deepEqual(applyDraft(collectionDraft(saved), [saved]).collections, [saved]);
+  const preview = previewCollection(saved);
+  assert.deepEqual(preview.fields.filter(({ key }) => key === "office" || key === "bio").map(isLocalizable), [true, false]);
 });
 
 test("problems point at the row that has to change", () => {
