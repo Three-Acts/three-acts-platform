@@ -672,7 +672,10 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
     values: normalizedValues
   };
 
-  await assertUniqueValues(collection, [nextRecord]);
+  // Reads the whole collection, so an autosave that changes none of these fields skips it.
+  if (collection.fields.some((field) => isUniqueField(field) && normalizedValues[field.key] !== existing.values[field.key])) {
+    await assertUniqueValues(collection, [nextRecord]);
+  }
   await assertReferencesKept(collection, existing.values, normalizedValues, async (referencing) => (await store.listRecords(referencing, {})).records);
   // Preserve concurrent inventory changes and the server-maintained file history even for older clients.
   const guarded = collection.id === "products" || collection.id === MEDIA_LIBRARY || isLinkedRedirect(collection.id, existing.values);
@@ -1784,9 +1787,11 @@ async function setStatusOnce(collectionId: string, recordIds: string[], status: 
 
   const store = getDataStore();
   const selectedRecords: CmsRecord[] = [];
+  const selectedIds = [...new Set(recordIds)];
+  const found = new Map((await store.recordsByIds?.(collection, selectedIds))?.map((record) => [record.id, record]));
   // Resolve every requested id before mutating any selection, including draft/unpublish actions.
-  for (const recordId of new Set(recordIds)) {
-    const record = await store.getRecord(collection, recordId);
+  for (const recordId of selectedIds) {
+    const record = found.get(recordId) ?? await store.getRecord(collection, recordId);
     if (!record) throw new CmsError("not_found", `Unknown record: ${recordId}`);
     selectedRecords.push(record);
   }

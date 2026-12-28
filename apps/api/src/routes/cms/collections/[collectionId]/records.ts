@@ -3,6 +3,7 @@ import { publishStatuses } from "../../../../domains/cms-schema/index.js";
 import { ApiError, ok, readJsonBody, withApi } from "../../../../services/http.js";
 import { requireCollectionAccess } from "../../../../services/auth/operations.js";
 import { assertInputFields, createRecord, listRecords } from "../../../../services/cms/service.js";
+import { withinResponse } from "../../../../services/cms/public-content.js";
 import { readPageRoutes } from "../../../../services/cms/page-routes.js";
 
 const readStringParam = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
@@ -21,7 +22,8 @@ const readIntParam = (value: unknown, name: string): number | undefined => {
 };
 
 /**
- * GET  /api/cms/collections/:collectionId/records?search&sortKey&sortDirection&limit&offset -> ListRecordsResult
+ * GET  /api/cms/collections/:collectionId/records?search&sortKey&sortDirection&limit&offset&partial -> ListRecordsResult
+ *   `partial=1` ends a page early when it is too big to send. Ask for the rest by offset until there are `total`.
  * POST /api/cms/collections/:collectionId/records  body CreateRecordBody -> CmsRecord
  */
 export default withApi(["GET", "POST"], async (request, response) => {
@@ -69,7 +71,7 @@ export default withApi(["GET", "POST"], async (request, response) => {
     if (request.query.pageRoutes === "1" && collectionId === "page-settings") {
       result.pageRoutes = await readPageRoutes();
     }
-    ok(response, result);
+    ok(response, request.query.partial === "1" ? withinResponse(result) : result);
     return;
   }
 

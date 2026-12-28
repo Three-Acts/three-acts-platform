@@ -156,9 +156,26 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
         return cmsRequest<CmsCollectionSummary[]>(cmsApiPaths.collections());
       },
 
-      listRecords(collectionId: string, listOptions?: ListRecordsOptions) {
-        const path = `${cmsApiPaths.records(collectionId)}${listRecordsQuery(listOptions)}` as `/${string}`;
-        return cmsRequest<ListRecordsResult>(path);
+      async listRecords(collectionId: string, listOptions?: ListRecordsOptions) {
+        const read = (options?: ListRecordsOptions) => {
+          const query = new URLSearchParams(listRecordsQuery(options));
+          if (listOptions?.limit === undefined) query.set("partial", "1");
+          return cmsRequest<ListRecordsResult>(`${cmsApiPaths.records(collectionId)}${query.size ? `?${query}` : ""}`);
+        };
+        const first = await read(listOptions);
+        // The host refuses a large answer, so the API sends a long list in parts.
+        const start = listOptions?.offset ?? 0;
+        if (listOptions?.limit !== undefined || start + first.records.length >= first.total) return first;
+        // An item that moved between two parts is in both.
+        const records = new Map(first.records.map((record) => [record.id, record]));
+        for (let next = start + first.records.length, total = first.total; next < total;) {
+          const part = await read({ ...listOptions, offset: next, limit: first.records.length });
+          if (!part.records.length) break;
+          for (const record of part.records) records.set(record.id, record);
+          next += part.records.length;
+          total = part.total;
+        }
+        return { ...first, records: [...records.values()], total: records.size + start };
       },
 
       getRecord(collectionId: string, recordId: string) {
