@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { accountSite, fixtureMediaHost, jsonPost, marketingSite, otherSite, shopSite, startFixture, tourForm } from "./fixture.mjs";
 
-const companionSource = fileURLToPath(new URL("../../three-acts-source/", import.meta.url));
+const companionSource = fileURLToPath(new URL("../../source/", import.meta.url));
 const sourceCheckout = process.env.THREE_ACTS_SOURCE_PATH ?? companionSource;
 const sourceBackendModule = pathToFileURL(resolve(sourceCheckout, "src/cms/rest-backend.ts"));
 const { createRestCmsBackend } = await import(sourceBackendModule.href);

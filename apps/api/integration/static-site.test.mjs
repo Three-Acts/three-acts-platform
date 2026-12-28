@@ -13,8 +13,8 @@ import { promisify } from "node:util";
 import { accountSite, marketingArticle, marketingSite, shopSite, startFixture } from "./fixture.mjs";
 
 const run = promisify(execFile);
-const defaultWebCheckout = fileURLToPath(new URL("../../three-acts-web/", import.meta.url));
-const defaultSourceCheckout = fileURLToPath(new URL("../../three-acts-source/", import.meta.url));
+const defaultWebCheckout = fileURLToPath(new URL("../../../../three-acts-web/", import.meta.url));
+const defaultSourceCheckout = fileURLToPath(new URL("../../source/", import.meta.url));
 const ignoredEntries = new Set([".git", "node_modules", "dist", ".astro", ".platform", ".vercel", "coverage", ".playwright-cli"]);
 const storefrontPages = ["/shop", "/cart", "/checkout"];
 const accountPages = ["/account", "/account/password", "/sign-in", "/sign-up"];

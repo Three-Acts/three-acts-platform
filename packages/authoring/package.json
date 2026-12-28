@@ -1,0 +1,21 @@
+{
+  "name": "@three-acts/authoring",
+  "version": "0.4.0-rc.4",
+  "private": true,
+  "description": "Collection definitions, types and sample data that Source shares with the API",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./cms": "./dist/cms/index.js",
+    "./cms/seed": "./dist/cms/seed/index.js",
+    "./agency": "./dist/agency/index.js",
+    "./agency/sample": "./dist/agency/sample.js",
+    "./commerce": "./dist/commerce/config.js"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "dependencies": {
+    "@three-acts/sdk": "0.4.0-rc.4"
+  }
+}

@@ -8,7 +8,7 @@ import type { Plugin } from "vite";
 // Use the site's own build pipeline. Neither the renderer secret nor any part
 // of the website checkout belongs in Source's browser bundle.
 async function startRenderer() {
-  const entry = pathToFileURL(resolve("../three-acts-web/scripts/draft-preview/server.mjs")).href;
+  const entry = pathToFileURL(resolve("../../../three-acts-web/scripts/draft-preview/server.mjs")).href;
   const { previewServer } = await import(/* @vite-ignore */ entry);
   const secret = randomBytes(32).toString("hex");
   const server: Server = previewServer({

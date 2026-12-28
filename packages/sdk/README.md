@@ -44,7 +44,7 @@ Use the workflow's own token with `packages: read`, and `actions/setup-node` wit
 
 ### Pinned archive
 
-In Three Acts Source and Web, run the repository's SDK installer followed by npm.
+In Three Acts Web, run its SDK installer followed by npm. Source uses the SDK in this repository directly.
 
 ```sh
 node scripts/install-platform.mjs
@@ -278,9 +278,9 @@ For another provider, pass `definePayments` a function that returns a `PaymentAd
 
 ## Publish a version
 
-Pushing a version tag runs [the publish workflow](.github/workflows/publish.yml). It repeats the full CI checks, refuses a tag that differs from `package.json` or a commit that is not on `main`, and publishes with the workflow's own short-lived token. No publishing token is stored. A plain version becomes `latest` and a prerelease such as `0.5.0-rc.1` becomes `next`. GitHub Packages refuses to publish the same version twice.
+The SDK is still published from `three-acts-sdk` until [publishing moves here](../../docs/switching-over.md). Pushing a version tag there runs [the publish workflow](.github/workflows/publish.yml). It repeats the full CI checks, refuses a tag that differs from `package.json` or a commit that is not on `main`, and publishes with the workflow's own short-lived token. No publishing token is stored. A plain version becomes `latest` and a prerelease such as `0.5.0-rc.1` becomes `next`. GitHub Packages refuses to publish the same version twice.
 
-1. On a branch, run `npm version 0.4.0 --no-git-tag-version` with the new version, confirm `contracts.lock.json` pins the API revision that is live, and merge it.
+1. On a branch, run `npm version 0.4.0 --no-git-tag-version` with the new version. Set the same version in `packages/authoring/package.json` and in the `@three-acts` dependencies of both packages that use it, and merge it once the API it needs is live.
 2. On the merged `main`, run `git tag v0.4.0` and `git push origin v0.4.0`.
 3. Check the **Publish SDK** run, then the package page. On the first publish confirm that the package is **Private** and linked to this repository, and grant access to the people and repositories that install it.
 
@@ -288,28 +288,28 @@ The package has no provenance statement. [npm provenance](https://docs.npmjs.com
 
 ## Develop and release
 
+From the repository root:
+
 ```sh
 npm ci
-npm run build
-npm test
+npm run build -w @three-acts/sdk
+npm test -w @three-acts/sdk
 ```
 
-Build and test generate local wire sources from the public API revision recorded in `contracts.lock.json`. The API holds the canonical wire types and pure codecs. For concurrent API work, set `THREE_ACTS_API_CHECKOUT` to the checkout under test. Production packaging uses the pinned Git revision.
+Build and test copy the wire types from `apps/api/src/contracts`, which owns them. Both always come from the same commit.
 
-Prepare a distribution from clean, reviewed SDK and API checkouts. Install the API's npm dependencies before staging.
+To prepare a release archive, commit your changes and run:
 
 ```sh
-npm run stage:release -- ../three-acts-api ../platform-release
+npm run stage:release -w @three-acts/sdk -- /path/to/output
 ```
 
-Staging checks the API revision, builds the SDK and the Source-only Authoring package, and generates the digest locks for both consumers. The Authoring package supports the existing Source editor and local preview. Web installs the SDK and keeps its own template sample data. The public API uses its source contracts directly.
-
-Publish the SDK source tag in this private repository and attach those exact archives to its GitHub release. Copy the generated `platform-release.source.json` or `platform-release.web.json` to the corresponding consumer as `platform-release.json`, run its installer, and update the exact package versions and npm lockfile together. Verify the consumer from a clean checkout. Incompatible route, payload or authorization changes need a versioned contract and migration plan.
+This builds the SDK and writes `platform-release.web.json` with its digest. Attach the archive to a GitHub release. In Three Acts Web, copy that file to `platform-release.json`, run its installer, and update the package version and lockfile together. Verify Web from a clean checkout. Incompatible route, payload or authorization changes need a versioned contract and migration plan.
 
 See the platform repositories for API setup, Source authoring, and the Astro site workflow.
 
-- [Three Acts API](https://github.com/Three-Acts/three-acts-api)
-- [Three Acts Source](https://github.com/Three-Acts/three-acts-source)
+- [Three Acts API](../../apps/api/README.md)
+- [Three Acts Source](../../apps/source/README.md)
 - [Three Acts Web](https://github.com/Three-Acts/three-acts-web)
 
 ### Using the SDK in a custom website

@@ -6,12 +6,12 @@ One Node.js API serves Three Acts Source and registered websites. It owns tenant
 
 ## Develop
 
-Use Node.js 24 and npm 11. Install and start from the repository root.
+Use Node.js 24 and npm 11. From the repository root:
 
 ```sh
 npm ci
-cp .env.example .env
-npm run dev
+cp apps/api/.env.example apps/api/.env
+npm run dev:api
 ```
 
 The local API listens on port 5175 by default. The configuration example covers local development and Supabase, R2, publishing, and provider settings. [Workspace setup](docs/cms/client-workspaces.md) · [Schema migrations](schema/README.md) · [Automatic database updates](docs/cms/database-updates.md)

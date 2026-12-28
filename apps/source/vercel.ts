@@ -4,8 +4,8 @@ const apiOrigin = process.env.API_ORIGIN?.replace(/\/+$/, "");
 
 export const config: VercelConfig = {
   framework: "vite",
-  installCommand: "node scripts/install-platform.mjs && npm ci",
-  buildCommand: "npm run build",
+  // Vercel installs the whole workspace. Source needs the shared packages built first.
+  buildCommand: "npm --prefix ../.. run build:packages && npm run build",
   outputDirectory: "dist",
   cleanUrls: true,
   rewrites: [

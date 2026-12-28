@@ -24,6 +24,7 @@
 // Scripts sign in and move around a site with the helpers in
 // cms-browser-helpers.mjs, which arrive on their env (env.signIn and friends).
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { cmsHelpers } from "./cms-browser-helpers.mjs";
@@ -96,7 +97,7 @@ const cms = new URL(`/workspaces/${workspace}/${site}`, process.env.CMS_URL ?? "
 const out = process.env.CMS_AUDIT_OUT ? resolve(process.env.CMS_AUDIT_OUT) : new URL("../output/browser-suite/", import.meta.url).pathname;
 await mkdir(out, { recursive: true });
 const mock = process.env.MOCK_URL ?? "http://localhost:5193";
-const env = { cms, mock, api: process.env.API_URL ?? "http://localhost:5195", tag: "suite", out, ...cmsHelpers({ cms, mock }) };
+const env = { cms, mock, api: process.env.API_URL ?? "http://localhost:5195", tag: "suite", out, axe: createRequire(import.meta.url).resolve("axe-core/axe.min.js"), ...cmsHelpers({ cms, mock }) };
 // A script stuck on a wait without its own timeout fails here instead of stalling the suite.
 const scriptTimeout = Number(process.env.CMS_SCRIPT_TIMEOUT_MS ?? 300000);
 

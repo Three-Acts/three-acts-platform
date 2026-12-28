@@ -1,0 +1,145 @@
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request replaces the run before it.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Typecheck, lint, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:packages
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test -w @three-acts/sdk
+      # The inherited seed speed test measures wall time while other tests run.
+      - run: npm test -w @three-acts/api -- --test-concurrency=2
+      - run: npm test -w three-acts-source
+      - run: npm run build -w three-acts-source
+      - name: Source and the SDK against the real API
+        working-directory: apps/api
+        run: npx tsx --test integration/platform.test.mjs
+      - name: Pack the SDK and install it in an empty project
+        run: |
+          package_dir=$(mktemp -d)
+          touch packages/sdk/dist/stale-output.js
+          npm pack -w @three-acts/sdk --pack-destination "$package_dir"
+          if tar -tzf "$package_dir"/three-acts-sdk-*.tgz | grep -Fx package/dist/stale-output.js >/dev/null; then
+            echo "SDK archive contains stale build output" >&2
+            exit 1
+          fi
+          cd "$package_dir"
+          npm init -y
+          npm install ./three-acts-sdk-*.tgz
+          node --input-type=module -e "await import('@three-acts/sdk'); await import('@three-acts/sdk/content'); await import('@three-acts/sdk/server'); await import('@three-acts/sdk/payments')"
+          for entry in server payments; do
+            node --conditions=browser --input-type=module -e "
+              try { await import('@three-acts/sdk/$entry'); }
+              catch (error) {
+                if (error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') process.exit(0);
+                throw error;
+              }
+              process.exit(1);
+            "
+          done
+          cat > consumer.ts <<'EOF'
+          import { createPublishedContent } from '@three-acts/sdk/content';
+          import { createWebsiteClient } from '@three-acts/sdk';
+          import { createServerApiClient } from '@three-acts/sdk/server';
+          import { createPaymentsHandler } from '@three-acts/sdk/payments';
+          void [createPublishedContent, createWebsiteClient, createServerApiClient, createPaymentsHandler];
+          EOF
+          "$GITHUB_WORKSPACE/node_modules/.bin/tsc" --noEmit --strict --module ESNext --moduleResolution Bundler --lib ES2022,DOM,DOM.Iterable consumer.ts
+
+  database:
+    name: Shared site isolation and MCP
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm ci --ignore-scripts --prefix apps/api/tools/source-mcp
+      - run: npm --prefix apps/api/tools/source-mcp test
+      # Both scripts start their own throwaway PostgreSQL. Neither reaches a real database.
+      - name: Exercise isolated PostgreSQL permissions, publication and concurrency
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          bash apps/api/integration/shared-source.sh
+      - name: Exercise the automatic database updates
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          bash apps/api/integration/database-updates.sh
+
+  browser:
+    name: Browser suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CMS_URL: http://localhost:5194
+      MOCK_URL: http://localhost:5193
+      API_URL: http://localhost:5195
+      CMS_AUDIT_OUT: ${{ github.workspace }}/apps/source/output/browser-suite
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:packages
+      - name: Build Source on its sample data, for the dashboard and builder scripts
+        working-directory: apps/source
+        run: npx vite build --outDir output/mock-site
+      - name: Start the API and Source
+        run: |
+          mkdir -p "$CMS_AUDIT_OUT"
+          (
+            cd apps/api
+            PORT=5195 THREE_ACTS_SKIP_LOCAL_ENV=1 PLATFORM_FEATURES=auth,commerce,forms,analytics CMS_DATA_BACKEND=file CMS_STORAGE_BACKEND=file CMS_DATA_DIR="$RUNNER_TEMP/cms-data" \
+              PUBLISH_TOKEN=local CMS_AUTH_MODE=open CMS_ADMINS=suite@example.test nohup npm run dev
+          ) > "$CMS_AUDIT_OUT/api.log" 2>&1 &
+          cd apps/source
+          VITE_CMS_BACKEND=rest API_ORIGIN="$API_URL" nohup npm run dev -- --port 5194 --strictPort > "$CMS_AUDIT_OUT/source.log" 2>&1 &
+          nohup npx vite preview --outDir output/mock-site --port 5193 --strictPort > "$CMS_AUDIT_OUT/mock.log" 2>&1 &
+          for ((attempt = 0; attempt < 60; attempt++)); do
+            curl -sf "$API_URL/api/platform-health" > /dev/null && curl -sf "$CMS_URL/" > /dev/null && curl -sf "$MOCK_URL/" > /dev/null && exit 0
+            sleep 2
+          done
+          echo "The API or Source did not start"
+          exit 1
+      - run: npm run test:browser -w three-acts-source
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-suite
+          path: apps/source/output/browser-suite
+          retention-days: 7

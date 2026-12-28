@@ -5,14 +5,12 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const [apiPath, outputPath] = process.argv.slice(2);
-if (!apiPath || !outputPath) throw new Error("Usage: npm run stage:release -- <API checkout> <output directory>");
+const [outputPath] = process.argv.slice(2);
+if (!outputPath) throw new Error("Usage: npm run stage:release -- <output directory>");
 
 const sdk = fileURLToPath(new URL("../", import.meta.url));
-const api = resolve(apiPath);
 const output = resolve(outputPath);
 const { version } = JSON.parse(await readFile(join(sdk, "package.json"), "utf8"));
-const { revision } = JSON.parse(await readFile(join(sdk, "contracts.lock.json"), "utf8"));
 const release = `v${version}`;
 
 function command(file, args, cwd, options = {}) {
@@ -26,43 +24,26 @@ function git(cwd, args, options) {
   return command("git", args, cwd, options);
 }
 
-if (git(api, ["rev-parse", "HEAD"]) !== revision) {
-  throw new Error("The Authoring build needs the exact API checkout pinned in contracts.lock.json.");
+// The SDK is built from the API contracts in the same commit.
+if (git(sdk, ["status", "--porcelain", "--", ":/"])) {
+  throw new Error("Commit or discard your changes before staging a release.");
 }
-if ([api, sdk].some((checkout) => git(checkout, ["status", "--porcelain"]))) {
-  throw new Error("Use clean API and SDK checkouts to stage approved release archives.");
-}
-const sdkRevision = git(sdk, ["rev-parse", "HEAD"]);
+const revision = git(sdk, ["rev-parse", "HEAD"]);
 const staging = await mkdtemp(join(tmpdir(), "three-acts-stage-release-"));
 const sdkAsset = `three-acts-sdk-${version}.tgz`;
-const authoringAsset = `three-acts-authoring-${version}.tgz`;
 
 try {
-  const env = { ...process.env };
-  delete env.THREE_ACTS_API_CHECKOUT;
-  command(process.execPath, ["scripts/sync-contracts.mjs"], sdk, { env });
-  command(process.execPath, ["scripts/build.mjs"], sdk, { env });
-  command("npm", ["pack", "--ignore-scripts", "--pack-destination", staging, "--quiet"], sdk, { env });
-  command(process.execPath, ["scripts/pack-authoring.mjs", staging, version], api, { env });
+  command(process.execPath, ["scripts/sync-contracts.mjs"], sdk);
+  command(process.execPath, ["scripts/build.mjs"], sdk);
+  command("npm", ["pack", "--ignore-scripts", "--pack-destination", staging, "--quiet"], sdk);
 
-  const files = [sdkAsset, authoringAsset];
   await mkdir(output, { recursive: true });
-  const artifacts = {};
-  for (const name of files) {
-    const path = join(staging, name);
-    artifacts[name] = createHash("sha256").update(await readFile(path)).digest("hex");
-    await copyFile(path, join(output, name));
-  }
-  for (const [name, names] of [["source", files], ["web", [sdkAsset]]]) {
-    const locked = Object.fromEntries(names.map((file) => [file, artifacts[file]]));
-    // Source's browser suite exercises the same API that generated Authoring.
-    const manifest = name === "source"
-      ? { release, apiRevision: revision, artifacts: locked }
-      : { release, artifacts: locked };
-    await writeFile(join(output, `platform-release.${name}.json`),
-      JSON.stringify(manifest, null, 2) + "\n");
-  }
-  console.log(JSON.stringify({ release, sdkRevision, apiRevision: revision, artifacts }));
+  const digest = createHash("sha256").update(await readFile(join(staging, sdkAsset))).digest("hex");
+  await copyFile(join(staging, sdkAsset), join(output, sdkAsset));
+  // Web pins this file. Source builds against the workspace, so it needs no pin.
+  const manifest = { release, artifacts: { [sdkAsset]: digest } };
+  await writeFile(join(output, "platform-release.web.json"), JSON.stringify(manifest, null, 2) + "\n");
+  console.log(JSON.stringify({ ...manifest, revision }));
 } finally {
   await rm(staging, { recursive: true, force: true });
 }

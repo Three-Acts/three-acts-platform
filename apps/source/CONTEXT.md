@@ -1,6 +1,6 @@
 # Three Acts Source context
 
-Source is the standalone React and Vite management app. Its entry point, configuration and application source are at the repository root. Maintain one Source application for staff and client editors. Client websites start from Three Acts Web, render separately, and consume published data or enabled runtime features through the Three Acts SDK.
+Source is the standalone React and Vite management app. Its entry point, configuration and application source are in this folder. Maintain one Source application for staff and client editors. Client websites start from Three Acts Web, render separately, and consume published data or enabled runtime features through the Three Acts SDK.
 
 ## Authority
 
@@ -11,7 +11,7 @@ Source is the standalone React and Vite management app. Its entry point, configu
 | Typed clients, transport, sessions and browser-safe adapters | Three Acts SDK |
 | Astro starter, public routes, website presentation, and static build | Three Acts Web |
 
-Use the approved typed transport and authoring contract in Source. The SDK bootstrap verifies the release archives against `platform-release.json` and places them in the ignored `.platform/releases/` directory. Update the release pin and npm lockfile together. Keep provider calls, secret credentials and authoritative access checks in Three Acts API.
+Use the approved typed transport and authoring contract in Source. Both come from this repository: `packages/sdk` and `packages/authoring`. Run `npm run build:packages` at the root after changing the API's contracts or domains. Keep provider calls, secret credentials and authoritative access checks in Three Acts API.
 
 ## Source conventions
 
@@ -21,7 +21,7 @@ Use the approved typed transport and authoring contract in Source. The SDK boots
 - **Editor session** is the signed-in management identity used for Source operations. The API distinguishes this identity from a website customer's session.
 - **Site capabilities** describe features enabled for the current site. The UI uses capability data to expose relevant areas, and the API enforces permissions for each operation. Choose an authorised fixture to verify each area.
 - **CMS backend** is the interface that Source uses for records, assets and publishing. The `rest` backend calls the API and the `mock` backend uses local sample fixtures for development. Keep new user-facing workflows testable through real API routes.
-- **Collection registry** defines fields, relationships, validation metadata and collection modes. Add or extend approved collection definitions through the API repository and follow its migration procedure. Render fields in Source from the contract.
+- **Collection registry** defines fields, relationships, validation metadata and collection modes. Add or extend approved collection definitions in `apps/api` and follow its migration procedure. Render fields in Source from the contract.
 - **Editorial records** move through draft, queued and published states. The website gets the live snapshot and rebuilds its static HTML from that published content.
 - **Website preview** reads saved working values through the scoped API. The website renderer owns page routes and builds the preview in isolation. Keep credentials and website code out of Source.
 - **Operational records** come from business operations such as checkout, sign-up and form submission. Source displays the fields and actions allowed by the API. Keep management controls consistent with each record's ownership and edit rules.

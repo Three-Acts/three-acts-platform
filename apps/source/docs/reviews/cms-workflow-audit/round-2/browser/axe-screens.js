@@ -11,7 +11,7 @@ async page => {
   // `focus-order-semantics` (the grid's focusable rows and scroll areas) and `p-as-heading` (the search preview).
   async function axe(screen, popup) {
     await page.waitForTimeout(600);
-    if (!await page.evaluate(() => Boolean(window.axe))) await page.addScriptTag({ path: 'node_modules/axe-core/axe.min.js' });
+    if (!await page.evaluate(() => Boolean(window.axe))) await page.addScriptTag({ path: env.axe });
     // Over a popup only the popup is looked at: what it covers was looked at without it.
     const violations = await page.evaluate(async selector => (await window.axe.run(selector ? { include: [selector] } : document, {
       runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] },

@@ -13,6 +13,8 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss(), mode === "development" && env.VITE_CMS_BACKEND !== "rest" && mockPreview()],
+    // The SDK is linked from this repository. A second copy of React there would break its hooks.
+    resolve: { dedupe: ["react", "react-dom"] },
     server: apiOrigin
       ? {
           proxy: {

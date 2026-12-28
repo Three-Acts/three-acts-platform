@@ -1,0 +1,40 @@
+{
+  "name": "three-acts-platform",
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@11.12.1",
+  "engines": {
+    "node": "24.x"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build:packages": "npm run build -w @three-acts/sdk && npm run build -w @three-acts/authoring",
+    "dev:api": "npm run dev -w @three-acts/api",
+    "dev:source": "npm run dev -w three-acts-source",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "npm test --workspaces --if-present",
+    "build": "npm run build:packages && npm run build -w @three-acts/api && npm run build -w three-acts-source"
+  },
+  "overrides": {
+    "@vercel/node": {
+      "path-to-regexp": "6.3.0",
+      "undici": "6.29.2"
+    },
+    "@vercel/static-config": {
+      "ajv": "8.20.0"
+    },
+    "@vercel/nft": {
+      "glob": "14.0.9"
+    },
+    "@mapbox/node-pre-gyp": {
+      "tar": "8.1.7"
+    },
+    "@vercel/routing-utils": {
+      "path-to-regexp": "6.3.0"
+    }
+  }
+}

@@ -2,36 +2,34 @@
 
 Source is the shared management app for Three Acts and authorised clients. Staff and client editors sign in, open a workspace and website they can access, then manage its content, settings, publishing and enabled operational areas.
 
-The repository root is the standalone React and Vite application. Three Acts API owns access control, data, deployment orchestration and provider credentials. Payments are the exception: each website sets up its own provider in code and keeps the keys in its Vercel project. Source uses the Three Acts SDK for transport and sessions, and the API-maintained authoring package for collection definitions and types. Three Acts Web is the Astro template for client websites. [API](https://github.com/Three-Acts/three-acts-api) · [SDK](https://github.com/Three-Acts/three-acts-sdk) · [Web](https://github.com/Three-Acts/three-acts-web)
+This folder is the React and Vite application. Three Acts API owns access control, data, deployment orchestration and provider credentials. Payments are the exception: each website sets up its own provider in code and keeps the keys in its Vercel project. Source uses the Three Acts SDK for transport and sessions, and the API-maintained authoring package for collection definitions and types. Three Acts Web is the Astro template for client websites. [API](../api/README.md) · [SDK](../../packages/sdk/README.md) · [Web](https://github.com/Three-Acts/three-acts-web)
 
 ## Run Source locally
 
 Use Node.js 24 and npm 11.
 
-```sh
-node scripts/install-platform.mjs
-npm ci
-npm run dev
-```
+From the repository root:
 
-The bootstrap verifies the SDK and generated authoring archives against `platform-release.json` before npm reads them. Sign in to GitHub CLI with read access to the SDK, or set `THREE_ACTS_RELEASE_DIR` to a locally staged SDK release directory. Automated builds can use a repository-specific SDK read credential. Fork pull requests cannot access private release credentials or artifacts. [SDK releases and upgrade process](https://github.com/Three-Acts/three-acts-sdk)
+```sh
+npm ci
+npm run build:packages
+npm run dev:source
+```
 
 Open [Source locally](http://localhost:5174). Mock mode starts by default with sample workspaces and content. Sign in as `cameron@studio.example` with any nonempty password to try the staff view, or `hannah@cedarhouse.example` to try a client administrator's view. The sample includes archived sites in Cedar House and a paused site setup in Northline Goods. Mock edits stay local to the browser tab.
 
 ### Connect the API
 
-Check out the compatible Three Acts API revision beside this repository, then install and run the platform API.
+The API is in `apps/api`. From the repository root:
 
 ```sh
-cd ../three-acts-api
-npm ci
-cp .env.example .env
-npm run dev
+cp apps/api/.env.example apps/api/.env
+npm run dev:api
 ```
 
 Set `CMS_AUTH_MODE=open` in the API's local environment to try the single-site editor with any nonempty email and password. Local open sign-in is for disposable development data. To exercise multiple workspaces and agency roles, configure the API's agency store and users. Workspace admins can set optional features from the website card’s **Manage capabilities…** action. A feature the site still uses, such as forms it already has, can’t be switched off. The API enforces the saved configuration and the website picks it up on rebuild. [Platform workspace guide](https://github.com/Three-Acts/three-acts-api/blob/main/docs/cms/client-workspaces.md)
 
-In the Source checkout, copy its environment example and restart Source.
+In `apps/source`, copy its environment example and restart Source.
 
 ```sh
 cp .env.example .env
@@ -190,10 +188,10 @@ The second command runs one matching script. The runner uses `CMS_URL` at `http:
 
 With the Web renderer connected to the disposable API, `npm run test:browser -- draft-preview` also checks the editor-to-website workflow, sandbox, toolbar layout and public isolation.
 
-CI runs the browser suite against the API commit in `platform-release.json`. The SDK release script records the commit that built Authoring as `apiRevision`. When Source needs a newer API than that release, add its commit as `testApiRevision`. The next release file replaces it. Set the Source repository variable `THREE_ACTS_API_REF` to override it, or use the workflow's manual `api_ref` input to verify another API candidate.
+CI runs the browser suite against the API in the same commit.
 
 ## Deploy the app
 
-Configure Vercel to build from the repository root with the supplied npm scripts. Its install step uses the same verified SDK bootstrap. Provide `THREE_ACTS_RELEASE_READ_TOKEN` with Contents read access limited to the SDK repository as an install-time secret. Set `VITE_CMS_BACKEND=rest` and `API_ORIGIN` for the deployment environment. Production builds require REST mode and an API address. The root Vercel config handles the API rewrite and deep links into workspaces, team, settings and invitations.
+In Vercel, set **Root Directory** to `apps/source`. The build prepares the shared packages first. Set `VITE_CMS_BACKEND=rest` and `API_ORIGIN` for the deployment environment. Production builds require REST mode and an API address. `vercel.ts` handles the API rewrite and deep links into workspaces, team, settings and invitations.
 
 [Source developer context](CONTEXT.md) · [Platform architecture](docs/platform/) · [Design system](docs/design-system/README.md)

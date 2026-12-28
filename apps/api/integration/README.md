@@ -1,21 +1,20 @@
 # Cross-repository verification
 
-Run the suite on Node 24 from the standalone API repository root. It uses the HTTP API, Source's installed management client and SDK, and builds three websites from a fresh copy of the Web template.
+Run the suite on Node 24 from the repository root. It uses the HTTP API, Source's installed management client and SDK, and builds three websites from a fresh copy of the Web template.
 
 ## Install and run
 
-Use matching candidate checkouts for all four repositories. Install SDK and API with `npm ci`. In Source and Web run `node scripts/install-platform.mjs` before `npm ci` to install their pinned release files.
-
-To test unpublished candidates, set `THREE_ACTS_RELEASE_DIR` to a directory holding every archive named in both Source's and Web's `platform-release.json`, each matching its pinned SHA-256. It replaces all other sources, including Web's `vendor/`. The two can pin different versions, so copy Web's `vendor/*.tgz` there too. The suite reruns Web's installer, so the same applies while it is set.
+Source and the SDK come from this repository. Check out Three Acts Web beside it for the website builds. From the repository root:
 
 ```sh
-cd three-acts-api
-npm run test:integration
-THREE_ACTS_BROWSER=1 npm run test:integration
-bash integration/postgres.sh
+npm ci
+npm run build:packages
+npm run test:integration -w @three-acts/api
+THREE_ACTS_BROWSER=1 npm run test:integration -w @three-acts/api
+bash apps/api/integration/postgres.sh
 ```
 
-The suite looks for sibling Source and Web checkouts by default. Use `THREE_ACTS_SOURCE_PATH` and `THREE_ACTS_WEB_CHECKOUT` for a different layout. The Web fixture copies source files into a disposable directory, runs the release installer when present, and runs `npm ci` inside that copy. Standard npm access or a populated npm cache is required.
+Set `THREE_ACTS_WEB_CHECKOUT` if Web is somewhere else. The Web fixture copies its files into a disposable directory, runs its release installer, and runs `npm ci` inside that copy. Standard npm access or a populated npm cache is required. To test an unpublished SDK there, set `THREE_ACTS_RELEASE_DIR` to a directory holding every archive named in Web's `platform-release.json`, each matching its pinned SHA-256.
 
 The browser command uses the Chrome installation and the Playwright dependency from Source. Set `CHROME_CHANNEL` to the installed Chromium channel if different. With no browser flag, the suite still builds and serves the website configurations and runs the HTTP API checks. PostgreSQL verification requires the local `initdb`, `pg_ctl` and `psql` commands.
 

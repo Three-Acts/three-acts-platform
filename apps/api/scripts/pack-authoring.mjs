@@ -1,5 +1,6 @@
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -83,7 +84,7 @@ try {
   const packageFile = join(stage, "package.json");
   writeFileSync(packageFile, JSON.stringify({ ...manifest, imports }));
   mkdirSync(destination, { recursive: true });
-  run(process.execPath, [join(root, "node_modules/typescript/bin/tsc"),
+  run(process.execPath, [createRequire(import.meta.url).resolve("typescript/bin/tsc"),
     "--outDir", "dist", "--rootDir", "src", "--module", "NodeNext", "--target", "ES2022", "--strict",
     "--declaration", "--skipLibCheck", ...Object.values(entries).map((path) => `src/${path}.ts`)]);
   rmSync(join(stage, "dist/contracts"), { force: true, recursive: true });

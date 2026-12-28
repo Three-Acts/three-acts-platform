@@ -95,7 +95,7 @@ try {
   fixturesCreated = true;
 
   const port = await findPort();
-  vite = spawn(process.execPath, [join(repoRoot, 'node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+  vite = spawn(process.execPath, [join(repoRoot, '../../node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
     cwd: repoRoot,
     stdio: ['ignore', 'pipe', 'pipe']
   });
