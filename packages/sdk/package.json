@@ -1,0 +1,67 @@
+{
+  "name": "@three-acts/sdk",
+  "version": "0.4.0-rc.4",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "exports": {
+    ".": "./dist/index.js",
+    "./auth": "./dist/auth/index.js",
+    "./auth/react": "./dist/auth/react/index.js",
+    "./cms": "./dist/cms/index.js",
+    "./commerce": "./dist/commerce/index.js",
+    "./commerce/react": "./dist/commerce/react/index.js",
+    "./content": "./dist/content/index.js",
+    "./forms": "./dist/forms/index.js",
+    "./forms/react": "./dist/forms/react/index.js",
+    "./payments": {
+      "types": "./dist/payments/index.d.ts",
+      "browser": null,
+      "node": "./dist/payments/index.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "browser": null,
+      "node": "./dist/server.js"
+    },
+    "./site": "./dist/site-contract.js"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.7",
+    "react": "^19.2.7",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "tsx --test 'src/**/*.test.ts' 'scripts/*.test.mjs'",
+    "prepack": "npm run build",
+    "sync:contracts": "node scripts/sync-contracts.mjs",
+    "prebuild": "npm run sync:contracts",
+    "pretest": "npm run sync:contracts",
+    "check:release": "node scripts/check-release.mjs",
+    "stage:release": "node scripts/stage-release.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Three-Acts/three-acts-sdk.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  }
+}

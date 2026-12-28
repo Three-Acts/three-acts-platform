@@ -1,0 +1,56 @@
+name: SDK verification
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Pack and import the SDK from a clean consumer
+        run: |
+          package_dir=$(mktemp -d)
+          mkdir -p dist
+          touch dist/stale-output.js
+          npm pack --pack-destination "$package_dir"
+          if tar -tzf "$package_dir"/three-acts-sdk-*.tgz | grep -Fx package/dist/stale-output.js >/dev/null; then
+            echo "SDK archive contains stale build output" >&2
+            exit 1
+          fi
+          cd "$package_dir"
+          npm init -y
+          npm install ./three-acts-sdk-*.tgz
+          node --input-type=module -e "await import('@three-acts/sdk'); await import('@three-acts/sdk/content'); await import('@three-acts/sdk/server'); await import('@three-acts/sdk/payments')"
+          for entry in server payments; do
+            node --conditions=browser --input-type=module -e "
+              try { await import('@three-acts/sdk/$entry'); }
+              catch (error) {
+                if (error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') process.exit(0);
+                throw error;
+              }
+              process.exit(1);
+            "
+          done
+          cat > consumer.ts <<'EOF'
+          import { createPublishedContent } from '@three-acts/sdk/content';
+          import { createWebsiteClient } from '@three-acts/sdk';
+          import { createServerApiClient } from '@three-acts/sdk/server';
+          import { createPaymentsHandler } from '@three-acts/sdk/payments';
+          void [createPublishedContent, createWebsiteClient, createServerApiClient, createPaymentsHandler];
+          EOF
+          "$GITHUB_WORKSPACE/node_modules/.bin/tsc" --noEmit --strict --module ESNext --moduleResolution Bundler --lib ES2022,DOM,DOM.Iterable consumer.ts

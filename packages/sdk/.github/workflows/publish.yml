@@ -1,0 +1,52 @@
+name: Publish SDK
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-sdk
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require the tagged commit to be merged
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main. Merge it, then tag the merged commit."
+            exit 1
+          fi
+      - name: Match the tag to the package version
+        id: release
+        run: node scripts/check-release.mjs "$GITHUB_REF_NAME"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://npm.pkg.github.com
+          scope: "@three-acts"
+      - run: npm ci
+      # Pack before the credential is in scope. The archive is built from the contracts pinned in contracts.lock.json.
+      - run: npm pack --pack-destination "$RUNNER_TEMP"
+      # npm provenance covers only public packages from public repositories, so it is not requested here.
+      - name: Publish to GitHub Packages
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHANNEL: ${{ steps.release.outputs.channel }}
+        run: npm publish "$RUNNER_TEMP"/three-acts-sdk-*.tgz --ignore-scripts --tag "$CHANNEL"
