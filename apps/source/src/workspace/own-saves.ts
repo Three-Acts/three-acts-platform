@@ -52,6 +52,8 @@ export function createOwnSaves(data: Pick<CmsDataAdapter, "getRecord">) {
         if (!isCmsError(error) || error.code !== "conflict" || !sent.length) throw error;
         const current = await data.getRecord(collection.id, record.id);
         if (!sent.some((earlier) => isStoredCopy(collection, earlier, current))) throw error;
+        // Whoever queued it, a save that takes it out again isn't sent without asking.
+        if (current.publishStatus === "queued_to_publish" && record.publishStatus !== "queued_to_publish") throw error;
         // Someone else may have signed in by now.
         if (isEditorLocked() || signedIn !== editorGeneration()) throw error;
         return attempt(current.modifiedAt);

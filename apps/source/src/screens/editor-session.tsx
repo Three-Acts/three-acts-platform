@@ -38,7 +38,7 @@ function Lock({ children }: { children: ReactNode }) {
     }
     function stay(event: PopStateEvent) {
       event.stopImmediatePropagation();
-      window.history.pushState(null, "", href);
+      window.history.pushState(window.history.state, "", href);
     }
     setEditorLocked(true);
     window.dispatchEvent(new Event("editor-session-locked"));

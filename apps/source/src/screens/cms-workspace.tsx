@@ -120,8 +120,9 @@ function showInAddress(area: SiteArea, collectionId: string, recordId: string | 
   else replaceHash(areaHash(area, window.location.hash));
 }
 
+/** `visited` tells Back and Forward from a link, whose entry in the browser's history is new. */
 function replaceHash(hash: string) {
-  window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + hash);
+  window.history.replaceState({ ...window.history.state, visited: true }, "", window.location.pathname + window.location.search + hash);
 }
 
 const settingsFallback = (
@@ -355,11 +356,16 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     });
     return () => cancelAnimationFrame(frame);
   }, [area, availableIds, retryAccess, toast]);
+  const showOpenInAddress = useCallback(
+    () => showInAddress(area, activeId, isUntouchedNew ? null : selectedRecordId, opened),
+    [activeId, area, isUntouchedNew, opened, selectedRecordId]
+  );
   useEffect(() => {
     const item = requestedItem.current;
     if (!item || loadingCollections || registryError) return;
     if (item.collectionId === FORM_SUBMISSIONS_ID && !inboxAvailable) {
       requestedItem.current = null;
+      showOpenInAddress();
       toast.push({ tone: "error", title: "This inbox isn’t available", description: "Ask a site administrator about access." });
     } else if (activeId === item.collectionId) {
       requestedItem.current = null;
@@ -368,9 +374,10 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
       actions.collections.select(item.collectionId);
     } else {
       requestedItem.current = null;
+      showOpenInAddress();
       toast.push({ tone: "error", title: "This item is no longer available", description: "It may have been deleted, or you may not have access." });
     }
-  }, [actions, activeId, addressReads, inboxAvailable, loadingCollections, registryError, store, toast, views]);
+  }, [actions, activeId, addressReads, inboxAvailable, loadingCollections, registryError, showOpenInAddress, store, toast, views]);
   // A fresh settings screen reads newly published values or opens the exact
   // page chosen in the queue, even when another page was already open.
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
@@ -419,10 +426,6 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     if (target) actions.collections.select(target);
   }, [actions, activeId, area, lastOpen, openIsGone, store, views]);
 
-  const showOpenInAddress = useCallback(
-    () => showInAddress(area, activeId, isUntouchedNew ? null : selectedRecordId, opened),
-    [activeId, area, isUntouchedNew, opened, selectedRecordId]
-  );
   useEffect(() => {
     if (!requestedItem.current) showOpenInAddress();
   }, [showOpenInAddress]);
@@ -510,26 +513,37 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     // The sign-in dialog keeps the address of what is open behind it. Nothing may open over that dialog.
     if (isEditorLocked()) return;
     const { hash } = window.location;
-    // Leaving may take a save or a question first. The address names what is open until then.
-    showOpenInAddress();
+    // Not an address of ours.
+    if (hash && !areaFromHash(hash)) return showOpenInAddress();
+    const isReturn = window.history.state?.visited === true;
+    let waited = false;
+    let arrived = false;
     guard(() => {
+      if (isEditorLocked()) return;
+      if (waited && isReturn) return window.history.back();
+      arrived = true;
       const item = itemFromHash(hash);
       const next = openingArea(availableAreas, hash);
       requestedItem.current = item;
       setPreview(null);
+      setStagingPreview(null);
       setArea(next);
       if (item) {
         // The list beside the item has to show it.
         actions.list.resetView();
         actions.list.setFieldFilter(null);
-      } else {
-        // Settings, Pages, People and Analytics read the rest themselves.
-        replaceHash(hash);
-        if (isCollectionArea(next)) actions.session.select(null);
-      }
+      } else if (isCollectionArea(next)) actions.session.select(null);
+      // Settings, Pages, People and Analytics read the rest themselves.
+      replaceHash(item || !isCollectionArea(next) ? hash : areaHash(next, ""));
       setSettingsEntry(({ revision }) => ({ revision: revision + 1, recordId: openedFromHash("pages", hash) }));
       setAddressReads((count) => count + 1);
     });
+    if (arrived) return;
+    // Leaving takes a save or a question first. The address names what is open until then. Back has
+    // already moved to an earlier entry, which stays as it is: this goes after it.
+    waited = true;
+    if (isReturn) window.history.pushState(window.history.state, "");
+    showOpenInAddress();
   });
   useEffect(() => {
     const follow = () => followAddress();
@@ -763,7 +777,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
             ) : null}
             {selectedRecordId ? (
               <LazyArea fallback={editorFallback} keepsDraft={activeCollection.id !== FORM_SUBMISSIONS_ID} resetKey={selectedRecordId}>
-                {activeCollection.id === FORM_SUBMISSIONS_ID ? <SubmissionPane /> : <EditorPane hasRecord={hasRecord} />}
+                {activeCollection.id === FORM_SUBMISSIONS_ID ? <SubmissionPane key={selectedRecordId} /> : <EditorPane hasRecord={hasRecord} />}
               </LazyArea>
             ) : null}
           </main>

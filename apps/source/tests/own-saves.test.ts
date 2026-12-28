@@ -9,9 +9,10 @@ const collectionOf = (id: string) => collectionRegistry.find((collection) => col
 const record = (values: CmsRecord["values"]): CmsRecord => ({ id: "one", values, publishStatus: "draft", modifiedAt: "v1", createdAt: "v0", liveValues: null }) as unknown as CmsRecord;
 
 /** Loses the answer to a save of `sent`, which the API kept as `kept`, then saves again. */
-async function saveAgain(collectionId: string, sent: CmsRecord["values"], kept: CmsRecord["values"], { isOpen = true, signedOut = false } = {}) {
+async function saveAgain(collectionId: string, sent: CmsRecord["values"], kept: CmsRecord["values"], { isOpen = true, signedOut = false, queued = [false, false] } = {}) {
+  const status = (isQueued: boolean) => ({ publishStatus: isQueued ? "queued_to_publish" as const : "draft" as const });
   const collection = collectionOf(collectionId);
-  const stored = { ...record(kept), modifiedAt: "v2" };
+  const stored = { ...record(kept), ...status(queued[0]), modifiedAt: "v2" };
   const ownSaves = createOwnSaves({ getRecord: async () => {
     if (signedOut) { setEditorLocked(true); setEditorLocked(false); }
     return stored;
@@ -23,8 +24,8 @@ async function saveAgain(collectionId: string, sent: CmsRecord["values"], kept: 
     return stored;
   };
   const options = { save, isOpen: () => isOpen };
-  await assert.rejects(ownSaves.send(collection, record(sent), "v1", options), { code: "unavailable" });
-  return ownSaves.send(collection, record({ ...sent, more: "typed since" }), "v1", options);
+  await assert.rejects(ownSaves.send(collection, { ...record(sent), ...status(queued[0]) }, "v1", options), { code: "unavailable" });
+  return ownSaves.send(collection, { ...record({ ...sent, more: "typed since" }), ...status(queued[1]) }, "v1", options);
 }
 
 test("our own save is recognised when the API stores the value its own way", async () => {
@@ -55,4 +56,10 @@ test("nothing is sent again once another item is open, or after signing in again
   const article = { title: "Title", slug: "title" };
   await assert.rejects(saveAgain("articles", article, article, { signedOut: true }), { code: "conflict" });
   await assert.rejects(saveAgain("articles", article, article, { isOpen: false }), { code: "conflict" });
+});
+
+test("a save never takes an item out of the queue unasked", async () => {
+  const article = { title: "Title", slug: "title" };
+  await assert.rejects(saveAgain("articles", article, article, { queued: [true, false] }), { code: "conflict" });
+  assert.equal((await saveAgain("articles", article, article, { queued: [true, true] })).modifiedAt, "v2");
 });
