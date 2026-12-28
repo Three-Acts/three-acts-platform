@@ -111,7 +111,8 @@ async page => {
     createdIds.push(created.data.id);
     async function checkQueuedFocus(versioned) {
       await page.reload();
-      await page.getByRole('gridcell', { name: fixtureTitle, exact: true }).click();
+      // The second reload opens on the item that the first pass left open.
+      if (!versioned) await page.getByRole('gridcell', { name: fixtureTitle, exact: true }).click();
       const queue = page.locator('header').getByRole('button', { name: 'Queue to publish', exact: true });
       await queue.focus();
       await page.keyboard.press('Enter');

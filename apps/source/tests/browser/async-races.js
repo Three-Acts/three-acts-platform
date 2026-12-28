@@ -105,7 +105,7 @@ async page => {
         await openedB();
       } else {
         // The explicit-save editor asks to discard; the late A response must not touch B.
-        await page.getByRole('alertdialog').getByRole('button', { name: 'Discard', exact: true }).click();
+        await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes', exact: true }).click();
         await openedB();
       }
       await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Async review B unsaved');
@@ -122,7 +122,7 @@ async page => {
         await page.getByRole('button', { name: 'Back to table', exact: true }).click();
         await page.getByRole('alertdialog').waitFor();
         check(await page.getByRole('alertdialog').count() === 1, 'late A save preserves B dirty baseline and navigation guard');
-        await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+        await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
       }
       await page.screenshot({ path: `${env.out}/${env.tag}-race-save-baseline.png` });
       await page.unroute(savePattern, saveHandler);
@@ -187,7 +187,7 @@ async page => {
         await page.getByRole('button', { name: 'Back to table', exact: true }).click();
         await page.getByRole('alertdialog').waitFor();
         check(await page.getByRole('alertdialog').count() === 1, 'publication refresh retains dirty guard');
-        await page.getByRole('alertdialog').getByRole('button', { name: 'Discard', exact: true }).click();
+        await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes', exact: true }).click();
       }
       await page.unroute(refreshPattern, refreshHandler);
       await page.unroute(publishPattern, publishHandler);

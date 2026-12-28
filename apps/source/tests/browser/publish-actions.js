@@ -89,7 +89,7 @@ async page => {
     await page.getByRole('textbox', { name: 'Title', exact: true }).waitFor();
     check(await queueButton().isEnabled(), 'not published: primary is Queue to publish');
     check(await page.getByRole('button', { name: 'More publish options', exact: true }).count() === 0, 'not published: no publishing alternatives to offer');
-    check(JSON.stringify(await menuItems('More actions')) === JSON.stringify(['Version history']), 'not published: version history remains available');
+    check(JSON.stringify(await menuItems('More actions')) === JSON.stringify(['Version history', 'Duplicate', 'Delete…']), 'not published: version history, Duplicate and Delete are one click away');
     check(await liveState('Not on the live site').count() === 1, 'not published: states it is not on the live site');
     await shot('actions-not-published');
 
@@ -104,7 +104,6 @@ async page => {
     // hosting metadata is simulated. Reads and edits still use the file API.
     await env.stubPublishing(page, { production: false, versionedStaging: true });
     await Promise.all([page.waitForResponse('**/api/cms/publishing'), page.reload()]);
-    await page.getByRole('gridcell', { name: title, exact: true }).click();
     await liveState('Queued — goes live at the next publish').waitFor();
     const queuedItems = await publishItems();
     check(JSON.stringify(queuedItems) === JSON.stringify(['Publish this item…', 'Move to draft']), `queued with a versioned destination: offer a single-item review (${queuedItems})`);

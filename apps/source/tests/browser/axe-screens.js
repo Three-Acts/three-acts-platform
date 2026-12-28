@@ -42,7 +42,7 @@ async page => {
       await step(path, async () => { await go(path); await ready(); });
     }
     await step('New workspace', async () => { await go('/workspaces'); await button('New workspace').click(); await page.getByRole('dialog').waitFor(); }, true);
-    await step('New site', async () => { await go('/workspaces/cedar-house'); await button('Create New').click(); await page.getByRole('menuitem', { name: 'New site', exact: true }).click(); await page.getByRole('dialog').waitFor(); }, true);
+    await step('New site', async () => { await go('/workspaces/cedar-house'); await button('New').click(); await page.getByRole('menuitem', { name: 'New site', exact: true }).click(); await page.getByRole('dialog').waitFor(); }, true);
     await step('account menu', async () => { await go('/workspaces'); await page.getByRole('button', { name: /^Account/ }).click(); await page.getByRole('menu').waitFor(); }, true);
     await step('notifications', async () => { await go('/workspaces'); await page.getByRole('button', { name: /^Notifications/ }).click(); await page.getByRole('dialog').waitFor(); }, true);
     await step('archive confirmation', async () => {

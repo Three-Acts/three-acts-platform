@@ -88,7 +88,7 @@ async page => {
     await p.locator('iframe').waitFor();
     await open(product);
     await p.locator('iframe').waitFor({ state: 'hidden' });
-    check(await field('Title').inputValue() === product && new URL(p.url()).hash === '#ecommerce', 'a product link exits preview and opens Ecommerce');
+    check(await field('Title').inputValue() === product && new URL(p.url()).hash.startsWith('#ecommerce/products/'), 'a product link exits preview and opens Ecommerce');
     await env.openSection(p, 'Settings');
     await p.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Publishing' }).click();
     await open(siteName);

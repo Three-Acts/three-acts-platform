@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs the CMS workflow audit's browser scripts headlessly against a running
+// Runs the browser scripts in tests/browser headlessly against a running
 // REST CMS + API, with the locally installed Chrome (playwright-core; no
 // browser download). Each script is an `async page => …` expression that
 // opens its own isolated context and returns or logs its PASS lines.
@@ -31,7 +31,7 @@ import { cmsHelpers } from "./cms-browser-helpers.mjs";
 
 const suiteDir = process.env.CMS_BROWSER_SUITE_DIR
   ? resolve(process.env.CMS_BROWSER_SUITE_DIR)
-  : new URL("../docs/reviews/cms-workflow-audit/round-2/browser/", import.meta.url).pathname;
+  : new URL("../tests/browser/", import.meta.url).pathname;
 // Every script is self-contained; article-workflow runs last because it
 // promotes the articles queue.
 const defaultSuite = [

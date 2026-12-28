@@ -110,12 +110,12 @@ async page => {
     const ask = page.getByRole('alertdialog', { name: 'Discard unsaved changes?', exact: true });
     await ask.waitFor({ timeout: 5000 }).catch(() => {});
     check(await ask.isVisible() && /unsaved changes/i.test(await ask.innerText()), 'Duplicate on a dirty discount code asks before leaving it');
-    await ask.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await ask.getByRole('button', { name: 'Keep editing', exact: true }).click();
     await ask.waitFor({ state: 'detached' });
     const codesNow = async () => (await (await page.request.get(codes, { headers })).json()).data.records;
     check(await codeBox.inputValue() === `${fixture.values.code}X` && (await codesNow()).filter(record => !codesBefore.has(record.id)).length === 1, 'Cancel keeps the typed code on the original and makes no copy');
     await page.getByRole('button', { name: 'Duplicate', exact: true }).click();
-    await ask.getByRole('button', { name: 'Discard', exact: true }).click();
+    await ask.getByRole('button', { name: 'Discard changes', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('[data-record-heading]')?.textContent?.trim() === 'Untitled');
     const after = await codesNow();
     for (const record of after) if (!codesBefore.has(record.id) && !discountIds.includes(record.id)) discountIds.push(record.id);

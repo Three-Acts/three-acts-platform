@@ -79,8 +79,7 @@ async page => {
     check((await server(a.id)).values.excerpt === 'Fixture A. typed', 'debounced autosave persisted the latest text');
     await shot('autosave-saved');
     await page.reload();
-    await page.getByRole('gridcell', { name: 'Autosave A', exact: true }).click();
-    check(await excerpt().inputValue() === 'Fixture A. typed', 'reload shows the autosaved text');
+    check(await excerpt().inputValue() === 'Fixture A. typed', 'reload returns to the open item, with the autosaved text');
 
     // 2. Typing while a save is in flight: kept, saved next, never concurrently.
     let release;
@@ -204,10 +203,10 @@ async page => {
     await page.route(downPattern, downHandler); routes.push([downPattern, downHandler]);
     await typeInto(excerpt(), ' unsaved');
     await page.getByRole('button', { name: 'Back to table', exact: true }).click();
-    const guard = page.getByRole('alertdialog', { name: 'Changes not saved', exact: true });
+    const guard = page.getByRole('alertdialog', { name: 'Leave without your latest edits?', exact: true });
     await guard.waitFor();
-    check((await guard.innerText()).includes('could not be saved'), 'leaving with an unsavable edit asks first');
-    await guard.getByRole('button', { name: 'Cancel', exact: true }).click();
+    check((await guard.innerText()).includes('couldn’t be saved'), 'leaving with an unsavable edit asks first');
+    await guard.getByRole('button', { name: 'Keep editing', exact: true }).click();
     check(await excerpt().inputValue() === 'Fixture B. in flight to authors unsaved', 'cancel keeps the unsaved edit');
     await page.unroute(downPattern, downHandler);
     await page.getByRole('button', { name: 'Retry', exact: true }).first().click();

@@ -70,6 +70,10 @@ export function cmsHelpers(env) {
     await nav.getByRole("button", { name: new RegExp(`^${escape(label)}\\s+\\d+$`) }).click();
     const tableLabel = section === "Ecommerce" ? (TABLE_LABELS[label] ?? label) : label;
     const grid = page.getByRole("grid", { name: `${tableLabel} table`, exact: true });
+    // A reload keeps the open item open, and its collection's button leaves it open too.
+    const back = page.getByRole("button", { name: "Back to table", exact: true });
+    await grid.or(back).first().waitFor();
+    if (await back.isVisible()) await back.click();
     await grid.waitFor();
     return grid;
   }

@@ -5,7 +5,8 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["**/dist/**", "**/dist-ssr/**", "**/.astro/**"] },
+  // Each browser script is one expression that `npm run test:browser` hands a page, not a module.
+  { ignores: ["**/dist/**", "**/dist-ssr/**", "**/.astro/**", "tests/browser/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
