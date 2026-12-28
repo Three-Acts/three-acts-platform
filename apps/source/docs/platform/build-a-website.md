@@ -4,7 +4,7 @@ Start with Three Acts Web for Astro routes and presentation. Source manages the 
 
 ## 1. Install and run matching checkouts
 
-Use Node.js 24 and npm 11. Start new site code from an approved revision of the Web template. Source, API and Web each run from their repository root. Source and Web install the private SDK release pinned in their lockfiles. Source also installs the API-generated authoring release for its management screens. API installs directly with `npm ci`.
+Use Node.js 24 and npm 11. Start new site code from an approved revision of the Web template. Web runs from its own repository and has the SDK release it is pinned to. Source and the API run from this one: `npm ci`, then `npm run build:packages`.
 
 For local development against an unpublished candidate, use the compatible SDK and authoring release files from the producers. In each Source and Web checkout, point the installer at their local release directory and install the lockfile. The installer verifies each archive against the SHA-256 digest in `platform-release.json`.
 
