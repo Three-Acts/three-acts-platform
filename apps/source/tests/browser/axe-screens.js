@@ -69,12 +69,28 @@ async page => {
       await page.getByRole('menuitemradio', { name: /^Français/ }).click();
       await page.getByText('From English', { exact: true }).first().waitFor();
     });
-    for (const report of ['Overview', 'Pages', 'Scroll depth', 'Forms']) await step(`Analytics > ${report}`, async () => {
+    const analytics = async report => {
       await go('/workspaces/fieldwork-studio/journal');
       await env.openSection(page, 'Analytics');
       await page.getByRole('complementary', { name: 'Reports' }).getByRole('button', { name: report, exact: true }).click();
-      await page.getByText(/^From Google Analytics/).waitFor();
+      await (report === 'Overview' ? page.getByRole('button', { name: /^Annotation:/ }).first() : page.getByText(/^\d+ rows$/)).waitFor();
+    };
+    for (const report of ['Overview', 'Submissions', 'Sources', 'Countries', 'Devices', 'Languages', 'Pages', 'Landing pages', 'Scroll depth', 'Clicks']) {
+      await step(`Analytics > ${report}`, () => analytics(report));
+    }
+    for (const [report, row] of [['Submissions', 'contact'], ['Landing pages', '/shop']]) await step(`Analytics > ${report} > ${row}`, async () => {
+      await analytics(report);
+      await page.getByRole('table').getByRole('button', { name: row, exact: true }).click();
+      await page.getByRole('heading', { name: 'Countries', exact: true }).waitFor();
     });
+    await step('table columns', async () => { await site('CMS'); await button('Columns').click(); await page.getByRole('menu').waitFor(); }, true);
+    await step('Analytics tiles', async () => { await analytics('Overview'); await button('Tiles').click(); await page.getByRole('menu').waitFor(); }, true);
+    await step('Analytics period', async () => { await analytics('Overview'); await page.getByRole('button', { name: /Last 28 days/ }).click(); await page.getByRole('dialog').waitFor(); }, true);
+    await step('Add annotation', async () => {
+      await analytics('Overview');
+      await page.locator('input[type=range]').press('Enter');
+      await page.getByRole('dialog', { name: 'Add annotation' }).waitFor();
+    }, true);
     await step('site switcher', async () => { await site(); await page.getByRole('button', { name: /Switch site$/ }).click(); await page.getByRole('menu').waitFor(); }, true);
     await step('Publish', async () => { await site(); await page.getByRole('button', { name: /^Publish/ }).first().click(); await page.getByRole('dialog').waitFor(); }, true);
     const settings = page.getByRole('navigation', { name: 'Settings sections', exact: true }).getByRole('button');

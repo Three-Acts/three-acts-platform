@@ -142,14 +142,16 @@ In **Settings → Analytics & SEO**, manage AI search and training crawler reque
 
 ## See what visitors do
 
-**Analytics** in the rail shows visitors, sessions, sources, countries, devices, languages, pages, scroll depth, clicks and forms, read from Google Analytics. Click a page, country or source to see only its visitors, or use **Filter**. Each report can be searched, sorted and exported, and **Columns** hides what you don't need.
+**Analytics** in the rail shows visitors, sessions, sources, countries, devices, languages, form submissions, pages, landing pages, scroll depth and clicks, read from Google Analytics. Click a page, country or source to see only its visitors, or use **Filter**. Each report can be searched and sorted, and **Columns** chooses what it shows. An arrow beside a number compares it with the same number of days before. Point at it for both values. Under **Submissions** and **Landing pages**, a row opens beside the list with where its visitors came from.
+
+**Tiles** chooses up to six totals for the overview. To note something that happened, such as a redesign, press a day on the chart, or drag over several. These annotations are kept in Google Analytics, and an agent can add them with the [MCP tools](../api/tools/source-mcp/README.md). Tiles and columns are remembered in the browser.
 
 Under **Settings → Analytics & SEO**:
 
 1. Choose Google Analytics or Google Tag Manager and enter its ID. Every website then records the same events, listed there. Only Three Acts can choose Tag Manager, because it can run any code on the website.
 2. Choose whether the website asks visitors first, always records, or records nothing. Asking is the default. Check what the law requires before choosing always.
 3. Save and publish site settings to update the website.
-4. To see the reports in Source, give the address shown there Viewer access in Google Analytics, then enter the property ID and connect. Administrators can do this once the API has a Google service account. [Analytics setup](../api/docs/analytics.md)
+4. To see the reports in Source, give the address shown there the Editor role in Google Analytics, which annotations need, then enter the property ID and connect. Administrators can do this once the API has a Google service account. [Analytics setup](../api/docs/analytics.md)
 
 Reports take Google up to two days to complete. On sample data, Fieldwork Studio's Journal has Analytics on.
 

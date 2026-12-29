@@ -2,8 +2,10 @@ import { useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { CalendarBlankIcon, CaretUpDownIcon, CheckIcon } from "@phosphor-icons/react";
 import { cn } from "../../lib/class-names";
-import { Button, FormField, Input, insetFocusRing, menuItemClass, PopoverPopup } from "../atoms";
-import { localDay, periodLabel, periodProblem, presetPeriod, PRESETS, shortDates, type Period } from "./period";
+import { Button, insetFocusRing, menuItemClass, PopoverPopup } from "../atoms";
+import { DatePickerBody } from "../atoms/date-picker";
+import { useDateDraft } from "../atoms/use-date-draft";
+import { FIRST_DAY, localDay, periodLabel, periodProblem, presetPeriod, PRESETS, shortDates, type Period } from "./period";
 
 export function PeriodPicker({ onChange, period }: { onChange: (period: Period) => void; period: Period }) {
   const [open, setOpen] = useState(false);
@@ -15,7 +17,7 @@ export function PeriodPicker({ onChange, period }: { onChange: (period: Period) 
         {periodLabel(period)}
         <CaretUpDownIcon aria-hidden="true" className="text-cms-subtle" size={13} />
       </Popover.Trigger>
-      <PopoverPopup className="w-72">
+      <PopoverPopup className="w-auto min-w-72">
         <Popover.Title className="sr-only">Period</Popover.Title>
         <div className="p-1">
           {PRESETS.map(({ id, label }) => {
@@ -34,31 +36,25 @@ export function PeriodPicker({ onChange, period }: { onChange: (period: Period) 
   );
 }
 
+/** Your own dates, with the calendar always in view (Figma Period menu). */
 function CustomPeriod({ onApply, period }: { onApply: (period: Period) => void; period: Period }) {
-  const [from, setFrom] = useState(period.from);
-  const [to, setTo] = useState(period.to);
   const [problem, setProblem] = useState<string>();
-  const field = (label: string, value: string, set: (value: string) => void) => (
-    <FormField className="mb-0" label={label}>
-      <Input max={localDay()} onValueChange={(next) => { set(next); setProblem(undefined); }} type="date" value={value} />
-    </FormField>
-  );
+  const draft = useDateDraft({ endDate: "required", max: localDay(), min: FIRST_DAY, onChange: () => setProblem(undefined), value: { from: period.from, to: period.to } });
+
+  function apply() {
+    const dates = draft.settle();
+    if (!dates) return setProblem(undefined);
+    const chosen = { from: dates.from, to: dates.to ?? dates.from };
+    const found = periodProblem(chosen);
+    if (found) setProblem(found);
+    else onApply({ id: "custom", ...chosen });
+  }
+
   return (
-    <form
-      aria-label="Your own dates"
-      className="grid grid-cols-2 gap-2 border-t border-cms-line p-3"
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        const found = periodProblem({ from, to });
-        if (found) setProblem(found);
-        else onApply({ id: "custom", from, to });
-      }}
-    >
-      {field("From", from, setFrom)}
-      {field("To", to, setTo)}
-      {problem ? <p className="col-span-2 m-0 text-cms-danger" role="alert">{problem}</p> : null}
-      <Button className="col-span-2" type="submit">Use these dates</Button>
-    </form>
+    <div aria-label="Your own dates" className="grid gap-3 border-t border-cms-line p-3" role="group">
+      <DatePickerBody draft={draft} labels={["From", "To"]} onEnter={apply} />
+      {problem ? <p className="m-0 text-cms-danger" role="alert">{problem}</p> : null}
+      <Button className="w-full" onClick={apply}>Use these dates</Button>
+    </div>
   );
 }

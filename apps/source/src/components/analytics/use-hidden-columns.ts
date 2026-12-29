@@ -1,32 +1,21 @@
 import { useState } from "react";
-import type { AnalyticsReportId } from "@three-acts/sdk/analytics";
+import { ANALYTICS_REPORTS, type AnalyticsReportId, type ReportColumn } from "@three-acts/sdk/analytics";
+import { keepChoice, readChoice } from "../../lib/stored-choice";
 
-const STORAGE_KEY = "three-acts:analytics-hidden-columns:v1";
-type Hidden = Partial<Record<AnalyticsReportId, string[]>>;
+const STORAGE_KEY = "three-acts:analytics-hidden-columns:v2";
+type Hidden = Record<AnalyticsReportId, string[]>;
 
-function saved(): Hidden {
-  try {
-    const value: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}");
-    return value && typeof value === "object" ? value as Hidden : {};
-  } catch {
-    return {};
-  }
-}
-
-/** The columns someone hid in a report, kept in this browser. */
+/** The columns someone hid in a report. Until they choose, the ones that start out hidden. */
 export function useHiddenColumns(report: AnalyticsReportId) {
   const [hidden, setHidden] = useState<string[]>(() => {
-    const keys = saved()[report];
-    return Array.isArray(keys) ? keys : [];
+    const keys = readChoice<Hidden>(STORAGE_KEY)[report];
+    const columns: readonly ReportColumn[] = ANALYTICS_REPORTS[report].columns;
+    return Array.isArray(keys) ? keys : columns.filter((column) => column.hidden).map(({ key }) => key);
   });
   function toggle(key: string) {
     const next = hidden.includes(key) ? hidden.filter((item) => item !== key) : [...hidden, key];
     setHidden(next);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved(), [report]: next }));
-    } catch {
-      // Private browsing: the choice lasts until the report closes.
-    }
+    keepChoice(STORAGE_KEY, { ...readChoice<Hidden>(STORAGE_KEY), [report]: next });
   }
   return { hidden, toggle };
 }

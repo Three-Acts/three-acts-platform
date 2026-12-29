@@ -1,0 +1,68 @@
+import type { ReactNode } from "react";
+import {
+  DesktopIcon, DeviceMobileIcon, DeviceTabletIcon, EnvelopeSimpleIcon, FacebookLogoIcon, GlobeIcon, GlobeXIcon, GoogleLogoIcon, InstagramLogoIcon,
+  LaptopIcon, LinkedinLogoIcon, LinkSimpleIcon, OpenAiLogoIcon, PinterestLogoIcon, RedditLogoIcon, TelevisionSimpleIcon, TiktokLogoIcon, XLogoIcon, YoutubeLogoIcon,
+  type Icon
+} from "@phosphor-icons/react";
+import { trafficKind } from "@three-acts/sdk/analytics";
+import { cn } from "../../lib/class-names";
+import { countryCode, languageCode } from "./codes";
+import { valueKind } from "./report-values";
+
+/** Logos that Phosphor doesn't have (Figma "Logos"), on a 24 by 24 grid. */
+const LOGOS = {
+  claude: "M4.709 15.955L9.429 13.308L9.509 13.078L9.429 12.95H9.2L8.41 12.902L5.712 12.829L3.373 12.732L1.107 12.61L0.536 12.489L0 11.784L0.055 11.432L0.535 11.111L1.221 11.171L2.741 11.274L5.019 11.432L6.671 11.529L9.12 11.784H9.509L9.564 11.627L9.43 11.529L9.327 11.432L6.969 9.836L4.417 8.148L3.081 7.176L2.357 6.685L1.993 6.223L1.835 5.215L2.491 4.493L3.372 4.553L3.597 4.614L4.49 5.3L6.398 6.776L8.889 8.609L9.254 8.913L9.399 8.81L9.418 8.737L9.254 8.463L7.899 6.017L6.453 3.527L5.809 2.495L5.639 1.876C5.57423 1.63826 5.53929 1.39337 5.535 1.147L6.283 0.134L6.696 0L7.692 0.134L8.112 0.498L8.732 1.912L9.734 4.141L11.289 7.171L11.745 8.069L11.988 8.901L12.079 9.156H12.237V9.01L12.365 7.304L12.602 5.209L12.832 2.514L12.912 1.754L13.288 0.844L14.035 0.352L14.619 0.632L15.099 1.317L15.032 1.761L14.746 3.612L14.187 6.515L13.823 8.457H14.035L14.278 8.215L15.263 6.909L16.915 4.845L17.645 4.025L18.495 3.121L19.042 2.69H20.075L20.835 3.819L20.495 4.985L19.431 6.332L18.55 7.474L17.286 9.174L16.496 10.534L16.569 10.644L16.757 10.624L19.613 10.018L21.156 9.738L22.997 9.423L23.83 9.811L23.921 10.206L23.593 11.013L21.624 11.499L19.315 11.961L15.876 12.774L15.834 12.804L15.883 12.865L17.432 13.011L18.094 13.047H19.716L22.736 13.272L23.526 13.794L24 14.432L23.921 14.917L22.706 15.537L21.066 15.148L17.237 14.238L15.925 13.909H15.743V14.019L16.836 15.087L18.842 16.897L21.351 19.227L21.478 19.805L21.156 20.26L20.816 20.211L18.611 18.554L17.76 17.807L15.834 16.187H15.706V16.357L16.15 17.006L18.495 20.527L18.617 21.607L18.447 21.96L17.839 22.173L17.171 22.051L15.797 20.126L14.382 17.959L13.239 16.016L13.099 16.096L12.425 23.35L12.109 23.72L11.38 24L10.773 23.539L10.451 22.792L10.773 21.316L11.162 19.392L11.477 17.862L11.763 15.962L11.933 15.33L11.921 15.288L11.781 15.306L10.347 17.273L8.167 20.218L6.441 22.063L6.027 22.227L5.31 21.857L5.377 21.195L5.778 20.606L8.166 17.57L9.606 15.688L10.536 14.602L10.53 14.444H10.475L4.132 18.56L3.002 18.706L2.515 18.25L2.576 17.504L2.807 17.261L4.715 15.949L4.709 15.955Z",
+  gemini: "M20.616 10.835C18.9548 10.1278 17.4442 9.10913 16.166 7.83399C14.3859 6.05032 13.1159 3.82249 12.488 1.38199C12.4605 1.2736 12.3976 1.17748 12.3093 1.10883C12.221 1.04017 12.1123 1.0029 12.0005 1.0029C11.8887 1.0029 11.78 1.04017 11.6917 1.10883C11.6034 1.17748 11.5406 1.2736 11.513 1.38199C10.8838 3.82217 9.61358 6.04975 7.834 7.83399C6.55564 9.10897 5.04515 10.1276 3.384 10.835C2.734 11.115 2.066 11.34 1.382 11.513C1.27295 11.5398 1.17602 11.6024 1.10673 11.6908C1.03744 11.7791 0.999786 11.8882 0.999786 12.0005C0.999786 12.1128 1.03744 12.2219 1.10673 12.3102C1.17602 12.3986 1.27295 12.4612 1.382 12.488C2.066 12.66 2.732 12.885 3.384 13.165C5.04525 13.8722 6.55576 14.8909 7.834 16.166C9.6146 17.9499 10.8849 20.178 11.513 22.619C11.5398 22.7281 11.6024 22.825 11.6908 22.8943C11.7791 22.9636 11.8882 23.0012 12.0005 23.0012C12.1128 23.0012 12.2219 22.9636 12.3102 22.8943C12.3986 22.825 12.4612 22.7281 12.488 22.619C12.66 21.934 12.885 21.268 13.165 20.616C13.8722 18.9547 14.8908 17.4442 16.166 16.166C17.95 14.3858 20.1782 13.1158 22.619 12.488C22.7274 12.4604 22.8235 12.3976 22.8922 12.3093C22.9608 12.221 22.9981 12.1123 22.9981 12.0005C22.9981 11.8887 22.9608 11.78 22.8922 11.6917C22.8235 11.6034 22.7274 11.5405 22.619 11.513C21.9343 11.3407 21.2645 11.114 20.616 10.835Z",
+  grok: "M9.27 15.29L17.248 9.393C17.639 9.103 18.198 9.216 18.385 9.665C19.365 12.034 18.927 14.88 16.975 16.834C15.024 18.788 12.308 19.216 9.826 18.24L7.115 19.497C11.004 22.158 15.726 21.5 18.677 18.544C21.018 16.2 21.743 13.005 21.065 10.124L21.071 10.131C20.088 5.899 21.313 4.207 23.821 0.748C23.881 0.666 23.941 0.584 24 0.5L20.699 3.805V3.795L9.267 15.292M7.623 16.723C4.831 14.053 5.313 9.922 7.694 7.539C9.455 5.776 12.341 5.056 14.86 6.114L17.565 4.864C17.0028 4.45042 16.3876 4.11409 15.736 3.864C14.0978 3.1935 12.2979 3.02239 10.5627 3.37221C8.82748 3.72203 7.23446 4.57714 5.984 5.83C3.451 8.366 2.654 12.266 4.022 15.594C5.044 18.081 3.369 19.84 1.682 21.616C1.083 22.246 0.483 22.875 0 23.541L7.62 16.726",
+  perplexity: "M19.785 0V7.272H22.5V17.62H19.565V24L12.528 17.806V23.951H11.437V17.799L4.392 24V17.535H1.5V7.188H4.384V0L11.437 6.494V0.19H12.527V6.68L19.785 0ZM12.528 9.044V16.363L18.474 21.597V14.44L12.528 9.044ZM11.429 8.964L5.483 14.362V21.597L11.429 16.363V8.965V8.964ZM19.565 16.544H21.409V8.349H13.46L19.565 13.889V16.544ZM10.583 8.264H2.59V16.459H4.39V13.883L10.582 8.263L10.583 8.264ZM5.475 2.476V7.186H10.59L5.475 2.476ZM18.694 2.476L13.579 7.186H18.694V2.476Z",
+  copilot: "M16.295 5.29L16.053 6.276H13.733C12.012 6.276 10.513 7.473 10.095 9.178L7.99399 17.771H3.79799C1.35799 17.771 -0.431007 15.429 0.160993 13.01L2.26699 4.398C2.82399 2.124 4.82299 0.528 7.11699 0.528H12.657C15.097 0.528 16.887 2.872 16.295 5.29ZM7.75199 18.758L7.99399 17.771L10.315 17.772C12.035 17.772 13.535 16.575 13.952 14.869L16.054 6.276H20.25C22.689 6.276 24.478 8.619 23.887 11.038L21.78 19.649C21.224 21.923 19.225 23.519 16.93 23.519H11.39C8.94999 23.519 7.16099 21.177 7.75199 18.758Z",
+  bing: "M4.842 0.00500214C5.05347 -0.0153703 5.26576 0.0345386 5.446 0.147002L8.066 1.96C8.435 2.216 8.558 2.312 8.703 2.456C9.174 2.926 9.455 3.546 9.5 4.221L9.508 5.068L9.511 6.509L9.515 19.511L9.659 19.417L16.674 15.064L16.689 15.067L16.718 15.077C16.32 14.907 15.825 14.738 15.063 14.511L14.579 14.365C13.995 14.185 13.869 14.127 13.658 13.985C13.5225 13.8963 13.3983 13.7915 13.288 13.673C13.1193 13.4999 12.9808 13.2998 12.878 13.081L11.32 9.063C11.154 8.619 11.154 8.573 11.164 8.433C11.1755 8.21727 11.2626 8.01248 11.41 7.85451C11.5573 7.69654 11.7556 7.59546 11.97 7.569L12.064 7.559C12.108 7.554 12.284 7.582 12.354 7.603L12.406 7.624C12.466 7.65 12.566 7.699 12.719 7.778L16.349 9.686C17.1953 10.1551 17.9285 10.8038 18.4973 11.5866C19.066 12.3694 19.4564 13.2672 19.641 14.217C19.835 15.207 19.8 16.254 19.539 17.229C19.323 18.034 18.9 18.923 18.485 19.442L18.405 19.541L18.358 19.591C18.348 19.601 18.345 19.601 18.348 19.593L18.391 19.519L18.319 19.633C18.308 19.664 18.086 19.913 17.939 20.058L17.769 20.219C17.549 20.421 17.338 20.579 16.937 20.839L13.544 23C12.603 23.6 11.684 23.912 10.631 23.992C10.401 24.01 9.777 24 9.557 23.975C8.98821 23.9135 8.43043 23.7749 7.899 23.563C6.045 22.825 4.676 21.275 4.194 19.368C4.14682 19.1795 4.10646 18.9894 4.073 18.798L4.027 18.473C4.01813 18.4174 4.01345 18.3613 4.013 18.305L4.007 18.276L4 11.617L4.01 0.866002C4.01023 0.8289 4.01257 0.79184 4.017 0.755002C4.05692 0.558523 4.15843 0.379882 4.30678 0.245015C4.45514 0.110148 4.64262 0.0260753 4.842 0.00500214Z"
+} as const;
+
+const ICON_SIZE = 14;
+
+/** Matched against whole parts of a source's name, so pinterest.com and pinterest both count and notbing.com doesn't. */
+const SOURCES: Array<[names: string, mark: Icon | keyof typeof LOGOS]> = [
+  ["gemini|bard", "gemini"], ["copilot", "copilot"], ["claude", "claude"], ["perplexity", "perplexity"], ["grok", "grok"], ["chatgpt|openai", OpenAiLogoIcon],
+  ["google", GoogleLogoIcon], ["bing", "bing"], ["instagram|ig", InstagramLogoIcon], ["facebook|fb", FacebookLogoIcon], ["pinterest", PinterestLogoIcon],
+  ["linkedin|lnkd", LinkedinLogoIcon], ["youtube", YoutubeLogoIcon], ["tiktok", TiktokLogoIcon], ["reddit", RedditLogoIcon], ["twitter|x|t\\.co", XLogoIcon]
+];
+
+function sourceMark(source: string): Icon | keyof typeof LOGOS {
+  const name = source.toLowerCase();
+  const known = SOURCES.find(([names]) => new RegExp(`(?:^|\\.)(?:${names})(?:\\.(?:com|ai|google|microsoft|co)|$)`).test(name))?.[1];
+  if (known) return known;
+  const kind = trafficKind(source, "");
+  return kind === "direct" ? GlobeIcon : kind === "email" ? EnvelopeSimpleIcon : LinkSimpleIcon;
+}
+
+const DEVICES: Record<string, Icon> = { mobile: DeviceMobileIcon, desktop: LaptopIcon, tablet: DeviceTabletIcon, "smart tv": TelevisionSimpleIcon };
+
+/** Only the address of each flag is in the bundle. The browser asks for the ones on screen. */
+const FLAGS = import.meta.glob<string>("@flags/*.svg", { eager: true, import: "default", query: "?url&no-inline" });
+const flags = new Map(Object.entries(FLAGS).map(([path, url]) => [path.slice(-6, -4), url]));
+
+/** The picture beside a source, country, device or language. Its name is always written next to it. */
+export function Mark({ name, small, value }: { name: string; /** In a list, where every picture is the same square. */ small?: boolean; value: string }): ReactNode {
+  const kind = valueKind(name);
+  const box = cn("grid shrink-0 place-items-center text-cms-text", small ? "size-3.5" : "size-4.5");
+  const icon = (Shown: Icon) => <span aria-hidden="true" className={box}><Shown size={ICON_SIZE} /></span>;
+  if (kind === "source") {
+    const mark = sourceMark(value);
+    return typeof mark !== "string" ? icon(mark) : (
+      <span aria-hidden="true" className={box}><svg height={ICON_SIZE - 1} viewBox="0 0 24 24" width={ICON_SIZE - 1}><path clipRule="evenodd" d={LOGOS[mark]} fill="currentColor" fillRule="evenodd" /></svg></span>
+    );
+  }
+  if (kind === "device") return icon(DEVICES[value] ?? DesktopIcon);
+  if (kind === "country") {
+    const flag = flags.get(countryCode(value) ?? "");
+    if (!flag) return icon(GlobeXIcon);
+    return small ? <img alt="" className="size-3.5 shrink-0 rounded-cms-sm object-cover" src={flag} />
+      : <span className={box}><img alt="" className="h-3 w-4.5 rounded-cms-sm object-cover" src={flag} /></span>;
+  }
+  if (kind === "language") {
+    const code = languageCode(value);
+    return <span aria-hidden="true" className="grid h-4 w-6 shrink-0 place-items-center rounded-cms-sm border border-cms-line-strong text-micro font-medium text-cms-muted">{code ?? "–"}</span>;
+  }
+  return null;
+}

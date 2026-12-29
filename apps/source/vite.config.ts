@@ -1,3 +1,5 @@
+import { createRequire } from "node:module";
+import { dirname } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { mockPreview } from "./scripts/mock-preview.ts";
@@ -14,7 +16,11 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react(), tailwindcss(), mode === "development" && env.VITE_CMS_BACKEND !== "rest" && mockPreview()],
     // The SDK is linked from this repository. A second copy of React there would break its hooks.
-    resolve: { dedupe: ["react", "react-dom"] },
+    resolve: {
+      dedupe: ["react", "react-dom"],
+      // The flags' own files, wherever npm put the package.
+      alias: { "@flags": `${dirname(createRequire(import.meta.url).resolve("country-flag-icons"))}/3x2` }
+    },
     server: apiOrigin
       ? {
           proxy: {

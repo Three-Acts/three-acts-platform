@@ -80,6 +80,7 @@ Rich-text fields take a small Markdown subset: `##` and `###` headings, `- ` and
 | Media | `list_assets`, `upload_asset`, `update_asset`, `replace_asset`, `delete_asset` |
 | Publication history | `list_versions`, `get_version`, `restore_item_version` |
 | Publishing | `get_publishing`, `review_queue`, `publish_site`, `prepare_deployment`, `deploy_site`, `get_deployment_status` |
+| Analytics | `list_annotations`, `add_annotation`, `update_annotation`, `delete_annotation` |
 | Domains | `add_domain`, `verify_domain`, `set_primary_domain`, `reconcile_domain`, `remove_domain` |
 | Workspace access | `list_members`, `invite_editor`, `invite_workspace_member`, `restrict_editor`, `grant_workspace_access`, `set_member_role`, `remove_member` |
 | Agency team | `list_team`, `invite_teammate`, `update_teammate`, `remove_teammate`, `resend_invitation`, `revoke_invitation` |

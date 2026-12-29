@@ -45,6 +45,9 @@
 
   /* Status hues stay clear of the accent so state is never confused with action. */
   --color-cms-success: #7fd3a0;
+  /* The same two on a shaded cell of a report, where the shade can be the accent itself. */
+  --color-cms-success-light: #B8F5D1;
+  --color-cms-danger-light: #FFBDAD;
   --color-cms-draft: #e7a15a;
   --color-cms-pending: #9cc2e8;
   --color-cms-danger: #e57560;
