@@ -1,8 +1,8 @@
 import { Menu } from "@base-ui/react/menu";
-import { CaretUpDownIcon, CheckIcon, PlusIcon, SlidersHorizontalIcon, TranslateIcon, WarningIcon } from "@phosphor-icons/react";
+import { CheckIcon, PlusIcon, SlidersHorizontalIcon, TranslateIcon, WarningIcon } from "@phosphor-icons/react";
 import { cn } from "../../lib/class-names";
 import { useLanguages, useWorkspaceActions } from "../../workspace";
-import { buttonVariants, MenuItem, menuItemClass, MenuPopup, MenuSeparator, Tooltip } from "../atoms";
+import { MenuItem, menuItemClass, MenuPopup, MenuSeparator, SplitTrigger, Tooltip } from "../atoms";
 
 type LanguageSwitcherProps = {
   /** Why this screen looks the same in every language, such as Orders. The choice still holds for the other screens. */
@@ -22,17 +22,16 @@ export function LanguageSwitcher({ onManage, sharedReason }: LanguageSwitcherPro
   // Without this, a site whose languages didn't load looks like one that has none.
   const failure = status === "failed" ? "The other languages couldn’t be loaded. Open to try again." : undefined;
   const trigger = (
-    <Menu.Trigger
+    <SplitTrigger
       aria-label={`Language: ${name}${failure ? `. ${failure}` : ""}`}
-      className={cn(buttonVariants(), sharedReason && "text-cms-subtle")}
+      className={sharedReason ? "text-cms-subtle" : undefined}
       data-language-switcher=""
     >
       {/* Blue away from the original, so nobody edits a translation by mistake. */}
-      {failure ? <WarningIcon aria-hidden="true" className="shrink-0 text-cms-draft" size={14} />
-        : <TranslateIcon aria-hidden="true" className={cn("shrink-0", sharedReason ? undefined : current ? "text-cms-light" : "text-cms-muted")} size={14} />}
+      {failure ? <WarningIcon aria-hidden="true" className="shrink-0 text-cms-draft" size={13} />
+        : <TranslateIcon aria-hidden="true" className={cn("shrink-0", !sharedReason && current && "text-cms-light")} size={13} />}
       <span className="max-w-30 truncate" lang={current || original}>{name}</span>
-      <CaretUpDownIcon aria-hidden="true" className="shrink-0 text-cms-subtle" size={13} />
-    </Menu.Trigger>
+    </SplitTrigger>
   );
   return (
     <Menu.Root onOpenChange={(open) => { if (open && status === "failed") void languages.load(); }}>
