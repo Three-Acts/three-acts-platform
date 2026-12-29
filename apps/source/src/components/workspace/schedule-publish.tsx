@@ -8,7 +8,8 @@ import type { PublishTarget, ReviewedRecord } from "../../cms/types";
 import { useSitePublishing } from "../../hooks/use-site-publishing";
 import { cn } from "../../lib/class-names";
 import { formatDateTime, toDateTimeLocal } from "../../lib/format";
-import { BareIconButton, Button, FormField, Input, PopoverFooter, ScrollArea, useToast } from "../atoms";
+import { BareIconButton, Button, FormField, PopoverFooter, ScrollArea, useToast } from "../atoms";
+import { DatePicker } from "../atoms/date-picker";
 
 export type SchedulePanel = "actions" | "list" | "create";
 
@@ -239,9 +240,9 @@ function ScheduleActions({ panel, setPanel, onClose, onConfirm, canConfirm, revi
         <ScrollArea className="flex max-h-[50dvh] shrink-0 flex-col border-t border-cms-line" viewportClassName="h-auto min-h-0">
           <div className="grid min-w-0 gap-2 px-3 py-2.5">
             <FormField className="mb-0" label="Publish date and time" error={time.error}>
-              <Input autoFocus type="datetime-local" min={toDateTimeLocal(new Date(now + 60000).toISOString())}
-                disabled={busy} value={local} onChange={event => {
-                  setLocal(event.target.value);
+              <DatePicker autoFocus time="required" min={toDateTimeLocal(new Date(now + 60000).toISOString())}
+                disabled={busy} value={local ? { from: local } : undefined} onChange={next => {
+                  setLocal(next?.from ?? "");
                   setNow(Date.now());
                   setError("");
                 }} />

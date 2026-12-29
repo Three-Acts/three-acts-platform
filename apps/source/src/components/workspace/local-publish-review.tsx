@@ -3,7 +3,8 @@ import { CalendarDotsIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/reac
 import { useCmsBackend } from "../../cms/backend-context";
 import { describeCmsError } from "../../cms/errors";
 import { isCmsError, type CmsPublishingAdapter, type LocalReleaseStatus, type LocalReleaseZone } from "../../cms/types";
-import { BareIconButton, Button, FormField, Input, PopoverFooter, PopoverHeader, PopoverPopup, ScrollArea, Select, useToast } from "../atoms";
+import { BareIconButton, Button, FormField, PopoverFooter, PopoverHeader, PopoverPopup, ScrollArea, Select, useToast } from "../atoms";
+import { DatePicker } from "../atoms/date-picker";
 import { releaseNotice, savedReleaseQueue } from "./local-release";
 
 export type LocalReviewActions = { flush: () => Promise<unknown>; onPublished: () => void };
@@ -187,7 +188,7 @@ export function LocalPublishReview({ anchor, request, open, onClose, flush, onPu
           </div>
           {release && staged && !confirm && <>
             <FormField className="mb-0" label="Release date and time">
-              <Input type="datetime-local" value={localTime} disabled={busy} onChange={(event) => setLocalTime(event.target.value)} />
+              <DatePicker disabled={busy} onChange={(next) => setLocalTime(next?.from ?? "")} time="required" value={localTime ? { from: localTime } : undefined} />
             </FormField>
             <FormField className="mb-0" label="Time zone">
               <Select disabled={busy} value={zone} options={zones} onValueChange={(value) => setZone(value === "UTC" ? "UTC" : "Africa/Johannesburg")} />
