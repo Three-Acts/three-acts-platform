@@ -80,7 +80,7 @@ function ConnectionForm({ config, load, onDirtyChange, save }: ConnectionFormPro
 
   return (
     <form aria-label="Reports in Source" noValidate onSubmit={(event) => void submit(event)}>
-      <FormField description="In Google Analytics, give this address the Viewer role for the website’s property." label="1. Give access">
+      <FormField description="In Google Analytics, give this address the Editor role for the website’s property." label="1. Give access">
         <Input
           className="font-mono"
           readOnly

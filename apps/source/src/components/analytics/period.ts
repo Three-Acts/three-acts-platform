@@ -35,10 +35,10 @@ export const periodDates = ({ from, to }: Pick<Period, "from" | "to">) => from =
 export const shortDates = ({ from, to }: Pick<Period, "from" | "to">) => from.slice(0, 4) === to.slice(0, 4) ? periodDates({ from, to }).replaceAll(` ${to.slice(0, 4)}`, "") : periodDates({ from, to });
 export const periodLabel = (period: Period) => PRESETS.find(({ id }) => id === period.id)?.label ?? periodDates(period);
 
-/** What's wrong with dates someone typed, if anything. */
-export function periodProblem({ from, to }: { from: string; to: string }, today = localDay()): string | undefined {
-  if (!from || !to) return "Choose both dates.";
-  if (to < from) return "The end can’t be before the start.";
-  if (to > today) return "The end can’t be in the future.";
+/** Google Analytics keeps nothing older that can still be compared with the period before it. */
+export const FIRST_DAY = "2018-01-01";
+
+/** What's wrong with a period whose dates are right by themselves, if anything. */
+export function periodProblem({ from, to }: Pick<Period, "from" | "to">): string | undefined {
   if (daysIn({ from, to }) > MAX_DAYS) return "Choose up to two years.";
 }

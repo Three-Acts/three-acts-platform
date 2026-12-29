@@ -1,6 +1,6 @@
 import { ApiRequestError } from "@three-acts/sdk";
-import { ANALYTICS_REPORTS, SCROLL_DEPTHS, type AnalyticsReport, type AnalyticsReportId, type ReportRow } from "@three-acts/sdk/analytics";
-import type { CmsAnalyticsAdapter, ReportFilters } from "./analytics";
+import { ANALYTICS_BREAKDOWNS, ANALYTICS_REPORTS, isAnalyticsBreakdown, periodBefore, SCROLL_DEPTHS, trafficKind, type AnalyticsBreakdownId, type AnalyticsReport, type AnalyticsReportId, type ChartAnnotation, type ReportFilter, type ReportRow } from "@three-acts/sdk/analytics";
+import type { CmsAnalyticsAdapter } from "./analytics";
 import { mockSetting } from "./mock-faults";
 
 /** Mock-only switch (sessionStorage): `empty`, or the API's code for a refusal, such as `analytics_not_connected`. */
@@ -16,9 +16,9 @@ function chance(text: string): number {
 }
 
 /** Each value's share of all visits. */
-const shares: Record<keyof ReportFilters, Array<[value: string, share: number]>> = {
+const shares: Record<ReportFilter, Array<[value: string, share: number]>> = {
   page: [["/", 0.31], ["/shop", 0.17], ["/shop/oak-side-table", 0.09], ["/about", 0.08], ["/blog", 0.07], ["/contact", 0.06], ["/blog/case-study-specialty-coffee", 0.05], ["/faq", 0.05], ["/fr", 0.04], ["/shop/linen-throw", 0.04], ["/fr/shop", 0.02], ["/privacy", 0.02]],
-  source: [["google", 0.44], ["(direct)", 0.24], ["instagram.com", 0.13], ["newsletter", 0.08], ["bing", 0.05], ["pinterest.com", 0.04], ["designhunter.example", 0.02]],
+  source: [["google", 0.43], ["(direct)", 0.24], ["instagram.com", 0.13], ["newsletter", 0.08], ["bing", 0.05], ["pinterest.com", 0.035], ["chatgpt.com", 0.012], ["gemini.google.com", 0.006], ["perplexity.ai", 0.005], ["designhunter.example", 0.005], ["claude.ai", 0.004], ["grok.com", 0.003]],
   country: [["South Africa", 0.52], ["United Kingdom", 0.14], ["France", 0.12], ["United States", 0.09], ["Germany", 0.05], ["Netherlands", 0.04], ["Namibia", 0.03], ["", 0.01]],
   device: [["mobile", 0.61], ["desktop", 0.35], ["tablet", 0.04]],
   language: [["English", 0.71], ["French", 0.14], ["Afrikaans", 0.06], ["German", 0.05], ["Dutch", 0.04]]
@@ -39,50 +39,140 @@ function measures(visitors: number, seed: string): ReportRow {
   return { visitors: round(visitors), sessions: round(visitors * 1.24), views: round(visitors * 3.1), engaged: visitors ? 0.44 + chance(seed) * 0.28 : 0, time: visitors ? round(48 + chance(`${seed} time`) * 150) : 0 };
 }
 
-const reportRows: Record<Exclude<AnalyticsReportId, "overview">, (visitors: number, rows: typeof shares) => ReportRow[]> = {
-  pages: (visitors, { page }) => page.map(([value, share]) => ({ page: value, ...measures(visitors * share, value), visitors: round(visitors * share * 1.9) })),
-  sources: (visitors, { source }) => source.map(([value, share]) => ({ source: value, medium: mediums[value] ?? "referral", ...measures(visitors * share, value) })),
-  countries: (visitors, { country }) => country.map(([value, share]) => ({ country: value, ...measures(visitors * share, value) })),
-  devices: (visitors, { device }) => device.map(([value, share]) => ({ device: value, ...measures(visitors * share, value) })),
-  languages: (visitors, { language }) => language.map(([value, share]) => ({ language: value, ...measures(visitors * share, value) })),
+const FORMS = [["newsletter", 0.05, 0.81], ["contact", 0.027, 0.62], ["trade-enquiry", 0.006, 0.44]] as const;
+const sent = (visitors: number) => round(visitors * FORMS.reduce((sum, [, share, completed]) => sum + share * completed, 0));
+const top = (list: Array<[string, number]>, seed: string) => list[Math.floor(chance(seed) * Math.min(3, list.length))]?.[0] ?? "";
+
+const reportRows: Record<Exclude<AnalyticsReportId, "overview">, (visitors: number, rows: typeof shares, period: string) => ReportRow[]> = {
+  pages: (visitors, { page }, period) => page.map(([value, share]) => ({ page: value, ...measures(visitors * share, value + period), visitors: round(visitors * share * 1.9) })),
+  sources: (visitors, { source }, period) => source.map(([value, share]) => ({ source: value, medium: mediums[value] ?? "referral", ...measures(visitors * share, value + period) })),
+  countries: (visitors, { country }, period) => country.map(([value, share]) => ({ country: value, ...measures(visitors * share, value + period) })),
+  devices: (visitors, { device }, period) => device.map(([value, share]) => ({ device: value, ...measures(visitors * share, value + period) })),
+  languages: (visitors, { language }, period) => language.map(([value, share]) => ({ language: value, ...measures(visitors * share, value + period) })),
   clicks: (visitors, { page }) => ([
     ["Shop now", "/shop", "/"], ["Add to cart", "", "/shop/oak-side-table"], ["Contact us", "/contact", "/about"], ["Instagram", "https://instagram.com/cedarhouse", "/"],
     ["Read the case study", "/blog/case-study-specialty-coffee", "/blog"], ["Send message", "", "/contact"], ["View all products", "/shop", "/shop/linen-throw"]
   ] as const).flatMap(([text, link, on], index) => page.some(([value]) => value === on)
     ? [{ text, link, page: on, clicks: round(visitors * 0.21 / (index + 1)), visitors: round(visitors * 0.18 / (index + 1)) }] : []),
-  scroll: (visitors, { page }) => page.map(([value, share]) => {
-    const drop = 0.72 + chance(`${value} scroll`) * 0.22;
+  scroll: (visitors, { page }, period) => page.map(([value, share]) => {
+    const drop = 0.72 + chance(`${value} scroll ${period}`) * 0.22;
     return { page: value, views: round(visitors * share * 3.1), ...Object.fromEntries(SCROLL_DEPTHS.map((depth, index) => [`depth${depth}`, drop ** (index * 1.4 + 0.5)])) };
   }),
-  forms: (visitors) => ([["contact", 0.05, 0.62], ["newsletter", 0.09, 0.81], ["trade-enquiry", 0.012, 0.44]] as const)
-    .map(([form, share, completed]) => ({ form, starts: round(visitors * share), submits: round(visitors * share * completed), completed }))
+  submissions: (visitors, { page, source, country }, period) => FORMS.map(([form, share, rate]) => {
+    const completed = Math.min(0.95, rate * (0.94 + chance(form + period) * 0.12));
+    return {
+      form, submissions: round(visitors * share * completed), completed, topPage: form === "contact" ? "/contact" : top(page, form),
+      topSource: top(source, form), topCountry: top(country, form), starts: round(visitors * share)
+    };
+  }),
+  landing: (visitors, { page, source }, period) => page.map(([landing, share]) => {
+    const from = { search: 0, direct: 0, links: 0, email: 0, ai: 0 };
+    for (const [name, part] of source) from[trafficKind(name, mediums[name] ?? "referral")] += round(visitors * 1.24 * share * part * (0.4 + chance(landing + name + period) * 1.2));
+    const sessions = Object.values(from).reduce((sum, count) => sum + count, 0);
+    const submissions = Math.min(sessions, round(sessions * (0.02 + chance(`${landing} form`) * 0.09)));
+    const { engaged, time } = measures(sessions, landing + period);
+    return { landing, sessions, ...from, submissionRate: sessions ? submissions / sessions : 0, submissions, engaged, time };
+  })
 };
 
-export const mockAnalytics: CmsAnalyticsAdapter = {
-  async report({ report, from, to, filters }) {
-    await new Promise((resolve) => setTimeout(resolve, 280));
-    const mode = mockSetting(MOCK_ANALYTICS_KEY);
-    if (mode && mode !== "empty") throw new ApiRequestError("api", mode, "The reports couldn’t be read.", 502);
+/** Shares out one row's count over a breakdown's names. */
+function breakdownRows(report: AnalyticsBreakdownId, total: number, rows: typeof shares, about: string): ReportRow[] {
+  const [{ key }, { key: measure }] = ANALYTICS_BREAKDOWNS[report].columns;
+  const names: Array<[string, number]> = key === "form" ? FORMS.map(([form, share]) => [form, share]) : rows[key as ReportFilter];
+  const weighed = names.filter(([name]) => name !== about).map(([name, share]) => [name, share * (0.6 + chance(about + name) * 0.8)] as const);
+  const whole = weighed.reduce((sum, [, share]) => sum + share, 0) || 1;
+  return weighed.map(([name, share]) => ({ [key]: name, [measure]: round(total * share / whole) })).filter((row) => row[measure])
+    .sort((left, right) => Number(right[measure]) - Number(left[measure]));
+}
 
+let nextAnnotation = 4;
+/** On days near today, so the sample chart always shows some. */
+let annotations: ChartAnnotation[] | undefined;
+const sampleAnnotations = (): ChartAnnotation[] => {
+  const daysAgo = (days: number) => dayOf(Date.now() - days * DAY_MS);
+  return [
+    { id: "1", title: "New homepage", description: "New hero and a shorter page, with the shop near the top.", from: daysAgo(20) },
+    { id: "2", title: "Shorter contact form", description: "Phone number and company are gone.", from: daysAgo(12) },
+    { id: "3", title: "Winter sale", description: "Banner on the homepage and sale prices in the shop.", from: daysAgo(6), to: daysAgo(3) }
+  ];
+};
+
+const wait = () => new Promise((resolve) => setTimeout(resolve, 280));
+
+function requireConnection(): string {
+  const mode = mockSetting(MOCK_ANALYTICS_KEY);
+  if (mode && mode !== "empty") throw new ApiRequestError("api", mode, "The reports couldn’t be read.", 502);
+  return mode;
+}
+
+export const mockAnalytics: CmsAnalyticsAdapter = {
+  async report({ report, from, to, filters: { form, landing, ...filters } }) {
+    await wait();
+    const mode = requireConnection();
     const kept = { ...shares };
     let share = mode === "empty" ? 0 : 1;
-    for (const [key, value] of Object.entries(filters) as Array<[keyof ReportFilters, string]>) {
+    for (const [key, value] of Object.entries(filters) as Array<[ReportFilter, string]>) {
       kept[key] = shares[key].filter(([name]) => name === value).map(([name]) => [name, 1]);
       share *= shares[key].find(([name]) => name === value)?.[1] ?? 0;
     }
-    const length = Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS) + 1;
-    const days = (start: number) => Array.from({ length }, (_, index) => dayOf(start + index * DAY_MS));
+    const earlier = periodBefore({ from, to });
+    const days = (period: { from: string; to: string }) =>
+      Array.from({ length: Math.round((Date.parse(period.to) - Date.parse(period.from)) / DAY_MS) + 1 }, (_, index) => dayOf(Date.parse(period.from) + index * DAY_MS));
     // People come back on other days, so a period has fewer visitors than its days added up.
-    const total = (dates: string[]) => dates.reduce((sum, date) => sum + visitorsOn(date), 0) * share * (length > 1 ? 0.78 : 1);
-    const dates = days(Date.parse(from));
+    const total = (dates: string[]) => dates.reduce((sum, date) => sum + visitorsOn(date), 0) * share * (dates.length > 1 ? 0.78 : 1);
     const base = { report, from, to };
-    const shown = (rows: ReportRow[]) => rows.map((row) => Object.fromEntries(ANALYTICS_REPORTS[report].columns.map(({ key }) => [key, row[key]])));
-    if (report !== "overview") return { ...base, rows: share ? shown(reportRows[report](total(dates), kept)) : [] } satisfies AnalyticsReport;
+    const now = total(days({ from, to }));
+    const then = total(days(earlier)) * 0.93;
+
+    if (isAnalyticsBreakdown(report)) {
+      const about = form ?? landing ?? "";
+      const row = reportRows[form ? "submissions" : "landing"](now, kept, from).find((item) => item.form === about || item.landing === about);
+      const count = Number(row?.[report === "landing-forms" || form ? "submissions" : "sessions"] ?? 0) * (report === "landing-pages" ? 1.8 : 1);
+      return { ...base, rows: breakdownRows(report, count, kept, about) } satisfies AnalyticsReport;
+    }
+
+    if (report !== "overview") {
+      const { columns } = ANALYTICS_REPORTS[report];
+      const shown = (row: ReportRow) => Object.fromEntries(columns.map(({ key }) => [key, row[key]]));
+      const name = (row: ReportRow) => columns.filter(({ format, key }) => format === "text" && !key.startsWith("top")).map(({ key }) => row[key]).join();
+      const rows = share ? reportRows[report](now, kept, from) : [];
+      // The newest and smallest rows had nothing to compare with.
+      const past = new Map(reportRows[report](then, kept, earlier.from).filter((row) => row.source !== "grok.com" && row.landing !== "/privacy").map((row) => [name(row), row]));
+      return { ...base, rows: rows.map(shown), before: rows.map((row) => past.has(name(row)) ? shown(past.get(name(row))!) : {}) } satisfies AnalyticsReport;
+    }
+
+    const withEvents = (row: ReportRow): ReportRow => {
+      const submissions = sent(Number(row.visitors));
+      return { ...row, submissions, submissionRate: Number(row.sessions) ? submissions / Number(row.sessions) : 0, starts: round(submissions * 1.4), clicks: round(Number(row.views) * 0.23) };
+    };
+    const daily = (period: { from: string; to: string }) => days(period).map((date) => withEvents({ date, ...measures(visitorsOn(date) * share, date) }));
     return {
       ...base,
-      rows: dates.map((date) => ({ date, ...measures(visitorsOn(date) * share, date) })),
-      totals: measures(total(dates), `${from}${to}`),
-      previous: measures(total(days(Date.parse(from) - length * DAY_MS)) * 0.93, `before ${from}${to}`)
+      rows: daily({ from, to }),
+      before: daily(earlier),
+      totals: withEvents(measures(now, `${from}${to}`)),
+      previous: withEvents(measures(then, `before ${from}${to}`))
     } satisfies AnalyticsReport;
+  },
+
+  async annotations({ from, to }) {
+    await wait();
+    if (requireConnection() === "empty") return [];
+    annotations ??= sampleAnnotations();
+    return annotations.filter((annotation) => annotation.from <= to && (annotation.to ?? annotation.from) >= from);
+  },
+
+  async saveAnnotation({ title, description = "", from, to }, id) {
+    await wait();
+    requireConnection();
+    const saved: ChartAnnotation = { id: id ?? String(nextAnnotation++), title, description, from, ...(to && to !== from && { to }) };
+    annotations = [...(annotations ?? sampleAnnotations()).filter((annotation) => annotation.id !== id), saved].sort((left, right) => left.from < right.from ? -1 : 1);
+    return saved;
+  },
+
+  async deleteAnnotation(id) {
+    await wait();
+    requireConnection();
+    annotations = (annotations ?? sampleAnnotations()).filter((annotation) => annotation.id !== id);
   }
 };
