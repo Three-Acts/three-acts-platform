@@ -19,7 +19,7 @@ export function formatDateTime(value: string, { dateOnly = false }: { dateOnly?:
   return (dateOnly ? day : dayAndTime).format(date);
 }
 
-/** Local wall-clock "YYYY-MM-DDTHH:mm" for an <input type="datetime-local">. */
+/** Local wall-clock "YYYY-MM-DDTHH:mm" for the date picker. */
 export function toDateTimeLocal(iso: string): string {
   if (!iso) {
     return "";

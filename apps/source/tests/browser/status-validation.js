@@ -72,8 +72,8 @@ async page => {
     check(server.values.excerpt.endsWith(' Edited before queueing.') && server.publishStatus !== 'queued_to_publish', 'the edit was saved; the record was not queued');
     const inline = page.locator('[data-field-error]');
     check(await inline.count() === 1 && (await inline.innerText()) === 'Published at is required.', 'the field shows the reason inline');
-    const publishedAt = page.getByRole('textbox', { name: 'Published at', exact: true }).or(page.getByLabel('Published at', { exact: true }));
-    check(await publishedAt.first().getAttribute('aria-invalid') === 'true', 'the control is marked invalid for assistive tech');
+    const publishedAt = page.getByRole('button', { name: /^Published at/ });
+    check(await publishedAt.getAttribute('aria-invalid') === 'true', 'the control is marked invalid for assistive tech');
     await shot('status-refused');
 
     // Show field scrolls the editor to the first invalid control and focuses it.
@@ -82,9 +82,9 @@ async page => {
     const focused = await page.evaluate(() => {
       const el = document.activeElement;
       const rect = el.getBoundingClientRect();
-      return { tag: el.tagName, type: el.getAttribute('type'), inView: rect.top >= 0 && rect.bottom <= innerHeight };
+      return { tag: el.tagName, inView: rect.top >= 0 && rect.bottom <= innerHeight };
     });
-    check(focused.inView && /INPUT|TEXTAREA/.test(focused.tag), `Show field focuses the Published at control (${focused.tag} ${focused.type}, in view)`);
+    check(focused.inView && focused.tag === 'BUTTON' && await publishedAt.evaluate(el => el === document.activeElement), `Show field focuses the Published at control (${focused.tag}, in view)`);
     await shot('status-show-field');
 
     // Nothing retries the status change on its own.
@@ -104,7 +104,11 @@ async page => {
     // Fill the field: the inline error and the toast clear; queueing again succeeds.
     await toastButton(refusalTitle, 'Show field').click();
     await page.waitForFunction(() => [...document.querySelectorAll('[data-field-error]')].some(error => error.parentElement.contains(document.activeElement)));
-    await page.locator(':focus').fill('2026-11-06T10:00');
+    await page.keyboard.press('Enter');
+    const when = page.getByRole('textbox', { name: 'Date and time', exact: true });
+    await when.fill('6 Nov 2026, 10:00');
+    await when.press('Enter');
+    await when.waitFor({ state: 'detached' });
     await page.waitForFunction(() => !document.querySelector('[data-field-error]'));
     // UX-11: once every named field has changed, the toast goes too (no stale error).
     await gone(alert);
