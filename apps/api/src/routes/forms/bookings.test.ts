@@ -128,7 +128,7 @@ test("visitors share a session until it is full, and only see how much is taken"
   assert.equal(rows.size, 1);
   assert.deepEqual(emails.map(({ to }) => to[0]), ["lindiwe@example.test"]);
   assert.match(emails[0].subject, /^Your booking is confirmed: /);
-  assert.match(emails[0].text, /Time: 6:00 PM to 7:30 PM\nPeople: 4/);
+  assert.match(emails[0].text, /Time: 18:00 to 19:30\nPeople: 4/);
 
   const full = await call(submit, site, { body: await request(site, 3, { email: "late@example.test" }) });
   assert.deepEqual([full.status, full.error?.code], [409, "booking_full"]);

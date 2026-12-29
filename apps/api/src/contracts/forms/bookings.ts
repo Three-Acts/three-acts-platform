@@ -104,19 +104,19 @@ export function localNow(timeZone: string, at: Date = new Date()): string {
 }
 
 const show = (local: string, options: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat("en-US", { timeZone: "UTC", ...options }).format(toMinutes(local) * minute).replace(/\u202f/g, " ");
-/** "6:00 PM" */
-export const formatClock = (local: string): string => show(local.length === 5 ? `2000-01-01T${local}` : local, { hour: "numeric", minute: "2-digit" });
-/** "Wed, Dec 30", or "Wed, Dec 30, 2026" */
+  new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options }).format(toMinutes(local) * minute).replace(",", "");
+/** "18:00" */
+export const formatClock = (local: string): string => show(local.length === 5 ? `2000-01-01T${local}` : local, { hour: "2-digit", minute: "2-digit" });
+/** "Wed 30 Dec", or "Wed 30 Dec 2026" */
 export const formatDay = (local: string, year = false): string => show(local, { weekday: "short", month: "short", day: "numeric", ...(year ? { year: "numeric" } : {}) });
-/** "Wed, Dec 30, 6:00 PM" */
+/** "Wed 30 Dec, 18:00" */
 export const formatStart = (local: string): string => `${formatDay(local)}, ${formatClock(local)}`;
 /** "45 minutes", "2 hours", "1.5 hours" */
 export function formatLength(minutes: number): string {
   if (minutes < 60 || minutes % 30) return minutes === 1 ? "1 minute" : `${minutes} minutes`;
   return minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
 }
-/** "Wed, Dec 30, 6:00 PM", or both ends of a booking over several days. */
+/** "Wed 30 Dec, 18:00", or both ends of a booking over several days. */
 export const formatBooking = ({ type, start, end }: Pick<Booking, "type" | "start" | "end">): string =>
   type === "multi-day" ? `${formatDay(start)} to ${formatDay(end)}` : formatStart(start);
 

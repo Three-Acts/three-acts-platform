@@ -84,7 +84,7 @@ test("a booking over several days needs an item that is free throughout, and one
   const { booking } = place(guesthouse, { start: "2027-01-04", end: "2027-01-06", people: 2, item: "double" }, now);
   assert.deepEqual([booking.start, booking.end], ["2027-01-04T14:00", "2027-01-06T10:00"]);
   assert.equal(refused({ ...guesthouse, closed: [{ date: "2027-01-05" }] }, { start: "2027-01-04", end: "2027-01-06", people: 2, item: "double" }, now), "end");
-  assert.equal(formatBooking(booking), "Mon, Jan 4 to Wed, Jan 6");
+  assert.equal(formatBooking(booking), "Mon 4 Jan to Wed 6 Jan");
 });
 
 test("overlaps count what is taken at the same moment, not everything in the period", () => {
@@ -96,7 +96,7 @@ test("overlaps count what is taken at the same moment, not everything in the per
 
 test("times are the business's own clock", () => {
   assert.equal(localNow("Africa/Johannesburg", new Date("2026-12-29T23:30:00Z")), "2026-12-30T01:30");
-  assert.equal(formatStart("2026-12-30T18:00"), "Wed, Dec 30, 6:00 PM");
+  assert.equal(formatStart("2026-12-30T18:00"), "Wed 30 Dec, 18:00");
 });
 
 test("stored availability and bookings are read strictly", () => {

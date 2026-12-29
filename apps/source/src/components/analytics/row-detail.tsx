@@ -2,7 +2,7 @@ import { useState } from "react";
 import { XIcon } from "@phosphor-icons/react";
 import { ANALYTICS_BREAKDOWNS, ANALYTICS_REPORTS, type AnalyticsBreakdownId, type ReportColumn } from "@three-acts/sdk/analytics";
 import type { Days, ReportFilters } from "../../cms/analytics";
-import { BareIconButton, Button, ScrollArea } from "../atoms";
+import { Bar, BareIconButton, Button, ScrollArea } from "../atoms";
 import { DETAILS, type DetailedReport } from "./details";
 import { Figure } from "./figure";
 import type { ReportLine } from "./report-values";
@@ -17,10 +17,12 @@ export function RowDetail({ days, filters, line: { before, row }, onClose, repor
   const columns: readonly ReportColumn[] = ANALYTICS_REPORTS[report].columns;
   return (
     <section aria-label={value} className="flex min-w-0 flex-1 flex-col border-l border-cms-line">
-      <header className="flex h-8 shrink-0 items-center gap-2 border-b border-cms-line-strong pl-3 pr-3">
-        <h2 className="m-0 min-w-0 flex-1 truncate text-title font-semibold text-cms-text" title={value}>{value}</h2>
-        <BareIconButton aria-label={`Close this ${noun}`} onClick={onClose}><XIcon aria-hidden="true" size={13} /></BareIconButton>
-      </header>
+      <Bar
+        end={<BareIconButton aria-label={`Close this ${noun}`} onClick={onClose}><XIcon aria-hidden="true" size={13} /></BareIconButton>}
+        render={<header />}
+        size="sm"
+        start={<h2 className="m-0 min-w-0 flex-1 truncate text-title font-semibold text-cms-text" title={value}>{value}</h2>}
+      />
       <ScrollArea className="@container min-h-0 flex-1">
         <div aria-label="Totals" className="grid grid-cols-3 border-b border-cms-line" role="group">
           {figures.map((key) => (
