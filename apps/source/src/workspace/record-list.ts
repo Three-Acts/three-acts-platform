@@ -1,6 +1,7 @@
 import { describeCmsError } from "../cms/errors";
 import type { CmsRecord, CmsRecordValue, ImportRecordsOptions, JournalRebuildFailure, PublishStatus } from "../cms/types";
-import { isCmsError } from "../cms/types";
+import { CmsError, isCmsError } from "../cms/types";
+import type { AddBookingRequest, BookingRequest } from "@three-acts/sdk/forms";
 import { recordNoun } from "../lib/format";
 import { getRecordTitle, hasPublishWorkflow } from "../lib/records";
 import { exportRecords } from "../lib/export-records";
@@ -38,12 +39,19 @@ export type RecordListActions = {
   checkRestore: (id: string, count: number) => Promise<{ found: number; refreshError?: string }>;
   exportRecords: (records: CmsRecord[], format?: "backup") => void;
   markSubmissionRead: (recordId: string) => Promise<void>;
+  /** Each says what went wrong by throwing, for the form that asked. */
+  addBooking: (booking: AddBookingRequest) => Promise<CmsRecord>;
+  moveBooking: (recordId: string, booking: BookingRequest) => Promise<CmsRecord>;
+  /** The record stays, marked as cancelled. An open one gives way to the next in the list. */
+  cancelBooking: (recordId: string) => Promise<void>;
   updateStatus: (status: Exclude<PublishStatus, "published">, ids?: string[]) => Promise<void>;
   retryBulkIssue: (issue: BulkIssue) => Promise<void>;
   dismissBulkIssue: () => void;
   /** Re-reads records and the open record (if clean) after a publish changed statuses server-side. */
   refresh: () => Promise<void>;
 };
+
+const INBOX = "form-submissions";
 
 /** An import that failed. `refused`: the API turned it down, so nothing was saved. */
 export class ImportFailedError extends Error {
@@ -121,6 +129,24 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
     const pager = paging();
     if (pager) pager.change(query);
     else setList(query);
+  };
+
+  const showChanged = (saved: CmsRecord) => {
+    if (session.meta.isCurrentCollection(INBOX)) writer.replaceRecord(INBOX, saved);
+    if (session.meta.isCurrentRecord(INBOX, saved.id)) store.set((state) => ({ ...state, session: { ...state.session, draft: saved, lastSaved: saved } }));
+  };
+  const bookingCall = async (send: () => Promise<CmsRecord> | undefined): Promise<CmsRecord> => {
+    try {
+      const saved = await send();
+      if (!saved) throw new CmsError("unavailable", "Bookings can’t be changed here.");
+      void refreshCollections();
+      return saved;
+    } catch (error) {
+      if (inboxRefused(INBOX, error)) store.set(removeInbox);
+      // Someone else got there first, so what's on the screen is out of date.
+      else if (isCmsError(error) && (error.code === "conflict" || error.code === "not_found") && session.meta.isCurrentCollection(INBOX)) void reload(INBOX).catch(() => undefined);
+      throw error;
+    }
   };
 
   const actions: RecordListActions = {
@@ -338,6 +364,31 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
         if (inboxRefused(id, error)) store.set(removeInbox);
         throw error;
       }
+    },
+
+    async addBooking(booking) {
+      const saved = await bookingCall(() => data.addBooking?.(booking));
+      if (session.meta.isCurrentCollection(INBOX)) setList(({ records }) => ({ records: [saved, ...records] }));
+      setNotice(`Added ${String(saved.values.submittedBy)}`);
+      return saved;
+    },
+
+    async moveBooking(recordId, booking) {
+      const saved = await bookingCall(() => data.changeBooking?.(recordId, { action: "move", booking }));
+      showChanged(saved);
+      setNotice(`Moved ${String(saved.values.submittedBy)}`);
+      return saved;
+    },
+
+    async cancelBooking(recordId) {
+      const visible = selectors.filteredRecords(store.get());
+      const at = visible.findIndex(({ id }) => id === recordId);
+      const next = visible[at + 1] ?? visible[at - 1];
+      const saved = await bookingCall(() => data.changeBooking?.(recordId, { action: "cancel" }));
+      const open = session.meta.isCurrentRecord(INBOX, recordId);
+      showChanged(saved);
+      if (open) session.actions.select(next?.id ?? null);
+      setNotice(`Cancelled ${String(saved.values.submittedBy)}’s booking`);
     },
 
     exportRecords(records, format) {

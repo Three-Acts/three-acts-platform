@@ -1,6 +1,8 @@
-import { isCustomFormId } from "@three-acts/sdk/forms";
+import { isCustomFormId, type Booking } from "@three-acts/sdk/forms";
 import { OTHER_FORMS_ID } from "../../cms/site-forms";
 import type { CmsCollectionSummary, CmsRecord, CmsRecordValue } from "../../cms/types";
+import { isCancelled, replySubject } from "../../lib/bookings";
+import { getRecordTitle } from "../../lib/records";
 import { recordNoun } from "../../lib/format";
 import type { RecordFieldFilter } from "../../lib/record-query";
 
@@ -43,10 +45,11 @@ export function listedForms(collection: CmsCollectionSummary | undefined, counts
 /** Narrows the table to one form. */
 export const formFilter = (value: string): RecordFieldFilter => ({ key: FORM_FIELD, value });
 
-/** How many submissions each form has, keyed by form value. */
-export function countByForm(records: readonly CmsRecord[]): Map<string, number> {
+/** How many submissions each form has, keyed by form value. Cancelled bookings are kept but no longer counted. */
+export function countByForm(all: readonly CmsRecord[], cancelled = false): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const record of records) {
+  for (const record of all) {
+    if (!cancelled && isCancelled(record)) continue;
     const value = String(record.values[FORM_FIELD] ?? "");
     counts.set(value, (counts.get(value) ?? 0) + 1);
   }
@@ -71,11 +74,6 @@ export function canExportRecords(collection: CmsCollectionSummary): boolean {
   return collection.id !== "form-submissions" || collection.submissionAccess === "manage";
 }
 
-/** The footer note: which form it came from, and that it's read-only. */
-export function submissionSourceNote(formName: string): string {
-  return `Sent from the site’s ${formName ? `${formName.toLowerCase()} ` : ""}form. Submissions can’t be edited.`;
-}
-
 /** The delete confirmation's description. */
 export function deleteSubmissionDescription(sender: string, hasAttachment: boolean): string {
   const owner = sender ? `${sender}’s` : "This";
@@ -84,9 +82,9 @@ export function deleteSubmissionDescription(sender: string, hasAttachment: boole
     : `${owner} message is removed for good. This can’t be undone.`;
 }
 
-/** A `mailto:` that replies to the sender, quoting the form in the subject. */
-export function replyHref(email: string, formName: string): string {
-  const subject = formName ? `Re: your ${formName.toLowerCase()} form message` : "Re: your message";
+/** A `mailto:` that replies to the sender, with what it's about in the subject. */
+export function replyHref(email: string, formName: string, booking?: Booking | null): string {
+  const subject = booking ? replySubject(booking) : formName ? `Re: your ${formName.toLowerCase()} form message` : "Re: your message";
   return `${emailHref(email)}?subject=${encodeURIComponent(subject)}`;
 }
 
@@ -104,4 +102,11 @@ export function attachmentName(url: string): string {
     // A malformed escape: show the name as stored.
   }
   return last.replace(/^form-\d+-/, "") || last;
+}
+
+/** Who sent it. A newsletter signup doesn't ask for a name. */
+export function senderOf(collection: CmsCollectionSummary, record: CmsRecord): { anonymous: boolean; name: string } {
+  const { form, submittedBy } = record.values;
+  const anonymous = form === "newsletter" && (submittedBy === "Newsletter subscriber" || submittedBy === "Newsletter signup request");
+  return { anonymous, name: anonymous ? "Newsletter signup request" : getRecordTitle(collection, record) };
 }

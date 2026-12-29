@@ -159,6 +159,27 @@ export function RecordViewOptions({ publishable, status, sort, onStatusChange, o
   );
 }
 
+const bookingStatusOptions: Array<ViewOption<RecordStatusFilter>> = [
+  { label: "Booked", value: "all" },
+  { label: "Cancelled", value: "cancelled" },
+  { label: "Booked and cancelled", value: "everything" }
+];
+const bookingSortOptions: Array<ViewOption<RecordSort>> = [
+  { label: "Booking date", value: "modified-desc" },
+  ...sortOptions.filter(({ value }) => value.startsWith("name")),
+  { label: "Recently received", value: "created-desc" }
+];
+
+/** A booking form's Filter & sort. A cancelled booking is kept, but out of the way. */
+export function BookingViewOptions({ status, sort, onStatusChange, onSortChange }: Omit<RecordViewOptionsProps, "publishable">) {
+  return (
+    <ViewOptions<RecordStatusFilter, RecordSort>
+      filter={{ label: "Show", options: bookingStatusOptions, value: status, defaultValue: "all", onChange: onStatusChange }}
+      sort={{ label: "Sort by", options: bookingSortOptions, value: sort, defaultValue: DEFAULT_RECORD_SORT, onChange: onSortChange }}
+    />
+  );
+}
+
 /** Announces how many items the current search and filter leave (the footer shows the same count). */
 export function RecordResultCount({ className, count, noun = "item", nouns = `${noun}s`, total }: { className?: string; count: number; noun?: string; nouns?: string; total: number }) {
   return (

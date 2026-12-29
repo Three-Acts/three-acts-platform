@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { EnvelopeSimpleIcon, PencilLineIcon, PlusIcon, SlidersHorizontalIcon, TrashIcon } from "@phosphor-icons/react";
+import { CalendarBlankIcon, DownloadIcon, EnvelopeSimpleIcon, GlobeSimpleIcon, PencilLineIcon, PlusIcon, SlidersHorizontalIcon, TrashIcon } from "@phosphor-icons/react";
 import { cn } from "../lib/class-names";
 import type { SiteFeature } from "@three-acts/sdk";
 import type { AuthUser } from "@three-acts/sdk/auth";
@@ -7,8 +7,8 @@ import { collectionRegistry } from "@three-acts/authoring/cms";
 import { useCollectionAccess, useSiteAccess } from "../hooks/use-site-access";
 import { isEditorLocked } from "../auth/editor-lock";
 import type { CmsSiteFeatures } from "../cms/resolve-backend";
-import type { CmsCollectionSummary } from "../cms/types";
-import { recordNoun, singularize } from "../lib/format";
+import type { CmsCollectionSummary, CmsRecord } from "../cms/types";
+import { formatDayMonth, recordNoun, singularize } from "../lib/format";
 import { isTranslatable } from "../lib/languages";
 import { MAX_FORMS, OTHER_FORMS_ID } from "../cms/site-forms";
 import { isCustomCollection } from "../lib/field-keys";
@@ -23,7 +23,7 @@ import { onOpenSite } from "../components/assets/library-uploads";
 import { useCmsBackend, useCmsConnection, useSiteAdministration } from "../cms/backend-context";
 import { journalWarning } from "../lib/journal-warning";
 import { BareIconButton, Button, ConfirmDialog, CONTEXT_MENU_HINT, ContextMenu, focusRing, NavItem, TextLanguage, ToastProvider, Tooltip, useToast, ViewportBarrier, type MenuItemOption } from "../components/atoms";
-import { CollectionSidebar, RecordListPane, Toolbar, RecordTable, type LeadingRow } from "../components/workspace";
+import { CollectionSidebar, RecordListPane, Toolbar, RecordTable, type LeadingRow, type RowGroup } from "../components/workspace";
 import { paymentRow } from "../components/finance/payment-row";
 import { matchesPayment } from "../cms/payment-recovery";
 import { useDocumentTitle } from "../hooks/use-document-title";
@@ -40,7 +40,12 @@ import { preparePreview, type PreviewTarget } from "../components/site/preview-d
 import type { SiteSwitcherProps } from "../components/site/site-switcher";
 import { areaFromHash, areaGroups, areaHash, collectionArea, FORM_SUBMISSIONS_ID, isAreaEmpty, isCollectionArea, itemFromHash, itemHash, landingCollection, openedFromHash, openedHash, recordDestination, SETTINGS_SECTIONS, SITE_AREAS, type CollectionArea, type OpenedItem, type SettingsSection, type SiteArea } from "../components/site/site-areas";
 import * as SitePanel from "../components/site/site-panel";
-import { RecordResultCount, RecordViewOptions } from "../components/workspace/record-filters";
+import { BookingViewOptions, DEFAULT_RECORD_SORT, RecordResultCount, RecordViewOptions } from "../components/workspace/record-filters";
+import { BookingLayoutControl, type BookingLayout } from "../components/bookings/booking-layout-control";
+import { CapacityText } from "../components/bookings/capacity-ring";
+import { askedQuestions } from "../components/forms/answers";
+import { bookedFor, bookingForm, bookingGroups, bookingNote, bookingOf, isCancelled } from "../lib/bookings";
+import { formRow, formTable, tableQuestions } from "../lib/form-table";
 import { canExportRecords, countByForm, formFilter, formLabel, isDefinedForm, listedForms, recordCountLabel, type FormOption } from "../components/forms/submissions";
 // Not needed for the first paint: settings screens and the CSV import dialog load on demand.
 const SiteSettingsView = retryLazy(() => import("../components/settings").then((module) => ({ default: module.SiteSettingsView })));
@@ -53,6 +58,8 @@ const CollectionEditor = retryLazy(() => import("../components/site-content/coll
 const CollectionMenuDialog = retryLazy(() => import("../components/site-content/collection-menu-dialogs"));
 const FormEditor = retryLazy(() => import("../components/site-content/form-editor"));
 const FormMenuDialog = retryLazy(() => import("../components/site-content/form-menu-dialogs"));
+const TimeZoneDialog = retryLazy(() => import("../components/site-content/time-zone-dialog"));
+const BookingsView = retryLazy(() => import("../components/bookings/bookings-view").then((module) => ({ default: module.BookingsView })));
 const DefaultRecipientsDialog = retryLazy(() => import("../components/site-content/default-recipients-dialog"));
 const FormBuilder = retryLazy(() => import("../components/forms/form-builder"));
 const PaymentPane = retryLazy(() => import("../components/finance/payment-pane").then((module) => ({ default: module.PaymentPane })));
@@ -234,6 +241,8 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
   const [addressReads, setAddressReads] = useState(0);
   const administration = useSiteAdministration();
   const openForm = useRecordList(selectFieldFilter)?.value;
+  /** Each booking form keeps its table or calendar while someone looks at another. */
+  const [bookingLayouts, setBookingLayouts] = useState<Record<string, BookingLayout>>({});
   // The collection or form being made or changed, in place of its records. `beside` is the one open in the
   // list then: opening anything else closes the editor.
   const [editor, setEditor] = useState<{ area: SiteArea; id?: string; beside: string | undefined } | null>(null);
@@ -658,6 +667,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
             forms={administration?.manageSite ? {
               menuFor: formMenuFor,
               onDefaultRecipients: () => setContentMenu({ kind: "recipients" }),
+              onTimeZone: () => setContentMenu({ kind: "time-zone" }),
               onNew: () => editForm()
             } : undefined}
             menuFor={area === "cms" ? collectionMenuFor : undefined}
@@ -767,7 +777,13 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
             >
               {itemOpen
                 ? <ListPane collection={activeCollection} payments={payments} />
-                : <CollectionView collection={activeCollection} key={activeCollection.id} payments={payments} />}
+                : <CollectionView
+                  collection={activeCollection}
+                  key={activeCollection.id}
+                  layout={bookingLayouts[openForm ?? ""] ?? "table"}
+                  onLayout={(layout) => { if (openForm) setBookingLayouts((current) => ({ ...current, [openForm]: layout })); }}
+                  payments={payments}
+                />}
             </section>
 
             {openPayment ? (
@@ -800,6 +816,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
       {contentMenu && administration ? (
         <LazyArea className="fixed inset-x-4 bottom-4 z-60 mx-auto max-w-md rounded-cms border border-cms-line-strong bg-cms-surface p-4" fallback={null} onClose={() => setContentMenu(null)} resetKey={contentMenu}>
           {contentMenu.kind === "recipients" ? <DefaultRecipientsDialog administration={administration} onClose={() => setContentMenu(null)} />
+            : contentMenu.kind === "time-zone" ? <TimeZoneDialog content={administration.content} onChanged={() => void actions.collections.refresh()} onClose={() => setContentMenu(null)} />
             : contentMenu.kind === "form" ? <FormMenuDialog
               action={contentMenu.action}
               content={administration.content}
@@ -838,7 +855,8 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
 type ContentMenu =
   | { kind: "collection"; action: "rename" | "delete"; collection: { id: string; label: string; fields: number } }
   | { kind: "form"; action: "rename" | "delete"; form: { id: string; label: string; messages: number } }
-  | { kind: "recipients" };
+  | { kind: "recipients" }
+  | { kind: "time-zone" };
 
 /** Surfaces each workspace error once as a toast, then clears it. */
 function ErrorToasts() {
@@ -1045,6 +1063,7 @@ type ManagesForms = {
   menuFor: (form: FormOption, defined: boolean, messages: number) => MenuItemOption[] | undefined;
   onDefaultRecipients: () => void;
   onNew: () => void;
+  onTimeZone: () => void;
 };
 
 /** Forms' panel: one row per form, with what it has received. One of them is always open. */
@@ -1052,13 +1071,16 @@ function FormsSidebar({ manages, onOpen }: { manages?: ManagesForms; onOpen: () 
   const { guard } = useNavigationGuard();
   const { list, session } = useWorkspaceActions();
   const selectedRecordId = useRecordSession(selectSelectedId);
-  const { collection, fieldFilter, isLoading, loadError, records } = useRecordList(selectListView);
+  const { collection, fieldFilter, filteredRecords, isLoading, loadError, records } = useRecordList(selectListView);
+  const [backup, setBackup] = useState(false);
   const ready = collection?.id === FORM_SUBMISSIONS_ID && !isLoading;
   // Without the messages a form's counts, and what editing it would touch, are unknown.
   const counted = ready && !loadError;
+  // A cancelled booking no longer counts, but it is still something the form holds.
   const counts = countByForm(records);
+  const held = countByForm(records, true);
   const unreadCounts = countByForm(counted ? records.filter((record) => record.values.unread === "yes") : []);
-  const forms = listedForms(collection, counts);
+  const forms = listedForms(collection, held);
   const defined = forms.filter(({ value }) => isDefinedForm(collection, value)).length;
   const current = fieldFilter?.value;
   // A submission opened from a link or the search shows beside its own form. Without one, a form that's gone gives way to the first.
@@ -1075,28 +1097,46 @@ function FormsSidebar({ manages, onOpen }: { manages?: ManagesForms; onOpen: () 
     list.setFieldFilter(formFilter(value));
   });
   const full = defined >= MAX_FORMS;
+  const canBackUp = counted && canExportRecords(collection);
+  const options: MenuItemOption[] = [
+    ...(manages ? [
+      { label: "Default email recipients…", icon: <EnvelopeSimpleIcon size={14} />, onSelect: manages.onDefaultRecipients },
+      { label: "Time zone…", icon: <GlobeSimpleIcon size={14} />, onSelect: manages.onTimeZone }
+    ] : []),
+    ...(canBackUp ? [{ label: "Download backup…", icon: <DownloadIcon size={14} />, onSelect: () => setBackup(true) }] : [])
+  ];
   return (
     <SitePanel.Root
-      action={manages ? <>
-        <Tooltip content={full ? `This site has the most forms allowed (${MAX_FORMS})` : "New form"}>
+      action={options.length ? <>
+        {manages ? <Tooltip content={full ? `This site has the most forms allowed (${MAX_FORMS})` : "New form"}>
           <BareIconButton aria-disabled={full || undefined} aria-label="New form" onClick={() => { if (!full) manages.onNew(); }}><PlusIcon aria-hidden="true" size={14} /></BareIconButton>
-        </Tooltip>
-        <CardMenu items={[{ label: "Default email recipients…", icon: <EnvelopeSimpleIcon size={14} />, onSelect: manages.onDefaultRecipients }]} label="Form options" />
+        </Tooltip> : null}
+        <CardMenu items={options} label="Form options" />
       </> : undefined}
       title="Form submissions"
     >
       <SitePanel.List>
         {forms.map((form) => {
           const unread = unreadCounts.get(form.value);
-          const menu = counted ? manages?.menuFor(form, isDefinedForm(collection, form.value), counts.get(form.value) ?? 0) : undefined;
+          const menu = counted ? manages?.menuFor(form, isDefinedForm(collection, form.value), held.get(form.value) ?? 0) : undefined;
+          const books = bookingForm(collection, form.value, records) !== undefined;
           const row = (
-            <NavItem active={current === form.value} count={counted ? counts.get(form.value) ?? 0 : undefined} description={menu && CONTEXT_MENU_HINT} onSelect={() => open(form.value)}>
+            <NavItem active={current === form.value} count={counted ? counts.get(form.value) ?? 0 : undefined} description={menu && CONTEXT_MENU_HINT} onSelect={() => open(form.value)} status={books ? <CalendarBlankIcon aria-label="Takes bookings" role="img" size={16} /> : undefined}>
               {form.label}{unread ? <span className="ml-2 rounded-cms-sm bg-cms-raised px-1 font-medium tabular-nums text-cms-text">{unread} unread</span> : null}
             </NavItem>
           );
           return menu ? <ContextMenu items={menu} key={form.value}>{row}</ContextMenu> : <Fragment key={form.value}>{row}</Fragment>;
         })}
       </SitePanel.List>
+      <ConfirmDialog
+        confirmLabel="Download backup"
+        confirmVariant="primary"
+        description="Only submissions in this view are included. Private PDF briefs are excluded and cannot be restored."
+        onConfirm={() => list.exportRecords(filteredRecords, "backup")}
+        onOpenChange={setBackup}
+        open={backup && canBackUp}
+        title={`Back up ${filteredRecords.length} ${filteredRecords.length === 1 ? "submission" : "submissions"}?`}
+      />
     </SitePanel.Root>
   );
 }
@@ -1127,6 +1167,30 @@ function usePaymentRows({ attempts }: OrderPaymentsProps["payments"]): LeadingRo
   return useMemo(() => attempts.filter((attempt) => matchesPayment(attempt, search)).map(paymentRow), [attempts, search]);
 }
 
+/** What a submission's row adds in the narrow list: who came with it or, for a message, when it arrived. */
+function submissionNote(record: CmsRecord): string {
+  const booking = bookingOf(record);
+  return booking ? bookingNote(booking) : formatDayMonth(String(record.values.submittedAt || record.createdAt));
+}
+
+/** The headings over a booking form's rows. Another order than the booking date mixes sessions up, so it has none. */
+function useBookingGroups(collection: CmsCollectionSummary, compact = false): ReadonlyMap<string, RowGroup> | undefined {
+  const { fieldFilter, filteredRecords, records, sort } = useRecordList(selectListView);
+  const form = collection.id === FORM_SUBMISSIONS_ID ? bookingForm(collection, fieldFilter?.value, records) : undefined;
+  const id = form?.id;
+  const availability = form?.availability;
+  return useMemo(() => {
+    if (!id || sort !== DEFAULT_RECORD_SORT) return undefined;
+    const groups = new Map<string, RowGroup>();
+    const made = new Map<string, RowGroup>();
+    for (const [recordId, { fill, key, label }] of bookingGroups(filteredRecords, bookedFor(records, id), availability)) {
+      if (!made.has(key)) made.set(key, { key, label, end: fill ? <CapacityText compact={compact} fill={fill} /> : undefined });
+      groups.set(recordId, made.get(key)!);
+    }
+    return groups;
+  }, [availability, compact, filteredRecords, id, records, sort]);
+}
+
 /** The narrow title list beside an open record. */
 function ListPane({ collection, payments }: { collection: CmsCollectionSummary } & OrderPaymentsProps) {
   const { guard } = useNavigationGuard();
@@ -1138,11 +1202,14 @@ function ListPane({ collection, payments }: { collection: CmsCollectionSummary }
   const paymentId = useWorkspaceState(selectOpenPayment);
   const leading = usePaymentRows(payments);
   const selectedRecordId = selectedId ?? paymentId;
+  const groups = useBookingGroups(collection, true);
   if (!selectedRecordId) return null;
   return (
     <RecordListPane
       collection={collection}
+      groups={groups}
       leading={leading}
+      noteFor={collection.id === FORM_SUBMISSIONS_ID ? submissionNote : undefined}
       title={listTitle(collection, fieldFilter)}
       loadError={articlePage?.error ?? loadError}
       onRetry={() => (articlePage ? list.loadPage(articlePage.offset) : list.retryLoad())}
@@ -1160,16 +1227,26 @@ function ListPane({ collection, payments }: { collection: CmsCollectionSummary }
 }
 
 /** The full table: toolbar, filters, rows, count, and the bulk confirmations. */
-function RecordsView({ collection, payments }: { collection: CmsCollectionSummary } & OrderPaymentsProps) {
+function RecordsView({ collection, onLayout, payments }: CollectionViewProps) {
   const { guard } = useNavigationGuard();
   const { collections, list, session } = useWorkspaceActions();
   const { articlePage, bulkIssue, fieldFilter, filteredRecords, isLoading, loadError, records, search, selectedIds, selectedRecords, selectionMode, sort, status } = useRecordList(selectListView);
   // In Forms the panel narrows the table to one form: counts are out of that form's submissions.
-  const scopedTotal = fieldFilter ? records.filter((record) => String(record.values[fieldFilter.key] ?? "") === fieldFilter.value).length : records.length;
+  const scoped = fieldFilter ? records.filter((record) => String(record.values[fieldFilter.key] ?? "") === fieldFilter.value) : records;
   const leading = usePaymentRows(payments);
   const isForms = collection.id === FORM_SUBMISSIONS_ID;
+  const formId = isForms ? fieldFilter?.value : undefined;
+  const booking = isForms ? bookingForm(collection, formId, records) : undefined;
+  const scopedTotal = !isForms || status === "everything" ? scoped.length : scoped.filter((record) => isCancelled(record) === (status === "cancelled")).length;
+  const groups = useBookingGroups(collection);
+  // Every form is a table of its own: its questions are the columns.
+  const table = useMemo(() => {
+    if (!isForms) return collection;
+    const messages = records.filter(({ values }) => values.form === formId);
+    return formTable(collection, tableQuestions(askedQuestions(collection, messages), bookingForm(collection, formId, records)), bookingForm(collection, formId, records));
+  }, [collection, formId, isForms, records]);
+  const rows = useMemo(() => isForms ? filteredRecords.map(formRow) : filteredRecords, [filteredRecords, isForms]);
   const canExport = canExportRecords(collection);
-  const [backup, setBackup] = useState(false);
   const [pendingUnpublish, setPendingUnpublish] = useState<{ ids: string[]; selected: number; uses: ReferenceUse[]; reviewed?: typeof selectedRecords } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{ ids: string[]; live: number; impact: string | null; reviewed?: typeof selectedRecords } | null>(null);
   const reviewed = articlePage ? selectedRecords : undefined;
@@ -1287,8 +1364,7 @@ function RecordsView({ collection, payments }: { collection: CmsCollectionSummar
               // Importing creates new records, so it follows the same permission as New ….
               create={canCreate(collection) ? { label: singularize(collection.label), onClick: () => guard(() => void session.create()) } : null}
               onExport={canExport && !loadError ? () => list.exportRecords(filteredRecords) : undefined}
-              onBackup={isForms && canExport && !loadError ? () => setBackup(true) : undefined}
-              onImport={!loadError && (canCreate(collection) || (collection.importable && isForms && canExport)) ? () => list.setImportOpen(true) : null}
+              onImport={!loadError && (canCreate(collection) || (collection.importable && isForms && canExport && !booking)) ? () => list.setImportOpen(true) : null}
               onSearch={list.setSearch}
               onSelect={canExport && !loadError ? () => {
                 pendingFocus.current = "rows";
@@ -1296,8 +1372,10 @@ function RecordsView({ collection, payments }: { collection: CmsCollectionSummar
               } : undefined}
               search={search}
               searchPlaceholder={isForms ? "Search submissions…" : undefined}
+              end={booking ? <BookingLayoutControl onChange={onLayout} value="table" /> : undefined}
             >
-              <RecordViewOptions onSortChange={list.setSort} onStatusChange={list.setStatus} publishable={publishable} sort={sort} status={status} />
+              {booking ? <BookingViewOptions onSortChange={list.setSort} onStatusChange={list.setStatus} sort={sort} status={status} />
+                : <RecordViewOptions onSortChange={list.setSort} onStatusChange={list.setStatus} publishable={publishable} sort={sort} status={status} />}
               {isForms && collection.submissionAccess === "manage" && collection.formBuilder && fieldFilter?.value === collection.formBuilder ? (
                 <LazyArea className="fixed inset-x-4 bottom-4 z-60 mx-auto max-w-md rounded-cms border border-cms-line-strong bg-cms-surface p-4" fallback={null} onClose={() => {}}><FormBuilder id={collection.formBuilder} /></LazyArea>
               ) : null}
@@ -1310,11 +1388,13 @@ function RecordsView({ collection, payments }: { collection: CmsCollectionSummar
       {/* Another collection or form is another table: nothing it held is carried over. */}
       <RecordTable
         key={`${collection.id}:${fieldFilter?.value ?? ""}`}
-        collection={collection}
+        collection={table}
+        columnsId={isForms ? `${collection.id}:${formId ?? ""}` : undefined}
+        groups={groups}
         page={articlePage && { ...articlePage, load: list.loadPage }}
         empty={
           isForms
-            ? { icon: <EnvelopeSimpleIcon aria-hidden="true" size={16} />, title: "No submissions yet", description: "Messages from this form show up here." }
+            ? { icon: <EnvelopeSimpleIcon aria-hidden="true" size={16} />, title: booking ? "No bookings yet" : "No submissions yet", description: booking ? "Bookings show up here." : "Messages sent through this form show up here." }
             : undefined
         }
         focusRecordId={focusRecordId}
@@ -1328,7 +1408,7 @@ function RecordsView({ collection, payments }: { collection: CmsCollectionSummar
         onSelectRecord={(recordId) => guard(() => session.select(recordId))}
         onToggleSelectAll={list.toggleSelectAll}
         onToggleSelected={list.toggleSelected}
-        records={filteredRecords}
+        records={rows}
         selectedIds={selectedIds}
         selectionMode={selectionMode}
       />
@@ -1349,15 +1429,6 @@ function RecordsView({ collection, payments }: { collection: CmsCollectionSummar
         open={pendingUnpublish !== null && pendingUnpublish.reviewed === reviewed}
         title={`Unpublish ${pendingUnpublish?.ids.length ?? 0} live item${pendingUnpublish?.ids.length === 1 ? "" : "s"}?`}
       />
-      {isForms && canExport ? <ConfirmDialog
-        open={backup}
-        title={`Back up ${filteredRecords.length} ${filteredRecords.length === 1 ? "submission" : "submissions"}?`}
-        description="Only submissions in this view are included. Private PDF briefs are excluded and cannot be restored."
-        confirmLabel="Download backup"
-        confirmVariant="primary"
-        onOpenChange={setBackup}
-        onConfirm={() => list.exportRecords(filteredRecords, "backup")}
-      /> : null}
       {canExport && pendingDelete && pendingDelete.reviewed === reviewed ? <DeleteRecordsDialog
         collectionId={collection.id}
         ids={pendingDelete.ids}
@@ -1379,12 +1450,38 @@ function RecordsView({ collection, payments }: { collection: CmsCollectionSummar
 
 const selectImportOpen = (view: RecordListView) => view.isImportOpen;
 
-/** The collection's table, or the import screen in its place while an import is open. */
-function CollectionView({ collection, payments }: { collection: CmsCollectionSummary } & OrderPaymentsProps) {
+type CollectionViewProps = OrderPaymentsProps & {
+  collection: CmsCollectionSummary;
+  /** How a booking form shows. */
+  layout: BookingLayout;
+  onLayout: (layout: BookingLayout) => void;
+};
+
+/** The collection's table, a booking form's calendar, or the import screen in their place while an import is open. */
+function CollectionView(props: CollectionViewProps) {
+  const { collection, layout, onLayout } = props;
   const { list } = useWorkspaceActions();
   const importing = useRecordList(selectImportOpen);
   const fieldFilter = useRecordList(selectFieldFilter);
-  if (!importing) return <RecordsView collection={collection} payments={payments} />;
+  const { isLoading, loadError, records } = useRecordList(selectListView);
+  const booking = collection.id === FORM_SUBMISSIONS_ID && layout === "calendar" ? bookingForm(collection, fieldFilter?.value, records) : undefined;
+  if (!importing && booking) return (
+    <LazyArea fallback={<div className="flex-1" />} resetKey={booking.id}>
+      <BookingsView
+        canManage={collection.submissionAccess === "manage"}
+        collection={collection}
+        form={booking}
+        isLoading={isLoading}
+        key={booking.id}
+        loadError={loadError}
+        onLayout={onLayout}
+        onRetry={list.retryLoad}
+        records={records}
+        title={formLabel(collection, booking.id)}
+      />
+    </LazyArea>
+  );
+  if (!importing) return <RecordsView {...props} />;
   const form = collection.id === FORM_SUBMISSIONS_ID && fieldFilter ? { value: fieldFilter.value, label: formLabel(collection, fieldFilter.value) } : undefined;
   return (
     <LazyArea fallback={<div className="flex-1" />} onClose={() => list.setImportOpen(false)}>

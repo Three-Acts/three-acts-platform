@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, type Ref } from "react";
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useRef, type Ref } from "react";
 import { PlusIcon } from "@phosphor-icons/react";
 import { cn } from "../../lib/class-names";
 import type { CmsCollectionSummary, CmsRecord } from "../../cms/types";
@@ -7,10 +7,14 @@ import { recordNoun, singularize } from "../../lib/format";
 import { canCreate, getRecordTitle, hasPublishWorkflow } from "../../lib/records";
 import { BareIconButton, columnHeaderClass, currentRowBarClass, insetFocusRing, Bar, ScrollArea, StatusBadge, statusSummary, Tooltip } from "../atoms";
 import { OriginalMark } from "./original-mark";
-import { LoadFailure, type LeadingRow } from "./record-table";
+import { LoadFailure, type LeadingRow, type RowGroup } from "./record-table";
 
 type RecordListPaneProps = {
   collection: CmsCollectionSummary;
+  /** The heading each record goes under. They take the place of the column heading. */
+  groups?: ReadonlyMap<string, RowGroup>;
+  /** A few words at the end of a record's row, such as its date. */
+  noteFor?: (record: CmsRecord) => string;
   /** Rows above the records that aren't records themselves. */
   leading?: LeadingRow[];
   /** Why the records couldn't be read. */
@@ -45,7 +49,7 @@ const itemClass = "relative [content-visibility:auto] [contain-intrinsic-size:au
 // list does: the compact StatusBadge (shape + colour, plus the Live marker)
 // at the row's end, the full status in a tooltip on hover or focus, and an
 // accessible description, so the button's name stays the title.
-export function RecordListPane({ collection, leading, loadError, onRetry, onCreate, onSelectLeading, onSelectRecord, records, selectedRecordId, title = collection.label }: RecordListPaneProps) {
+export function RecordListPane({ collection, groups, leading, loadError, noteFor, onRetry, onCreate, onSelectLeading, onSelectRecord, records, selectedRecordId, title = collection.label }: RecordListPaneProps) {
   const redirects = collection.id === "redirect-rules";
   const columnLabel = collection.listColumns[0]?.label ?? "Name";
   const newLabel = `New ${singularize(collection.label)}`;
@@ -76,7 +80,7 @@ export function RecordListPane({ collection, leading, loadError, onRetry, onCrea
         render={<header />}
         start={<h1 className="m-0 min-w-0 truncate text-title font-semibold text-cms-text">{title}</h1>}
       />
-      <div className={cn(columnHeaderClass, "flex px-3")}>{redirects ? "Source → Target" : columnLabel}</div>
+      {groups?.size ? null : <div className={cn(columnHeaderClass, "flex px-3")}>{redirects ? "Source → Target" : columnLabel}</div>}
       {loadError ? <LoadFailure className="p-4" error={loadError} noun={recordNoun(collection, 2)} onRetry={onRetry!} /> : <ScrollArea className="min-h-0 flex-1">
         <ul aria-label={`${collection.label} list`} className="m-0 list-none p-0">
           {leading?.map(({ badge, id, summary, title: rowTitle }) => {
@@ -100,17 +104,29 @@ export function RecordListPane({ collection, leading, loadError, onRetry, onCrea
               </li>
             );
           })}
-          {records.map((record) => (
-            <PaneRow
-              collection={collection}
-              id={`${idPrefix}-${record.id}-status`}
-              key={record.id}
-              onSelect={select}
-              record={record}
-              ref={record.id === selectedRecordId ? selectedRow : undefined}
-              selected={record.id === selectedRecordId}
-            />
-          ))}
+          {records.map((record, index) => {
+            const group = groups?.get(record.id);
+            const heading = group && (!index || groups?.get(records[index - 1].id)?.key !== group.key) ? group : undefined;
+            return (
+              <Fragment key={record.id}>
+                {heading ? (
+                  <li className="flex h-8 items-center gap-3 border-b border-cms-line bg-cms-surface px-3 text-ui font-semibold text-cms-text">
+                    <span className="min-w-0 flex-1 truncate tabular-nums">{heading.label}</span>
+                    {heading.end}
+                  </li>
+                ) : null}
+                <PaneRow
+                  collection={collection}
+                  id={`${idPrefix}-${record.id}-status`}
+                  note={noteFor?.(record)}
+                  onSelect={select}
+                  record={record}
+                  ref={record.id === selectedRecordId ? selectedRow : undefined}
+                  selected={record.id === selectedRecordId}
+                />
+              </Fragment>
+            );
+          })}
         </ul>
       </ScrollArea>}
     </div>
@@ -121,13 +137,14 @@ type PaneRowProps = {
   collection: CmsCollectionSummary;
   /** Of the row's status for screen readers. */
   id: string;
+  note?: string;
   onSelect: (recordId: string) => void;
   record: CmsRecord;
   ref?: Ref<HTMLButtonElement>;
   selected: boolean;
 };
 
-const PaneRow = memo(function PaneRow({ collection, id, onSelect, record, ref, selected }: PaneRowProps) {
+const PaneRow = memo(function PaneRow({ collection, id, note, onSelect, record, ref, selected }: PaneRowProps) {
   const redirects = collection.id === "redirect-rules";
   const publishable = hasPublishWorkflow(collection);
   const title = redirects && record.values.sourcePath ? sitePath(String(record.values.sourcePath)) : getRecordTitle(collection, record);
@@ -150,6 +167,7 @@ const PaneRow = memo(function PaneRow({ collection, id, onSelect, record, ref, s
         </span>
       ) : <span className="min-w-0 flex-1 truncate"><OriginalMark collection={collection} record={record} />{title}</span>}
       {collection.id === "form-submissions" && record.values.unread === "yes" ? <span className="font-medium text-cms-text">Unread</span> : null}
+      {note ? <span className="shrink-0 font-normal tabular-nums text-cms-subtle">{note}</span> : null}
       {publishable ? <StatusBadge compact live={Boolean(record.liveValues)} status={record.publishStatus} /> : null}
     </button>
   );

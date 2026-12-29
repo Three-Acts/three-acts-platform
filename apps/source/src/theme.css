@@ -38,6 +38,8 @@
   --color-cms-accent-hover: #2B6DF0;
   --color-cms-accent-press: #1E4FAF;
   --color-cms-accent-ink: #FFFFFF;
+  /* The accent as a solid fill behind text, for the block that is open in the calendar. */
+  --color-cms-accent-surface: #182746;
   /* The accent as text: the label of a CMS field that differs from the live
    * site. The accent itself is 3.4:1 on the background; this is 8.3:1, and
    * 6.2:1 on the strongest accent tint behind it. */
@@ -109,6 +111,8 @@
    * fields, and the read-only values that sit beside them. */
   --spacing-control: 2rem; /* 32px */
   --spacing-control-sm: 1.75rem; /* 28px */
+  --spacing-hour: 4rem; /* an hour in the bookings calendar, and a row of its timeline (64px) */
+  --spacing-side-panel: 18rem; /* a panel beside the bookings calendar (288px) */
   --spacing-pane: 15.5rem; /* collection sidebar + record list pane (248px) */
   --spacing-select-col: 2.25rem; /* table selection checkbox column (36px) */
   --spacing-col-min: 8.75rem; /* default table column minimum (140px) */

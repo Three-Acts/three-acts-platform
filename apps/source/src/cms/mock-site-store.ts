@@ -1,5 +1,6 @@
 import { collectionRegistry } from "@three-acts/authoring/cms";
 import { toCollection, type SiteSchema } from "./site-schema";
+import { sampleBookingForms } from "./mock-bookings";
 import { OTHER_FORMS_ID, type SiteFormSettings } from "./site-forms";
 import type { CmsCollection } from "./types";
 
@@ -9,7 +10,7 @@ import type { CmsCollection } from "./types";
  * and the editor are separate page loads.
  */
 /** `recipients` stays unset until someone saves addresses, as in the API. */
-type StoredForms = Pick<SiteFormSettings, "version" | "definitions"> & { recipients?: SiteFormSettings["recipients"] };
+type StoredForms = Pick<SiteFormSettings, "version" | "definitions" | "timeZone"> & { recipients?: SiteFormSettings["recipients"] };
 type Stored = { schema: SiteSchema; forms: StoredForms };
 
 const STORAGE_KEY = "three-acts:mock-site-content";
@@ -31,9 +32,10 @@ function load(): Stored {
     const stored = JSON.parse(storage()?.getItem(STORAGE_KEY) ?? "null") as Stored | null;
     if (Array.isArray(stored?.schema?.collections) && Array.isArray(stored.forms?.definitions)) return stored;
   } catch {
-    // Unreadable: start empty, like a new site.
+    // Unreadable: start as a new tab does.
   }
-  return empty();
+  // Someone looking around sees each kind of booking. Tests start from a new site.
+  return typeof window === "undefined" ? empty() : { ...empty(), forms: { version: 0, definitions: sampleBookingForms } };
 }
 
 let state = load();

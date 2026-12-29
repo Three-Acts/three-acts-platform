@@ -7,9 +7,11 @@ const STORAGE_KEY = "three-acts:table-columns:v1";
 /** Only what someone changed, so a column added to the usual ones later still shows. */
 type Changed = Record<string, boolean>;
 
-/** A collection's table columns: the usual ones until someone shows or hides some, kept in this browser. */
-export function useTableColumns(collection: CmsCollectionSummary) {
-  const { id } = collection;
+/**
+ * A collection's table columns: the usual ones until someone shows or hides some, kept in this browser.
+ * `id` is for a table that shows only part of a collection, such as one form.
+ */
+export function useTableColumns(collection: CmsCollectionSummary, id = collection.id) {
   const [changed, setChanged] = useState<Changed>(() => readChoice<Record<string, Changed>>(STORAGE_KEY)[id] ?? {});
   const choices = useMemo(() => tableColumnChoices(collection), [collection]);
   const usual = useMemo(() => new Set(tableColumns(collection).map(({ key }) => key)), [collection]);

@@ -1,4 +1,4 @@
-import type { Availability, FormFieldDefinition } from "../../contracts/forms/index.js";
+import type { AddBookingRequest, Availability, ChangeBookingRequest, FormFieldDefinition } from "../../contracts/forms/index.js";
 import type { CmsRecord, CmsRecordValue, PublishStatus } from "../../contracts/cms/index.js";
 export type { CmsRecord, CmsRecordValue, PublishStatus } from "../../contracts/cms/index.js";
 
@@ -417,6 +417,9 @@ export type ImportUpdateResult = { records: CmsRecord[]; unmatched: number };
  */
 export type CmsDataAdapter = {
   markSubmissionRead?: (recordId: string) => Promise<CmsRecord>;
+  /** Someone at the desk books for a visitor. The visitor gets an email when there's an address. */
+  addBooking?: (booking: AddBookingRequest) => Promise<CmsRecord>;
+  changeBooking?: (recordId: string, change: ChangeBookingRequest) => Promise<CmsRecord>;
   listCollections: () => Promise<CmsCollectionSummary[]>;
   listRecords: (collectionId: string, options?: ListRecordsOptions) => Promise<ListRecordsResult>;
   getRecord: (collectionId: string, recordId: string) => Promise<CmsRecord>;

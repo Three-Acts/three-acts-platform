@@ -26,7 +26,7 @@ function articleOptions({ search, status, sort }: RecordQuery): ListRecordsOptio
   return {
     articlePage: true,
     search: search.trim() || undefined,
-    publishStatus: status === "all" ? undefined : status,
+    publishStatus: status === "all" || status === "cancelled" || status === "everything" ? undefined : status,
     sort: {
       key: sort === "modified-desc" ? "modifiedAt" : sort === "created-desc" ? "createdAt" : "title",
       direction: sort === "name-asc" ? "asc" : "desc"

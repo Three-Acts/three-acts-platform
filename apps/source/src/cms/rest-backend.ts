@@ -1,5 +1,6 @@
 import { ApiRequestError } from "@three-acts/sdk";
 import type { AnalyticsReport, ChartAnnotation } from "@three-acts/sdk/analytics";
+import { formsApiPaths, type AddBookingRequest, type ChangeBookingRequest } from "@three-acts/sdk/forms";
 import { annotationPath, annotationsPath, reportPath } from "./analytics";
 import { CmsError, cmsApiPaths, listRecordsQuery, MAX_DIRECT_ASSET_UPLOAD_BYTES } from "./types";
 import type {
@@ -150,6 +151,14 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
     data: {
       markSubmissionRead(recordId: string) {
         return cmsRequest<CmsRecord>(cmsApiPaths.record("form-submissions", recordId), jsonInit({ action: "mark-read" }));
+      },
+
+      addBooking(booking: AddBookingRequest) {
+        return cmsRequest<CmsRecord>(formsApiPaths.bookings(), jsonInit(booking));
+      },
+
+      changeBooking(recordId: string, change: ChangeBookingRequest) {
+        return cmsRequest<CmsRecord>(formsApiPaths.booking(recordId), jsonInit(change));
       },
 
       listCollections() {
