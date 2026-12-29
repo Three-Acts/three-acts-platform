@@ -22,7 +22,7 @@ export { Tab } from "./tab";
 export { ScrollArea } from "./scroll-area";
 export { DetailList, DetailRow, Section, type SectionProps } from "./section";
 export { Skeleton } from "./skeleton";
-export { SplitButton, MenuButton } from "./split-button";
+export { SplitButton, SplitTrigger, MenuButton } from "./split-button";
 export { FrameInput, Input, InputFrame } from "./input";
 export { Textarea } from "./textarea";
 export { Select, type SelectOption } from "./select";
