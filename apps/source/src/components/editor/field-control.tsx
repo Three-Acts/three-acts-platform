@@ -1,5 +1,5 @@
 import { type ComponentProps, type ReactNode } from "react";
-import { ArrowSquareOutIcon, CalculatorIcon, ClockIcon, LockIcon, WarningIcon } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, CalculatorIcon, LockIcon, WarningIcon } from "@phosphor-icons/react";
 import type { ReferenceUse } from "@three-acts/authoring/cms";
 import { cn } from "../../lib/class-names";
 import { languageFolder } from "../../lib/languages";
@@ -21,6 +21,7 @@ import { choosePrompt } from "../atoms/file-utils";
 import { AssetControl, FileControl, ImageControl, ImageGalleryControl, NumberInput, TagInput, Toggle, VideoControl } from "../atoms/editor";
 import { formatDateTime, fromDateTimeLocal, toDateTimeLocal } from "../../lib/format";
 import { formatCellMoney } from "../../lib/table-values";
+import { DatePicker } from "../atoms/date-picker";
 import { LinkControl } from "../atoms/link-control";
 import { useClientSiteOrigin, useCmsBackend, useOptionalCmsBackend } from "../../cms/backend-context";
 import { mediaFileLoader, type ReusableMediaField } from "../../lib/media-files";
@@ -560,20 +561,12 @@ export function FieldControl(props: FieldControlProps) {
   if (field.type === "datetime") {
     return (
       <FormField description={field.helpText} error={error} label={label} required={field.required}>
-        {/* A picker (32, DateTimeInput in the frames) with its clock. The browser's
-            own picker button stays where the clock is, invisible, so a click there
-            still opens it. */}
-        <div className="relative">
-          <Input
-            className={cn("h-control pr-2 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0", !value && "text-cms-subtle")}
-            onChange={(event) => onUpdateValue(field.key, fromDateTimeLocal(event.target.value))}
-            required={field.required}
-            type="datetime-local"
-            value={toDateTimeLocal(String(value ?? ""))}
-          />
-          {/* Firefox keeps its own calendar button, so it shows that instead. */}
-          <ClockIcon aria-hidden="true" className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-cms-text supports-[-moz-appearance:none]:hidden" size={13} />
-        </div>
+        <DatePicker
+          clearable={!field.required}
+          onChange={(next) => onUpdateValue(field.key, next ? fromDateTimeLocal(next.from) : "")}
+          time="required"
+          value={value ? { from: toDateTimeLocal(String(value)) } : undefined}
+        />
       </FormField>
     );
   }
