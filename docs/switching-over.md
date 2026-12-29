@@ -1,6 +1,6 @@
 # Switching over from the old repositories
 
-Until these steps are done, the live Source and API still deploy from `three-acts-source` and `three-acts-api`, and the SDK is still published from `three-acts-sdk`. Merging here changes nothing that is live.
+[Releases](releasing.md) run from this repository once the steps below are done. Until then, Source and the API stay on the last version deployed from `three-acts-source` and `three-acts-api`.
 
 Do them in this order. First bring over anything the old repositories gained in the meantime, including unmerged branches. Name the folder the work belongs in, or Git puts new files in the wrong place:
 
@@ -11,8 +11,6 @@ git merge -Xsubtree=apps/api FETCH_HEAD
 
 Use `apps/source` for `three-acts-source` and `packages/sdk` for `three-acts-sdk`. A change to an old lockfile, release pin or workflow conflicts, because those files are gone here. Keep them deleted, and run `npm install` if a `package.json` changed.
 
-1. **API.** In its Vercel project, connect this repository and set **Root Directory** to `apps/api`. Keep access to files outside that folder on.
-2. **Database updates.** Add `SUPABASE_DB_URL` to this repository's Actions secrets. Move the `database` job from `apps/api/.github/workflows/ci.yml` into `.github/workflows/ci.yml`, run its script from `apps/api`, and make it wait for this workflow's jobs. Then choose **Database updates** again under the project's **Deployment Checks**. Turn the job off in the old repository first, so that only one of them ever updates the database.
-3. **Source.** Connect this repository in its Vercel project and set **Root Directory** to `apps/source`. `THREE_ACTS_RELEASE_READ_TOKEN` is no longer needed.
-4. **SDK.** Move `packages/sdk/.github/workflows/publish.yml` to `.github/workflows`, and run its steps from `packages/sdk`. In the package's settings on GitHub, give this repository write access.
-5. **Old repositories.** Archive them. Don't delete them: websites download pinned SDK releases from `three-acts-sdk`, and all three hold the pull request discussions.
+1. **API, Source and the database.** Add the two secrets under [Set up once](releasing.md#set-up-once). The next run on `main` updates the database and releases both. `THREE_ACTS_RELEASE_READ_TOKEN` is no longer needed in Vercel.
+2. **SDK.** In the package's settings on GitHub, under **Manage Actions access**, give this repository the **Write** role.
+3. **Old repositories.** Archive them once the first release has worked. Until then, don't merge there: `three-acts-api` still updates the same database, and both Vercel projects still build from the old repositories. Don't delete them: websites download pinned SDK releases up to `v0.4.0-rc.6` from `three-acts-sdk`, and all three hold the pull request discussions.

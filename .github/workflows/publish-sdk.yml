@@ -35,15 +35,15 @@ jobs:
           fi
       - name: Match the tag to the package version
         id: release
-        run: node scripts/check-release.mjs "$GITHUB_REF_NAME"
+        run: node packages/sdk/scripts/check-release.mjs "$GITHUB_REF_NAME"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           registry-url: https://npm.pkg.github.com
           scope: "@three-acts"
       - run: npm ci
-      # Pack before the credential is in scope. The archive is built from the contracts pinned in contracts.lock.json.
-      - run: npm pack --pack-destination "$RUNNER_TEMP"
+      # Pack before the credential is in scope.
+      - run: npm pack -w @three-acts/sdk --pack-destination "$RUNNER_TEMP"
       # npm provenance covers only public packages from public repositories, so it is not requested here.
       - name: Publish to GitHub Packages
         env:

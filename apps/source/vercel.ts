@@ -8,6 +8,8 @@ export const config: VercelConfig = {
   buildCommand: "npm --prefix ../.. run build:packages && npm run build",
   outputDirectory: "dist",
   cleanUrls: true,
+  // GitHub Actions releases main, after the database updates. See docs/releasing.md.
+  git: { deploymentEnabled: { main: false } },
   // Other websites can't show Source inside a page of their own, where a click could be hijacked.
   headers: [{
     source: "/(.*)",

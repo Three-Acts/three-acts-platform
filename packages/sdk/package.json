@@ -66,7 +66,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Three-Acts/three-acts-sdk.git"
+    "url": "git+https://github.com/Three-Acts/three-acts-platform.git",
+    "directory": "packages/sdk"
   },
   "publishConfig": {
     "registry": "https://npm.pkg.github.com"
