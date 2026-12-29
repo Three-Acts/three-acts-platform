@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { collectionRegistry } from "@three-acts/authoring/cms";
-import { formatCellMoney, formatCellNumber, selectOptionLabel, sitePath, tableColumns } from "../src/lib/table-values.ts";
+import { columnTracks, formatCellMoney, formatCellNumber, selectOptionLabel, sitePath, tableColumnChoices, tableColumns } from "../src/lib/table-values.ts";
 import { paymentRow } from "../src/components/finance/payment-row.tsx";
 import { assetObjectName } from "../src/components/atoms/file-utils.ts";
 import { registrySiteOrigin } from "../src/components/settings/page-settings/seo.ts";
@@ -106,5 +106,34 @@ describe("page URL previews", () => {
     assert.equal(registrySiteOrigin(collectionRegistry), "https://threeacts.dev");
     assert.equal(registrySiteOrigin([{ fields: [{ key: "slug", label: "Slug", type: "slug", urlPrefix: "https://example.org/blog/" }] }]), "https://example.org");
     assert.equal(registrySiteOrigin([{ fields: [] }]), "");
+  });
+});
+
+describe("columns that can be shown", () => {
+  const keys = (id: string) => tableColumnChoices({ ...byId(id), count: 0, queuedCount: 0 }).map(({ key }) => key);
+
+  it("start with the usual ones, add the other one-line fields and keep the dates last", () => {
+    const articles = keys("articles");
+    assert.deepEqual(articles.slice(0, 6), ["title", "publishStatus", "author", "category", "featured", "publishedAt"]);
+    assert.deepEqual(articles.slice(-2), ["modifiedAt", "createdAt"]);
+    assert.ok(articles.includes("slug") && articles.includes("tags"));
+    assert.ok(!articles.includes("body") && !articles.includes("previousSlugs"));
+  });
+
+  it("hold every usual column once, and never the form a submission is already listed under", () => {
+    for (const collection of collectionRegistry) {
+      const all = keys(collection.id);
+      assert.equal(new Set(all).size, all.length, collection.id);
+      for (const { key } of tableColumns(collection)) assert.ok(all.includes(key), `${collection.id}.${key}`);
+    }
+    assert.ok(!keys("form-submissions").includes("form"));
+    assert.ok(!keys("form-submissions").includes("customFields"));
+  });
+
+  it("always leave one track that takes up the spare room", () => {
+    const [order, email, status] = byId("orders").listColumns;
+    assert.deepEqual(columnTracks([order, email]), { template: "120px minmax(220px, 1.4fr)", minWidth: "120px + 220px" });
+    assert.deepEqual(columnTracks([order, status]), { template: "minmax(120px, 1fr) 130px", minWidth: "120px + 130px" });
+    assert.equal(columnTracks([{ key: "a", label: "A" }]).minWidth, "var(--spacing-col-min)");
   });
 });

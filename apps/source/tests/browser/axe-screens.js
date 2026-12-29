@@ -83,6 +83,7 @@ async page => {
       await page.getByRole('table').getByRole('button', { name: row, exact: true }).click();
       await page.getByRole('heading', { name: 'Countries', exact: true }).waitFor();
     });
+    await step('table columns', async () => { await site('CMS'); await button('Columns').click(); await page.getByRole('menu').waitFor(); }, true);
     await step('Analytics tiles', async () => { await analytics('Overview'); await button('Tiles').click(); await page.getByRole('menu').waitFor(); }, true);
     await step('Analytics period', async () => { await analytics('Overview'); await page.getByRole('button', { name: /Last 28 days/ }).click(); await page.getByRole('dialog').waitFor(); }, true);
     await step('Add annotation', async () => {

@@ -7,8 +7,10 @@ import { discountStatus, discountStatusLabels, discountStatusTones, formatDiscou
 import { formatDateTime, inSentence, recordNoun } from "../../lib/format";
 import { isTestPayment } from "../../lib/order-editor";
 import { getRecordTitle, sourceDescription } from "../../lib/records";
+import { ColumnPicker } from "./column-picker";
 import { OriginalMark } from "./original-mark";
-import { formatCellMoney, formatCellNumber, linkLabel, selectOptionLabel, sitePath, tableColumns } from "../../lib/table-values";
+import { columnTracks, formatCellMoney, formatCellNumber, linkLabel, selectOptionLabel, sitePath } from "../../lib/table-values";
+import { useTableColumns } from "../../hooks/use-table-columns";
 import { useReferenceLabels, type ReferenceLabels } from "../../hooks/use-reference-labels";
 import { resolveReferenceLabel } from "../../lib/reference-labels";
 import { EmptyState } from "../dashboard/empty-state";
@@ -203,7 +205,7 @@ function RecordGrid({
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const appliedFocusIdRef = useRef<string | null>(null);
-  const columns = useMemo(() => tableColumns(collection), [collection]);
+  const { choices, columns, hidden, toggle } = useTableColumns(collection);
   const references = useReferenceLabels(useMemo(() => ({ ...collection, listColumns: columns }), [collection, columns]));
   const instructionsId = useId();
   // Leading rows can't be selected, so the keyboard passes them by while selecting.
@@ -211,8 +213,10 @@ function RecordGrid({
   const tabStopId = focusedId !== null && rowIds.includes(focusedId) ? focusedId : rowIds[0];
   const isEmpty = records.length === 0 && leading.length === 0;
   const fieldsByKey = useMemo(() => new Map(collection.fields.map((field) => [field.key, field])), [collection.fields]);
-  const columnTemplate = columns.map((column) => column.width ?? "minmax(var(--spacing-col-min), 1fr)").join(" ");
-  const gridTemplateColumns = selectionMode ? `var(--spacing-select-col) ${columnTemplate}` : columnTemplate;
+  const tracks = columnTracks(columns);
+  // The last track holds the column picker in the header and stays empty in the rows.
+  const gridTemplateColumns = `${selectionMode ? "var(--spacing-select-col) " : ""}${tracks.template} var(--spacing-select-col)`;
+  const minWidth = `calc(${tracks.minWidth} + var(--spacing-select-col)${selectionMode ? " * 2" : ""})`;
   const allSelected = records.length > 0 && records.every((record) => selectedIds.has(record.id));
   const someSelected = records.some((record) => selectedIds.has(record.id));
 
@@ -297,10 +301,11 @@ function RecordGrid({
         aria-describedby={instructionsId}
         aria-label={`${collection.label} table`}
         aria-rowcount={(page?.total ?? records.length) + leading.length + 1}
-        className="records-grid min-w-full lg:min-w-245"
+        className="records-grid"
         data-selection-mode={selectionMode || undefined}
         ref={gridRef}
         role="grid"
+        style={{ minWidth }}
       >
         <div
           className={cn(columnHeaderClass, "sticky top-0 z-10 grid bg-cms-bg")}
@@ -318,6 +323,9 @@ function RecordGrid({
               {column.label}
             </div>
           ))}
+          <div className="sticky right-0 flex h-full items-center justify-center bg-cms-bg" role="columnheader">
+            <ColumnPicker columns={choices.slice(1)} hidden={hidden} onToggle={toggle} />
+          </div>
         </div>
         {leading.map((row) => (
           <div
@@ -335,7 +343,7 @@ function RecordGrid({
             })}
           >
             {selectionMode ? <span role="gridcell" /> : null}
-            {columns.map((column) => <Cell column={column} key={column.key}>{row.cells[column.key]}</Cell>)}
+            {columns.map((column) => <Cell column={column} key={column.key}>{row.cells[column.key] ?? "—"}</Cell>)}
           </div>
         ))}
         {records.map((record, index) => (

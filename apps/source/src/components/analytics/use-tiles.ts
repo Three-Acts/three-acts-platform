@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ANALYTICS_REPORTS, type ReportColumn } from "@three-acts/sdk/analytics";
-import { keepChoice, readChoice } from "./stored-choice";
+import { keepChoice, readChoice } from "../../lib/stored-choice";
 
 const STORAGE_KEY = "three-acts:analytics-tiles:v1";
 export const MEASURES: readonly ReportColumn[] = ANALYTICS_REPORTS.overview.columns.slice(1);

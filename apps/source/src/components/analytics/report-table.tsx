@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from "react";
 import { CaretDownIcon, CaretUpIcon } from "@phosphor-icons/react";
-import { isReportFilter, type AnalyticsReportId, type ReportColumn, type ReportFilter, type ReportRow } from "@three-acts/sdk/analytics";
+import { ANALYTICS_REPORTS, isReportFilter, type AnalyticsReportId, type ReportColumn, type ReportFilter, type ReportRow } from "@three-acts/sdk/analytics";
 import type { Days } from "../../cms/analytics";
 import { cn } from "../../lib/class-names";
 import { Button, columnHeaderClass, currentRowBarClass, focusRing, ScrollArea } from "../atoms";
+import { ColumnPicker } from "../workspace/column-picker";
 import { ChangeArrow } from "./change-arrow";
 import { ChangeCard } from "./change-card";
 import { Mark } from "./marks";
@@ -40,19 +41,22 @@ function shade(report: AnalyticsReportId, { key }: ReportColumn, row: ReportRow)
 type ReportTableProps = {
   columns: readonly ReportColumn[];
   days: Days;
+  /** The columns someone hid, which `columns` leaves out. */
+  hidden: readonly string[];
   label: string;
   lines: ReportLine[];
   onFilter?: (filter: ReportFilter, value: string) => void;
   /** A row opens beside the list, which then shows only its names and first number. */
   onOpen?: (value: string) => void;
   onSort: (sort: Sort) => void;
+  onToggleColumn: (key: string) => void;
   opened?: string;
   report: AnalyticsReportId;
   sort: Sort;
 };
 
 /** A report's rows. The first number also shows as a bar, so the biggest rows stand out. */
-export function ReportTable({ columns: allColumns, days, label, lines, onFilter, onOpen, onSort, opened, report, sort }: ReportTableProps) {
+export function ReportTable({ columns: allColumns, days, hidden, label, lines, onFilter, onOpen, onSort, onToggleColumn, opened, report, sort }: ReportTableProps) {
   const [limit, setLimit] = useState(PAGE);
   const { hide, listeners, remember, shown } = useChangeCard();
   const beside = opened !== undefined;
@@ -70,10 +74,10 @@ export function ReportTable({ columns: allColumns, days, label, lines, onFilter,
         aria-label={label}
         className="w-full table-fixed border-separate border-spacing-0 text-left text-ui text-cms-muted"
         onWheel={hide}
-        style={beside ? undefined : { minWidth: whole * tightest }}
+        style={beside ? undefined : { minWidth: `calc(${whole * tightest}px + var(--spacing-select-col))` }}
         {...listeners}
       >
-        <colgroup>{widths.map((width, index) => <col key={columns[index].key} style={{ width: `${width / whole * 100}%` }} />)}</colgroup>
+        <colgroup>{widths.map((width, index) => <col key={columns[index].key} style={{ width: `${width / whole * 100}%` }} />)}{beside ? null : <col className="w-select-col" />}</colgroup>
         <thead>
           <tr>
             {columns.map((column) => {
@@ -92,6 +96,11 @@ export function ReportTable({ columns: allColumns, days, label, lines, onFilter,
                 </th>
               );
             })}
+            {beside ? null : (
+              <th className={cn(columnHeaderClass, "sticky top-0 right-0 z-20 bg-cms-bg p-0")} scope="col">
+                <span className="flex justify-center"><ColumnPicker columns={ANALYTICS_REPORTS[report].columns.slice(1)} hidden={hidden} onToggle={onToggleColumn} /></span>
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -110,6 +119,7 @@ export function ReportTable({ columns: allColumns, days, label, lines, onFilter,
                 ) : (
                   <NumberCell bar={column === barred ? Number(row[column.key]) / (most || 1) : undefined} before={before} column={column} key={column.key} remember={remember} row={row} share={beside ? undefined : shade(report, column, row)} strong={column === measure && !beside} />
                 ))}
+                {beside ? null : <td className={cellClass} />}
               </tr>
             );
           })}
