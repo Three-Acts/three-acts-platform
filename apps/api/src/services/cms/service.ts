@@ -8,7 +8,7 @@ import { ApiError } from "../http.js";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
-import { isCustomFormId, OTHER_FORMS_ID } from "../../contracts/forms/index.js";
+import { isCustomFormId, OTHER_FORMS_ID, parseBooking } from "../../contracts/forms/index.js";
 import {
   CmsError,
   MAX_ASSET_UPLOAD_BYTES,
@@ -954,8 +954,11 @@ async function restoreFormSubmission(collection: CmsCollection, row: Record<stri
   const customFields = normalizeAnswerSnapshot(providedSnapshot);
   // A backup can retain a form removed from the site's current configuration.
   const values = await buildRecordValues(withFormOption(collection, form), row, undefined, { enforceRequired: true });
+  // It takes its time again. The visitor was told it was theirs.
+  const booking = row.booking === "" || row.booking == null ? undefined : parseBooking(row.booking);
+  if (booking === null) throw new CmsError("validation", "A booking must be the one from the backup.");
   const originalForm = form === OTHER_FORMS_ID && isCustomFormId(row.originalForm) ? row.originalForm : undefined;
-  return { ...values, customFields, ...(originalForm && { originalForm }) };
+  return { ...values, customFields, ...(booking && sharedCms() && { booking: JSON.stringify(booking) }), ...(originalForm && { originalForm }) };
 }
 
 export async function importRecords(

@@ -1,4 +1,4 @@
-import { isCustomFormId, OTHER_FORMS_ID, formTypes } from "../../contracts/forms/index.js";
+import { isCustomFormId, isTimeZone, OTHER_FORMS_ID, formTypes } from "../../contracts/forms/index.js";
 import {
   conflict, forbidden, invalid, isEmail, normalizeEmail, notFound, workspaceCapabilities,
   type AgencyDocument, type Command, type FormRecipients, type Person, type SiteForms
@@ -7,18 +7,20 @@ import { getDataStore } from "../cms/resolve-store.js";
 import { getCollectionOrThrow } from "../cms/service.js";
 import { isShopCollection, siteCollectionRegistry } from "../cms/site-registry.js";
 import { siteFeatures } from "../features.js";
-import { editableFormDefinitions, isObject, parseSiteForms, type StoredFormDefinition } from "../forms/definitions.js";
+import { editableFormDefinitions, isObject, parseSiteForms, storedDefinition, type StoredFormDefinition } from "../forms/definitions.js";
 import { seenSharedForms, sharedUsage, type SeenForm } from "../forms/shared-submissions.js";
 import { currentSite, requestScope, sharedCms, withWorkspace, workspaceEnv } from "../workspaces.js";
 import { mutateAgency, queryAgency } from "./service.js";
 
 type Target = { key: string; siteSlug: string };
-type Update = { expectedVersion: unknown; definitions?: unknown; recipients?: unknown };
+type Update = { expectedVersion: unknown; definitions?: unknown; recipients?: unknown; timeZone?: unknown };
 
 export type SiteFormSettings = {
   version: number;
   definitions: StoredFormDefinition[];
   recipients: FormRecipients;
+  /** Where the business is, such as Africa/Johannesburg. Bookings use its clock. */
+  timeZone?: string;
   /** Set when nothing is stored and FORM_INBOX decides who is emailed. Saving recipients replaces it for every form. */
   environmentInbox?: true;
   /** Every form name with stored submissions, whether or not it has a definition. */
@@ -37,8 +39,7 @@ function definitionsFrom(input: unknown): StoredFormDefinition[] {
   const source = input.map((form: unknown) => isObject(form)
     ? Object.fromEntries(Object.entries(form).filter(([key]) => key !== "revision")) : form);
   try {
-    return parseSiteForms(JSON.stringify(source)).map(({ enabled, definition: { id, label, fields } }) =>
-      ({ id, label, fields, ...(enabled ? {} : { enabled }) }));
+    return parseSiteForms(JSON.stringify(source)).map(storedDefinition);
   } catch (error) {
     throw invalid("definitions", error instanceof Error ? error.message : "Check the form definitions.");
   }
@@ -80,12 +81,16 @@ export const siteForms: Command<Target & { update?: Update }, SiteForms> = (doc,
   const current = site.forms ?? { version: 0 };
   if (!update) return current;
   if (update.expectedVersion !== current.version) throw conflict("forms_changed", "Reload the form settings before editing.");
-  if (update.definitions === undefined && update.recipients === undefined) throw invalid("definitions", "Supply definitions or recipients.");
+  if (update.definitions === undefined && update.recipients === undefined && update.timeZone === undefined) {
+    throw invalid("definitions", "Supply definitions, recipients or a time zone.");
+  }
+  if (update.timeZone !== undefined && !isTimeZone(update.timeZone)) throw invalid("timeZone", "Choose a time zone, such as Africa/Johannesburg.");
   site.forms = {
     ...current,
     version: current.version + 1,
     ...(update.definitions !== undefined && { definitions: definitionsFrom(update.definitions) }),
-    ...(update.recipients !== undefined && { recipients: recipientsFrom(update.recipients) })
+    ...(update.recipients !== undefined && { recipients: recipientsFrom(update.recipients) }),
+    ...(update.timeZone !== undefined && { timeZone: update.timeZone })
   };
   return site.forms;
 };
@@ -132,6 +137,7 @@ function settings(seen: SeenForm[]): SiteFormSettings {
     version: forms?.version ?? 0,
     definitions: editableFormDefinitions(),
     recipients: forms?.recipients ?? { default: [], forms: {} },
+    ...(forms?.timeZone && { timeZone: forms.timeZone }),
     ...(!forms?.recipients && workspaceEnv("FORM_INBOX") && { environmentInbox: true as const }),
     seen
   };
@@ -143,12 +149,16 @@ export async function readSiteForms(doc: AgencyDocument, person: Person, target:
 }
 
 export async function saveSiteForms(doc: AgencyDocument, person: Person, target: Target, body: Record<string, unknown>): Promise<SiteFormSettings> {
-  const { expectedVersion, definitions, recipients } = body;
-  const update = { expectedVersion, definitions, recipients };
+  const { expectedVersion, definitions, recipients, timeZone } = body;
+  const update = { expectedVersion, definitions, recipients, timeZone };
   queryAgency(doc, siteForms, person.id, { ...target, update });
   // Fail before the write when the inbox can't be read, so an error never hides a saved change.
   const seen = await inSite(person, target, async () => {
-    if (definitions !== undefined) await requireNoMessages(definitionsFrom(definitions));
+    if (definitions !== undefined) {
+      const kept = definitionsFrom(definitions);
+      if (!sharedCms() && kept.some(({ availability }) => availability)) throw invalid("definitions", "This website's database can't take bookings.");
+      await requireNoMessages(kept);
+    }
     return seenForms();
   });
   await mutateAgency(siteForms, person.id, { ...target, update });

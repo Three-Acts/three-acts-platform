@@ -171,7 +171,7 @@ export type SubmissionAnswer = {
 export const maxTotalAnswerLength = 8192;
 export const maxLongAnswerLength = 2000;
 const maxTextAnswerLength = 200;
-const submissionKeys = new Set(["form", "revision", "name", "email", "fields", "website"]);
+const submissionKeys = new Set(["form", "revision", "name", "email", "fields", "website", "booking"]);
 
 export function lengthOfAnswer(answer: SubmissionAnswer): number {
   const values = Array.isArray(answer.value) ? answer.value : [answer.value];
@@ -230,12 +230,15 @@ export function validateConfiguredSubmission(definition: FormDefinition, input: 
     (body.website !== undefined && typeof body.website !== "string")) {
     errors.form = "The submission contains unsupported fields.";
   }
+  if (!definition.availability && body.booking !== undefined) errors.form = "This form doesn't take bookings.";
+  else if (definition.availability && !isRecord(body.booking)) errors["booking.start"] = "Choose a time.";
 
   // Use the same email and optional-name validation as existing forms.
   const contact = validateSubmission({ form: "newsletter", email: body.email, name: body.name });
   if (!contact.ok) Object.assign(errors, contact.errors);
   if (contact.ok && containsControlCharacters(contact.value.email)) errors.email = "email must be a valid email address.";
   if (typeof body.name === "string" && containsControlCharacters(body.name)) errors.name = "name must contain one line of text.";
+  if (definition.availability && !trimmed(body.name)) errors.name = "name is required.";
   const answers: SubmissionAnswer[] = [];
   const submittedFields = body.fields;
   if (!isRecord(submittedFields) || Object.keys(submittedFields).some((key) => !definition.fields.some((field) => field.key === key))) {

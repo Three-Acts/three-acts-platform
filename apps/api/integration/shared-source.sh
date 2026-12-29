@@ -33,6 +33,7 @@ run_query -f schema/shared/012_site_automation.sql
 run_query -f schema/shared/013_live_data.sql
 run_query -f schema/shared/014_site_services.sql
 for _ in first second; do run_query -f schema/shared/015_languages.sql; done
+for _ in first second; do run_query -f schema/shared/016_bookings.sql; done
 run_query -f integration/content-capacity.sql
 run_query -f integration/member-access.sql
 run_query -f integration/member-events.sql
@@ -45,6 +46,7 @@ run_query -c 'create database races template postgres'
 node integration/shared-races.mjs "$base" races
 run_query -c 'create database writers template postgres'
 run_query -f integration/shared-forms.sql
+run_query -f integration/bookings.sql
 run_query -f integration/shared-dashboard.sql
 run_query -f integration/shared-source.sql
 run_query -f integration/shared-shops.sql

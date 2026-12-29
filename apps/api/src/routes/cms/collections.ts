@@ -1,6 +1,7 @@
 import { ok, withApi } from "../../services/http.js";
 import { mayManageSubmissions, mayViewCollection } from "../../services/auth/operations.js";
 import { formBuilderId } from "../../services/forms/publication.js";
+import { bookingSettings } from "../../services/forms/bookings.js";
 import { requireAuth } from "../../services/auth.js";
 import { listCollections } from "../../services/cms/service.js";
 
@@ -11,8 +12,9 @@ export default withApi(["GET"], async (request, response) => {
   const collections = await listCollections((id) => mayViewCollection(id, actor));
   ok(response, collections.map((collection) => {
     if (collection.id !== "form-submissions") return collection;
+    const bookings = bookingSettings();
     return mayManageSubmissions(actor)
-      ? { ...collection, submissionAccess: "manage", formBuilder: formBuilderId() }
-      : { ...collection, submissionAccess: "read", importable: false };
+      ? { ...collection, ...bookings, submissionAccess: "manage", formBuilder: formBuilderId() }
+      : { ...collection, ...bookings, submissionAccess: "read", importable: false };
   }));
 }, "required");

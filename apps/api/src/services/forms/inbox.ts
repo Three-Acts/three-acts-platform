@@ -4,7 +4,8 @@ import { getCmsAuthMode, getCmsEditors } from "../auth/config.js";
 import { mayViewCollection } from "../auth/operations.js";
 import { escapeHtml, sendSiteEmail } from "../email.js";
 import { agencyEnabled, currentSite, currentWorkspace, workspacesEnabled } from "../workspaces.js";
-import type { SubmissionAnswer } from "../../contracts/forms/index.js";
+import { parseBooking, type SubmissionAnswer } from "../../contracts/forms/index.js";
+import { bookingLines } from "./bookings.js";
 import type { CmsRecord } from "../../domains/cms-schema/index.js";
 import { consumeSiteBudget } from "../request-limit.js";
 
@@ -62,7 +63,9 @@ function answerText({ value, optionLabel }: SubmissionAnswer): string {
 function answersOf(values: Partial<CmsRecord["values"]>): Answer[] {
   const custom = typeof values.customFields === "string" && values.customFields
     ? (JSON.parse(values.customFields) as { fields: SubmissionAnswer[] }).fields : [];
+  const booking = parseBooking(values.booking);
   return [
+    ...(booking ? bookingLines(booking) : []),
     { label: "Name", text: String(values.submittedBy ?? "") },
     { label: "Email", text: String(values.email ?? "") },
     { label: "Company", text: String(values.company ?? "") },

@@ -1,3 +1,5 @@
+import type { Availability, BookingRequest } from "./bookings.js";
+
 /**
  * The three public forms the site collects (contact page, footer newsletter
  * signup, wholesale/inquiry page). Must match the `form-submissions`
@@ -66,6 +68,8 @@ export type FormDefinition = {
   label: string;
   revision: string;
   fields: FormFieldDefinition[];
+  /** Visitors also book a time. It isn't part of the revision, so closing a date never makes a website's copy of the form out of date. */
+  availability?: Availability;
 };
 
 export type FormFieldValue = string | boolean;
@@ -77,6 +81,8 @@ export type CustomFormSubmission = {
   email: string;
   name?: string;
   fields: Record<string, FormFieldValue>;
+  /** Only for a form with availability, which also needs a name. */
+  booking?: BookingRequest;
   website?: string;
 };
 
