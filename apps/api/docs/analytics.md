@@ -1,6 +1,6 @@
 # Analytics
 
-Websites send visits and events straight to the provider chosen in Source. Source shows Google Analytics reports to the people who work on the site. This API reads them and stores nothing.
+Websites send visits and events straight to the provider chosen in Source. Source shows Google Analytics reports to the people who work on the site. This API stores nothing: reports are read from Google Analytics, and annotations are kept there.
 
 ## What a website records
 
@@ -20,9 +20,9 @@ A Tag Manager container can run any script on the website, so only a site admini
 
 ## Connect the reports
 
-1. In Google Cloud, create a service account and turn on the Google Analytics Data API. It needs no roles.
+1. In Google Cloud, create a service account and turn on the Google Analytics Data API and the Google Analytics Admin API. It needs no roles in Google Cloud.
 2. Set `GA4_SERVICE_ACCOUNT` on the API to the account's JSON key, on one line. One account serves every site.
-3. In Google Analytics, give the account's email address **Viewer** access to the site's property.
+3. In Google Analytics, give the account's email address the **Editor** role on the site's property. Reports also work with Viewer, but annotations can then only be read.
 4. In Source, enter the property ID under **Settings → Analytics & SEO**. It is a number, not the `G-` Measurement ID.
 
 Only agency owners and admins can set the property, because the service account can read every client's reports. A site outside the agency directory uses `GA4_PROPERTY_ID` with its own [prefix](cms/client-workspaces.md).
@@ -33,15 +33,37 @@ Only Google Analytics has reports here. With Tag Manager, they work once the con
 
 `GET /api/cms/analytics?report=pages&from=2026-03-01&to=2026-03-31&filter=country:France`
 
-Any signed-in person with access to the website can read its reports. `report` is one of [`ANALYTICS_REPORTS`](../src/contracts/analytics/index.ts), which also lists its columns. Days are inclusive, in the property's time zone, for up to two years. `filter` can be repeated with `page`, `source`, `country`, `device` and `language`.
+Any signed-in person with access to the website can read its reports. `report` is one of [`ANALYTICS_REPORTS`](../src/contracts/analytics/index.ts), which also lists its columns. A column marked `hidden` starts out hidden in Source. Days are inclusive, in the property's time zone, for up to two years. `filter` can be repeated with `page`, `source`, `country`, `device` and `language`.
 
-The answer is `{ report, from, to, rows }`. The overview adds `totals`, and `previous` for the same number of days before. `more` means Google had more than 1,000 rows. A report is reused for five minutes.
+The answer is `{ report, from, to, rows, before }`. `before` has the same rows, in the same order, for the same number of days before `from`. A row that had nothing then is empty. The overview adds `totals`, and `previous` for the days before. `more` means Google had more than 1,000 rows. A report is reused for five minutes.
+
+[`ANALYTICS_BREAKDOWNS`](../src/contracts/analytics/index.ts) are short lists about one form or one landing page, such as `report=form-countries&filter=form:contact` or `report=landing-sources&filter=landing:/shop`. That filter is required, and only breakdowns take it.
+
+`trafficKind` sorts a visit's source and medium into search, direct, links, email and AI chat. Google's own AI label leaves some chats out, so the addresses of the best-known ones count too. A visit from a chat's phone app often has no address and counts as direct.
+
+## Annotations
+
+An annotation is a note on one day, or on several, such as a redesign. A person adds it in Source, or an agent with the [MCP tools](../tools/source-mcp/README.md). They are the property's own annotations in Google Analytics, so they also show there.
+
+| Request | Answer |
+| --- | --- |
+| `GET /api/cms/analytics/annotations?from=2026-03-01&to=2026-03-31` | The annotations that touch these days, each `{ id, title, description, from, to?, fixed? }`. |
+| `POST /api/cms/analytics/annotations` with `{ title, from, description?, to? }` | The new annotation. |
+| `PATCH /api/cms/analytics/annotations/:id` with the same fields | The changed annotation. Send every field. |
+| `DELETE /api/cms/analytics/annotations/:id` | `{ id }` |
+
+A title has up to 60 characters and a description up to 150. Google doesn't say who added an annotation. It adds some itself: those are `fixed` and can't be changed or deleted. Google's API for annotations is still an alpha version.
+
+## Refusals
 
 | Code | Meaning |
 | --- | --- |
 | `400 invalid_query` | The report, period or filter isn't supported. |
+| `400 validation_error` | The annotation is incomplete, too long or refused by Google. |
 | `404 feature_disabled` | Analytics is turned off for this website. |
+| `404 not_found` | The annotation was already deleted. |
 | `429 analytics_busy` | The property used up its Google quota. Try again in an hour. |
 | `502 analytics_no_access` | The service account can't read this property. |
+| `502 analytics_read_only` | The service account can read annotations but not change them. It needs the Editor role, and the Admin API must be on. |
 | `502 analytics_unavailable` | Google didn't answer. |
 | `503 analytics_not_connected` | The property or the service account is missing. |

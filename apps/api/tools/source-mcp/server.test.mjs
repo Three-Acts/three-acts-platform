@@ -172,6 +172,14 @@ test("every advertised tool makes its documented scoped request and rejects miss
     assert.ok(byName.get(tool).inputSchema.required.includes("confirm"));
     assert.equal(byName.get(tool).annotations.destructiveHint, true);
   }
+  const notes = "/api/cms/analytics/annotations";
+  const days = { from: "2026-03-01", to: "2026-03-07" };
+  const note = { title: "Spring sale", description: "All week", ...days };
+  await check("list_annotations", { ...site, ...days }, "GET", notes);
+  assert.deepEqual(calls.at(-1).query, days);
+  await check("add_annotation", { ...site, ...note }, "POST", notes, note);
+  await check("update_annotation", { ...site, annotationId: "4", ...note }, "PATCH", notes + "/4", note);
+  await check("delete_annotation", { ...site, annotationId: "4" }, "DELETE", notes + "/4");
   await check("list_members", workspace, "GET", ws + "/members");
   await check("invite_editor", { ...workspace, email, ...access }, "POST", ws + "/invitations/scoped", { email, role, access });
   await check("invite_workspace_member", { ...workspace, email, role }, "POST", ws + "/invitations", { email, role });

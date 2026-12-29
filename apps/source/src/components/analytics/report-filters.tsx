@@ -4,7 +4,7 @@ import { ANALYTICS_REPORTS, type AnalyticsReportId, type ReportFilter } from "@t
 import type { ReportFilters, ReportQuery } from "../../cms/analytics";
 import { cn } from "../../lib/class-names";
 import { Button, menuItemClass, MenuPopup } from "../atoms";
-import { compactLabelClass, SearchChip } from "../workspace/toolbar";
+import { compactLabelClass } from "../workspace/toolbar";
 import { cellText } from "./report-values";
 import { useReport } from "./use-report";
 
@@ -69,23 +69,5 @@ function Values({ filters, name, onChange, period: { from, to }, report }: Props
       </Menu.RadioGroup>
       {names.length ? null : <p className="m-0 px-2 py-1.5 text-cms-muted" role="status">{error ? "Couldn’t load the choices." : data ? "Nothing to choose from." : "Loading…"}</p>}
     </>
-  );
-}
-
-export function FilterChips({ filters, onChange }: Pick<Props, "filters" | "onChange">) {
-  const applied = FILTERS.filter(({ key }) => filters[key]);
-  if (!applied.length) return null;
-  return (
-    <div aria-label="Filters" className="flex flex-wrap items-center gap-1.5 border-b border-cms-line px-3 py-1.5" role="group">
-      {applied.map(({ key, label }) => (
-        <SearchChip
-          key={key}
-          label={label}
-          onClear={() => onChange(Object.fromEntries(Object.entries(filters).filter(([name]) => name !== key)))}
-          query={valueText(key, filters[key]!)}
-        />
-      ))}
-      {applied.length > 1 ? <Button onClick={() => onChange({})} variant="ghost">Clear all</Button> : null}
-    </div>
   );
 }

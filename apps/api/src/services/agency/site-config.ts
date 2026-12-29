@@ -17,7 +17,7 @@ export type SiteConfigView = {
   email?: SiteEmail | null;
   /** Agency admins only: the account behind these reports can read every client's. */
   analytics?: SiteAnalyticsReports | null;
-  /** The address that needs Viewer access to the property, or null before it is set up. */
+  /** The address that needs the Editor role on the property, or null before it is set up. */
   analyticsAccount?: string | null;
   source: { shop: Source; email?: Source; analytics?: Source };
 };

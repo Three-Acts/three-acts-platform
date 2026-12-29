@@ -1,6 +1,6 @@
 import { ApiRequestError } from "@three-acts/sdk";
-import type { AnalyticsReport } from "@three-acts/sdk/analytics";
-import { reportPath } from "./analytics";
+import type { AnalyticsReport, ChartAnnotation } from "@three-acts/sdk/analytics";
+import { annotationPath, annotationsPath, reportPath } from "./analytics";
 import { CmsError, cmsApiPaths, listRecordsQuery, MAX_DIRECT_ASSET_UPLOAD_BYTES } from "./types";
 import type {
   AssetUploadResult,
@@ -87,7 +87,7 @@ function toCmsError(error: unknown): CmsError {
   return new CmsError("unknown", error instanceof Error ? error.message : "API request failed.");
 }
 
-function jsonInit(body: unknown, method: "POST" | "PUT" = "POST"): RequestInit {
+function jsonInit(body: unknown, method: "POST" | "PUT" | "PATCH" = "POST"): RequestInit {
   return {
     method,
     headers: { "Content-Type": "application/json" },
@@ -251,6 +251,15 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
     analytics: {
       report(query, signal) {
         return cmsRequest<AnalyticsReport>(reportPath(query), { signal });
+      },
+      annotations(days, signal) {
+        return cmsRequest<ChartAnnotation[]>(annotationsPath(days), { signal });
+      },
+      saveAnnotation(annotation, id) {
+        return id ? cmsRequest<ChartAnnotation>(annotationPath(id), jsonInit(annotation, "PATCH")) : cmsRequest<ChartAnnotation>(annotationsPath(), jsonInit(annotation));
+      },
+      async deleteAnnotation(id) {
+        await cmsRequest(annotationPath(id), { method: "DELETE" });
       }
     },
 

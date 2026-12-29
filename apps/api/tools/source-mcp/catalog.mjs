@@ -2,6 +2,7 @@ import { registerTools } from "./client.mjs";
 import { directory } from "./directory.mjs";
 import { content, richText } from "./content.mjs";
 import { media } from "./media.mjs";
+import { analytics } from "./analytics.mjs";
 import { siteSetup } from "./site-setup.mjs";
 import { publishing } from "./publishing.mjs";
 
@@ -20,5 +21,6 @@ export function registerCatalog(server, options) {
   content(tools);
   media(tools);
   publishing(tools);
+  analytics(tools);
   siteSetup(tools);
 }

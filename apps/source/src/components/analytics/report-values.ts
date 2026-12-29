@@ -1,4 +1,4 @@
-import type { ReportColumn, ReportFormat, ReportRow } from "@three-acts/sdk/analytics";
+import { trafficKind, type AnalyticsReport, type ReportColumn, type ReportFormat, type ReportRow } from "@three-acts/sdk/analytics";
 
 const plain = new Intl.NumberFormat("en");
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
@@ -24,6 +24,10 @@ const NAMES: Record<string, Record<string, string>> = {
   medium: { "(none)": "Typed or bookmarked", organic: "Search", referral: "Link", cpc: "Paid search", email: "Email", social: "Social" },
   device: { desktop: "Desktop", mobile: "Phone", tablet: "Tablet", "smart tv": "TV" }
 };
+/** What a column holds, where its own key doesn't say. */
+const KINDS: Record<string, string> = { landing: "page", topPage: "page", topSource: "source", topCountry: "country" };
+export const valueKind = (key: string) => KINDS[key] ?? key;
+
 const day = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" });
 
 /** The text of a cell. Empty when the provider doesn't know. */
@@ -33,26 +37,31 @@ export function cellText(column: ReportColumn, row: ReportRow): string {
   const text = String(value ?? "");
   if (column.key === "date" && text) return day.format(Date.parse(text));
   // The provider passes on whatever a link was tagged with, so only these exact codes count.
-  const names = NAMES[column.key] ?? {};
+  if (column.key === "medium" && trafficKind(String(row.source ?? ""), text) === "ai") return "AI chat";
+  const names = NAMES[valueKind(column.key)] ?? {};
   return Object.hasOwn(names, text) ? names[text] : text;
 }
+
+/** A row beside the same one in the period before. */
+export type ReportLine = { row: ReportRow; before?: ReportRow };
+export const reportLines = ({ before, rows }: Pick<AnalyticsReport, "before" | "rows">): ReportLine[] => rows.map((row, index) => ({ row, before: before?.[index] }));
 
 export type Sort = { key: string; descending: boolean };
 
 /** The rows whose names in one of these columns contain the search. */
-export function searchRows(rows: readonly ReportRow[], columns: readonly ReportColumn[], search: string): readonly ReportRow[] {
+export function searchRows<Line extends { row: ReportRow }>(lines: readonly Line[], columns: readonly ReportColumn[], search: string): readonly Line[] {
   const words = search.trim().toLowerCase();
   const names = columns.filter(({ format }) => format === "text");
-  return words ? rows.filter((row) => names.some((column) => cellText(column, row).toLowerCase().includes(words))) : rows;
+  return words ? lines.filter(({ row }) => names.some((column) => cellText(column, row).toLowerCase().includes(words))) : lines;
 }
 
 /** Takes every column of the report, so hiding the one it's ordered by keeps the order. */
-export function sortRows(rows: readonly ReportRow[], columns: readonly ReportColumn[], sort: Sort): ReportRow[] {
+export function sortRows<Line extends { row: ReportRow }>(lines: readonly Line[], columns: readonly ReportColumn[], sort: Sort): Line[] {
   const column = columns.find(({ key }) => key === sort.key) ?? columns[0];
   const order = column.format === "text" && column.key !== "date"
     ? (left: ReportRow, right: ReportRow) => cellText(column, left).localeCompare(cellText(column, right))
     : (left: ReportRow, right: ReportRow) => left[column.key] < right[column.key] ? -1 : left[column.key] > right[column.key] ? 1 : 0;
-  return [...rows].sort((left, right) => order(left, right) * (sort.descending ? -1 : 1));
+  return [...lines].sort((left, right) => order(left.row, right.row) * (sort.descending ? -1 : 1));
 }
 
 export type Change = { text: string; direction: "up" | "down" | "same" };
@@ -62,6 +71,14 @@ export function changeSince(now: number, before: number, format: ReportFormat): 
   if (!before) return undefined;
   const moved = format === "percent" ? Math.round((now - before) * 100) : Math.round((now / before - 1) * 100);
   return { text: `${Math.abs(moved).toLocaleString("en")}${format === "percent" ? " pts" : "%"}`, direction: moved > 0 ? "up" : moved < 0 ? "down" : "same" };
+}
+
+/** How far it moved in the column's own unit, such as +176, −12s or +2.1 pts. */
+export function difference(now: number, before: number, format: ReportFormat): string {
+  const moved = now - before;
+  const size = Math.abs(moved);
+  const text = format === "percent" ? `${(size * 100).toFixed(1)} pts` : formatNumber(size, format);
+  return `${moved < 0 ? "−" : "+"}${text}`;
 }
 
 const DURATION_STEPS = [5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600];
@@ -81,13 +98,4 @@ export function axisTicks(max: number, format: ReportFormat): number[] {
   }
   const count = Math.max(1, Math.ceil(max / step - 1e-9));
   return Array.from({ length: count + 1 }, (_, index) => index * step);
-}
-
-/** Cells for a spreadsheet: numbers stay numbers, and each heading names its unit. */
-export function exportTable(columns: readonly ReportColumn[], rows: readonly ReportRow[]) {
-  return {
-    headers: columns.map(({ format, label }) => format === "duration" ? `${label} (seconds)` : format === "percent" ? `${label} (%)` : label),
-    rows: rows.map((row) => columns.map((column) => column.format === "percent" ? Math.round(Number(row[column.key]) * 1000) / 10
-      : column.format === "text" ? (column.key === "date" ? row.date : cellText(column, row)) : row[column.key]))
-  };
 }
