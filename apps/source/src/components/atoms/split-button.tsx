@@ -22,7 +22,7 @@ export function SplitButton({ className, disabled, menu, menuLabel, primaryDisab
       <Menu.Root>
         <Menu.Trigger
           aria-label={menuLabel}
-          className={cn(buttonVariants(), "group w-7.25 rounded-l-none border-l border-cms-elevated px-0")}
+          className={cn(buttonVariants(), "group w-7.25 rounded-l-none border-l border-cms-elevated px-0 disabled:border-cms-line data-disabled:border-cms-line")}
           disabled={disabled}
         >
           <CaretDownIcon aria-hidden="true" className="transition-transform group-data-popup-open:rotate-180" size={12} />
@@ -30,6 +30,35 @@ export function SplitButton({ className, disabled, menu, menuLabel, primaryDisab
         <MenuPopup className="min-w-46">{menu}</MenuPopup>
       </Menu.Root>
     </div>
+  );
+}
+
+type SplitTriggerProps = Omit<ComponentPropsWithRef<typeof Menu.Trigger>, "className"> & {
+  className?: string;
+  variant?: "normal" | "primary";
+};
+
+/**
+ * One menu trigger drawn like `SplitButton`, for when both halves open the same
+ * choice: the site's language, or New. Only the arrow half lights up while open.
+ */
+export function SplitTrigger({ children, className, variant = "normal", ...props }: SplitTriggerProps) {
+  const primary = variant === "primary";
+  return (
+    <Menu.Trigger
+      {...props}
+      className={cn(buttonVariants({ variant }), "group gap-0 pr-0", primary ? "aria-expanded:bg-cms-accent" : "aria-expanded:bg-cms-raised", className)}
+    >
+      <span className="inline-flex min-w-0 items-center gap-1.5">{children}</span>
+      <span
+        className={cn(
+          "ml-2 grid w-7.25 shrink-0 place-items-center self-stretch rounded-r-cms border-l transition-colors group-data-disabled:border-cms-line",
+          primary ? "border-cms-accent-press group-data-popup-open:bg-cms-accent-press" : "border-cms-elevated group-data-popup-open:bg-cms-elevated"
+        )}
+      >
+        <CaretDownIcon aria-hidden="true" className="transition-transform group-data-popup-open:rotate-180" size={12} />
+      </span>
+    </Menu.Trigger>
   );
 }
 
@@ -45,18 +74,18 @@ type MenuButtonProps = Omit<ComponentPropsWithRef<typeof Menu.Trigger>, "childre
   variant?: ButtonVariant;
 };
 
-/** A single trigger that opens a menu of actions, for when none of them is the usual one. The primary one is drawn like `SplitButton`. */
+/** A single trigger that opens a menu of actions, for when none of them is the usual one. The primary one is a `SplitTrigger`. */
 export function MenuButton({ align = "end", className, disabled, label, options, render, size, variant = "normal", ...triggerProps }: MenuButtonProps) {
   return (
     <Menu.Root>
-      <Menu.Trigger {...triggerProps} className={cn(buttonVariants({ variant, size }), "group gap-1.5 pointer-coarse:min-h-10", variant === "primary" && "gap-0 pr-0", className)} disabled={disabled} render={render}>
-        {label}
-        {variant === "primary" ? (
-          <span className="ml-2 grid w-7.25 place-items-center self-stretch border-l border-cms-accent-press">
-            <CaretDownIcon aria-hidden="true" className="transition-transform group-data-popup-open:rotate-180" size={12} />
-          </span>
-        ) : <CaretDownIcon aria-hidden="true" size={13} />}
-      </Menu.Trigger>
+      {variant === "primary" ? (
+        <SplitTrigger {...triggerProps} className={cn(size === "md" && "h-control", className)} disabled={disabled} render={render} variant="primary">{label}</SplitTrigger>
+      ) : (
+        <Menu.Trigger {...triggerProps} className={cn(buttonVariants({ variant, size }), "gap-1.5 pointer-coarse:min-h-10", className)} disabled={disabled} render={render}>
+          {label}
+          <CaretDownIcon aria-hidden="true" size={13} />
+        </Menu.Trigger>
+      )}
       <MenuPopup align={align} className="min-w-46">
         <MenuItems items={options} />
       </MenuPopup>
