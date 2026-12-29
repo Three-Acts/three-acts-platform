@@ -5,6 +5,8 @@ import { cn } from "../../lib/class-names";
 export type BarProps = ComponentPropsWithoutRef<"div"> & {
   /** The 1px line: under the bar (headers, the default), over it (footers) or none. */
   edge?: "bottom" | "top" | "none";
+  /** `sm` is 32px with a stronger line, for a detail beside a table, so it lines up with the column headings. */
+  size?: "md" | "sm";
   /** A cell flush with the left edge, such as the top bars' brand mark; the row continues 8px after it. */
   leading?: ReactNode;
   /** Fills the row, left-aligned: titles, tabs, the back button. */
@@ -17,24 +19,26 @@ export type BarProps = ComponentPropsWithoutRef<"div"> & {
   ref?: Ref<HTMLElement> | Ref<HTMLElement>[];
 };
 
-const edgeClass = { bottom: "border-b border-cms-line", top: "border-t border-cms-line", none: "" } as const;
+const edgeClass = { bottom: "border-b", top: "border-t", none: "" } as const;
+const lineClass = { md: "border-cms-line", sm: "border-cms-line-strong" } as const;
+const sizeClass = { md: "h-bar pointer-coarse:h-auto pointer-coarse:min-h-bar pointer-coarse:py-1", sm: "h-8" } as const;
 
 /**
  * The one bar every header, toolbar, tab row and footer is built on (Figma
- * "Bar"): 40px tall (`h-bar`), 12px sides, 8px gaps, content centred. Parts
+ * "Bar"): 40px tall (`h-bar`) or 32px (`size="sm"`), 12px sides, 8px gaps, content centred. Parts
  * that lay themselves out go in `children`, straight into the row after
  * `start`; most bars only need `start` and `end`. Each slot is as tall as the
  * bar, so a part can fill it (the top bar's underlined tabs). Ordinary DOM
  * props and the ref reach the rendered element.
  */
-export function Bar({ children, className, edge = "bottom", end, leading, ref, render, start, ...props }: BarProps) {
+export function Bar({ children, className, edge = "bottom", end, leading, ref, render, size = "md", start, ...props }: BarProps) {
   return useRender({
     defaultTagName: "div",
     ref,
     render,
     props: {
       ...props,
-      className: cn("flex h-bar shrink-0 items-center gap-2 pr-3 pointer-coarse:h-auto pointer-coarse:min-h-bar pointer-coarse:py-1", leading ? "pl-0" : "pl-3", edgeClass[edge], className),
+      className: cn("flex shrink-0 items-center gap-2 pr-3", leading ? "pl-0" : "pl-3", edgeClass[edge], edge !== "none" && lineClass[size], sizeClass[size], className),
       children: (
         <>
           {leading ? <div className="flex h-full shrink-0 items-center">{leading}</div> : null}
