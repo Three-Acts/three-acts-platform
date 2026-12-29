@@ -1,4 +1,4 @@
-import { useState, type PointerEvent, type ReactNode } from "react";
+import { useId, useState, type PointerEvent, type ReactNode } from "react";
 import type { ReportColumn, ReportRow } from "@three-acts/sdk/analytics";
 import { cn } from "../../lib/class-names";
 import { axisTicks, cellText, formatNumber } from "./report-values";
@@ -23,6 +23,7 @@ type VisitsChartProps = {
  * Pressing a day, dragging over several or Enter on the slider picks them.
  */
 export function VisitsChart({ children, column, onPick, quiet, rows }: VisitsChartProps) {
+  const shade = useId();
   const [active, setActive] = useState<number | null>(null);
   const [dragged, setDragged] = useState<[start: number, end: number]>();
   const values = rows.map((row) => Number(row[column.key]) || 0);
@@ -87,7 +88,15 @@ export function VisitsChart({ children, column, onPick, quiet, rows }: VisitsCha
         >
           {ticks.map((tick) => <span aria-hidden="true" className={cn("absolute inset-x-0 h-px", tick ? "bg-cms-line" : "bg-cms-line-strong")} key={tick} style={{ top: at(y(tick)) }} />)}
           <svg aria-hidden="true" className="absolute inset-0 size-full overflow-visible text-cms-accent forced-colors:text-[Highlight]" preserveAspectRatio="none" viewBox="0 0 100 100">
-            {rows.length > 1 ? <path d={`${line}L100 100L0 100Z`} fill="currentColor" opacity="0.1" /> : null}
+            {rows.length > 1 ? (
+              <>
+                <linearGradient id={shade} x2="0" y2="1">
+                  <stop stopColor="currentColor" stopOpacity="0.1" />
+                  <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+                </linearGradient>
+                <path d={`${line}L100 100L0 100Z`} fill={`url(#${shade})`} />
+              </>
+            ) : null}
             <path d={rows.length > 1 ? line : `${line}h0`} fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={rows.length > 1 ? 2 : 8} vectorEffect="non-scaling-stroke" />
           </svg>
           {dragged && dragged[0] !== dragged[1] ? (
