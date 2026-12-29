@@ -51,7 +51,7 @@ node scripts/install-platform.mjs
 npm ci
 ```
 
-The installer reads the version and SHA-256 digests in `platform-release.json` and writes the approved archives to the ignored `.platform/releases/` directory. npm independently verifies its integrity lock. Locally, authenticate GitHub CLI to the private SDK repository. For an approved CI install, pass `THREE_ACTS_RELEASE_READ_TOKEN` to the installer step as a fine-grained GitHub token limited to the private SDK repository with Contents read permission. Keep the credential out of the npm step.
+The installer reads the version and SHA-256 digests in `platform-release.json` and writes the approved archives to the ignored `.platform/releases/` directory. npm independently verifies its integrity lock. Locally, authenticate GitHub CLI to this private repository. For an approved CI install, pass `THREE_ACTS_RELEASE_READ_TOKEN` to the installer step as a fine-grained GitHub token limited to this repository with Contents read permission. Keep the credential out of the npm step.
 
 Set `THREE_ACTS_RELEASE_DIR` to a local release directory for coordinated development. `THREE_ACTS_RELEASE_OFFLINE=1` restricts acquisition to verified cached files and that local directory. Node.js 22 or later can install and run the SDK. Three Acts platform applications use Node.js 24.
 
@@ -267,6 +267,8 @@ export async function book(start: string, people: number, name: string, email: s
 
 Leave out `people` when `asksPeople(availability)` is false. Times are the business's own clock, such as `2026-12-30T18:00`, whatever time zone the visitor is in. Never convert them with `new Date`. `formatStart`, `formatDay` and `formatClock` show them, and `timeZone` names the zone.
 
+Three Acts Web has a [complete booking form](https://github.com/Three-Acts/three-acts-web/blob/main/docs/bookings.md) for all four types.
+
 The API checks every booking again and takes the time while it saves the answers, so two people never get the same one. A taken time returns HTTP 409 `booking_full`. Other problems are under `booking.start`, `booking.end`, `booking.people`, `booking.item` and `booking.service`.
 
 ## Authenticated server routes
@@ -346,7 +348,7 @@ To prepare a release archive, commit your changes and run:
 npm run stage:release -w @three-acts/sdk -- /path/to/output
 ```
 
-This builds the SDK and writes `platform-release.web.json` with its digest. Attach the archive to a GitHub release. In Three Acts Web, copy that file to `platform-release.json`, run its installer, and update the package version and lockfile together. Verify Web from a clean checkout. Incompatible route, payload or authorization changes need a versioned contract and migration plan.
+This builds the SDK and writes `platform-release.web.json` with its digest. Attach the archive to a GitHub release of this repository, tagged with the version. Releases up to `v0.4.0-rc.6` are in `three-acts-sdk`. In Three Acts Web, copy that file to `platform-release.json`, replace the archive in `vendor`, and update the package version and lockfile together. Verify Web from a clean checkout. Incompatible route, payload or authorization changes need a versioned contract and migration plan.
 
 See the platform repositories for API setup, Source authoring, and the Astro site workflow.
 
