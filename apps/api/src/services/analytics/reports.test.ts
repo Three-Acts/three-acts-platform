@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { after, beforeEach, test, type TestContext } from "node:test";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import type { AnalyticsReport } from "../../contracts/analytics/index.js";
+import { ANALYTICS_BREAKDOWNS, ANALYTICS_REPORTS, trafficKind, type AnalyticsReport, type ChartAnnotation } from "../../contracts/analytics/index.js";
 import { SAMPLE_PEOPLE, sampleAgency } from "../../domains/agency/sample.js";
 import { signSessionToken } from "../../domains/auth/server/index.js";
 import { cloneSeedCollections } from "../../domains/cms-schema/seed/index.js";
 import analytics from "../../routes/cms/analytics.js";
+import annotations from "../../routes/cms/analytics/annotations.js";
+import annotation from "../../routes/cms/analytics/annotations/[annotationId].js";
 import record from "../../routes/cms/collections/[collectionId]/records/[recordId].js";
 import { setAgencyStoreForTests } from "../agency/service.js";
 import { MemoryAgencyStore } from "../agency/store.js";
@@ -85,7 +87,7 @@ function google(t: TestContext, answer: (requests: Requests) => unknown[] | Resp
       const [head, body, signature] = String((init.body as URLSearchParams).get("assertion")).split(".");
       assert.ok(verify("RSA-SHA256", Buffer.from(`${head}.${body}`), keys.publicKey, Buffer.from(signature, "base64url")));
       const claims = JSON.parse(Buffer.from(body, "base64url").toString());
-      assert.equal(claims.scope, "https://www.googleapis.com/auth/analytics.readonly");
+      assert.equal(claims.scope, "https://www.googleapis.com/auth/analytics.readonly", "a report never asks for more than reading");
       return Response.json({ access_token: "short-lived" });
     }
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer short-lived");
@@ -97,45 +99,115 @@ function google(t: TestContext, answer: (requests: Requests) => unknown[] | Resp
   return calls;
 }
 
-test("the overview fills quiet days and compares the period with the one before it", async (t) => {
+test("the overview fills quiet days and compares each with the same day of the period before", async (t) => {
   const calls = google(t, () => [
-    rows([["20260301"], [5, 6, 9, 0.5, 30]], [["20260303"], [2, 2, 3, 1, 12.5]]), rows([[], [6, 8, 12, 0.6, 25]]), {}
+    rows([["20260301"], [5, 6, 9, 0.5, 30]], [["20260303"], [2, 2, 3, 1, 12.5]], [["20260226"], [1, 4, 5, 0.25, 10]]),
+    rows([["20260301", "form_submit"], [3]], [["20260301", "form_start"], [4]], [["20260303", "click"], [7]], [["20260226", "form_submit"], [1]]),
+    rows([[], [6, 8, 12, 0.6, 25]]), {}
   ]);
   const result = await report({ report: "overview" });
   assert.equal(result.headers["cache-control"], "private, no-store");
+  const quiet = { visitors: 0, sessions: 0, views: 0, engaged: 0, time: 0, submissions: 0, submissionRate: 0, starts: 0, clicks: 0 };
   assert.deepEqual(data(result), {
     report: "overview", ...month,
     rows: [
-      { visitors: 5, sessions: 6, views: 9, engaged: 0.5, time: 30, date: "2026-03-01" },
-      { visitors: 0, sessions: 0, views: 0, engaged: 0, time: 0, date: "2026-03-02" },
-      { visitors: 2, sessions: 2, views: 3, engaged: 1, time: 12.5, date: "2026-03-03" }
+      { ...quiet, visitors: 5, sessions: 6, views: 9, engaged: 0.5, time: 30, submissions: 3, submissionRate: 0.5, starts: 4, date: "2026-03-01" },
+      { ...quiet, date: "2026-03-02" },
+      { ...quiet, visitors: 2, sessions: 2, views: 3, engaged: 1, time: 12.5, clicks: 7, date: "2026-03-03" }
     ],
-    totals: { visitors: 6, sessions: 8, views: 12, engaged: 0.6, time: 25 },
-    previous: { visitors: 0, sessions: 0, views: 0, engaged: 0, time: 0 }
+    before: [
+      { ...quiet, visitors: 1, sessions: 4, views: 5, engaged: 0.25, time: 10, submissions: 1, submissionRate: 0.25, date: "2026-02-26" },
+      { ...quiet, date: "2026-02-27" }, { ...quiet, date: "2026-02-28" }
+    ],
+    totals: { visitors: 6, sessions: 8, views: 12, engaged: 0.6, time: 25, submissions: 3, submissionRate: 0.375, starts: 4, clicks: 7 },
+    previous: { ...quiet, submissions: 1 }
   });
   assert.equal(calls[1].url, `https://analyticsdata.googleapis.com/v1beta/properties/${property}:batchRunReports`);
   assert.deepEqual(calls[1].requests!.map(({ dateRanges }) => dateRanges), [
-    [{ startDate: "2026-03-01", endDate: "2026-03-03" }], [{ startDate: "2026-03-01", endDate: "2026-03-03" }], [{ startDate: "2026-02-26", endDate: "2026-02-28" }]
+    [{ startDate: "2026-02-26", endDate: "2026-03-03" }], [{ startDate: "2026-02-26", endDate: "2026-03-03" }],
+    [{ startDate: "2026-03-01", endDate: "2026-03-03" }], [{ startDate: "2026-02-26", endDate: "2026-02-28" }]
   ]);
   data(await report({ report: "overview" }));
   assert.equal(calls.length, 2, "the same report is reused for a few minutes");
 });
 
-test("scroll depth and forms are worked out per page and per form", async (t) => {
-  google(t, ([request]) => [String((request.dimensions as Array<{ name: string }>)[0].name) === "pagePath"
-    ? rows([["/", "page_view", "(not set)"], [40]], [["/", "scroll", "25"], [30]], [["/", "scroll", "90"], [10]], [["/quiet", "scroll", "25"], [3]])
-    : rows([["contact", "form_start"], [8]], [["contact", "form_submit"], [2]], [["(not set)", "form_submit"], [1]])]);
-  assert.deepEqual(data(await report({ report: "scroll" })).rows, [{ page: "/", views: 40, depth25: 0.75, depth50: 0, depth75: 0, depth90: 0.25 }]);
-  assert.deepEqual(data(await report({ report: "forms" })).rows, [
-    { form: "contact", starts: 8, submits: 2, completed: 0.25 }, { form: "", starts: 0, submits: 1, completed: 0 }
+test("scroll depth is worked out per page, and a page keeps its own earlier figures", async (t) => {
+  google(t, () => [
+    rows([["/", "page_view", "(not set)"], [40]], [["/", "scroll", "25"], [30]], [["/", "scroll", "90"], [10]], [["/new", "page_view", "(not set)"], [5]], [["/quiet", "scroll", "25"], [3]]),
+    rows([["/gone", "page_view", "(not set)"], [90]], [["/", "page_view", "(not set)"], [20]])
   ]);
+  const none = { depth25: 0, depth50: 0, depth75: 0, depth90: 0 };
+  const { rows: found, before } = data(await report({ report: "scroll" }));
+  assert.deepEqual(found, [{ page: "/", views: 40, depth25: 0.75, depth50: 0, depth75: 0, depth90: 0.25 }, { page: "/new", views: 5, ...none }]);
+  assert.deepEqual(before, [{ page: "/", views: 20, ...none }, {}]);
+});
+
+test("each form shows where most of its submissions came from", async (t) => {
+  const calls = google(t, () => [
+    rows([["contact", "form_start"], [8]], [["contact", "form_submit"], [2]], [["(not set)", "form_submit"], [3]], [["trade", "form_start"], [1]]),
+    rows([["contact", "form_submit"], [4]]),
+    rows([["(not set)", "/"], [3]], [["contact", "/about"], [1]], [["contact", "/contact"], [1]]), rows([["contact", "google"], [2]]), rows([["contact", "(not set)"], [2]])
+  ]);
+  const result = data(await report({ report: "submissions" }));
+  assert.deepEqual(result.rows, [
+    { form: "", submissions: 3, completed: 0, starts: 0, topPage: "/" },
+    { form: "contact", submissions: 2, completed: 0.25, starts: 8, topPage: "/about", topSource: "google", topCountry: "" },
+    { form: "trade", submissions: 0, completed: 0, starts: 1 }
+  ]);
+  assert.deepEqual(result.before, [{}, { form: "contact", submissions: 4, completed: 0, starts: 0 }, {}]);
+  assert.equal(calls[1].requests!.length, 5);
+});
+
+test("a landing page's five sources add up to its sessions, and its rates weigh every source", async (t) => {
+  google(t, () => [
+    rows([["/", "google", "organic"], [30, 0.5, 60]], [["/", "chatgpt.com", "referral"], [10, 0.9, 100]], [["/shop", "(direct)", "(none)"], [5, 1, 10]]),
+    rows([["/"], [4]]), rows([["/", "google", "organic"], [20, 0.5, 60]]), rows()
+  ]);
+  const { rows: found, before } = data(await report({ report: "landing" }));
+  assert.deepEqual(found, [
+    { landing: "/", sessions: 40, search: 30, direct: 0, links: 0, email: 0, ai: 10, submissionRate: 0.1, submissions: 4, engaged: 0.6, time: 70 },
+    { landing: "/shop", sessions: 5, search: 0, direct: 5, links: 0, email: 0, ai: 0, submissionRate: 0, submissions: 0, engaged: 1, time: 10 }
+  ]);
+  assert.equal(before![0].sessions, 20);
+  assert.deepEqual(before![1], {});
+});
+
+test("a breakdown is about one form or landing page", async (t) => {
+  const calls = google(t, () => [rows([["/about"], [9]], [["/shop"], [3]]), rows()]);
+  assert.deepEqual(data(await report({ report: "landing-pages", filter: ["landing:/about/", "country:France"] })).rows, [{ page: "/shop", views: 3 }]);
+  assert.deepEqual((calls[1].requests![0].dimensionFilter as { andGroup: { expressions: object[] } }).andGroup.expressions[0],
+    { filter: { fieldName: "landingPage", stringFilter: { value: "/about/", caseSensitive: true } } });
+  for (const query of [{ report: "form-pages" }, { report: "form-pages", filter: "landing:/" }, { report: "pages", filter: "form:contact" }]) {
+    refused(await report(query), 400, "invalid_query");
+  }
+});
+
+test("every report returns the columns it lists and fits one request", async (t) => {
+  const all = { ...ANALYTICS_REPORTS, ...ANALYTICS_BREAKDOWNS } as Record<string, { columns: ReadonlyArray<{ key: string }>; of?: string }>;
+  for (const [id, { columns, of }] of Object.entries(all)) {
+    const calls = google(t, (requests) => requests.map(({ dimensions = [], metrics }) => rows([
+      (dimensions as Array<{ name: string }>).map(({ name }) => ({ date: "20260301", eventName: id === "scroll" ? "page_view" : "form_submit" })[name] ?? "one"), (metrics as object[]).map(() => 1)
+    ])));
+    const [row] = data(await report({ report: id, ...(of && { filter: `${of}:contact` }) })).rows;
+    assert.deepEqual(Object.keys(row).sort(), columns.map(({ key }) => key).sort(), id);
+    assert.ok(calls.at(-1)!.requests!.length <= 5, id);
+    t.mock.restoreAll();
+  }
+});
+
+test("visits are told apart by where they came from", () => {
+  for (const [source, medium, kind] of [
+    ["google", "organic", "search"], ["google", "cpc", "search"], ["facebook", "cpc", "links"], ["(direct)", "(none)", "direct"], ["", "", "direct"],
+    ["newsletter", "email", "email"], ["chatgpt.com", "ai-assistant", "ai"], ["www.perplexity.ai", "referral", "ai"], ["gemini.google.com", "referral", "ai"],
+    ["notclaude.ai", "referral", "links"], ["instagram.com", "referral", "links"]
+  ] as const) assert.equal(trafficKind(source, medium), kind, `${source} / ${medium}`);
 });
 
 test("rare events on a large website still count, and only the listed pages are cut off", async (t) => {
   const pages = Array.from({ length: 1200 }, (_, index) => `/page-${index}`);
   const calls = google(t, () => [rows(
     ...pages.map((page): [string[], number[]] => [[page, "page_view", "(not set)"], [100]]), ...pages.map((page): [string[], number[]] => [[page, "scroll", "90"], [30]])
-  )]);
+  ), rows()]);
   const result = data(await report({ report: "scroll" }));
   assert.equal(calls[1].requests![0].limit, "25000");
   assert.equal(result.rows.length, 1000);
@@ -144,7 +216,7 @@ test("rare events on a large website still count, and only the listed pages are 
 });
 
 test("filters reach the provider as exact values, and a cut-off list says so", async (t) => {
-  const calls = google(t, () => [{ ...rows([["Book", "https://example.test/book", "/fr/a:b"], [4, 3]]), rowCount: 4000 }]);
+  const calls = google(t, () => [{ ...rows([["Book", "https://example.test/book", "/fr/a:b"], [4, 3]]), rowCount: 4000 }, rows()]);
   const result = data(await report({ report: "clicks", filter: ["page:/fr/a:b", "country:France"] }));
   assert.deepEqual(result.rows, [{ text: "Book", link: "https://example.test/book", page: "/fr/a:b", clicks: 4, visitors: 3 }]);
   assert.equal(result.more, true);
@@ -156,7 +228,7 @@ test("filters reach the provider as exact values, and a cut-off list says so", a
 });
 
 test("only signed-in people with access to the website read its reports, from its own property", async (t) => {
-  const calls = google(t, () => [rows()]);
+  const calls = google(t, () => [rows(), rows()]);
   refused(await call(analytics, undefined, { query: { report: "pages", ...month } }), 401, "unauthorized");
   assert.ok([403, 404].includes((await report({ report: "pages" }, outsider)).status!));
   for (const query of [
@@ -188,6 +260,58 @@ test("a missing connection and a refusal are told apart, and nothing from the pr
   refused(await report({ report: "devices" }), 503, "analytics_not_connected");
   delete process.env.GA4_SERVICE_ACCOUNT;
   refused(await report({ report: "devices" }), 503, "analytics_not_connected");
+});
+
+test("annotations are kept in Google Analytics, and only a change asks to edit", async (t) => {
+  const name = (id: number) => `properties/${property}/reportingDataAnnotations/${id}`;
+  const calls: Array<{ method?: string; url: string; body?: object; scope: string }> = [];
+  let status = 200;
+  let answer: object = {
+    reportingDataAnnotations: [
+      { name: name(1), title: "Spring sale", description: "All week", color: "RED", annotationDateRange: { startDate: { year: 2026, month: 2, day: 27 }, endDate: { year: 2026, month: 3, day: 1 } } },
+      { name: name(2), title: "Too late", color: "RED", annotationDate: { year: 2026, month: 3, day: 4 } },
+      { name: name(3), title: "Google changed something", systemGenerated: true, annotationDate: { year: 2026, month: 3, day: 2 } }
+    ]
+  };
+  t.mock.method(console, "error", () => {});
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    if (url === "https://oauth2.googleapis.com/token") {
+      const [, body] = String((init.body as URLSearchParams).get("assertion")).split(".");
+      return Response.json({ access_token: JSON.parse(Buffer.from(body, "base64url").toString()).scope.split(".").at(-1) });
+    }
+    calls.push({ method: init.method, url, ...(init.body && { body: JSON.parse(String(init.body)) }), scope: new Headers(init.headers).get("authorization")!.slice(7) });
+    return Response.json(answer, { status });
+  });
+  const base = `https://analyticsadmin.googleapis.com/v1alpha/properties/${property}/reportingDataAnnotations`;
+  assert.deepEqual(data(await call<ChartAnnotation[]>(annotations, editor, { query: month })), [
+    { id: "1", title: "Spring sale", description: "All week", from: "2026-02-27", to: "2026-03-01" },
+    { id: "3", title: "Google changed something", description: "", from: "2026-03-02", fixed: true }
+  ]);
+  assert.deepEqual(calls.at(-1), { method: "GET", url: `${base}?pageSize=200`, scope: "readonly" });
+
+  answer = { name: name(4), title: "Launch", annotationDate: { year: 2026, month: 3, day: 2 } };
+  assert.deepEqual(data(await call<ChartAnnotation>(annotations, editor, { method: "POST", body: { title: " Launch ", from: "2026-03-02" } })),
+    { id: "4", title: "Launch", description: "", from: "2026-03-02" });
+  assert.deepEqual(calls.at(-1), { method: "POST", url: base, scope: "edit", body: { title: "Launch", description: "", annotationDate: { year: 2026, month: 3, day: 2 }, color: "BLUE" } });
+
+  const change = (request: object, person: Person | undefined = editor) => call<ChartAnnotation>(annotation, person, { query: { annotationId: "4" }, ...request });
+  data(await change({ method: "PATCH", body: { title: "Launch", from: "2026-03-02", to: "2026-03-03" } }));
+  assert.equal(calls.at(-1)!.url, `${base}/4?updateMask=title%2Cdescription%2CannotationDateRange`);
+  data(await change({ method: "DELETE" }));
+  assert.deepEqual([calls.at(-1)!.method, calls.at(-1)!.url], ["DELETE", `${base}/4`]);
+
+  const sent = calls.length;
+  for (const body of [{ title: "", from: "2026-03-02" }, { title: "Launch" }, { title: "x".repeat(61), from: "2026-03-02" }, { title: "Launch", from: "2026-03-02", to: "2026-03-01" }]) {
+    refused(await change({ method: "PATCH", body }), 400, "validation_error");
+  }
+  refused(await change({ method: "PATCH", body: { title: "Launch", from: "2026-02-30" } }), 400, "invalid_query");
+  refused(await change({ method: "DELETE", query: { annotationId: "../1" } }), 404, "not_found");
+  assert.ok([403, 404].includes((await change({ method: "DELETE" }, outsider)).status!));
+  assert.equal(calls.length, sent, "nothing refused here reaches Google");
+  status = 403;
+  assert.match(refused(await change({ method: "DELETE" }), 502, "analytics_read_only"), /Editor role/);
+  status = 404;
+  refused(await change({ method: "DELETE" }), 404, "not_found");
 });
 
 test("only a site administrator chooses a Tag Manager container", async () => {
