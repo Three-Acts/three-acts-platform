@@ -1,6 +1,6 @@
 {
   "name": "@three-acts/sdk",
-  "version": "0.4.0-rc.6",
+  "version": "0.4.0-rc.7",
   "type": "module",
   "sideEffects": false,
   "files": [

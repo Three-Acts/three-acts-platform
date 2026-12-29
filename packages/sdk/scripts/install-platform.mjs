@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-const repository = "Three-Acts/three-acts-sdk";
+const repository = "Three-Acts/three-acts-platform";
 const root = process.cwd();
 const destination = join(root, ".platform", "releases");
 const local = process.env.THREE_ACTS_RELEASE_DIR;
