@@ -1,6 +1,6 @@
 {
   "name": "@three-acts/sdk",
-  "version": "0.4.0-rc.6",
+  "version": "0.4.0-rc.7",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -66,7 +66,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Three-Acts/three-acts-sdk.git"
+    "url": "git+https://github.com/Three-Acts/three-acts-platform.git",
+    "directory": "packages/sdk"
   },
   "publishConfig": {
     "registry": "https://npm.pkg.github.com"
