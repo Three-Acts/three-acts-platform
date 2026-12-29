@@ -5,15 +5,22 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
+  # Choose main to release it again without a new commit, for example after adding a secret.
   workflow_dispatch:
+  # The SDK is published only after these checks pass.
+  workflow_call:
 
 permissions:
   contents: read
 
-# A newer push to the same pull request replaces the run before it.
+# A newer push to the same pull request replaces the run before it. Runs on main wait for each other,
+# so two releases never overlap.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  VERCEL_SCOPE: craig-chihururu
 
 jobs:
   checks:
@@ -143,3 +150,137 @@ jobs:
           name: browser-suite
           path: apps/source/output/browser-suite
           retention-days: 7
+
+  # On a pull request: list what the merge will run on the shared database. It only reads.
+  database-plan:
+    name: Database updates to come
+    # A pull request from a fork gets no secrets.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: List the files this merge will run
+        working-directory: apps/api
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::notice::SUPABASE_DB_URL isn't set, so there is no database to compare with."
+            exit 0
+          fi
+          node scripts/update-database.mjs --plan
+
+  # From here on, only for main: every check above, then the build on Vercel, then the database, then the release.
+  # See docs/releasing.md.
+  ready:
+    name: Ready to release
+    needs: [checks, database, browser]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      database: ${{ steps.decide.outputs.database }}
+      deploy: ${{ steps.decide.outputs.deploy }}
+    steps:
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_DATABASE: ${{ secrets.SUPABASE_DB_URL != '' }}
+          HAS_VERCEL: ${{ secrets.VERCEL_TOKEN != '' }}
+        run: |
+          # Running an old run again must not put old code back.
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" != "$GITHUB_SHA" ]; then
+            echo "::notice::A newer commit is on main. Its own run releases it."
+            exit 0
+          fi
+          if [ "$HAS_DATABASE" != true ] && [ "$HAS_VERCEL" = true ]; then
+            echo "::error::VERCEL_TOKEN is set but SUPABASE_DB_URL isn't. The API can't be released before its database is updated."
+            exit 1
+          fi
+          [ "$HAS_DATABASE" = true ] || echo "::notice::The database wasn't updated and nothing was released. Add SUPABASE_DB_URL and VERCEL_TOKEN to the repository's Actions secrets."
+          [ "$HAS_DATABASE" != true ] || [ "$HAS_VERCEL" = true ] || echo "::notice::Only the database is updated. Add VERCEL_TOKEN to the repository's Actions secrets to release the API and Source too."
+          echo "database=$HAS_DATABASE" >> "$GITHUB_OUTPUT"
+          echo "deploy=$HAS_VERCEL" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build on Vercel
+    needs: ready
+    if: needs.ready.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      api: ${{ steps.build.outputs.api }}
+      source: ${{ steps.build.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --global vercel@69.10.0
+      # The visitors' addresses stay on the version that is live until the last job.
+      - name: Build the API and Source without releasing them
+        id: build
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          for app in api source; do
+            project="three-acts-$app"
+            vercel project update "$project" --scope "$VERCEL_SCOPE" --root-directory "apps/$app" --source-files-outside-root-directory --node-version 24.x
+            url="$(vercel deploy --prod --skip-domain --yes --project "$project" --scope "$VERCEL_SCOPE" --meta githubCommitSha="$GITHUB_SHA" --meta githubCommitRef=main)"
+            if ! [[ "$url" =~ ^https://[a-z0-9-]+\.vercel\.app$ ]]; then
+              echo "::error::Vercel didn't return an address for $project."
+              exit 1
+            fi
+            echo "$app=$url" >> "$GITHUB_OUTPUT"
+          done
+
+  update-database:
+    name: Database updates
+    needs: [ready, build]
+    # Without a Vercel token the build is skipped, and the database is still updated.
+    if: ${{ !cancelled() && needs.ready.outputs.database == 'true' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # No installed package runs in this job, next to the database password.
+      - name: Run the files the shared database doesn't have yet
+        working-directory: apps/api
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: node scripts/update-database.mjs
+
+  release:
+    name: Release
+    needs: [build, update-database]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --global vercel@69.10.0
+      # Source uses the API, so the API goes first.
+      - name: Put the new versions live
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          API_URL: ${{ needs.build.outputs.api }}
+          SOURCE_URL: ${{ needs.build.outputs.source }}
+        run: |
+          vercel promote "$API_URL" --yes --scope "$VERCEL_SCOPE" --timeout 5m
+          vercel promote "$SOURCE_URL" --yes --scope "$VERCEL_SCOPE" --timeout 5m
+      - name: Check that the API answers
+        run: curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors --max-time 20 --output /dev/null https://api.threeacts.dev/api/platform-health

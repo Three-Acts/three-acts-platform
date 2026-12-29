@@ -1,6 +1,6 @@
 # Deployment compatibility
 
-The API deploys from the repository root on Node.js 24. The Vercel configuration routes nested API paths to `api/index.ts` and sets the request path from the matched public path. The local development server uses the same dispatcher. The payment notice route receives the raw request bytes, because its signature covers them. [Vercel route path transforms](https://vercel.com/docs/project-configuration/vercel-json#transform-examples)
+The API deploys from `apps/api` on Node.js 24, [after every merge to `main`](../../../docs/releasing.md). The Vercel configuration routes nested API paths to `api/index.ts` and sets the request path from the matched public path. The local development server uses the same dispatcher. The payment notice route receives the raw request bytes, because its signature covers them. [Vercel route path transforms](https://vercel.com/docs/project-configuration/vercel-json#transform-examples)
 
 | Public path | Behavior |
 | --- | --- |
@@ -11,7 +11,7 @@ The API deploys from the repository root on Node.js 24. The Vercel configuration
 
 ## Database updates
 
-Shared websites' database files run automatically before a release. This needs the `SUPABASE_DB_URL` Actions secret and the **Database updates** Deployment Check in Vercel. Without the check, the new API can go live before its database is ready. [Set up once](cms/database-updates.md#set-up-once).
+Shared websites' database files run automatically before a release. This needs the `SUPABASE_DB_URL` Actions secret. [Set up once](cms/database-updates.md#set-up-once).
 
 ## Legacy enquiry hosts
 

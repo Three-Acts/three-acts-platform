@@ -1,10 +1,10 @@
 // Brings the shared database up to date with schema/shared. CI runs it on every
-// merge to main, before the new API goes live. See docs/cms/database-updates.md.
+// merge to main, before the new version goes live. See docs/cms/database-updates.md.
 //
 //   SUPABASE_DB_URL=... node scripts/update-database.mjs [--plan] [directory]
 //
 // It uses psql and Node only, so no installed package ever runs next to the
-// database password. The repository's logs are public: print file names and
+// database password. Everyone with access can read the logs: print file names and
 // error messages, never the connection or a row.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";

@@ -32,4 +32,4 @@ npm test
 npm run build
 ```
 
-[Look up why something was built the way it is](AGENTS.md#history) · [What still runs from the old repositories](docs/switching-over.md)
+[How a merge is released](docs/releasing.md) · [Look up why something was built the way it is](AGENTS.md#history) · [What still runs from the old repositories](docs/switching-over.md)

@@ -322,7 +322,7 @@ For another provider, pass `definePayments` a function that returns a `PaymentAd
 
 ## Publish a version
 
-The SDK is still published from `three-acts-sdk` until [publishing moves here](../../docs/switching-over.md). Pushing a version tag there runs [the publish workflow](.github/workflows/publish.yml). It repeats the full CI checks, refuses a tag that differs from `package.json` or a commit that is not on `main`, and publishes with the workflow's own short-lived token. No publishing token is stored. A plain version becomes `latest` and a prerelease such as `0.5.0-rc.1` becomes `next`. GitHub Packages refuses to publish the same version twice.
+Pushing a version tag runs [the publish workflow](../../.github/workflows/publish-sdk.yml). This repository needs [write access to the package](../../docs/switching-over.md) first. It repeats the full CI checks, refuses a tag that differs from `package.json` or a commit that is not on `main`, and publishes with the workflow's own short-lived token. No publishing token is stored. A plain version becomes `latest` and a prerelease such as `0.5.0-rc.1` becomes `next`. GitHub Packages refuses to publish the same version twice.
 
 1. On a branch, run `npm version 0.4.0 --no-git-tag-version` with the new version. Set the same version in `packages/authoring/package.json` and in the `@three-acts` dependencies of both packages that use it, and merge it once the API it needs is live.
 2. On the merged `main`, run `git tag v0.4.0` and `git push origin v0.4.0`.
