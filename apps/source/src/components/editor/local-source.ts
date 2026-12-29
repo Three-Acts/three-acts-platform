@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CmsCollectionSummary, CmsRecord } from "../../cms/types";
 import { idleAutosave } from "../../workspace/autosave-queue";
 import type { RecordSessionView } from "../../workspace/controller";
-import { differsFromLive, NO_FIELD_ERRORS } from "../../workspace/state";
+import { differsFromLive, NO_FIELD_ERRORS, type FieldError } from "../../workspace/state";
 import { createStore, type Store } from "../../workspace/store";
 import type { EditorActions, EditorSource } from "./record-editor";
 
@@ -14,7 +14,7 @@ export type LocalEditorState = {
   isSaving: boolean;
   saveIssue: string | null;
   hasConflict: boolean;
-  fieldErrors?: readonly { field: string; message: string }[];
+  fieldErrors?: readonly FieldError[];
   uploadingField: string | null;
 };
 
@@ -31,6 +31,10 @@ export function useLocalSource(state: LocalEditorState, actions: EditorActions):
     selectedId: state.record?.id ?? null,
     record: state.record,
     lastSaved: null,
+    language: "",
+    own: state.record,
+    stored: state.record,
+    isUntouchedNew: false,
     isDirty: state.isDirty,
     isSaving: state.isSaving,
     saveIssue: state.saveIssue,
@@ -45,6 +49,7 @@ export function useLocalSource(state: LocalEditorState, actions: EditorActions):
       : null,
     fieldErrors: state.fieldErrors ?? NO_FIELD_ERRORS,
     loadError: null,
+    isGone: false,
     referenceUses: [],
     uploadingField: state.uploadingField,
     autosave: idleAutosave,

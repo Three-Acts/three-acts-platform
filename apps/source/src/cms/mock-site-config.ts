@@ -1,12 +1,12 @@
 import { conflict, forbidden, invalid, isAgencyAdmin, requireEmail, type Command } from "@three-acts/authoring/agency";
 import { mockSetting } from "./mock-faults";
 import { findSite, managedWorkspace } from "./mock-sites";
-import type { ShopPricing, SiteConfig, SiteConfigPatch, SiteEmail } from "./site-config";
+import type { ShopPricing, SiteAnalyticsReports, SiteConfig, SiteConfigPatch, SiteEmail } from "./site-config";
 
 /** Mock-only switch (sessionStorage): `environment` shows shop pricing that comes from the API's environment. */
 const MOCK_CONFIG_KEY = "three-acts:mock-config";
 
-export type SavedConfig = { version: number; shop?: ShopPricing; email?: SiteEmail };
+export type SavedConfig = { version: number; shop?: ShopPricing; email?: SiteEmail; analytics?: SiteAnalyticsReports };
 
 const environment = {
   shop: {
@@ -25,7 +25,9 @@ function view(config: SavedConfig | undefined, agencyAdmin: boolean): SiteConfig
   return {
     ...shop,
     email: config?.email ?? environment.email,
-    source: { shop: shopSource, email: source(config?.email, true) }
+    analytics: config?.analytics ?? null,
+    analyticsAccount: "reports@three-acts.example",
+    source: { shop: shopSource, email: source(config?.email, true), analytics: source(config?.analytics, false) }
   };
 }
 
@@ -44,8 +46,9 @@ function checkShop({ currency, shipping, vatRate }: ShopPricing) {
 export const updateSiteConfig: Command<{ key: string; siteSlug: string; patch: SiteConfigPatch }, SiteConfig> = (doc, context, { key, siteSlug, patch }) => {
   const site = findSite(managedWorkspace(doc, context.actorId, key), siteSlug);
   const agencyAdmin = isAgencyAdmin(doc, context.actorId);
-  const { shop, email } = patch;
+  const { analytics, email, shop } = patch;
   if (!agencyAdmin && email !== undefined) throw forbidden("Only the agency’s admins can change the email sender.");
+  if (!agencyAdmin && analytics !== undefined) throw forbidden("Only the agency’s admins can change where reports come from.");
   const current = view(site.config, true);
   if (patch.expectedVersion !== current.version) throw conflict("config_changed", "These settings changed since you opened them. Reload before saving.");
 
@@ -54,6 +57,10 @@ export const updateSiteConfig: Command<{ key: string; siteSlug: string; patch: S
   if (shop !== undefined) next.shop = shop ?? undefined;
   if (email) next.email = { from: email.from, ...(email.replyTo ? { replyTo: requireEmail("email.replyTo", email.replyTo) } : {}) };
   else if (email === null) delete next.email;
+  if (analytics) {
+    if (!/^\d{1,20}$/.test(analytics.propertyId)) throw invalid("analytics.propertyId", "A property ID is a number, such as 412345678. It is not the Measurement ID that starts with G-.");
+    next.analytics = analytics;
+  } else if (analytics === null) delete next.analytics;
   site.config = next;
   return structuredClone(view(next, agencyAdmin));
 };

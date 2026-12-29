@@ -1,4 +1,4 @@
-import { parseFileValue, parseImageGallery, parseImageValue, parseVideoValue, type CmsRecord } from "../cms/index.js";
+import { parseFileValue, parseImageGallery, parseImageValue, parseVideoValue, translated, type CmsRecord } from "../cms/index.js";
 import type { ImageRef, Product, ProductAvailability, ProductCategory } from "./models.js";
 import { isSellingPrice } from "./presentation.js";
 
@@ -46,6 +46,7 @@ export function toProduct(record: CmsRecord, defaultCurrency = "USD"): Product {
 
   const product: Product = {
     id: record.id,
+    ...translated(record, "description"),
     slug: stringValue(v.slug),
     sku: stringValue(v.sku),
     title: stringValue(v.title),
@@ -80,6 +81,7 @@ export function toProductCategory(record: CmsRecord): ProductCategory {
   const image = toImageRef(parseImageValue(v.image));
   const category: ProductCategory = {
     id: record.id,
+    ...translated(record, "name"),
     slug: stringValue(v.slug),
     name: stringValue(v.name),
     description: stringValue(v.description),

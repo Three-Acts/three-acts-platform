@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { collectionRegistry, type CmsDataAdapter, type CmsRecord, type CmsStorageAdapter } from "@three-acts/authoring/cms";
+import { collectionRegistry, type CmsDataAdapter, type CmsRecord, type CmsStorageAdapter } from "../src/cms/types";
 import { parseCsv, readCsvRecords, tableFromRecords, toCsv } from "../src/lib/csv";
 import { reviewDeletion } from "../src/lib/delete-relations";
 import { recordsToCsv } from "../src/lib/export-records";
@@ -101,7 +101,7 @@ test("late API rejection leaves only the unresolved row checked and its editor o
       if (id === "a") throw new Error("New reference");
       rows = rows.filter((row) => row.id !== id);
     }
-  } as CmsDataAdapter;
+  } as Partial<CmsDataAdapter> as CmsDataAdapter;
   const controller = createWorkspaceController({ data, storage: {} as CmsStorageAdapter });
   const { list, session } = controller.actions;
   controller.actions.collections.load();
@@ -121,10 +121,11 @@ test("late API rejection leaves only the unresolved row checked and its editor o
 });
 
 test("a refused draft deletion leaves its target unattempted and both records selected", async () => {
-  const faqs = collectionRegistry.find(({ id }) => id === "faqs")!;
+  const registered = collectionRegistry.find(({ id }) => id === "faqs")!;
+  const faqs = { ...registered, fields: [...registered.fields, { key: "follows", label: "Follows", type: "reference" as const, collectionId: "faqs" }] };
   const rows = [
     record("original", { question: "Original question" }),
-    record("draft", { question: "Translated question", translationOf: "original" })
+    record("draft", { question: "Follow-up question", follows: "original" })
   ];
   const calls: string[] = [];
   const data = {
@@ -134,7 +135,7 @@ test("a refused draft deletion leaves its target unattempted and both records se
       calls.push(id);
       if (id === "draft") throw new Error("Server unavailable.");
     }
-  } as CmsDataAdapter;
+  } as Partial<CmsDataAdapter> as CmsDataAdapter;
   const controller = createWorkspaceController({ data, storage: {} as CmsStorageAdapter });
   const { collections, list, session } = controller.actions;
   collections.load();
@@ -155,7 +156,7 @@ test("a refused draft deletion leaves its target unattempted and both records se
   assert.ok(state.list.selectionMode);
   assert.equal(state.session.selectedId, "original");
   assert.equal(state.notice, null);
-  assert.equal(state.error, "Unable to delete “Translated question”. Server unavailable. 1 related deletion was not attempted because an earlier deletion failed.");
+  assert.equal(state.error, "Unable to delete “Follow-up question”. Server unavailable. 1 related deletion was not attempted because an earlier deletion failed.");
 });
 
 test("the response and initial reload both fail, then a check refreshes rows and counts without resending", async () => {
@@ -176,7 +177,7 @@ test("the response and initial reload both fail, then a check refreshes rows and
       writes++;
       throw new Error("Reply lost after commit");
     }
-  } as CmsDataAdapter;
+  } as Partial<CmsDataAdapter> as CmsDataAdapter;
   const controller = createWorkspaceController({ data, storage: {} as CmsStorageAdapter });
   const { list } = controller.actions;
   controller.actions.collections.load();

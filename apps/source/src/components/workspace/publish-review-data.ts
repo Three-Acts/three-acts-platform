@@ -1,10 +1,12 @@
-import type { CmsCollectionSummary, CmsDataAdapter, ReviewedRecord } from "../../cms/types";
+import { comparableFieldValue, readTranslations, type CmsCollectionSummary, type CmsDataAdapter, type CmsRecord, type ReviewedRecord } from "../../cms/types";
 import { previousArticleSlugs } from "@three-acts/sdk/content";
 import { getRecordTitle, hasPublishWorkflow } from "../../lib/records";
 
 export type PublishChange = {
   addressChange?: { from: string; to: string; redirect: boolean };
   collection: CmsCollectionSummary;
+  /** The languages that change, when it isn't only the original. That one is empty. */
+  languages?: string[];
   title: string;
   id: string;
   modifiedAt: string;
@@ -24,6 +26,18 @@ export function destinationUrl(value?: string): string | undefined {
   } catch {
     // Unconfigured or malformed links cannot be opened or selected.
   }
+}
+
+function changedLanguages(collection: CmsCollectionSummary, record: CmsRecord): Pick<PublishChange, "languages"> {
+  const live = record.liveValues ?? {};
+  const [now, before] = [record.values, live].map(readTranslations);
+  const original = collection.fields.some((field) => field.type !== "translations" &&
+    comparableFieldValue(field, record.values[field.key]) !== comparableFieldValue(field, live[field.key]));
+  const others = [...new Set([...Object.keys(now), ...Object.keys(before)])].filter((language) => {
+    const [words, liveWords] = [now[language] ?? {}, before[language] ?? {}];
+    return Object.keys({ ...words, ...liveWords }).some((key) => words[key] !== liveWords[key]);
+  });
+  return others.length ? { languages: original ? ["", ...others] : others } : {};
 }
 
 /** Some adapters ignore status filters. Advance by actual rows read, including unqueued ones. */
@@ -50,6 +64,7 @@ export async function loadQueuedChanges(data: Pick<CmsDataAdapter, "listCollecti
             addressChange: { from: "/blog/" + from, to: "/blog/" + to, redirect: previousArticleSlugs(record.values.previousSlugs).includes(from) }
           } : {}),
           collection,
+          ...changedLanguages(collection, record),
           title: getRecordTitle(collection, record),
           id: record.id,
           modifiedAt: record.modifiedAt

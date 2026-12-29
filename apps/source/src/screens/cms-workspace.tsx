@@ -1,18 +1,20 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { EnvelopeSimpleIcon, PencilLineIcon, PlusIcon, SlidersHorizontalIcon, TrashIcon } from "@phosphor-icons/react";
 import { cn } from "../lib/class-names";
 import type { SiteFeature } from "@three-acts/sdk";
 import type { AuthUser } from "@three-acts/sdk/auth";
-import { collectionRegistry } from "../cms/registry";
+import { collectionRegistry } from "@three-acts/authoring/cms";
 import { useCollectionAccess, useSiteAccess } from "../hooks/use-site-access";
 import { isEditorLocked } from "../auth/editor-lock";
 import type { CmsSiteFeatures } from "../cms/resolve-backend";
 import type { CmsCollectionSummary } from "../cms/types";
 import { recordNoun, singularize } from "../lib/format";
+import { isTranslatable } from "../lib/languages";
 import { MAX_FORMS, OTHER_FORMS_ID } from "../cms/site-forms";
 import { isCustomCollection } from "../lib/field-keys";
 import { canDeleteEditorRecord } from "../lib/order-editor";
-import { canCreate, hasPublishWorkflow } from "../lib/records";
+import { canCreate, hasPublishWorkflow, getRecordTitle } from "../lib/records";
+import { UNSAVED_ID } from "../lib/unsaved-record";
 import { describeDeleteImpact, isReferencedCollection, loadReferenceUses, recordReferenceUses } from "../lib/reference-uses";
 import { useUnpublishImpact } from "../components/editor/use-unpublish-impact";
 import type { ReferenceUse } from "@three-acts/authoring/cms";
@@ -20,21 +22,23 @@ import { DeleteRecordsDialog } from "../components/editor/delete-records-dialog"
 import { onOpenSite } from "../components/assets/library-uploads";
 import { useCmsBackend, useCmsConnection, useSiteAdministration } from "../cms/backend-context";
 import { journalWarning } from "../lib/journal-warning";
-import { BareIconButton, Button, ConfirmDialog, CONTEXT_MENU_HINT, ContextMenu, focusRing, NavItem, ToastProvider, Tooltip, useToast, ViewportBarrier, type MenuItemOption } from "../components/atoms";
+import { BareIconButton, Button, ConfirmDialog, CONTEXT_MENU_HINT, ContextMenu, focusRing, NavItem, TextLanguage, ToastProvider, Tooltip, useToast, ViewportBarrier, type MenuItemOption } from "../components/atoms";
 import { CollectionSidebar, RecordListPane, Toolbar, RecordTable, type LeadingRow } from "../components/workspace";
 import { paymentRow } from "../components/finance/payment-row";
 import { matchesPayment } from "../cms/payment-recovery";
+import { useDocumentTitle } from "../hooks/use-document-title";
 import { useOrderPayments } from "../hooks/use-order-payments";
 import { CardMenu } from "../components/dashboard/card-menu";
 import { EmptyState } from "../components/dashboard/empty-state";
 import { CollectionLoadState } from "../components/workspace/collection-load-state";
+import { LanguageSwitcher } from "../components/site/language-switcher";
 import { SiteRail } from "../components/site/site-rail";
 import { SiteTopBar } from "../components/site/site-top-bar";
 import { SitePreview } from "../components/site/site-preview";
 import { StagingPreviewDialog } from "../components/site/staging-preview-dialog";
 import { preparePreview, type PreviewTarget } from "../components/site/preview-document";
 import type { SiteSwitcherProps } from "../components/site/site-switcher";
-import { areaFromHash, areaGroups, areaHash, collectionArea, FORM_SUBMISSIONS_ID, isAreaEmpty, isCollectionArea, landingCollection, recordDestination, SITE_AREAS, type CollectionArea, type SiteArea } from "../components/site/site-areas";
+import { areaFromHash, areaGroups, areaHash, collectionArea, FORM_SUBMISSIONS_ID, isAreaEmpty, isCollectionArea, itemFromHash, itemHash, landingCollection, openedFromHash, openedHash, recordDestination, SETTINGS_SECTIONS, SITE_AREAS, type CollectionArea, type OpenedItem, type SettingsSection, type SiteArea } from "../components/site/site-areas";
 import * as SitePanel from "../components/site/site-panel";
 import { RecordResultCount, RecordViewOptions } from "../components/workspace/record-filters";
 import { canExportRecords, countByForm, formFilter, formLabel, isDefinedForm, listedForms, recordCountLabel, type FormOption } from "../components/forms/submissions";
@@ -52,11 +56,12 @@ const FormMenuDialog = retryLazy(() => import("../components/site-content/form-m
 const DefaultRecipientsDialog = retryLazy(() => import("../components/site-content/default-recipients-dialog"));
 const FormBuilder = retryLazy(() => import("../components/forms/form-builder"));
 const PaymentPane = retryLazy(() => import("../components/finance/payment-pane").then((module) => ({ default: module.PaymentPane })));
+const AnalyticsView = retryLazy(() => import("../components/analytics/analytics-view").then((module) => ({ default: module.AnalyticsView })));
 const PeopleView = retryLazy(() => import("../components/people/people-view").then((module) => ({ default: module.PeopleView })));
 
 const editorFallback = (
   <div aria-busy="true" className="grid min-w-0 flex-1 place-items-center bg-cms-bg p-8 text-center">
-    <p className="m-0 text-ui text-cms-subtle" role="status">Loading record…</p>
+    <p className="m-0 text-ui text-cms-subtle" role="status">Loading item…</p>
   </div>
 );
 import { useCollections, useRecordList, useRecordSession, useWorkspace, useWorkspaceActions, useWorkspaceState, WorkspaceProvider } from "../workspace";
@@ -79,23 +84,45 @@ const registeredAreas = SITE_AREAS.filter(({ id }) => {
 });
 
 const areaFeatures: Partial<Record<SiteArea, SiteFeature>> = {
+  analytics: "analytics",
   ecommerce: "commerce",
   forms: "forms",
   people: "auth"
 };
 
+/** Areas with their own data, which don't wait for the site's collections. */
+const isStandalone = (area: SiteArea) => area === "people" || area === "analytics";
+
 /** The area in the address (`#pages`), or the CMS. */
-function openingArea(availableAreas: typeof registeredAreas): SiteArea {
-  const requested = areaFromHash(window.location.hash);
+function openingArea(availableAreas: typeof registeredAreas, hash = window.location.hash): SiteArea {
+  const requested = areaFromHash(hash);
   return availableAreas.find(({ id }) => id === requested)?.id ?? "cms";
 }
 
-/** Keeps the area in the address without adding history entries, so a reload reopens it. */
-function showArea(area: SiteArea, submissionId: string | null) {
-  const hash = area === "forms"
-    ? (submissionId && /^[a-f0-9-]{36}$/i.test(submissionId) ? `#forms/${submissionId}` : "#forms")
-    : areaHash(area, window.location.hash);
-  window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + hash);
+/** Names the browser tab. Apart from the workspace, so that typing a title only renders this. */
+function PageTitle({ area, opened, section }: { area: SiteArea; opened?: string; section?: string }) {
+  const { site, workspace } = useCmsConnection();
+  const collection = useCollections(selectActive);
+  const label = SITE_AREAS.find(({ id }) => id === area)?.label;
+  const shown = isCollectionArea(area) ? collection : undefined;
+  const item = useRecordSession((view) => shown && view.record ? getRecordTitle(shown, view.record) : undefined);
+  useDocumentTitle(item ?? opened ?? section, shown?.label ?? label, site?.name, workspace?.name);
+  return null;
+}
+
+/**
+ * Keeps what's open in the address without adding history entries, so a reload or a shared link reopens it.
+ * An item that was only just made isn't in it yet: a reload removes one that nothing was typed in.
+ */
+function showInAddress(area: SiteArea, collectionId: string, recordId: string | null, opened?: OpenedItem) {
+  if (opened && (area === "pages" || area === "people")) replaceHash(openedHash(area, opened.id));
+  else if (isCollectionArea(area) && recordId && recordId !== UNSAVED_ID && collectionArea(collectionId) === area) replaceHash(itemHash(area, { collectionId, recordId }));
+  else replaceHash(areaHash(area, window.location.hash));
+}
+
+/** `visited` tells Back and Forward from a link, whose entry in the browser's history is new. */
+function replaceHash(hash: string) {
+  window.history.replaceState({ ...window.history.state, visited: true }, "", window.location.pathname + window.location.search + hash);
 }
 
 const settingsFallback = (
@@ -104,11 +131,6 @@ const settingsFallback = (
   </main>
 );
 
-/**
- * The CMS workspace. State lives in `WorkspaceProvider` (collections, record
- * list, record session) and navigation safety in `NavigationGuardProvider`;
- * this screen only composes the regions that read them.
- */
 export type SiteSwitcher = Omit<SiteSwitcherProps, "site" | "workspaceName" | "disabled">;
 
 type CmsWorkspaceProps = {
@@ -119,10 +141,14 @@ type CmsWorkspaceProps = {
   user: AuthUser;
 };
 
+/**
+ * The CMS workspace. State lives in `WorkspaceProvider` (collections, record
+ * list, record session) and navigation safety in `NavigationGuardProvider`;
+ * this screen only composes the regions that read them.
+ */
 export function CmsWorkspace({ loadFeatures, ...props }: CmsWorkspaceProps) {
   const { features, revision, refreshFailed, retry } = useSiteAccess(loadFeatures);
 
-  if (features === undefined) return <LoginLoadingScreen label="Loading site capabilities…" />;
   if (features === null) {
     return (
       <main className="grid min-h-dvh place-items-center bg-cms-bg p-6 text-cms-text">
@@ -141,10 +167,13 @@ export function CmsWorkspace({ loadFeatures, ...props }: CmsWorkspaceProps) {
   return (
     <ToastProvider>
       <ViewportBarrier>
+        {/* Reads the site's collections while its capabilities are still on their way. */}
         <WorkspaceProvider>
-          <NavigationGuardProvider>
-            <WorkspaceScreen {...props} features={features} revision={revision} retryAccess={refreshFailed ? retry : undefined} />
-          </NavigationGuardProvider>
+          {features === undefined ? <LoginLoadingScreen label="Loading site capabilities…" /> : (
+            <NavigationGuardProvider>
+              <WorkspaceScreen {...props} features={features} revision={revision} retryAccess={refreshFailed ? retry : undefined} />
+            </NavigationGuardProvider>
+          )}
         </WorkspaceProvider>
       </ViewportBarrier>
     </ToastProvider>
@@ -157,6 +186,7 @@ const selectInboxUnread = (view: CollectionsView) => Boolean(view.items.find(({ 
 const selectGroups = (view: CollectionsView) => view.groups;
 const selectSettingsCollections = (view: CollectionsView) => view.settingsCollections;
 const selectSelectedId = (view: RecordSessionView) => view.selectedId;
+const selectIsUntouchedNew = (view: RecordSessionView) => view.isUntouchedNew;
 const selectHasRecord = (view: RecordSessionView) => view.record !== null;
 
 const skipLinkClass = cn(
@@ -175,11 +205,13 @@ type WorkspaceScreenProps = Omit<CmsWorkspaceProps, "loadFeatures"> & { features
 function WorkspaceScreen({ features: { features, managesShopAccounts, managesAnalytics, operations }, onOpenWorkspace, onSignOut, revision, retryAccess, siteSwitcher, user }: WorkspaceScreenProps) {
   const inboxAvailable = useCollections(selectInboxAvailable);
   const inboxUnread = useCollections(selectInboxUnread);
+  const siteLanguage = useWorkspaceState((state) => state.languages.original);
   const inboxSuspended = useWorkspaceState((state) => state.collections.inboxSuspended);
   const registryError = useWorkspaceState((state) => state.collections.loadError);
   const loadingCollections = useCollections(selectCollectionsLoading);
   const availableAreas = registeredAreas.filter(({ id }) => {
-    if (id === "forms" && !inboxAvailable) return false;
+    // It keeps its place until the collections say there's no inbox, so that the ones under it don't move.
+    if (id === "forms" && !inboxAvailable && !loadingCollections) return false;
     if (id === "people" && (operations === false || managesShopAccounts === false)) return false;
     const feature = areaFeatures[id];
     return feature === undefined || features.includes(feature);
@@ -190,13 +222,16 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
   const settingsCollections = useCollections(selectSettingsCollections);
   const collectionGroups = useCollections(selectGroups);
   const selectedRecordId = useRecordSession(selectSelectedId);
+  const isUntouchedNew = useRecordSession(selectIsUntouchedNew);
   const hasRecord = useRecordSession(selectHasRecord);
   const openPaymentId = useWorkspaceState(selectOpenPayment);
   // The dashboard's "Site settings" opens a site with `#site-settings`.
   const [area, setArea] = useState<SiteArea>(() =>
     features.includes("forms") && areaFromHash(window.location.hash) === "forms" ? "forms" : openingArea(availableAreas)
   );
-  const requestedSubmission = useRef(/^#forms\/([a-f0-9-]{36})$/i.exec(window.location.hash)?.[1]);
+  const requestedItem = useRef(itemFromHash(window.location.hash));
+  /** Goes up when a link is followed: its item opens, and People and Analytics start again from the address. */
+  const [addressReads, setAddressReads] = useState(0);
   const administration = useSiteAdministration();
   const openForm = useRecordList(selectFieldFilter)?.value;
   // The collection or form being made or changed, in place of its records. `beside` is the one open in the
@@ -243,7 +278,10 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
   // Without a renderer, drafts are shown on the staging site instead.
   const [stagingPreview, setStagingPreview] = useState<{ target?: PreviewTarget } | null>(null);
   const lacksRenderer = useRef(false);
-  const [selectedSettingsId, setSelectedSettingsId] = useState<string | null>(null);
+  /** What the page list, the site settings or People has open. The last area's is still here while the next one loads. */
+  const [lastOpened, setOpened] = useState<OpenedItem>();
+  const opened = lastOpened?.area === area ? lastOpened : undefined;
+  const selectedSettingsId = opened?.id || undefined;
   const [preparingPreview, setPreparingPreview] = useState(false);
   const previewRequest = useRef<AbortController | null>(null);
   const toast = useToast();
@@ -276,15 +314,16 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
   const emptyArea = isCollectionArea(area) && isAreaEmpty(area, activeCollection?.id ?? "", collectionGroups);
   const [retrying, setRetrying] = useState(false);
   const missingSection = !collectionView && !settingsCollection;
-  const registryStatus = area === "people" ? undefined
+  const standalone = isStandalone(area) ? area : undefined;
+  const registryStatus = standalone ? undefined
     : loadingCollections || retrying ? "checking"
     : registryError || missingSection ? "failed" : undefined;
   const collectionStatus = inboxSuspended ?? registryStatus;
-  const peopleAvailable = availableAreas.some(({ id }) => id === "people");
-  if (area === "people" && !peopleAvailable) setArea("cms");
+  const availableIds = availableAreas.map(({ id }) => id).join(" ");
+  if (standalone && !availableIds.split(" ").includes(standalone)) setArea("cms");
   if (area === "forms" && !registryStatus && !inboxAvailable) setArea("cms");
   const previousArea = useRef(area);
-  const accessNotice = useRef<string | undefined>(undefined);
+  const accessNotice = useRef<{ area: SiteArea; toast: string } | undefined>(undefined);
   const retryFocused = useRef(false);
   const accessRetry = useRef<HTMLButtonElement>(null);
   const restoreRetryFocus = useRef(false);
@@ -299,33 +338,50 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     return () => cancelAnimationFrame(frame);
   }, [collectionStatus]);
   useEffect(() => {
-    if (peopleAvailable && accessNotice.current) {
-      toast.dismiss(accessNotice.current);
+    const available = availableIds.split(" ");
+    if (accessNotice.current && available.includes(accessNotice.current.area)) {
+      toast.dismiss(accessNotice.current.toast);
       accessNotice.current = undefined;
     }
-    const leftPeople = previousArea.current === "people" && !peopleAvailable;
+    const lost = isStandalone(previousArea.current) && !available.includes(previousArea.current) ? previousArea.current : undefined;
     previousArea.current = area;
     const recovered = !retryAccess && retryFocused.current;
     if (recovered) retryFocused.current = false;
-    if ((!leftPeople && !recovered) || isEditorLocked()) return;
+    if ((!lost && !recovered) || isEditorLocked()) return;
     const frame = requestAnimationFrame(() => {
       if (document.activeElement === document.body) (accessRetry.current ?? document.querySelector<HTMLElement>('nav[aria-label="Site"] [aria-current="page"]'))?.focus();
-      if (leftPeople && !retryAccess) accessNotice.current = toast.push({
-        tone: "info", title: "People is no longer available", description: "Ask a site administrator about access.", duration: 8000
-      });
+      if (lost && !retryAccess) accessNotice.current = { area: lost, toast: toast.push({
+        tone: "info", title: `${SITE_AREAS.find(({ id }) => id === lost)!.label} is no longer available`, description: "Ask a site administrator about access.", duration: 8000
+      }) };
     });
     return () => cancelAnimationFrame(frame);
-  }, [area, peopleAvailable, retryAccess, toast]);
+  }, [area, availableIds, retryAccess, toast]);
+  const showOpenInAddress = useCallback(
+    () => showInAddress(area, activeId, isUntouchedNew ? null : selectedRecordId, opened),
+    [activeId, area, isUntouchedNew, opened, selectedRecordId]
+  );
   useEffect(() => {
-    if (!requestedSubmission.current || loadingCollections || registryError) return;
-    if (!inboxAvailable) {
-      requestedSubmission.current = undefined;
+    const item = requestedItem.current;
+    if (!item || loadingCollections || registryError) return;
+    if (item.collectionId === FORM_SUBMISSIONS_ID && !inboxAvailable) {
+      requestedItem.current = null;
+      showOpenInAddress();
       toast.push({ tone: "error", title: "This inbox isn’t available", description: "Ask a site administrator about access." });
-    } else if (activeId === FORM_SUBMISSIONS_ID && area === "forms") {
-      actions.session.select(requestedSubmission.current);
-      requestedSubmission.current = undefined;
+    } else if (activeId === item.collectionId) {
+      requestedItem.current = null;
+      actions.session.select(item.recordId);
+    } else if (views.collections(store.get()).items.some(({ id }) => id === item.collectionId)) {
+      actions.collections.select(item.collectionId);
+    } else {
+      requestedItem.current = null;
+      showOpenInAddress();
+      toast.push({ tone: "error", title: "This item is no longer available", description: "It may have been deleted, or you may not have access." });
     }
-  }, [actions, activeId, area, inboxAvailable, loadingCollections, registryError, toast]);
+  }, [actions, activeId, addressReads, inboxAvailable, loadingCollections, registryError, showOpenInAddress, store, toast, views]);
+  // A fresh settings screen reads newly published values or opens the exact
+  // page chosen in the queue, even when another page was already open.
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
+  const [settingsEntry, setSettingsEntry] = useState<{ revision: number; recordId?: string; redirectId?: string }>(() => ({ revision: 0, recordId: openedFromHash("pages", window.location.hash) }));
   // The collection last open in each collection area, so the rail reopens it.
   const [lastOpen, setLastOpen] = useState<Partial<Record<CollectionArea, string>>>({});
   // The rail follows the open collection: a reference into another area's
@@ -339,10 +395,6 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     if (owner) setLastOpen((current) => (current[owner] === activeId ? current : { ...current, [owner]: activeId }));
     if (followedId !== "" && owner && isCollectionArea(area) && owner !== area && availableAreas.some(({ id }) => id === owner)) setArea(owner);
   }
-  // A fresh settings screen reads newly published values or opens the exact
-  // page chosen in the queue, even when another page was already open.
-  const [settingsEntry, setSettingsEntry] = useState<{ revision: number; recordId?: string; redirectId?: string }>({ revision: 0 });
-
   // The publish pipeline flips queued records to published server-side, so
   // both the record list and the collection summaries (queued counts, the
   // sidebar's per-collection totals) need a refetch once it settles.
@@ -352,28 +404,31 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     void actions.list.refresh();
     void actions.collections.refresh();
     // Site settings stay on the page they show. Pages need theirs named.
-    if (!isSettingsDirty) setSettingsEntry(({ revision }) => ({ revision: revision + 1, recordId: area === "pages" ? selectedSettingsId ?? undefined : undefined }));
+    if (!isSettingsDirty) setSettingsEntry(({ revision }) => ({ revision: revision + 1, recordId: area === "pages" ? selectedSettingsId : undefined }));
   }, [actions, area, isSettingsDirty, selectedSettingsId]);
-  const handleRestored = useCallback(() => {
-    void actions.list.refresh();
+  // The site's languages are one of its settings.
+  const handleSettingsSaved = useCallback(() => {
+    void actions.languages.load();
     void actions.collections.refresh();
   }, [actions]);
+  const handleRestored = useCallback(() => {
+    void actions.list.refresh();
+    handleSettingsSaved();
+  }, [actions, handleSettingsSaved]);
 
   // A link to an area (`#ecommerce`) lands on one of its collections once they load,
   // and so does deleting the collection that's open.
   const openIsGone = !loadingCollections && activeId !== "" && !activeCollection;
   useEffect(() => {
     const owner = collectionArea(activeId);
-    if (!isCollectionArea(area) || (!openIsGone && (owner === null || owner === area))) return;
+    if (requestedItem.current || !isCollectionArea(area) || (!openIsGone && (owner === null || owner === area))) return;
     const target = landingCollection(area, views.collections(store.get()).groups, lastOpen[area]);
     if (target) actions.collections.select(target);
   }, [actions, activeId, area, lastOpen, openIsGone, store, views]);
 
-  const openSubmission = activeId === FORM_SUBMISSIONS_ID && inboxAvailable ? selectedRecordId : null;
   useEffect(() => {
-    if (area === "forms" && requestedSubmission.current) return;
-    showArea(area, openSubmission);
-  }, [area, openSubmission]);
+    if (!requestedItem.current) showOpenInAddress();
+  }, [showOpenInAddress]);
 
   useEffect(() => () => previewRequest.current?.abort(), [activeId, area, isSettingsDirty, selectedSettingsId]);
 
@@ -406,7 +461,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
       if (!controller.signal.aborted) {
         toast.push({
           tone: "error", emphasis: "tinted", title: "Couldn’t open the preview",
-          description: "Save or resolve the open record, then try again. Your editor is still open.",
+          description: "Save or resolve the open item, then try again. Your editor is still open.",
           duration: 8000
         });
       }
@@ -434,7 +489,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     const collection = views.collections(store.get()).items.find(({ id }) => id === collectionId);
     const target = collection && recordDestination(collection, recordId);
     if (!target || (target.area === "settings" && !siteSettingsCollection) || !availableAreas.some(({ id }) => id === target.area)) {
-      toast.push({ tone: "error", title: "This item is no longer available", description: "Refresh the workspace to check the latest records." });
+      toast.push({ tone: "error", title: "This item is no longer available", description: "Refresh the workspace to see what’s there now." });
       return;
     }
     guard(() => {
@@ -453,6 +508,49 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     });
   }
 
+  // A link pasted into this tab, or Back, only changes the end of the address. That doesn't load the page again.
+  const followAddress = useEffectEvent(() => {
+    // The sign-in dialog keeps the address of what is open behind it. Nothing may open over that dialog.
+    if (isEditorLocked()) return;
+    const { hash } = window.location;
+    // Not an address of ours.
+    if (hash && !areaFromHash(hash)) return showOpenInAddress();
+    const isReturn = window.history.state?.visited === true;
+    let waited = false;
+    let arrived = false;
+    guard(() => {
+      if (isEditorLocked()) return;
+      if (waited && isReturn) return window.history.back();
+      arrived = true;
+      const item = itemFromHash(hash);
+      const next = openingArea(availableAreas, hash);
+      requestedItem.current = item;
+      setPreview(null);
+      setStagingPreview(null);
+      setArea(next);
+      if (item) {
+        // The list beside the item has to show it.
+        actions.list.resetView();
+        actions.list.setFieldFilter(null);
+      } else if (isCollectionArea(next)) actions.session.select(null);
+      // Settings, Pages, People and Analytics read the rest themselves.
+      replaceHash(item || !isCollectionArea(next) ? hash : areaHash(next, ""));
+      setSettingsEntry(({ revision }) => ({ revision: revision + 1, recordId: openedFromHash("pages", hash) }));
+      setAddressReads((count) => count + 1);
+    });
+    if (arrived) return;
+    // Leaving takes a save or a question first. The address names what is open until then. Back has
+    // already moved to an earlier entry, which stays as it is: this goes after it.
+    waited = true;
+    if (isReturn) window.history.pushState(window.history.state, "");
+    showOpenInAddress();
+  });
+  useEffect(() => {
+    const follow = () => followAddress();
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
+
   function handleSignOutRequest(): Promise<void> {
     guard(() => void onSignOut());
     return Promise.resolve();
@@ -465,10 +563,28 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     onAllWorkspaces: siteSwitcher.onAllWorkspaces && (() => guard(() => siteSwitcher.onAllWorkspaces?.()))
   };
 
+  /** Settings opens on the section in the address. */
+  function openSettings(section: SettingsSection) {
+    guard(() => {
+      setPreview(null);
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}#settings/${section}`);
+      setSettingsEntry(({ revision }) => ({ revision: revision + 1 }));
+      setArea("settings");
+    });
+  }
+
+  // The language never disappears from the top bar. Where it changes nothing, it says so.
+  const shownCollection = collectionView ? activeCollection : settingsCollection;
+  const sharedReason = preview || loadingCollections ? undefined
+    : area === "settings" && !SETTINGS_SECTIONS.find(({ id }) => id === settingsSection)?.translated ? "These settings are the same in every language."
+    : isTranslatable(shownCollection) ? undefined
+    : `${(collectionView && activeCollection?.label) || availableAreas.find(({ id }) => id === area)?.label} are the same in every language.`;
+
   function renderTopBar(pageControls?: ReactNode, deviceControls?: ReactNode) {
     const loadingItem = !preview && collectionView && selectedRecordId && !hasRecord;
     return (
       <SiteTopBar
+        languages={<LanguageSwitcher onManage={() => openSettings("languages")} sharedReason={sharedReason} />}
         localReview={{
           flush: async () => {
             if (isSettingsDirty) throw new Error("Save your settings before staging the local release.");
@@ -491,6 +607,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
 
   return (
     <SitePublishingProvider beforePublish={handleBeforePublish} onPublished={handlePublished} person={user.email}>
+    <TextLanguage value={siteLanguage}>
     <div className="cms-workspace relative flex h-dvh flex-col overflow-clip bg-cms-bg text-ui text-cms-text">
       {(openPayment || (selectedRecordId && hasRecord)) && collectionView && !emptyArea && !preview ? (
         <a
@@ -508,7 +625,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
         // The table view: past the top bar and the collection list, to the records and to New.
         <nav aria-label="Skip links" className="contents">
           <a className={skipLinkClass} href="#records" onClick={(event) => skipTo(event, '[role="grid"] [role="row"][tabindex="0"]')}>
-            Skip to records
+            Skip to items
           </a>
           {canCreate(activeCollection) ? (
             <a className={skipLinkClass} href="#records" onClick={(event) => skipTo(event, '[data-toolbar-action="create"]')}>
@@ -517,6 +634,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
           ) : null}
         </nav>
       ) : null}
+      <PageTitle area={area} opened={opened?.name} section={area === "settings" ? SETTINGS_SECTIONS.find(({ id }) => id === settingsSection)?.label : undefined} />
       <ErrorToasts />
       <NoticeToasts />
       <BulkIssueToast />
@@ -562,10 +680,10 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
               title={inboxSuspended ? "We couldn’t check your inbox access" : registryError ? "We couldn’t load collections" : "This section isn’t available"}
             />
           </main>
-        ) : area === "people" ? (
+        ) : standalone ? (
           <main className="relative flex min-h-0 min-w-0 flex-1">
             <LazyArea fallback={settingsFallback} resetKey={area}>
-              <PeopleView />
+              {standalone === "people" ? <PeopleView key={addressReads} onOpenedChange={setOpened} /> : <AnalyticsView key={addressReads} onOpenSettings={() => openSettings("analytics")} />}
             </LazyArea>
           </main>
         ) : settingsCollection ? (
@@ -586,7 +704,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
                 key={`${settingsCollection.id}-${settingsEntry.revision}`}
                 onDirtyChange={setSettingsDirty}
                 onSaved={actions.collections.refresh}
-                onSelectionChange={setSelectedSettingsId}
+                onSelectionChange={setOpened}
               />
             ) : (
               <SiteSettingsView
@@ -597,8 +715,9 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
                 key={`${settingsCollection.id}-${settingsEntry.revision}`}
                 onDirtyChange={setSettingsDirty}
                 onRestored={handleRestored}
-                onSaved={actions.collections.refresh}
-                onSelectionChange={setSelectedSettingsId}
+                onSaved={handleSettingsSaved}
+                onSectionChange={setSettingsSection}
+                onSelectionChange={setOpened}
                 redirectCollection={redirectRulesCollection}
                 sells={features.includes("commerce")}
               />
@@ -638,7 +757,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
           // Clipped so the editor's enter motion (a few px of translate) never widens the page.
           <main className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
             <section
-              aria-label={`${activeCollection.label} records`}
+              aria-label={`${activeCollection.label} list`}
               className={cn(
                 "flex min-h-0 flex-col border-r border-cms-line-strong",
                 // Beside an open record the list narrows to a title pane (wider
@@ -658,7 +777,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
             ) : null}
             {selectedRecordId ? (
               <LazyArea fallback={editorFallback} keepsDraft={activeCollection.id !== FORM_SUBMISSIONS_ID} resetKey={selectedRecordId}>
-                {activeCollection.id === FORM_SUBMISSIONS_ID ? <SubmissionPane /> : <EditorPane hasRecord={hasRecord} />}
+                {activeCollection.id === FORM_SUBMISSIONS_ID ? <SubmissionPane key={selectedRecordId} /> : <EditorPane hasRecord={hasRecord} />}
               </LazyArea>
             ) : null}
           </main>
@@ -704,17 +823,13 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
           onClose={() => setStagingPreview(null)}
           onSetUp={administration?.manageSite ? () => {
             setStagingPreview(null);
-            guard(() => {
-              // Settings opens on the section in the address.
-              window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + "#settings/publishing");
-              setSettingsEntry(({ revision }) => ({ revision: revision + 1 }));
-              setArea("settings");
-            });
+            openSettings("publishing");
           } : undefined}
           target={stagingPreview.target}
         />
       ) : null}
     </div>
+    </TextLanguage>
     </SitePublishingProvider>
   );
 }
@@ -1281,9 +1396,9 @@ function CollectionView({ collection, payments }: { collection: CmsCollectionSum
 function unpublishDescription(pending: { ids: string[]; selected: number; impact: string | null } | null) {
   if (!pending) return "";
   const live = pending.ids.length;
-  const scope = live < pending.selected ? `Only the ${live} live item${live === 1 ? "" : "s"} of the ${pending.selected} selected change; the others are left as they are. ` : "";
+  const scope = live < pending.selected ? `${live} of the ${pending.selected} selected ${live === 1 ? "is" : "are"} live. Only ${live === 1 ? "that one changes" : "those change"}. ` : "";
   const impact = pending.impact ? `${pending.impact} ` : "";
-  return `${scope}${impact}Unpublished items leave the site at the next rebuild and keep their current values as drafts.`;
+  return `${scope}${impact}${live === 1 ? "It comes" : "They come"} off the website at the next rebuild. The content stays here as ${live === 1 ? "an unpublished item" : "unpublished items"}.`;
 }
 
 function deleteDescription(pending: { ids: string[]; live: number; impact: string | null } | null) {

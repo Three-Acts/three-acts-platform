@@ -7,11 +7,14 @@ import { useScheduleFailures } from "./use-schedule-failures";
 import { checkDeployment, deploymentChecks, expiredCheck, type DeploymentCheck } from "../cms/deployment-checks";
 import { publishTargets } from "../cms/publish-targets";
 import type { PublishTarget, ReviewedRecord, SitePublishing } from "../cms/types";
-import { reviewedVersions, type PublishChange } from "../components/workspace/publish-review-data";
+import { destinationUrl, reviewedVersions, type PublishChange } from "../components/workspace/publish-review-data";
+import type { SchedulePanel } from "../components/workspace/schedule-publish";
 import { publishToast, type PublishToast } from "../lib/publishing-copy";
 import { journalWarning } from "../lib/journal-warning";
 
 type ReviewMode = "publish" | "deployment";
+/** What the review starts with. Without items it covers the whole queue; the person still confirms. */
+type ReviewStart = { initialPanel?: SchedulePanel; initialTargets?: PublishTarget[]; items?: PublishChange[] };
 type ToastAction = { label: string; onClick: () => void };
 export type PublishRun = "publish" | "rebuild" | "preview";
 /** One saved record to show on staging before it's published, and the page to open. Without a record, the queue alone. */
@@ -37,8 +40,8 @@ type SitePublishingValue = {
   previewOnStaging: (preview: StagingPreview) => void;
   activeTarget: PublishTarget | null;
   /** The top bar's publish panel: open for a publish, or to retry a rebuild. */
-  review: { mode: ReviewMode; open: boolean; initialTargets?: PublishTarget[]; items?: PublishChange[] };
-  openReview: (mode: ReviewMode) => void;
+  review: ReviewStart & { mode: ReviewMode; open: boolean };
+  openReview: (mode: ReviewMode, start?: ReviewStart) => void;
   openItemReview: (item: PublishChange) => void;
   closeReview: () => void;
 };
@@ -186,14 +189,14 @@ export function SitePublishingProvider({ beforePublish, children, onPublished, p
     busyNotice.current = "";
   }, [toast]);
 
-  const openReview = useCallback((mode: ReviewMode, initialTargets?: PublishTarget[], items?: PublishChange[]) => {
+  const openReview = useCallback((mode: ReviewMode, start?: ReviewStart) => {
     // A second run can't start, so don't offer one that would be dropped.
     if (runningRef.current) {
       clearBusyNotice();
       busyNotice.current = toast.push({ tone: "warning", title: runningRef.current === "preview" ? "Still building the preview" : "Still publishing", description: "Wait for it to finish, then publish again.", duration: 5000 });
       return;
     }
-    setReview({ mode, open: true, initialTargets, items });
+    setReview({ ...start, mode, open: true });
     void refresh();
   }, [clearBusyNotice, refresh, toast]);
   const closeReview = useCallback(() => setReview((current) => ({ ...current, open: false })), []);
@@ -240,7 +243,10 @@ export function SitePublishingProvider({ beforePublish, children, onPublished, p
           }
         });
         if (result.ok) {
-          finish({ kind: "success", count: records?.length ?? 0, targets: result.completed });
+          const live = result.completed.includes("production");
+          const address = destinationUrl(infoRef.current?.destinations?.[live ? "production" : "staging"] ?? undefined);
+          finish({ kind: "success", count: records?.length ?? 0, targets: result.completed }, address
+            ? [{ label: live ? "Open live site" : "Open staging site", onClick: () => { window.open(address, "_blank", "noopener"); } }] : undefined);
         } else {
           // Only retry the failed destination. A new review is required to
           // continue to production after an unsuccessful staging build.
@@ -250,7 +256,7 @@ export function SitePublishingProvider({ beforePublish, children, onPublished, p
             onClick: () => {
               // While another run is on, the panel can't open: keep this failure to retry from.
               if (!runningRef.current) toast.dismiss(id);
-              openReview(retry, [target], retry === "publish" && scope ? changes : undefined);
+              openReview(retry, { initialTargets: [target], items: retry === "publish" && scope ? changes : undefined });
             }
           }] : [{ label: "Check status", onClick: () => { toast.dismiss(id); void checkStatus(target); } }];
           finish({ kind: "failure", target, reason, completed, unconfirmed: retry === null }, actions);
@@ -322,7 +328,7 @@ export function SitePublishingProvider({ beforePublish, children, onPublished, p
       previewOnStaging: (preview) => void previewOnStaging(preview),
       review,
       openReview,
-      openItemReview: (item) => openReview("publish", undefined, [item]),
+      openItemReview: (item) => openReview("publish", { items: [item] }),
       closeReview
     }),
     [activeTarget, checking, checkStatus, closeReview, info, infoState, onScheduledPublish, openReview, pendingCheck, prepare, previewOnStaging, refresh, review, run, running, setInfo]

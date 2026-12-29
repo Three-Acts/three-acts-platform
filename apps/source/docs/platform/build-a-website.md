@@ -4,7 +4,7 @@ Start with Three Acts Web for Astro routes and presentation. Source manages the 
 
 ## 1. Install and run matching checkouts
 
-Use Node.js 24 and npm 11. Start new site code from an approved revision of the Web template. Source, API and Web each run from their repository root. Source and Web install the private SDK release pinned in their lockfiles. Source also installs the API-generated authoring release for its management screens. API installs directly with `npm ci`.
+Use Node.js 24 and npm 11. Start new site code from an approved revision of the Web template. Web runs from its own repository and has the SDK release it is pinned to. Source and the API run from this one: `npm ci`, then `npm run build:packages`.
 
 For local development against an unpublished candidate, use the compatible SDK and authoring release files from the producers. In each Source and Web checkout, point the installer at their local release directory and install the lockfile. The installer verifies each archive against the SHA-256 digest in `platform-release.json`.
 
@@ -15,7 +15,7 @@ cp .env.example .env
 npm run dev
 ```
 
-Use the API root's `.env.example` and `npm run dev` to start a disposable API on port 5175. Start Source in REST mode with `VITE_CMS_BACKEND=rest` and `API_ORIGIN=http://localhost:5175`. Source defaults to mock mode without configuration. Web's `CONTENT_SOURCE=mock` builds sample content without the API. [Source setup](../../README.md) · [API setup](https://github.com/Three-Acts/three-acts-api#readme) · [SDK release workflow](https://github.com/Three-Acts/three-acts-sdk#readme)
+Use the API root's `.env.example` and `npm run dev` to start a disposable API on port 5175. Start Source in REST mode with `VITE_CMS_BACKEND=rest` and `API_ORIGIN=http://localhost:5175`. Source defaults to mock mode without configuration. Web's `CONTENT_SOURCE=mock` builds sample content without the API. [Source setup](../../README.md) · [API setup](../../../api/README.md) · [SDK release workflow](../../../../packages/sdk/README.md)
 
 ## 2. Register the site and compose capabilities
 
@@ -36,7 +36,7 @@ Add `analytics` where tracking is required. In mock mode, use `SITE_FEATURES` wi
 
 ## 3. Add editorial content and relationships
 
-Use the existing collections for content editors draft, preview and publish. For new additive collections, give the platform operator a site-scoped `CMS_EDITORIAL_COLLECTIONS` descriptor. It supports the `custom-` prefix, built-in title and slug fields, scalar fields, rich text, and single or ordered multiple references to editorial collections in the same site's registry. Consider a `custom-lessons` collection with a `course` reference to `custom-courses`. Source uses its regular relationship picker. [Descriptor examples and schema migrations](https://github.com/Three-Acts/three-acts-api/blob/main/schema/README.md#per-site-editorial-collections)
+Use the existing collections for content editors draft, preview and publish. For new additive collections, give the platform operator a site-scoped `CMS_EDITORIAL_COLLECTIONS` descriptor. It supports the `custom-` prefix, built-in title and slug fields, scalar fields, rich text, and single or ordered multiple references to editorial collections in the same site's registry. Consider a `custom-lessons` collection with a `course` reference to `custom-courses`. Source uses its regular relationship picker. [Descriptor examples and schema migrations](../../../api/schema/README.md#per-site-editorial-collections)
 
 For an isolated file-backed API, set the descriptor in the site's local environment. From the API root, generate initial SQL for a disposable PostgreSQL-backed fixture as follows. Changes to existing tables or published snapshots need an explicit migration.
 
@@ -44,7 +44,7 @@ For an isolated file-backed API, set the descriptor in the site's local environm
 npm --silent run schema:extensions -- /absolute/path/to/editorial-collections.json > site-editorial-collections.sql
 ```
 
-Exercise the relationship with real records. Create a course and lesson in Source, select the course, and publish both. Use the SDK's published content client to load both collections at build time. Join target IDs against the published rows and handle missing targets. Confirm drafts and the additional collection on a second site remain inaccessible through the first site's public build. Keep orders, payments, inventory, identity, entitlements and progress behind authorised operations. [SDK content client](https://github.com/Three-Acts/three-acts-sdk#readme)
+Exercise the relationship with real records. Create a course and lesson in Source, select the course, and publish both. Use the SDK's published content client to load both collections at build time. Join target IDs against the published rows and handle missing targets. Confirm drafts and the additional collection on a second site remain inaccessible through the first site's public build. Keep orders, payments, inventory, identity, entitlements and progress behind authorised operations. [SDK content client](../../../../packages/sdk/README.md)
 
 ## 4. Request project access only where needed
 
@@ -58,16 +58,16 @@ The operator owns the storage and sharing configuration. [Project boundaries and
 ## 5. Wire dynamic actions and metadata
 
 - **Local form builder pilot.** [Try a campaign form](campaign-forms.md) with a phone preview, a versioned choice field and a visitor who has the previous form open. This requires a local API and an existing configured form.
-- **Forms.** Keep the existing contact, newsletter and enquiry forms where applicable. For additional site forms, use a scoped `PLATFORM_FORMS` descriptor. Read an enabled definition with the SDK's `website.forms.definition(formId)` call and send its revision with the answers. Rebuild or refresh the form definition after a stale-revision response. Verify Source's **Forms** area shows the saved fields to authorised editors and that answers stay out of published content, logs and analytics. [API form contracts](https://github.com/Three-Acts/three-acts-api/blob/main/docs/http-contract.md)
+- **Forms.** Keep the existing contact, newsletter and enquiry forms where applicable. For additional site forms, use a scoped `PLATFORM_FORMS` descriptor. Read an enabled definition with the SDK's `website.forms.definition(formId)` call and send its revision with the answers. Rebuild or refresh the form definition after a stale-revision response. Verify Source's **Forms** area shows the saved fields to authorised editors and that answers stay out of published content, logs and analytics. [API form contracts](../../../api/docs/http-contract.md)
 - **Media.** Use public media for files intended for visitors. Draft files uploaded to a public bucket can be read by URL. Use **Assets → Private files** in Source for editor-restricted files. Enable `PRIVATE_MEDIA_LOCAL=1` on an isolated local API and verify a scoped editor can open a file while an unrelated editor or anonymous visitor is denied. Keep private asset links out of generated HTML and public snapshots. [Media and credentials](security.md)
-- **Checkout.** Set up the payment provider in the website's own code and keep its keys in the website's Vercel project. Request current cart prices through the API. If the quote advertises hosted payment, use the SDK's `startCheckout` and keep the same idempotency key when retrying the same request. Follow the API's approved HTTPS redirect for a pending attempt and query the API for status on return. Display the persisted status. The website checks the provider's webhooks with its own key. The API owns reconciliation and settlement. Use mock payments for local proof. [API finance contracts](https://github.com/Three-Acts/three-acts-api/blob/main/docs/http-contract.md)
+- **Checkout.** Set up the payment provider in the website's own code and keep its keys in the website's Vercel project. Request current cart prices through the API. If the quote advertises hosted payment, use the SDK's `startCheckout` and keep the same idempotency key when retrying the same request. Follow the API's approved HTTPS redirect for a pending attempt and query the API for status on return. Display the persisted status. The website checks the provider's webhooks with its own key. The API owns reconciliation and settlement. Use mock payments for local proof. [API finance contracts](../../../api/docs/http-contract.md)
 - **SEO and analytics.** Configure the canonical URL, titles, social metadata, redirects and indexing in the site settings. Inspect the generated sitemap, robots directives and canonical links. If `analytics` is enabled, select the provider in Source, publish to update the built configuration, and exercise visitor opt-in and withdrawal. Keep form answers, customer identifiers and raw URLs with query strings or fragments out of tracking. [Web analytics](https://github.com/Three-Acts/three-acts-web/blob/main/docs/analytics.md)
 
-The SDK's content client reads published snapshots during the build. Use the scoped runtime client for enabled browser operations. Use a request-local server client for authenticated server-side calls. Keep private data out of generated files and signing keys out of browser configuration. [SDK entry points](https://github.com/Three-Acts/three-acts-sdk#readme)
+The SDK's content client reads published snapshots during the build. Use the scoped runtime client for enabled browser operations. Use a request-local server client for authenticated server-side calls. Keep private data out of generated files and signing keys out of browser configuration. [SDK entry points](../../../../packages/sdk/README.md)
 
 ## 6. Verify and hand over the code
 
-Run the Web checks and serve the generated site. For runtime interactions, use the development proxy or a disposable API fixture with the correct scoped settings. From the API root, run the shared integration suite. Run Source's REST browser suite for changes to the management experience. [Integration setup](https://github.com/Three-Acts/three-acts-api/blob/main/integration/README.md) · [Source browser checks](../../README.md#verify)
+Run the Web checks and serve the generated site. For runtime interactions, use the development proxy or a disposable API fixture with the correct scoped settings. From the API root, run the shared integration suite. Run Source's REST browser suite for changes to the management experience. [Integration setup](../../../api/integration/README.md) · [Source browser checks](../../README.md#verify)
 
 ```sh
 npm run typecheck

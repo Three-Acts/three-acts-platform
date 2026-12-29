@@ -1,10 +1,12 @@
+import type { Translated } from "../cms/index.js";
+
 /**
  * Typed read models for the storefront domain, mapped from `CmsRecord`s by
  * `./mappers` and priced by `./pricing`.
  *
- * `ImageRef` intentionally mirrors `@three-acts/content`'s type of the same
+ * `ImageRef` intentionally mirrors `../content`'s type of the same
  * name (`{ src; alt; width?; height? }`) rather than depending on that
- * package, so `@three-acts/ecommerce` stays independently installable.
+ * module, so a website can use either one without the other.
  */
 export type ImageRef = {
   src: string;
@@ -15,7 +17,7 @@ export type ImageRef = {
 
 export type ProductAvailability = "in_stock" | "low_stock" | "out_of_stock" | "preorder" | "discontinued";
 
-export type Product = {
+export type Product = Translated & {
   id: string;
   slug: string;
   sku: string;
@@ -36,7 +38,7 @@ export type Product = {
   featured: boolean;
 };
 
-export type ProductCategory = {
+export type ProductCategory = Translated & {
   id: string;
   slug: string;
   name: string;

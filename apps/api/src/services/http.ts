@@ -47,6 +47,23 @@ export const toApiError = (caughtError: unknown): unknown => {
   return caughtError;
 };
 
+/** What to log. A refused row can hold a person's details, and the database quotes it in `details`. Without an answer they hold the cause. */
+export function loggable(caughtError: unknown): unknown {
+  if (!caughtError || typeof caughtError !== "object" || !("details" in caughtError) || unanswered(caughtError)) return caughtError;
+  const { code, message, stack } = caughtError as { code?: unknown; message?: unknown; stack?: unknown };
+  return { code, message, stack };
+}
+
+/**
+ * Whether the database never answered. supabase-js gives an empty code to a request that failed or ran out of
+ * time, and only a message to an answer from the gateway in front of the database, such as a 502 page.
+ */
+function unanswered(caughtError: unknown): boolean {
+  if (!caughtError || typeof caughtError !== "object") return false;
+  if ("hint" in caughtError) return "code" in caughtError && caughtError.code === "";
+  return "message" in caughtError && !("code" in caughtError) && !(caughtError instanceof Error);
+}
+
 export const withApi = (
   methods: string[],
   handler: ApiHandler,
@@ -69,7 +86,7 @@ export const withApi = (
       }
     } catch (caughtError) {
       if (response.headersSent) {
-        console.error(caughtError);
+        console.error(loggable(caughtError));
         return;
       }
 
@@ -80,7 +97,13 @@ export const withApi = (
         return;
       }
 
-      console.error(caughtError);
+      console.error(loggable(caughtError));
+      if (unanswered(caughtError)) {
+        error(response, 503, "unavailable", request.method === "GET" || request.method === "HEAD"
+          ? "The database didn’t answer. Try again shortly."
+          : "The database didn’t answer. Check whether your change was saved before you try again.");
+        return;
+      }
       error(response, 500, "internal_server_error", "Unexpected API error.");
     }
   });

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mockCmsBackend } from "../src/cms/mock-adapter.ts";
 import { publishTargets } from "../src/cms/publish-targets.ts";
 import { createRestCmsBackend } from "../src/cms/rest-backend.ts";
-import { collectionRegistry } from "../src/cms/registry.ts";
+import { collectionRegistry } from "@three-acts/authoring/cms";
 import type { CmsBackend, SitePublishing } from "../src/cms/types.ts";
 import { lacksRenderer, recordPath } from "../src/components/site/preview-document.ts";
 import { publishToast } from "../src/lib/publishing-copy.ts";

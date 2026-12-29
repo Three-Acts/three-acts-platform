@@ -311,7 +311,7 @@ export class SupabaseIdentityStore implements IdentityStore {
       .eq("email", normalizeEmail(email))
       .maybeSingle()
       .overrideTypes<IdentityRow, { merge: false }>();
-    if (error) throw new Error(`Identity lookup failed (${error.code}).`);
+    if (error) throw error;
     return data ? toIdentity(data) : null;
   }
 
@@ -366,7 +366,7 @@ export class SupabaseIdentityStore implements IdentityStore {
       .overrideTypes<IdentityRow, { merge: false }>();
     // An id that isn't a uuid can't name an account.
     if (error?.code === "22P02") return null;
-    if (error) throw new Error(`Identity lookup failed (${error.code}).`);
+    if (error) throw error;
     return data ? toIdentity(data) : null;
   }
 

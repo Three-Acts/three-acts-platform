@@ -139,7 +139,7 @@ describe("previewImport against existing records", () => {
   const { issues } = previewImport(table, collection, autoMapColumns(table.headers, collection), existing);
   assert.equal(issues.length, 1);
   assert.equal(issues[0].row, 2);
-  assert.match(issues[0].message, /“guides” is already used by an existing record/);
+  assert.match(issues[0].message, /“guides” is already used by an existing item/);
   });
 });
 

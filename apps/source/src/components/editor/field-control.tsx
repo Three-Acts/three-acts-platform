@@ -2,6 +2,7 @@ import { type ComponentProps, type ReactNode } from "react";
 import { ArrowSquareOutIcon, CalculatorIcon, ClockIcon, LockIcon, WarningIcon } from "@phosphor-icons/react";
 import type { ReferenceUse } from "@three-acts/authoring/cms";
 import { cn } from "../../lib/class-names";
+import { languageFolder } from "../../lib/languages";
 import type {
   AssetField,
   CmsField,
@@ -30,18 +31,18 @@ import { StructuredControl } from "./structured-control";
 import { MultiReferenceControl } from "./multi-reference-control";
 import { Button } from "../atoms";
 import { SlugRedirect } from "./slug-redirect";
+import type { RecordSessionActions } from "../../workspace/record-session";
 import { cleanSlug, slugProblem } from "../../workspace/slug";
 import { LazyArea, retryLazy } from "../atoms/lazy-area";
 
 const READ_ONLY_FIELD_HINT = "Set by the site";
 
 /** The site URL a slug is published under, e.g. "threeacts.dev/examples/". */
-function slugUrlPrefix(field: SlugField, siteOrigin: string | undefined) {
+function slugUrlPrefix(field: SlugField, siteOrigin: string | undefined, language = "") {
   // Older schemas supply a URL prefix even for a retired redirect path.
   if (field.key === "sourcePath") return undefined;
-  return field.urlPrefix && siteOrigin !== undefined
-    ? `${siteOrigin}${field.urlPrefix.replace(/^(?:https?:\/\/)?[^/]+/i, "") || "/"}`
-    : field.urlPrefix;
+  const [, host, path] = /^((?:https?:\/\/)?[^/]+)(.*)$/i.exec(field.urlPrefix ?? "") ?? [];
+  return host && `${siteOrigin ?? host}${languageFolder(language)}${path || "/"}`;
 }
 
 /** The page URL under a slug (Figma SlugPreview), editable or read-only. */
@@ -72,6 +73,8 @@ export type FieldControlProps = {
   collectionId?: string;
   schemaPath?: string;
   field: CmsField;
+  /** The language shown, for the address under a slug. Empty for the original. */
+  language?: string;
   /** What the visible label shows in place of the field's plain name (a CMS item's `FieldLabel`). It must keep that name as its text. */
   label?: ReactNode;
   /** The collection's fields, used to name the source of a computed field. Optional. */
@@ -80,7 +83,7 @@ export type FieldControlProps = {
   onGalleryUpload: (field: ImageGalleryField, files: File[]) => void;
   onGalleryItemUpload: (field: ImageGalleryField, index: number, file: File) => void;
   /** Lists and groups upload for themselves; this keeps the record session informed. */
-  onTrackUpload?: (fieldKey: string, fileLabel: string, work: () => Promise<boolean>) => Promise<void>;
+  onTrackUpload?: RecordSessionActions["trackUpload"];
   onUpdateValue: (fieldKey: string, value: CmsRecordValue) => void;
   /** Render the value as a plain display instead of an editable control. */
   readOnly?: boolean;
@@ -414,7 +417,7 @@ export function FieldControl(props: FieldControlProps) {
     const hint = props.linkedRedirect ? "Managed by the linked item’s slug" : readOnlyHint(field, fields);
     const computed = isComputedField(field);
     const HintIcon = computed ? CalculatorIcon : LockIcon;
-    const slugPrefix = field.type === "slug" && shown ? slugUrlPrefix(field as SlugField, siteOrigin) : undefined;
+    const slugPrefix = field.type === "slug" && shown ? slugUrlPrefix(field as SlugField, siteOrigin, props.language) : undefined;
 
     return (
       <FormField error={error} description={field.helpText} label={label}>
@@ -499,7 +502,7 @@ export function FieldControl(props: FieldControlProps) {
 
   if (field.type === "slug") {
     const slugField = field as SlugField;
-    const urlPrefix = slugUrlPrefix(slugField, siteOrigin);
+    const urlPrefix = slugUrlPrefix(slugField, siteOrigin, props.language);
     const liveSlug = liveValue;
     const liveSlugChanged = typeof liveSlug === "string" && liveSlug !== "" && liveSlug !== String(value);
     const lockedByReferences = Boolean(references?.length);

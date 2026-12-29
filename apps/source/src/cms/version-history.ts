@@ -1,6 +1,6 @@
 import type { ApiFetch } from "@three-acts/sdk/auth";
-import { cmsApiPaths, defaultValueForField, hasPublishWorkflow } from "./types";
-import type { CmsCollection, CmsRecord } from "./types";
+import { cmsApiPaths, defaultValueForField, hasPublishWorkflow, readTranslations } from "./types";
+import type { CmsCollection, CmsField, CmsRecord, CmsRecordValue } from "./types";
 
 export type RecordVersion = {
   id: string;
@@ -20,10 +20,21 @@ export function hasVersionHistory(collection: CmsCollection & { versionHistory?:
   return hasPublishWorkflow(collection) || collection.id === "discount-codes" || collection.id === "redirect-rules";
 }
 
-export function versionChanges(collection: CmsCollection, current: CmsRecord["values"], previous: CmsRecord["values"]) {
-  return collection.fields.filter(field =>
-    Object.hasOwn(previous, field.key) && (current[field.key] ?? defaultValueForField(field)) !== previous[field.key]
-  );
+/** `language` is empty for the original. */
+export type VersionChange = { field: CmsField; language: string; current?: CmsRecordValue; previous?: CmsRecordValue };
+
+/** What restoring a version would change, with each language's words on their own. */
+export function versionChanges(collection: CmsCollection, current: CmsRecord["values"], previous: CmsRecord["values"]): VersionChange[] {
+  const known = collection.fields.filter(({ key }) => Object.hasOwn(previous, key));
+  const original = known.filter((field) => field.type !== "translations")
+    .map((field) => ({ field, language: "", current: current[field.key], previous: previous[field.key] }))
+    .filter((change) => (change.current ?? defaultValueForField(change.field)) !== change.previous);
+  // A version from before the site had other languages leaves them as they are.
+  if (!known.some(({ type }) => type === "translations")) return original;
+  const [now, then] = [current, previous].map(readTranslations);
+  return [...original, ...[...new Set([...Object.keys(now), ...Object.keys(then)])].flatMap((language) => collection.fields
+    .map((field) => ({ field, language, current: now[language]?.[field.key], previous: then[language]?.[field.key] }))
+    .filter((change) => change.current !== change.previous))];
 }
 
 export function restVersionHistory(apiFetch: ApiFetch): VersionHistory {

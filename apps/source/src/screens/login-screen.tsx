@@ -138,7 +138,7 @@ export function AuthLayout({ children, labelledBy }: { children: ReactNode; labe
       <section className="flex items-center justify-center rounded-cms-lg bg-cms-raised px-6 py-8 lg:min-w-0 lg:flex-1 lg:p-3">
         <div className="w-full max-w-95">
           <h1 className="m-0 font-serif text-display font-semibold tracking-tight">Back of house.</h1>
-          <p className="m-0 text-ui leading-6 text-cms-muted">
+          <p className="m-0 mt-2 text-ui-lg leading-5 text-cms-muted">
             Sign in to manage content for your client workspaces. Each workspace is private, and only assigned editors can access its collections, assets, and drafts.
           </p>
         </div>

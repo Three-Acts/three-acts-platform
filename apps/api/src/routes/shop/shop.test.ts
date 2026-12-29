@@ -282,6 +282,7 @@ test("submitReview refuses an over-long email and text that can't be stored", as
   for (const bad of [{ title: "A\u0000" }, { customerName: "A\udc00" }, { body: "A\u0000B" }, { customerEmail: "a\u0000@example.com" }]) {
     await assert.rejects(submitReview(slug, { ...review, ...bad }), { code: "validation_error", message: /characters that can't be used/ });
   }
+  await assert.rejects(submitReview("no-such-product", review), { status: 404, code: "not_found" });
   await assert.rejects(submitReview(slug, { ...review, customerEmail: "a".repeat(250) + "@example.com" }), { code: "validation_error" });
   const body = "O\u0092Brien\u000B\u000C\u0002 liked it.";
   assert.equal((await submitReview(slug, { ...review, body })).body, body);

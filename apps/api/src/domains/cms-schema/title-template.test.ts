@@ -7,6 +7,10 @@ describe("applyTitleTemplate", () => {
     assert.equal(applyTitleTemplate("%s | Three Acts", "About"), "About | Three Acts");
   });
 
+  it("keeps a dollar sign in the title as typed", () => {
+    assert.equal(applyTitleTemplate("%s | Three Acts", "Win $$$ today, A $& B"), "Win $$$ today, A $& B | Three Acts");
+  });
+
   it("replaces only the first %s", () => {
     assert.equal(applyTitleTemplate("%s — %s", "About"), "About — %s");
   });

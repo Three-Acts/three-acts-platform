@@ -51,11 +51,11 @@ export function DeleteRecordsDialog({ collectionId, ids, title, description, onO
       ) : (
         <div className="grid gap-3">
           <p className="m-0 text-cms-muted">
-            {current.cycle ? "These selected records refer to one another. Remove a link to break the cycle." :
-              "Open a record below and replace its reference, then try deleting again."}
-            {current.blockers.some((use) => use.live) ? " For live references, publish the changes or unpublish the referring record first." : ""}
+            {current.cycle ? "These selected items refer to one another. Remove a link to break the cycle." :
+              "Open an item below and replace its reference, then try deleting again."}
+            {current.blockers.some((use) => use.live) ? " For live references, publish the changes or unpublish the referring item first." : ""}
           </p>
-          <ul aria-label="Records using this selection" className="m-0 grid list-none gap-2 p-0">
+          <ul aria-label="Items using this selection" className="m-0 grid list-none gap-2 p-0">
             {current.blockers.map((use) => (
               <li key={JSON.stringify([use.collectionId, use.id, use.field, use.targetId])}>
                 <button className={`text-left font-medium text-cms-connection underline underline-offset-2 ${focusRing}`} onClick={() => { onClose(); onOpen(use); }} type="button">

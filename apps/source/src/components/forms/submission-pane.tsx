@@ -16,6 +16,7 @@ import { attachmentName, canExportRecords, consentText, deleteSubmissionDescript
 const selectRecord = (view: RecordSessionView) => view.record;
 const selectCollection = (view: RecordSessionView) => view.collection;
 const selectError = (view: RecordSessionView) => view.loadError;
+const selectIsGone = (view: RecordSessionView) => view.isGone;
 
 /**
  * A form submission, read like a message: what they wrote, who sent it, the
@@ -27,6 +28,7 @@ export function SubmissionPane() {
   const record = useRecordSession(selectRecord);
   const collection = useRecordSession(selectCollection);
   const loadError = useRecordSession(selectError);
+  const isGone = useRecordSession(selectIsGone);
   const { collections, list, session } = useWorkspaceActions();
   const { guard } = useNavigationGuard();
   const toast = useToast();
@@ -43,10 +45,10 @@ export function SubmissionPane() {
   if (!record || !collection) {
     if (loadError) return (
       <section className="m-auto grid justify-items-center gap-3 p-8 text-ui text-cms-text">
-        <p role="alert">{loadError}</p>
+        <p role="alert">{isGone ? "This submission is no longer available. It may have been deleted, or you may not have access." : loadError}</p>
         <div className="flex gap-2">
           <Button onClick={() => session.select(null)}>Back to submissions</Button>
-          <Button onClick={() => session.retryLoad()}>Retry</Button>
+          {isGone ? null : <Button onClick={() => session.retryLoad()}>Retry</Button>}
         </div>
       </section>
     );
@@ -91,13 +93,11 @@ export function SubmissionPane() {
           ) : null
         }
         leading={
-          <span className="xl:hidden">
-            <Tooltip content="Back to submissions">
-              <BareIconButton aria-label="Back to submissions" onClick={() => guard(() => session.select(null))}>
-                <ArrowLeftIcon aria-hidden="true" size={16} />
-              </BareIconButton>
-            </Tooltip>
-          </span>
+          <Tooltip content="Back to submissions">
+            <BareIconButton aria-label="Back to submissions" onClick={() => guard(() => session.select(null))}>
+              <ArrowLeftIcon aria-hidden="true" size={16} />
+            </BareIconButton>
+          </Tooltip>
         }
         more={[
           ...(email ? [{ label: "Copy email address", icon: <CopyIcon aria-hidden="true" size={13} />, onSelect: () => void copyEmail() }] : []),
@@ -119,7 +119,7 @@ export function SubmissionPane() {
             {!anonymousSignup ? <DetailRow label="Name">{sender}</DetailRow> : null}
             <DetailRow label="Email">
               {email ? (
-                <a className={cn("rounded-cms-sm text-cms-text underline underline-offset-2 hover:text-cms-accent", focusRing)} href={emailHref(email)}>
+                <a className={cn("rounded-cms-sm text-cms-text underline underline-offset-2 hover:text-cms-light", focusRing)} href={emailHref(email)}>
                   {email}
                 </a>
               ) : (

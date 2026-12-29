@@ -192,3 +192,8 @@ export interface CmsBlobStore {
 export function cmsBuckets(): Set<string> {
   return new Set(collectionRegistry.flatMap((collection) => collection.fields.flatMap((field) => ("bucket" in field && typeof field.bucket === "string" ? [field.bucket] : []))));
 }
+
+/** Tracking that was paused before the languages migration stays off until someone chooses again. */
+export function keepPaused(values: CmsRecord["values"], paused: unknown) {
+  if (paused === true && !values.analyticsTracking) values.analyticsTracking = "off";
+}

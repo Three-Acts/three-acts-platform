@@ -2,7 +2,7 @@
 
 ## V2 code handoff
 
-Use the current acceptance matrix to map requirements to the exact candidate revisions and test results. The cross-repository runner lives at the API root under `integration/`. It exercises the unified API dispatcher, Source through its REST adapter and real Astro output, using isolated fixtures. Application-specific suites and independent reviews are separate evidence. Record their status against the same release candidate. [Acceptance matrix](acceptance.md) · [Integration runner](https://github.com/Three-Acts/three-acts-api/blob/main/integration/README.md)
+Use the current acceptance matrix to map requirements to the exact candidate revisions and test results. The cross-repository runner lives at the API root under `integration/`. It exercises the unified API dispatcher, Source through its REST adapter and real Astro output, using isolated fixtures. Application-specific suites and independent reviews are separate evidence. Record their status against the same release candidate. [Acceptance matrix](acceptance.md) · [Integration runner](../../../api/integration/README.md)
 
 At an intermediate v2 snapshot, the API root HTTP suite passed 13 of 13 checks through the flattened Source REST adapter and installed SDK v0.2. It covered enquiry compatibility, capabilities, project and workspace boundaries, publication and rebuild status, site schemas with references, configured forms, shopper sessions, mock checkout and approved project order history. A separate Stripe HTTP fixture suite passed 6 of 6 independently. These runs are candidate evidence. The final evidence record tracks compatible commit pins, clean setup and browser coverage. [Acceptance matrix](acceptance.md)
 

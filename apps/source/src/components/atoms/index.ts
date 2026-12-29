@@ -10,6 +10,7 @@ export { Bar, type BarProps } from "./bar";
 export { getAssetMeta, rememberAssetMeta } from "./asset-meta";
 export { Checkbox } from "./checkbox";
 export { ConfirmDialog } from "./confirm-dialog";
+export { FieldAside, TextLanguage, useTextLanguage } from "./field-aside";
 export { FormField } from "./form-field";
 export { Modal } from "./modal";
 export { MenuItem, MenuItems, MenuPopup, MenuSeparator, menuItemClass, menuLabelClass, type MenuItemOption } from "./menu";
@@ -21,7 +22,7 @@ export { Tab } from "./tab";
 export { ScrollArea } from "./scroll-area";
 export { DetailList, DetailRow, Section, type SectionProps } from "./section";
 export { Skeleton } from "./skeleton";
-export { SplitButton, MenuButton, type SplitButtonOption, type MenuButtonOption } from "./split-button";
+export { SplitButton, MenuButton } from "./split-button";
 export { FrameInput, Input, InputFrame } from "./input";
 export { Textarea } from "./textarea";
 export { Select, type SelectOption } from "./select";
@@ -48,6 +49,7 @@ export {
   insetFocusRing,
   frameButtonClass,
   frameInputClass,
+  onClass,
   inputFrameClass,
   inputVariants,
   popupClass,

@@ -1,4 +1,6 @@
 import { ApiRequestError } from "@three-acts/sdk";
+import type { AnalyticsReport } from "@three-acts/sdk/analytics";
+import { reportPath } from "./analytics";
 import { CmsError, cmsApiPaths, listRecordsQuery, MAX_DIRECT_ASSET_UPLOAD_BYTES } from "./types";
 import type {
   AssetUploadResult,
@@ -154,9 +156,32 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
         return cmsRequest<CmsCollectionSummary[]>(cmsApiPaths.collections());
       },
 
-      listRecords(collectionId: string, listOptions?: ListRecordsOptions) {
-        const path = `${cmsApiPaths.records(collectionId)}${listRecordsQuery(listOptions)}` as `/${string}`;
-        return cmsRequest<ListRecordsResult>(path);
+      async listRecords(collectionId: string, listOptions?: ListRecordsOptions) {
+        const read = (options?: ListRecordsOptions) => {
+          const query = new URLSearchParams(listRecordsQuery(options));
+          if (listOptions?.limit === undefined) query.set("partial", "1");
+          return cmsRequest<ListRecordsResult>(`${cmsApiPaths.records(collectionId)}${query.size ? `?${query}` : ""}`);
+        };
+        const start = listOptions?.offset ?? 0;
+        // The host refuses a large answer, so the API sends a long list in parts.
+        const readRest = async (first: ListRecordsResult): Promise<ListRecordsResult> => {
+          const records = new Map(first.records.map((record) => [record.id, record]));
+          let total = first.total;
+          for (let next = start + first.records.length; next < total;) {
+            // Large items make a part short. The ones after it needn't be.
+            const part = await read({ ...listOptions, offset: next, limit: Math.max(first.records.length, 100) });
+            if (!part.records.length) break;
+            for (const record of part.records) records.set(record.id, record);
+            next += part.records.length;
+            total = part.total;
+          }
+          return { ...first, records: [...records.values()], total };
+        };
+        const first = await read(listOptions);
+        if (listOptions?.limit !== undefined || start + first.records.length >= first.total) return first;
+        const list = await readRest(first);
+        // An item saved in the meantime moves to the front: another comes twice, and that one not at all.
+        return start + list.records.length < list.total ? readRest(await read(listOptions)) : list;
       },
 
       getRecord(collectionId: string, recordId: string) {
@@ -220,6 +245,12 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
 
         const body: UploadAssetBody = { ...metadata, data: await readFileAsBase64(file) };
         return cmsRequest<AssetUploadResult>(path, jsonInit(body));
+      }
+    },
+
+    analytics: {
+      report(query, signal) {
+        return cmsRequest<AnalyticsReport>(reportPath(query), { signal });
       }
     },
 

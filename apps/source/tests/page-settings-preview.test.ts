@@ -38,7 +38,7 @@ test("empty meta fields use route defaults, share the raw title and never substi
   });
   assert.equal(pagePreview(values, template).renderedTitle, "");
   assert.equal(pagePreview(values, "", route).renderedTitle, "About");
-  const settings = readSiteDefaults({ values: { titleTemplate: template } } as CmsRecord);
+  const settings = readSiteDefaults({ values: { titleTemplate: template } } as Partial<CmsRecord> as CmsRecord);
   assert.equal(settings.titleTemplate, template);
 });
 

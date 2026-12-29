@@ -7,13 +7,14 @@ import { discountStatus, discountStatusLabels, discountStatusTones, formatDiscou
 import { formatDateTime, inSentence, recordNoun } from "../../lib/format";
 import { isTestPayment } from "../../lib/order-editor";
 import { getRecordTitle, sourceDescription } from "../../lib/records";
+import { OriginalMark } from "./original-mark";
 import { formatCellMoney, formatCellNumber, linkLabel, selectOptionLabel, sitePath, tableColumns } from "../../lib/table-values";
 import { useReferenceLabels, type ReferenceLabels } from "../../hooks/use-reference-labels";
 import { resolveReferenceLabel } from "../../lib/reference-labels";
 import { EmptyState } from "../dashboard/empty-state";
 import type { DashboardIconName } from "../dashboard/dashboard-icon";
 import { fileNameFromMedia } from "../atoms/file-utils";
-import { Button, Checkbox, columnHeaderClass, IconButton, insetFocusRing, ScrollArea, StatusBadge, Tooltip } from "../atoms";
+import { Button, Checkbox, columnHeaderClass, IconButton, insetFocusRing, ScrollArea, Skeleton, StatusBadge, Tooltip } from "../atoms";
 
 /**
  * A row above a collection's records that isn't one of them, like a payment
@@ -70,7 +71,8 @@ type RecordTableProps = {
  */
 const rowFocusClass = cn("scroll-mt-8 focus-visible:bg-cms-surface focus-visible:text-cms-text", insetFocusRing);
 
-const rowClass = "grid min-h-10 w-full items-center border-b border-cms-line text-left text-ui text-cms-muted transition-colors";
+// Rows out of view aren't laid out, which keeps lists of thousands quick.
+const rowClass = "[content-visibility:auto] [contain-intrinsic-size:auto_41px] grid min-h-10 w-full items-center border-b border-cms-line text-left text-ui text-cms-muted transition-colors";
 const openableRowClass = cn("cursor-pointer hover:bg-cms-surface hover:text-cms-text", rowFocusClass);
 
 type Move = (offset: number, edge: "first" | "last") => void;
@@ -151,6 +153,21 @@ export function LoadFailure({ className, error, noun, onRetry }: { className?: s
       >
         Retry
       </Button>
+    </div>
+  );
+}
+
+/** Where the rows will be. A list that loads at once shows nothing instead of a flash. */
+function LoadingRows() {
+  return (
+    <div aria-hidden="true" className="transition-opacity delay-150 duration-150 starting:opacity-0">
+      <div className={cn(columnHeaderClass, "flex items-center px-3")} />
+      {Array.from({ length: 12 }, (_, row) => (
+        <div className="flex min-h-10 items-center border-b border-cms-line px-3" key={row}>
+          <Skeleton className={cn("h-3", ["w-72", "w-56", "w-80", "w-64"][row % 4])} />
+          <Skeleton className="ml-auto h-3 w-16" />
+        </div>
+      ))}
     </div>
   );
 }
@@ -238,7 +255,12 @@ function RecordGrid({
   }, []);
 
   if (isLoading) {
-    return <div className="flex-1 p-4 text-ui text-cms-subtle" role={page ? "status" : undefined}>Loading records…</div>;
+    return (
+      <div className="flex-1 overflow-hidden" role={page ? "status" : undefined}>
+        <span className="sr-only">Loading items…</span>
+        <LoadingRows />
+      </div>
+    );
   }
 
   if (loadError && onRetry) {
@@ -260,7 +282,7 @@ function RecordGrid({
           </div>
         ) : (
           <div className="grid gap-1">
-            <p className="m-0 text-ui text-cms-subtle">No records yet.</p>
+            <p className="m-0 text-ui text-cms-subtle">No items yet.</p>
             <p className="m-0 text-micro text-cms-subtle">{sourceDescription(collection) ?? "Create one or import a CSV."}</p>
           </div>
         )}
@@ -270,7 +292,7 @@ function RecordGrid({
 
   return (
     <ScrollArea className="min-h-0 flex-1">
-      <p className="sr-only" id={instructionsId}>Use Up and Down arrows to move between records, Home and End for the first and last record, and Enter to open or select a record.</p>
+      <p className="sr-only" id={instructionsId}>Use Up and Down arrows to move between items, Home and End for the first and last item, and Enter to open or select one.</p>
       <div
         aria-describedby={instructionsId}
         aria-label={`${collection.label} table`}
@@ -391,7 +413,7 @@ const RecordRow = memo(function RecordRow({
     <div
       aria-selected={selectionMode ? selected : undefined}
       aria-rowindex={rowIndex}
-      className={cn(rowClass, openableRowClass, selected && "bg-cms-raised text-cms-text")}
+      className={cn(rowClass, openableRowClass, selected && "bg-cms-raised text-cms-text hover:bg-cms-raised")}
       data-record-id={record.id}
       onFocus={() => onFocus(record.id)}
       onClick={() => activate(record.id)}
@@ -408,10 +430,10 @@ const RecordRow = memo(function RecordRow({
             aria-hidden="true"
             className={cn(
               "grid size-4 place-items-center rounded-cms-sm border",
-              selected ? "border-cms-accent bg-cms-accent text-cms-accent-ink" : "border-cms-track text-transparent"
+              selected ? "border-cms-accent bg-cms-accent text-cms-accent-ink" : "border-cms-track"
             )}
           >
-            <CheckIcon aria-hidden="true" size={11} weight="bold" />
+            {selected ? <CheckIcon aria-hidden="true" size={11} weight="bold" /> : null}
           </span>
         </span>
       ) : null}
@@ -475,7 +497,9 @@ function renderColumnValue(collection: CmsCollectionSummary, record: CmsRecord, 
   const value = key === "createdAt" || key === "modifiedAt" ? record[key] : record.values[key];
 
   if (valueType === "datetime") {
-    return formatDateTime(String(value ?? ""), { dateOnly: column.dateOnly }) || column.emptyLabel || "";
+    const at = String(value ?? "");
+    const shown = formatDateTime(at, { dateOnly: column.dateOnly }) || column.emptyLabel || "";
+    return column.dateOnly && at ? <time dateTime={at} title={formatDateTime(at)}>{shown}</time> : shown;
   }
 
   if (valueType === "discount-amount") {
@@ -523,7 +547,7 @@ function renderColumnValue(collection: CmsCollectionSummary, record: CmsRecord, 
       return <span className="font-semibold text-cms-text"><span className="mr-2 rounded-cms-sm bg-cms-raised px-1 text-ui">Unread</span>{title}</span>;
     }
     const isPlaceholder = !value;
-    return <span className={cn("font-medium", isPlaceholder ? "text-cms-subtle italic" : "text-cms-text")}>{isPlaceholder || valueType !== "path" ? title : sitePath(title)}</span>;
+    return <><OriginalMark collection={collection} record={record} /><span className={cn("font-medium", isPlaceholder ? "text-cms-subtle italic" : "text-cms-text")}>{isPlaceholder || valueType !== "path" ? title : sitePath(title)}</span></>;
   }
 
   if (valueType === "path") {
@@ -574,7 +598,7 @@ function ReferenceCell({ loading, resolved }: { loading: boolean; resolved: Retu
   }
   if (resolved.kind === "raw") return <span>{resolved.value}</span>;
   return (
-    <Tooltip content={`No record named "${resolved.value}" exists in the related collection. The saved value is kept.`}>
+    <Tooltip content={`No item named "${resolved.value}" exists in the related collection. The saved value is kept.`}>
       <span className="inline-flex max-w-full items-center gap-1.5 align-middle italic text-cms-subtle">
         <WarningCircleIcon aria-hidden="true" className="shrink-0 text-cms-draft" size={12} />
         <span className="truncate">{resolved.value}</span>

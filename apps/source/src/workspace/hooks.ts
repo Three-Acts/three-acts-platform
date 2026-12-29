@@ -1,5 +1,6 @@
 import { useCallback, useContext } from "react";
 import { useStoreSelector } from "./store";
+import { languageName } from "../lib/languages";
 import type { WorkspaceState } from "./state";
 import { WorkspaceContext, type CollectionsView, type RecordListView, type RecordSessionView, type WorkspaceController } from "./controller";
 
@@ -21,6 +22,15 @@ export function useHeldCollections() {
 /** Selects from the whole workspace state (cross-cutting values such as the last error). */
 export function useWorkspaceState<T>(selector: (state: WorkspaceState) => T, isEqual?: (a: T, b: T) => boolean): T {
   return useStoreSelector(useWorkspace().store, selector, isEqual);
+}
+
+const selectLanguages = (state: WorkspaceState) => state.languages;
+
+/** The site's languages, the one chosen in the top bar, and their names in themselves. */
+export function useLanguages() {
+  const { original, others, ...state } = useWorkspaceState(selectLanguages);
+  const offered = [original, ...others];
+  return { ...state, original, others, offered, nameOf: (tag: string) => languageName(tag || original, offered) };
 }
 
 /**
@@ -51,6 +61,3 @@ export function useWorkspaceActions() {
   return useWorkspace().actions;
 }
 
-export function useRecordSessionMeta() {
-  return useWorkspace().meta.session;
-}

@@ -23,8 +23,8 @@ function SharingMap({ view, workspace }: { view: ProjectSharingView; workspace: 
     <div className="flex flex-col gap-4 [overflow-wrap:anywhere]">
       <div>
         <h3 className="m-0 text-ui font-medium text-cms-muted">Edit shared content in</h3>
-        <a className="inline-flex max-w-full items-center gap-1 rounded-cms text-ui-lg font-semibold text-cms-text underline-offset-2 hover:underline" href={sitePath(workspace, source.slug)}>
-          {source.name}<ArrowRightIcon aria-hidden="true" className="shrink-0" size={13} />
+        <a className="group inline-flex max-w-full items-center gap-1 rounded-cms text-ui-lg font-semibold text-cms-text" href={sitePath(workspace, source.slug)}>
+          {source.name}<ArrowRightIcon aria-hidden="true" className="shrink-0 transition-transform group-hover:translate-x-0.5" size={13} />
         </a>
         <p className="m-0 mt-1">{collections.map(({ label }) => label).join(", ") || "No published collections are available to share."}</p>
       </div>

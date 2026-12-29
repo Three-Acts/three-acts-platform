@@ -314,7 +314,7 @@ test("restoring a version brings back the whole website and keeps everything it 
     assert.deepEqual([replaced.values.title, replaced.values.place], ["My draft", "York"]);
   });
   // Deleted: back under its own ID. Fields it never had start at their default.
-  assert.deepEqual([row("gone").values, row("gone").publishStatus], [{ title: "Gone", slug: "gone", copy: "Kept", place: "" }, "published"]);
+  assert.deepEqual([row("gone").values, row("gone").publishStatus], [{ title: "Gone", slug: "gone", copy: "Kept", place: "", translations: "" }, "published"]);
   // Added: off the website, with its text kept.
   assert.deepEqual([row("later").publishStatus, row("later").liveValues, row("later").values.title], ["not_published", null, "Later"]);
   // Never live, or the same in both: untouched.
@@ -406,4 +406,21 @@ test("an older database that still enforces quotas points to the shared database
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) =>
     JSON.parse(String(init.body)).operation === "commit" ? Response.json({ code: "PT413", message: "full" }, { status: 413 }) : answer(url, init));
   await assert.rejects(run(store => publishItem(store, { slug: "one", title: "One" })), { status: 413, code: "site_full", message: /apply the shared database updates/ });
+});
+
+test("tracking paused in settings from before the languages migration stays off", async t => {
+  const { run, records } = fixture(t);
+  await run(async store => {
+    const settings = collection("site-settings");
+    const [{ id }] = await store.insertRecords(settings, [{ publishStatus: "published", values: { siteName: "Example" } }]);
+    const [stored] = records["site-settings"];
+    stored.values.analyticsPaused = true;
+    stored.liveValues = { siteName: "Example", analyticsPaused: true };
+    store.discard();
+    const paused = (await store.getRecord(settings, id))!;
+    assert.deepEqual([paused.values.analyticsTracking, paused.liveValues!.analyticsTracking], ["off", "off"]);
+    await store.updateRecord(settings, { ...paused, values: { ...paused.values, analyticsTracking: "ask" } });
+    store.discard();
+    assert.equal((await store.getRecord(settings, id))!.values.analyticsTracking, "ask", "until someone chooses again");
+  });
 });

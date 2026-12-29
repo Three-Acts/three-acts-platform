@@ -167,7 +167,7 @@ export function MultiReferenceControl({ error, field, label = field.label, onCha
                 {loading ? <span className="min-w-0 flex-1 truncate text-cms-subtle">Loading…</span>
                   : <span className="min-w-0 flex-1 truncate">{byId.get(id)?.label ?? id}</span>}
                 {choice?.status ? <ReferenceStatus live={choice.live} status={choice.status} />
-                  : !loading && !loadError && !choice ? <span className="shrink-0 text-ui text-cms-draft" title="This linked record is unavailable. Its ID has been kept; remove it when ready.">Unavailable</span>
+                  : !loading && !loadError && !choice ? <span className="shrink-0 text-ui text-cms-draft" title="This linked item is unavailable. Its ID has been kept; remove it when ready.">Unavailable</span>
                   : null}
               </ListFieldCell>
             </ListFieldRow>

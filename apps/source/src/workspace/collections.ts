@@ -29,7 +29,7 @@ export function lockInbox(state: WorkspaceState): WorkspaceState {
     const items = state.collections.items.filter(({ id }) => id !== "form-submissions");
     return { ...state, collections: { ...state.collections, items } };
   }
-  return { ...createInitialState(), collections: { items: [], isLoading: false, activeId: "", inboxSuspended: "checking" } };
+  return { ...createInitialState(), languages: state.languages, collections: { items: [], isLoading: false, activeId: "", inboxSuspended: "checking" } };
 }
 
 /** Drop private records and selections on revocation, preserving unrelated drafts. */

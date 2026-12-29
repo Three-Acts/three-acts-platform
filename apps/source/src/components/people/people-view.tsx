@@ -18,6 +18,7 @@ import { RecordTable } from "../workspace/record-table";
 import * as Toolbar from "../workspace/toolbar";
 import { RecordResultCount, ViewOptions, type ViewOption } from "../workspace/record-filters";
 import { LazyArea, retryLazy } from "../atoms/lazy-area";
+import { openedFromHash, type OpenedItem } from "../site/site-areas";
 import {
   countPeople,
   deletePeopleCopy,
@@ -50,7 +51,7 @@ const noop = () => {};
  * someone, send a password reset or a fresh invite, disable or enable an
  * account and delete it, but never see or set a password.
  */
-export function PeopleView() {
+export function PeopleView({ onOpenedChange }: { onOpenedChange: (opened?: OpenedItem) => void }) {
   const { backend: { people: adapter }, site, workspace } = useCmsConnection();
   if (!adapter) {
     return (
@@ -59,10 +60,10 @@ export function PeopleView() {
       </div>
     );
   }
-  return <PeopleAccess adapter={adapter} key={`${workspace?.key}/${site?.slug}`} site={site?.name ?? "This site"} />;
+  return <PeopleAccess adapter={adapter} key={`${workspace?.key}/${site?.slug}`} onOpenedChange={onOpenedChange} site={site?.name ?? "This site"} />;
 }
 
-type PeopleProps = { adapter: CmsPeopleAdapter; site: string };
+type PeopleProps = { adapter: CmsPeopleAdapter; onOpenedChange: (opened?: OpenedItem) => void; site: string };
 
 /** Drop all local records, selections, review and import state as soon as access is refused. */
 function PeopleAccess(props: PeopleProps) {
@@ -77,7 +78,7 @@ function PeopleAccess(props: PeopleProps) {
   );
 }
 
-function People({ adapter, site, onDenied }: PeopleProps & { onDenied: () => void }) {
+function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onDenied: () => void }) {
   const toast = useToast();
   const active = useRef(false);
   const notices = useRef(new Map<string, boolean>());
@@ -87,7 +88,8 @@ function People({ adapter, site, onDenied }: PeopleProps & { onDenied: () => voi
   const [filter, setFilter] = useState<PeopleFilter>("all");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<PeopleSort>("signed-in-desc");
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [requestedId] = useState(() => openedFromHash("people", window.location.hash) ?? null);
+  const [openId, setOpenId] = useState(requestedId);
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [deleting, setDeleting] = useState<SitePerson[] | null>(null);
   const [removedLogin, setRemovedLogin] = useState<CustomerReviewQuery | null>(null);
@@ -130,7 +132,11 @@ function People({ adapter, site, onDenied }: PeopleProps & { onDenied: () => voi
     let cancelled = false;
     adapter.listPeople().then(
       (list) => {
-        if (!cancelled) setPeople(list);
+        if (cancelled) return;
+        setPeople(list);
+        if (requestedId && !list.some(({ id }) => id === requestedId)) {
+          toast.push({ tone: "error", title: "This person is no longer available", description: "They may have been deleted, or you may not have access." });
+        }
       },
       (error: unknown) => {
         if (!cancelled && !refused(error)) setLoadError(describeCmsError(error));
@@ -139,7 +145,7 @@ function People({ adapter, site, onDenied }: PeopleProps & { onDenied: () => voi
     return () => {
       cancelled = true;
     };
-  }, [adapter, attempt, refused]);
+  }, [adapter, attempt, refused, requestedId, toast]);
   const retry = () => {
     setLoadError(null);
     setAttempt((count) => count + 1);
@@ -149,6 +155,11 @@ function People({ adapter, site, onDenied }: PeopleProps & { onDenied: () => voi
   const shown = useMemo(() => viewPeople(people ?? [], { filter, query, sort }), [filter, people, query, sort]);
   const rows = useMemo(() => shown.map(toPersonRecord), [shown]);
   const open = people?.find((person) => person.id === openId) ?? null;
+  const loaded = people !== null;
+  useEffect(() => {
+    if (loaded) onOpenedChange({ area: "people", id: open?.id ?? null, name: open?.name });
+    return () => onOpenedChange();
+  }, [loaded, onOpenedChange, open?.id, open?.name]);
   const title = peopleFilters.find(({ id }) => id === filter)?.label ?? "All people";
   const selectedPeople = selected ? shown.filter((person) => selected.has(person.id)) : [];
 
@@ -410,13 +421,14 @@ function People({ adapter, site, onDenied }: PeopleProps & { onDenied: () => voi
                   <>
                     <Toolbar.Title>{title}</Toolbar.Title>
                     <Toolbar.BrowseActions
-                      onExport={people && !loadError ? () => void exportView(shown) : undefined}
+                      onExport={loadError ? undefined : () => void exportView(shown)}
+                      isLoading={people === null}
                       onImport={() => {
                         setOpenId(null);
                         setIsImportOpen(true);
                       }}
                       onSearch={setQuery}
-                      onSelect={people && people.length > 0 ? () => setSelected(new Set()) : undefined}
+                      onSelect={loadError || people?.length === 0 ? undefined : () => setSelected(new Set())}
                       search={query}
                       searchPlaceholder="Search people…"
                     >
@@ -541,13 +553,11 @@ function PersonDetail({
           </a>
         }
         leading={
-          <span className="xl:hidden">
-            <Tooltip content="Back to people">
-              <BareIconButton aria-label="Back to people" onClick={onBack}>
-                <ArrowLeftIcon aria-hidden="true" size={16} />
-              </BareIconButton>
-            </Tooltip>
-          </span>
+          <Tooltip content="Back to people">
+            <BareIconButton aria-label="Back to people" onClick={onBack}>
+              <ArrowLeftIcon aria-hidden="true" size={16} />
+            </BareIconButton>
+          </Tooltip>
         }
         more={more}
         title={person.name}
@@ -652,11 +662,7 @@ function AccessHistory({ adapter, personId, refused }: {
   );
 }
 
-const dateFormat = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" });
-function formatDate(value: string): string {
-  const time = Date.parse(value);
-  return Number.isNaN(time) ? "—" : dateFormat.format(time);
-}
+const formatDate = (value: string) => formatDateTime(value, { dateOnly: true }) || "—";
 
 function actionToast(person: SitePerson, action: SitePersonAction, delivery: "email" | "none" | undefined) {
   if ((action === "password-reset" || action === "invite") && delivery === "none") {

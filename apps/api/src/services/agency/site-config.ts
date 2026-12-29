@@ -1,9 +1,10 @@
 import {
   conflict, forbidden, invalid, isAgencyAdmin, notFound, requireEmail, workspaceCapabilities, workspaceRole,
-  type AgencyDocument, type Command, type Site, type SiteConfig, type SiteEmail
+  type AgencyDocument, type Command, type Site, type SiteAnalyticsReports, type SiteConfig, type SiteEmail
 } from "../../domains/agency/index.js";
 import type { ShopPricing } from "../../domains/ecommerce/index.js";
 import { parseShopPricing, readShopPricing } from "../shop/pricing-settings.js";
+import { serviceAccount } from "../analytics/google.js";
 import { siteEnv } from "../workspaces.js";
 
 type Target = { key: string; siteSlug: string };
@@ -14,10 +15,15 @@ export type SiteConfigView = {
   shop: ShopPricing | null;
   /** Agency admins only, like its source. */
   email?: SiteEmail | null;
-  source: { shop: Source; email?: Source };
+  /** Agency admins only: the account behind these reports can read every client's. */
+  analytics?: SiteAnalyticsReports | null;
+  /** The address that needs Viewer access to the property, or null before it is set up. */
+  analyticsAccount?: string | null;
+  source: { shop: Source; email?: Source; analytics?: Source };
 };
 
-const FIELDS = ["expectedVersion", "shop", "email"];
+const FIELDS = ["expectedVersion", "shop", "email", "analytics"];
+const AGENCY_FIELDS = { email: "email settings", analytics: "where reports come from" };
 
 function configurable(doc: AgencyDocument, actorId: string, { key, siteSlug }: Target): { site: Site; agencyAdmin: boolean } {
   const workspace = doc.workspaces.find((candidate) => candidate.key === key);
@@ -38,7 +44,14 @@ function view(key: string, { slug, config }: Site, agencyAdmin: boolean): SiteCo
   const source = { shop: sourceOf(config?.shop, pricing) };
   if (!agencyAdmin) return { version, shop, source };
   const from = process.env.EMAIL_PROVIDER?.trim() && process.env.EMAIL_FROM?.trim();
-  return { version, shop, email: config?.email ?? (from ? { from } : null), source: { ...source, email: sourceOf(config?.email, from) } };
+  const propertyId = siteEnv(key, { slug }, "GA4_PROPERTY_ID")?.trim();
+  return {
+    version, shop,
+    email: config?.email ?? (from ? { from } : null),
+    analytics: config?.analytics ?? (propertyId ? { propertyId } : null),
+    analyticsAccount: serviceAccount()?.client_email ?? null,
+    source: { ...source, email: sourceOf(config?.email, from), analytics: sourceOf(config?.analytics, propertyId) }
+  };
 }
 
 export const readSiteConfig: Command<Target, SiteConfigView> = (doc, context, target) => {
@@ -61,10 +74,20 @@ function readEmail(value: unknown): SiteEmail {
   return { from: readSender(from), ...(replyTo ? { replyTo: requireEmail("email.replyTo", replyTo) } : {}) };
 }
 
+function readAnalytics(value: unknown): SiteAnalyticsReports {
+  const propertyId = value && typeof value === "object" && Object.keys(value).join() === "propertyId" ? (value as SiteAnalyticsReports).propertyId : undefined;
+  if (typeof propertyId !== "string" || !/^\d{1,20}$/.test(propertyId.trim())) {
+    throw invalid("analytics.propertyId", "A property ID is a number, such as 412345678. It is not the Measurement ID that starts with G-.");
+  }
+  return { propertyId: propertyId.trim() };
+}
+
 /** Saves the sections in `body`. A section left out keeps its value, and `null` clears it. */
 export const updateSiteConfig: Command<Target & { body: Record<string, unknown> }, SiteConfigView> = (doc, context, { body, ...target }) => {
   const { site, agencyAdmin } = configurable(doc, context.actorId, target);
-  if (!agencyAdmin && "email" in body) throw forbidden("Only the agency’s admins can change email settings.");
+  for (const [field, label] of Object.entries(AGENCY_FIELDS)) {
+    if (!agencyAdmin && field in body) throw forbidden(`Only the agency’s admins can change ${label}.`);
+  }
   if (Object.keys(body).some((field) => !FIELDS.includes(field))) throw invalid("config", "These settings include a name that isn’t supported.");
   const version = site.config?.version ?? 0;
   if (body.expectedVersion !== version) {
@@ -79,6 +102,8 @@ export const updateSiteConfig: Command<Target & { body: Record<string, unknown> 
   }
   if (body.email === null) delete next.email;
   else if (body.email !== undefined) next.email = readEmail(body.email);
+  if (body.analytics === null) delete next.analytics;
+  else if (body.analytics !== undefined) next.analytics = readAnalytics(body.analytics);
   site.config = next;
   return view(target.key, site, agencyAdmin);
 };

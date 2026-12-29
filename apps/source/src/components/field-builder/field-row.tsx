@@ -1,6 +1,7 @@
 import { useId, type HTMLAttributes, type ReactNode } from "react";
 import { Menu } from "@base-ui/react/menu";
-import { CaretDownIcon, CheckIcon, TrashIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CheckIcon, TranslateIcon, TrashIcon } from "@phosphor-icons/react";
+import { isLocalizable } from "../../cms/types";
 import { cn } from "../../lib/class-names";
 import type { FieldDraft } from "../../lib/field-drafts";
 import { MAX_LABEL } from "../../lib/field-keys";
@@ -22,6 +23,7 @@ type FieldRowProps = Omit<HTMLAttributes<HTMLElement>, "children"> & {
   keepsChoices?: boolean;
   /** Follows the pointer above the other rows. */
   lifted: boolean;
+  multilingual?: boolean;
   /** The field's name, or its place while it has none. */
   name: string;
   noun: string;
@@ -34,17 +36,19 @@ type FieldRowProps = Omit<HTMLAttributes<HTMLElement>, "children"> & {
 const inlineInput = "w-full min-w-0 truncate rounded-cms-sm bg-transparent text-ui outline-none placeholder:text-cms-subtle disabled:cursor-not-allowed";
 
 /** One field or question (Figma FieldBuilder / Row). */
-export function FieldRow({ allowsType, asksToDelete, className, describable, disabled, extra, field, keepsChoices, lifted, name, noun, onDelete, problems, types, update, ...props }: FieldRowProps) {
+export function FieldRow({ allowsType, asksToDelete, className, describable, disabled, extra, field, keepsChoices, lifted, multilingual, name, noun, onDelete, problems, types, update, ...props }: FieldRowProps) {
   const id = useId();
   const type = types.find(({ value }) => value === field.type) ?? types[0];
   const nameProblem = problems[field.uid];
   const helpProblem = problems[`${field.uid}.helpText`];
   const requiredProblem = problems[`${field.uid}.required`];
 
+  const differs = (localized?: boolean) => isLocalizable({ type: field.type === "rich-text" ? "textarea" : field.type, localized });
+
   function changeType(value: string) {
     if (value === field.type) return;
     // What one type needs means nothing to another.
-    update({ type: value, options: value === "select" ? [{ label: "", value: "" }] : undefined, collectionId: undefined, cardinality: undefined });
+    update({ type: value, localized: undefined, options: value === "select" ? [{ label: "", value: "" }] : undefined, collectionId: undefined, cardinality: undefined });
   }
 
   return (
@@ -66,7 +70,7 @@ export function FieldRow({ allowsType, asksToDelete, className, describable, dis
             <TypeIcon name={type.icon} />
             <CaretDownIcon aria-hidden="true" className="text-cms-text" size={10} weight="bold" />
           </Menu.Trigger>
-          <MenuPopup align="start" className="w-52">
+          <MenuPopup align="start" className="w-58">
             <Menu.RadioGroup onValueChange={changeType} value={field.type}>
               {types.map(({ icon, label, value }) => (
                 <Menu.RadioItem className={menuItemClass} closeOnClick disabled={!allowsType(value)} key={value} value={value}>
@@ -76,6 +80,16 @@ export function FieldRow({ allowsType, asksToDelete, className, describable, dis
                 </Menu.RadioItem>
               ))}
             </Menu.RadioGroup>
+            {multilingual && differs(true) ? (
+              <>
+                <MenuSeparator />
+                <Menu.CheckboxItem checked={differs(field.localized)} className={menuItemClass} closeOnClick onCheckedChange={(localized) => update({ localized: localized === differs() ? undefined : localized })}>
+                  <TranslateIcon aria-hidden="true" className="text-cms-muted" size={14} />
+                  <span className="flex-1">Different in each language</span>
+                  <Menu.CheckboxItemIndicator className="text-cms-accent"><CheckIcon aria-hidden="true" size={13} /></Menu.CheckboxItemIndicator>
+                </Menu.CheckboxItem>
+              </>
+            ) : null}
             <MenuSeparator />
             <MenuItem danger icon={<TrashIcon size={14} />} onClick={onDelete}>Delete {noun}{asksToDelete ? "…" : ""}</MenuItem>
           </MenuPopup>

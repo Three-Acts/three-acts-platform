@@ -4,7 +4,7 @@ import type { CollectionGroup } from "../workspace/collection-sidebar";
 import type { SiteRailItem } from "./site-rail";
 
 /** The areas of a site, one per rail item. */
-export type SiteArea = "cms" | "pages" | "assets" | "forms" | "ecommerce" | "people" | "settings";
+export type SiteArea = "cms" | "pages" | "assets" | "forms" | "ecommerce" | "people" | "analytics" | "settings";
 
 export const SITE_AREAS: SiteRailItem<SiteArea>[] = [
   { id: "cms", label: "CMS", icon: "rail-database" },
@@ -13,6 +13,7 @@ export const SITE_AREAS: SiteRailItem<SiteArea>[] = [
   { id: "forms", label: "Forms", icon: "rail-mailbox" },
   { id: "ecommerce", label: "Ecommerce", icon: "rail-basket" },
   { id: "people", label: "People", icon: "rail-user" },
+  { id: "analytics", label: "Analytics", icon: "rail-chart-line" },
   { id: "settings", label: "Settings", icon: "rail-gear-six" }
 ];
 
@@ -86,13 +87,51 @@ export function areaFromHash(hash: string): SiteArea | null {
   return SITE_AREAS.find(({ id }) => id === requested)?.id ?? null;
 }
 
-/** The sections of Settings, in the panel's order. */
-export type SettingsSection = "general" | "publishing" | "analytics" | "redirects" | "shop" | "emails" | "history" | "members" | "activity" | "live";
+type ItemAddress = { collectionId: string; recordId: string };
 
-export const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string }> = [
-  { id: "general", label: "General" },
+/** The open item in the address, such as `#cms/articles/<id>`, so that a reload or a shared link opens it again. A form message is `#forms/<id>`. */
+export function itemHash(area: CollectionArea, { collectionId, recordId }: ItemAddress): string {
+  return `#${area}/${collectionId === FORM_SUBMISSIONS_ID ? "" : `${encodeURIComponent(collectionId)}/`}${encodeURIComponent(recordId)}`;
+}
+
+export function itemFromHash(hash: string): ItemAddress | null {
+  const area = areaFromHash(hash);
+  if (!area || !isCollectionArea(area)) return null;
+  const parts = hash.split("/").slice(1);
+  try {
+    const [collectionId, recordId] = (area === "forms" ? [FORM_SUBMISSIONS_ID, ...parts] : parts).map(decodeURIComponent);
+    return collectionId && recordId ? { collectionId, recordId } : null;
+  } catch {
+    return null; // Not an address we wrote.
+  }
+}
+
+/** What a screen with its own list has open. `id` is null for nothing. It isn't said until the list has loaded. */
+export type OpenedItem = { area: SiteArea; id: string | null; name?: string };
+
+/** The page or person in the address, `#pages/<id>` or `#people/<id>`. These screens have a list of their own. */
+export function openedFromHash(area: "pages" | "people", hash: string): string | undefined {
+  const [current, id] = hash.replace(/^#/, "").split("/");
+  try {
+    return current === area && id ? decodeURIComponent(id) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function openedHash(area: "pages" | "people", id: string | null): string {
+  return id === null ? `#${area}` : `#${area}/${encodeURIComponent(id)}`;
+}
+
+/** The sections of Settings, in the panel's order. */
+export type SettingsSection = "general" | "languages" | "publishing" | "analytics" | "redirects" | "shop" | "emails" | "history" | "members" | "activity" | "live";
+
+/** `translated` ones have fields that can differ in each language. */
+export const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string; translated?: true }> = [
+  { id: "general", label: "General", translated: true },
+  { id: "languages", label: "Languages" },
   { id: "publishing", label: "Publishing" },
-  { id: "analytics", label: "Analytics & SEO" },
+  { id: "analytics", label: "Analytics & SEO", translated: true },
   { id: "redirects", label: "Redirects" },
   { id: "shop", label: "Shop" },
   { id: "emails", label: "Emails" },
@@ -112,6 +151,7 @@ export function settingsSectionFromHash(hash: string): SettingsSection {
 /** The address for an area, keeping the part after the area (`/publishing`) when the area is already the one shown. */
 export function areaHash(area: SiteArea, currentHash: string): string {
   if (area === "cms") return "";
+  if (isCollectionArea(area)) return `#${area}`;
   const [current, ...rest] = currentHash.replace(/^#/, "").split("/");
   return current === area && rest.length > 0 ? `#${area}/${rest.join("/")}` : `#${area}`;
 }

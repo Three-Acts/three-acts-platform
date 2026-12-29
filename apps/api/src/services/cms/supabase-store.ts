@@ -18,7 +18,7 @@ import {
 } from "../../domains/cms-schema/index.js";
 import { getServiceClient } from "../supabase.js";
 import type { RecordVersion, VersionQuery } from "./versions.js";
-import { articlePublicationTime, cmsBuckets, publicSnapshot, type CmsBlobStore, type CmsDataStore, type FileDeletionQuery, type NewRecordRow, type PublicationQueues, type QueuedFileDeletion, type StoredBlob, type UpdateRecordOptions } from "./store.js";
+import { articlePublicationTime, cmsBuckets, keepPaused, publicSnapshot, type CmsBlobStore, type CmsDataStore, type FileDeletionQuery, type NewRecordRow, type PublicationQueues, type QueuedFileDeletion, type StoredBlob, type UpdateRecordOptions } from "./store.js";
 
 /** Field types whose backing column is free text and safe to `ilike` search over. */
 const SEARCHABLE_FIELD_TYPES = new Set<CmsField["type"]>(["text", "textarea", "slug"]);
@@ -123,6 +123,8 @@ function mapRowToRecord(collection: CmsCollection, row: Record<string, unknown>)
       : toRecordValue(field, row[column]);
   }
 
+  if (collection.id === "site-settings") keepPaused(values, row.analytics_paused);
+
   return {
     id: String(row[sys.id]),
     publishStatus: (row[sys.publishStatus] as PublishStatus | undefined) ?? "not_published",
@@ -136,11 +138,13 @@ function mapRowToRecord(collection: CmsCollection, row: Record<string, unknown>)
 function snapshotValues(collection: CmsCollection, raw: unknown): Record<string, CmsRecordValue> | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const input = raw as Record<string, unknown>;
-  return Object.fromEntries(collection.fields.map((field) => {
+  const values = Object.fromEntries(collection.fields.map((field) => {
     const value = input[field.key];
     if (field.type === "number" && field.commerce && typeof value !== "number") return [field.key, null];
     return [field.key, toRecordValue(field, value)];
   }));
+  if (collection.id === "site-settings") keepPaused(values, input.analyticsPaused);
+  return values;
 }
 
 /** Kept deterministic to match scripts/schema/sql.ts without importing build tooling. */
@@ -148,21 +152,22 @@ export function publishFunctionName(tableName: string): string {
   return `cms_publish_${tableName}`;
 }
 
-/** Settings added after a site's database was created. Everything else keeps saving until their migration is applied. */
-const addedSettings = [
-  { collectionId: "site-settings", key: "allowStagingIndexing", column: "allow_staging_indexing", migration: "staging indexing" },
-  { collectionId: "page-settings", key: "noindex", column: "noindex", migration: "page noindex" }
-];
+/** Fields added after a site's database was created, and the migration that adds each. Everything else keeps saving until it is applied. */
+const addedFields: Record<string, string> = {
+  allowStagingIndexing: "staging indexing",
+  noindex: "page noindex",
+  translations: "languages",
+  languages: "languages",
+  languageRules: "languages",
+  languagePicker: "languages",
+  analyticsTracking: "languages"
+};
 
-function isAddedSetting(collection: CmsCollection, key: string) {
-  return addedSettings.some((setting) => setting.collectionId === collection.id && setting.key === key);
-}
-
-/** PostgREST names a column the database doesn't have. Only the new setting is unavailable then. */
+/** PostgREST names a column the database doesn't have. Only the new field is unavailable then. */
 function requireAddedColumns(collection: CmsCollection, error: { code?: string; message?: string } | null) {
   if (error?.code !== "PGRST204") return;
-  const missing = addedSettings.find((setting) => setting.collectionId === collection.id && error.message?.includes(`'${setting.column}'`));
-  if (missing) throw new CmsError("validation", `This website’s database needs an update before this can be turned on. Ask your developer to apply the ${missing.migration} migration.`);
+  const missing = collection.fields.find((field) => Object.hasOwn(addedFields, field.key) && error.message?.includes(`'${columnForField(collection, field)}'`));
+  if (missing) throw new CmsError("validation", `This website’s database needs an update before this can be turned on. Ask your developer to apply the ${addedFields[missing.key]} migration.`);
 }
 
 function mapRecordToRow(collection: CmsCollection, values: Record<string, CmsRecordValue>, stored?: Record<string, CmsRecordValue>): Record<string, unknown> {
@@ -173,8 +178,8 @@ function mapRecordToRow(collection: CmsCollection, values: Record<string, CmsRec
     const value = values[field.key];
     // Built-in form writes stay compatible with databases that have not applied the custom-forms migration.
     if (collection.id === "form-submissions" && field.key === "customFields" && !value) continue;
-    // The same applies to newer settings. Turning one off again is still written.
-    if (isAddedSetting(collection, field.key) && !value && !stored?.[field.key]) continue;
+    // The same applies to newer fields. Turning one off again is still written.
+    if (Object.hasOwn(addedFields, field.key) && !value && !stored?.[field.key]) continue;
     // Only the payment functions set this. Order edits stay compatible with databases without the column.
     if (collection.id === "orders" && field.key === "testPayment" && !value) continue;
     row[column] = value === undefined || ((field.type === "datetime" || field.storageType === "uuid") && value === "") ? null : value;
@@ -470,9 +475,16 @@ export class SupabaseDataStore implements CmsDataStore {
       collection.tableName,
       Object.fromEntries(collection.fields.map(field => [field.key, columnForField(collection, field)]))
     ]));
-    const { data, error } = await this.getClient().rpc("cms_apply_selection", {
-      queues, live_revision: liveRevision, columns_by_table: columns
-    });
+    const publish = () => this.getClient().rpc("cms_apply_selection", { queues, live_revision: liveRevision, columns_by_table: columns });
+    let { data, error } = await publish();
+    // A column this database doesn't have yet holds nothing to publish. The refused call changed nothing.
+    for (const { tableName, fields } of collections) {
+      for (const field of fields) {
+        if (error?.code !== "42703" || !Object.hasOwn(addedFields, field.key) || !error.message.includes(`"${columns[tableName][field.key]}"`)) continue;
+        for (const table of Object.values(columns)) delete table[field.key];
+        ({ data, error } = await publish());
+      }
+    }
     if (error?.code === "PT423") throw new CmsError("conflict", "Cancel the schedule in Publish → Schedules before publishing these items now.");
     if (error?.code === "PT409") throw new CmsError("conflict", "Selected or published content changed. Review the items again.");
     const expected = Object.values(queues).reduce((sum, items) => sum + items.length, 0);

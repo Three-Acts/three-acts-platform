@@ -10,6 +10,8 @@ export type FieldDraft = {
   type: string;
   helpText?: string;
   required?: boolean;
+  /** Whether it differs by language. Left out, its type decides. */
+  localized?: boolean;
   options?: Choice[];
   collectionId?: string;
   cardinality?: "single" | "multiple";

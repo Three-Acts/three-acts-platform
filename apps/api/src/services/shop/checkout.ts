@@ -2,7 +2,7 @@ import type { AuthUser } from "../../domains/auth/index.js";
 import { isSellingPrice } from "../../contracts/commerce/presentation.js";
 import { discountCodeKey } from "../../domains/cms-schema/discounts.js";
 import { MAX_CART_LINES, MAX_CART_QUANTITY } from "../../contracts/commerce/models.js";
-import { columnForField, collectionRegistry, type CmsRecord } from "../../domains/cms-schema/index.js";
+import { columnForField, collectionRegistry, isEmailAddress, type CmsRecord } from "../../domains/cms-schema/index.js";
 import type { QuoteChangeDetails, QuoteDestination, QuoteResponse } from "../../contracts/commerce/api-contract.js";
 import { readShopPricing, validMoney } from "./pricing-settings.js";
 import { quoteSnapshot, readAcceptedQuote } from "./quote-revision.js";
@@ -43,10 +43,6 @@ function fail(message: string): never {
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
-}
-
-function isValidEmail(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
 /** Generous for real names and addresses, and small enough to store. */
@@ -131,7 +127,7 @@ export function validateCheckout(body: unknown): CheckoutRequest {
   if (!input.customer || typeof input.customer !== "object") fail("customer is required.");
   const customerInput = input.customer as Record<string, unknown>;
   if (!isNonEmptyString(customerInput.name)) fail("customer.name is required.");
-  if (!isNonEmptyString(customerInput.email) || !isValidEmail(customerInput.email.trim())) {
+  if (!isNonEmptyString(customerInput.email) || !isEmailAddress(customerInput.email)) {
     fail("customer.email must be a valid email address.");
   }
   const customer: CheckoutRequest["customer"] = {

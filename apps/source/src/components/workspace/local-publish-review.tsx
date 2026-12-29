@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
 import { CalendarDotsIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { useCmsBackend } from "../../cms/backend-context";
 import { describeCmsError } from "../../cms/errors";
@@ -8,6 +8,7 @@ import { releaseNotice, savedReleaseQueue } from "./local-release";
 
 export type LocalReviewActions = { flush: () => Promise<unknown>; onPublished: () => void };
 type Props = LocalReviewActions & {
+  anchor?: ComponentProps<typeof PopoverPopup>["anchor"];
   request: NonNullable<CmsPublishingAdapter["localRelease"]>;
   open: boolean;
   onClose: () => void;
@@ -25,7 +26,7 @@ function downloadBuild(artifact: string, revision: string) {
 }
 
 /** Mounted even with the panel closed, so a pending launch can notify the editor. */
-export function LocalPublishReview({ request, open, onClose, flush, onPublished }: Props) {
+export function LocalPublishReview({ anchor, request, open, onClose, flush, onPublished }: Props) {
   const { data } = useCmsBackend();
   const toast = useToast();
   const [status, setStatus] = useState<LocalReleaseStatus>();
@@ -162,7 +163,7 @@ export function LocalPublishReview({ request, open, onClose, flush, onPublished 
   const notice = release ? releaseNotice(release) : status ? "Review the saved queue to choose a launch time." : "Checking for a local release…";
 
   return (
-    <PopoverPopup className="max-h-[min(34rem,var(--available-height))] w-96" collisionPadding={8} sideOffset={8}>
+    <PopoverPopup anchor={anchor} className="max-h-[min(34rem,var(--available-height))] w-96" collisionPadding={8} sideOffset={8}>
       <PopoverHeader title="Publish locally" end={<BareIconButton aria-label="Close publication options" onClick={onClose}><XIcon aria-hidden="true" size={14} /></BareIconButton>} />
       <ScrollArea className="flex min-h-0 flex-1 flex-col overflow-hidden" viewportClassName="min-h-0 h-auto flex-1">
         <section className="grid gap-3 p-3">

@@ -13,6 +13,10 @@ export * from "./publish-model.js";
 export * from "./redirects.js";
 export * from "./references.js";
 export * from "./images.js";
+export { withTranslations } from "./languages.js";
+export {
+  isLocalizable, localizeValues, readTranslations, TRANSLATIONS, type Translations
+} from "../../contracts/cms/index.js";
 export * from "./files.js";
 export * from "./links.js";
 export * from "./schema-markup.js";

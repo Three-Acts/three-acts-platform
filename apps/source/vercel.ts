@@ -8,6 +8,15 @@ export const config: VercelConfig = {
   buildCommand: "npm --prefix ../.. run build:packages && npm run build",
   outputDirectory: "dist",
   cleanUrls: true,
+  // Other websites can't show Source inside a page of their own, where a click could be hijacked.
+  headers: [{
+    source: "/(.*)",
+    headers: [
+      { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }
+    ]
+  }],
   rewrites: [
     ...(apiOrigin ? [routes.rewrite("/api/(.*)", `${apiOrigin}/api/$1`)] : []),
     routes.rewrite("/workspaces", "/"),

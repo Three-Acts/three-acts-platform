@@ -33,7 +33,9 @@ export function getServiceClient(): SupabaseClient | null {
   }
 
   const client = createClient(url, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false }
+    auth: { persistSession: false, autoRefreshToken: false },
+    // Without a limit, a database that stops answering holds every request open.
+    db: { timeout: 20_000 }
   });
   clients.set(key, client);
   return client;

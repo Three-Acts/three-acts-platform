@@ -1,5 +1,5 @@
 import type { AuthUser } from "../../domains/auth/index.js";
-import { discountCodeKey, type CmsRecord } from "../../domains/cms-schema/index.js";
+import { discountCodeKey, isEmailAddress, type CmsRecord } from "../../domains/cms-schema/index.js";
 import {
   toProduct,
   toProductReview,
@@ -58,10 +58,6 @@ function isNonBlankString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-function isValidEmail(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-}
-
 /** Parses and validates an unknown POST body into a `SubmitReviewRequest`. Throws `ApiError(400, "validation_error", ...)` on the first problem found. */
 export function validateSubmitReview(body: unknown): SubmitReviewRequest {
   if (!body || typeof body !== "object") reviewFail("Request body must be an object.");
@@ -83,7 +79,7 @@ export function validateSubmitReview(body: unknown): SubmitReviewRequest {
   };
   if (isNonBlankString(input.customerEmail)) {
     const email = input.customerEmail.trim();
-    if (!isValidEmail(email) || email.length > 254) reviewFail("customerEmail must be a valid email address.");
+    if (email.length > 254 || !isEmailAddress(email)) reviewFail("customerEmail must be a valid email address.");
     review.customerEmail = email;
   }
   if ([review.title, review.customerName, review.body, review.customerEmail ?? ""].some((text) => typedTextProblem(text))) {
@@ -99,6 +95,7 @@ export function validateSubmitReview(body: unknown): SubmitReviewRequest {
  */
 export async function submitReview(slug: string, body: unknown, reviewer: AuthUser | null = null): Promise<ProductReview> {
   const input = validateSubmitReview(body);
+  if (!await getLiveProduct(slug)) throw new ApiError(404, "not_found", "This product isn’t for sale, so it can’t be reviewed.");
   const accountEmail = reviewer?.scope === "shop" ? reviewer.email : undefined;
   const verifiedPurchase = reviewer?.scope === "shop" ? await hasVerifiedPurchase(slug, reviewer) : false;
 
@@ -130,10 +127,10 @@ function parseDate(value: unknown): number | undefined {
 const discountKinds: readonly DiscountKind[] = ["percentage", "fixed_amount", "free_shipping"];
 
 /**
- * `@three-acts/ecommerce` doesn't map `discount-codes` (it isn't a
+ * `domains/ecommerce` doesn't map `discount-codes` (it isn't a
  * storefront read model shared with the client the way products/orders are —
  * `Discount` only ever travels inside a priced response), so this record ->
- * `Discount` mapping lives here instead of in the package's `mappers.ts`.
+ * `Discount` mapping lives here instead of in its `mappers.ts`.
  */
 function toDiscount(record: CmsRecord): Discount {
   const kindRaw = String(record.values.discountType ?? "");

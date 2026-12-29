@@ -1,3 +1,4 @@
+import { readTranslations, TRANSLATIONS } from "../../contracts/cms/index.js";
 import { hasPublishWorkflow, isComputedField } from "./columns.js";
 import type { CmsCollection, CmsField, CmsRecord, CmsRecordValue, PublishStatus } from "./types.js";
 import { parseMultipleValue, parseObjectValue } from "./structured.js";
@@ -30,6 +31,10 @@ export function comparableFieldValue(field: CmsField, value: CmsRecordValue | un
     return value ?? ""; // Not a list or group any more, so compare it as stored.
   }
   if (value === undefined || value === null || value === "") return defaultValueForField(field);
+  if (field.type === "translations") {
+    const sorted = (values: object) => Object.entries(values).sort(([a], [b]) => (a < b ? -1 : 1));
+    return JSON.stringify(sorted(readTranslations({ [TRANSLATIONS]: value })).map(([language, translated]) => [language, sorted(translated)]));
+  }
   const time = field.type === "datetime" ? Date.parse(String(value)) : NaN;
   return Number.isNaN(time) ? value : time;
 }

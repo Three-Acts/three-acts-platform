@@ -4,6 +4,7 @@ import type { SchemaCollection } from "../../cms/site-schema";
 import type { CmsRecord } from "../../cms/types";
 import { useSiteContent } from "../../hooks/use-site-content";
 import { canBecome, fieldValues, type FieldDraft } from "../../lib/field-drafts";
+import { useLanguages } from "../../workspace";
 import { useNavigationGuard, useReportSaving } from "../../workspace/navigation";
 import { ConfirmDialog, FormField, Input, Select, useToast } from "../atoms";
 import { Toggle } from "../atoms/editor";
@@ -37,6 +38,7 @@ export default function CollectionEditor({ content, id, onClose, onFieldsChanged
   const problem = useFailureToast();
   const { data } = useCmsBackend();
   const { guard, setSettingsDirty } = useNavigationGuard();
+  const { others } = useLanguages();
   const { failure: loadFailure, reload, setValue: setSchema, value: schema } = useSiteContent(content.schema, "The collections couldn’t be loaded. Check your connection and try again.");
   const [edited, setEdited] = useState<CollectionDraft>();
   const [items, setItems] = useState<CmsRecord[]>();
@@ -147,6 +149,7 @@ export default function CollectionEditor({ content, id, onClose, onFieldsChanged
             ) : null}
             fields={draft.fields}
             keepsChoices
+            multilingual={others.length > 0}
             noun="field"
             onChange={(fields) => change({ fields })}
             onDelete={(field) => field.key ? setDeleting({ ...field, label: savedField(field.key)?.label ?? field.label }) : change({ fields: draft.fields.filter(({ uid }) => uid !== field.uid) })}

@@ -1,4 +1,5 @@
 import { isProviderBackedOrder, providerOrderFulfillmentOptions, type CmsField, type CmsRecord } from "../cms/types";
+import type { OrderLineItem } from "@three-acts/sdk/commerce";
 
 export function canDeleteEditorRecord(collectionId: string | null, record: CmsRecord | null): boolean {
   return !record || !isProviderBackedOrder(collectionId ?? "", record.values);
@@ -14,6 +15,20 @@ export function orderRefundSummary(record: CmsRecord | null): string | undefined
 /** Paid in the provider's test mode, so no money was taken. */
 export function isTestPayment(collectionId: string, record: Pick<CmsRecord, "values"> | null): boolean {
   return collectionId === "orders" && record?.values.testPayment === true;
+}
+
+export type OrderLine = Pick<OrderLineItem, "title" | "sku" | "quantity" | "unitPrice" | "lineTotal" | "currency">;
+
+/** What an order holds, or null for anything that isn't the list checkout writes. That is shown as it is stored. */
+export function orderLines(value: unknown): OrderLine[] | null {
+  try {
+    const lines: unknown = JSON.parse(String(value ?? ""));
+    const isLine = (line: Partial<OrderLine> | null) => Boolean(line) && typeof line!.title === "string"
+      && [line!.quantity, line!.unitPrice, line!.lineTotal].every((number) => typeof number === "number");
+    return Array.isArray(lines) && lines.length && lines.every(isLine) ? lines as OrderLine[] : null;
+  } catch {
+    return null;
+  }
 }
 
 const deliveryKeys = ["shippingName", "shippingAddress", "shippingCity", "shippingPostalCode", "shippingCountry"];

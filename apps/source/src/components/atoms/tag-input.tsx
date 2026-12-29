@@ -4,6 +4,7 @@ import { Input as BaseInput } from "@base-ui/react/input";
 import { XIcon } from "@phosphor-icons/react";
 import { cn } from "../../lib/class-names";
 import { addTags, parseTags, serializeTags } from "../../lib/tags";
+import { useTextLanguage } from "./field-aside";
 import { controlFrameClass, focusRing, inputVariants } from "./styles";
 
 type TagInputProps = {
@@ -36,6 +37,7 @@ export function TagInput({ disabled, value, onChange, placeholder = "Add a tag",
   /** Lower-cased tags a refused entry matched; their tokens highlight briefly. */
   const [duplicates, setDuplicates] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const text = useTextLanguage();
 
   useEffect(() => {
     if (!duplicates.length) return;
@@ -182,6 +184,7 @@ export function TagInput({ disabled, value, onChange, placeholder = "Add a tag",
         ref={inputRef}
         required={required && !tags.length}
         value={draft}
+        {...text}
       />
       {/* Visible twin of the announcement; aria-hidden so it isn't read twice. */}
       {duplicates.length ? (

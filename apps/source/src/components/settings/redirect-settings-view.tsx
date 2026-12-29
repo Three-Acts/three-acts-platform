@@ -464,7 +464,7 @@ export function CollectionSettingsView({ collection, downloadName, initialRecord
             selectionMode={selectionMode}
           />
           <footer className="flex h-7 shrink-0 items-center border-t border-cms-line px-3 text-ui tabular-nums text-cms-subtle">
-            {filteredRecords.length === records.length ? `${records.length} records` : `${filteredRecords.length} of ${records.length} records`}
+            {filteredRecords.length === records.length ? `${records.length} redirects` : `${filteredRecords.length} of ${records.length} redirects`}
             {collection.id === "redirect-rules" ? <span className="ml-auto">Changes go live on the next rebuild.</span> : null}
           </footer>
         </section>

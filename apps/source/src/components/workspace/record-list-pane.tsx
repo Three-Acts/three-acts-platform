@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, type Ref } from "react";
 import { PlusIcon } from "@phosphor-icons/react";
 import { cn } from "../../lib/class-names";
 import type { CmsCollectionSummary, CmsRecord } from "../../cms/types";
@@ -6,6 +6,7 @@ import { sitePath } from "../../lib/table-values";
 import { recordNoun, singularize } from "../../lib/format";
 import { canCreate, getRecordTitle, hasPublishWorkflow } from "../../lib/records";
 import { BareIconButton, columnHeaderClass, currentRowBarClass, insetFocusRing, Bar, ScrollArea, StatusBadge, statusSummary, Tooltip } from "../atoms";
+import { OriginalMark } from "./original-mark";
 import { LoadFailure, type LeadingRow } from "./record-table";
 
 type RecordListPaneProps = {
@@ -26,10 +27,15 @@ type RecordListPaneProps = {
 };
 
 const rowClass = (selected: boolean) => cn(
-  "relative flex min-h-11 w-full items-start gap-2 border-b border-cms-line px-3 py-2 text-left text-ui leading-snug transition-colors xl:min-h-9",
+  "relative flex min-h-11 w-full items-center gap-2 border-b border-cms-line px-3 py-1.5 text-left text-ui leading-snug transition-colors xl:min-h-8",
   selected ? cn("bg-cms-raised font-medium text-cms-text", currentRowBarClass) : "text-cms-muted hover:bg-cms-surface hover:text-cms-text",
   insetFocusRing
 );
+
+// `relative`: the sr-only status label is absolutely positioned and must stay
+// inside the scroll viewport, or it stretches the workspace's scrollable area and
+// focusing a field scrolls the whole page. Rows out of view aren't laid out.
+const itemClass = "relative [content-visibility:auto] [contain-intrinsic-size:auto_33px]";
 
 // The narrow list pane a record's editor opens beside: the table "collapses"
 // to its title column, so the header (40px) and column-header (32px) bands
@@ -43,9 +49,14 @@ export function RecordListPane({ collection, leading, loadError, onRetry, onCrea
   const redirects = collection.id === "redirect-rules";
   const columnLabel = collection.listColumns[0]?.label ?? "Name";
   const newLabel = `New ${singularize(collection.label)}`;
-  const publishable = hasPublishWorkflow(collection);
   const idPrefix = useId();
   const selectedRow = useRef<HTMLButtonElement>(null);
+  // Read through a ref, so that a row which hasn't changed isn't rendered again on every keystroke in the editor beside it.
+  const onSelect = useRef(onSelectRecord);
+  useLayoutEffect(() => {
+    onSelect.current = onSelectRecord;
+  });
+  const select = useCallback((recordId: string) => onSelect.current(recordId), []);
   useEffect(() => {
     selectedRow.current?.scrollIntoView({ block: "nearest" });
   }, [selectedRecordId]);
@@ -65,16 +76,13 @@ export function RecordListPane({ collection, leading, loadError, onRetry, onCrea
         render={<header />}
         start={<h1 className="m-0 min-w-0 truncate text-title font-semibold text-cms-text">{title}</h1>}
       />
-      <div className={cn(columnHeaderClass, "flex justify-between px-3")}>
-        <span>{redirects ? "Source → Target" : columnLabel}</span>
-        {publishable ? <span>Status</span> : null}
-      </div>
+      <div className={cn(columnHeaderClass, "flex px-3")}>{redirects ? "Source → Target" : columnLabel}</div>
       {loadError ? <LoadFailure className="p-4" error={loadError} noun={recordNoun(collection, 2)} onRetry={onRetry!} /> : <ScrollArea className="min-h-0 flex-1">
-        <ul aria-label={`${collection.label} records`} className="m-0 list-none p-0">
+        <ul aria-label={`${collection.label} list`} className="m-0 list-none p-0">
           {leading?.map(({ badge, id, summary, title: rowTitle }) => {
             const selected = id === selectedRecordId;
             return (
-              <li className="relative" key={id}>
+              <li className={itemClass} key={id}>
                 <Tooltip content={summary} side="right">
                   <button
                     aria-current={selected ? "true" : undefined}
@@ -85,58 +93,71 @@ export function RecordListPane({ collection, leading, loadError, onRetry, onCrea
                     type="button"
                   >
                     <span className="min-w-0 flex-1 truncate">{rowTitle}</span>
-                    <span className="flex h-[1.375em] shrink-0 items-center">{badge}</span>
+                    <span className="flex shrink-0">{badge}</span>
                   </button>
                 </Tooltip>
                 <span className="sr-only" id={`${idPrefix}-${id}-status`}>{summary}</span>
               </li>
             );
           })}
-          {records.map((record) => {
-            const rowTitle = redirects && record.values.sourcePath ? sitePath(String(record.values.sourcePath)) : getRecordTitle(collection, record);
-            const selected = record.id === selectedRecordId;
-            const statusId = `${idPrefix}-${record.id}-status`;
-            const summary = publishable ? statusSummary(record.publishStatus, Boolean(record.liveValues)) : "";
-            const row = (
-              <button
-                aria-current={selected ? "true" : undefined}
-                aria-describedby={publishable ? statusId : undefined}
-                className={rowClass(selected)}
-                onClick={() => onSelectRecord(record.id)}
-                ref={selected ? selectedRow : undefined}
-                type="button"
-              >
-                {redirects ? (
-                  <span className="grid min-w-0 flex-1 gap-1">
-                    <span className="truncate text-cms-text" title={rowTitle}>{rowTitle}</span>
-                    <span className="truncate font-normal text-cms-muted" title={String(record.values.targetUrl || "")}>
-                      → {String(record.values.targetUrl || "No target")}
-                    </span>
-                  </span>
-                ) : <span className="min-w-0 flex-1 truncate">{rowTitle}</span>}
-                {collection.id === "form-submissions" && record.values.unread === "yes" ? <span className="font-medium text-cms-text">Unread</span> : null}
-                {publishable ? (
-                  // One line-height tall, so the glyph centres on the title's first line.
-                  <span className="flex h-[1.375em] shrink-0 items-center">
-                    <StatusBadge compact live={Boolean(record.liveValues)} status={record.publishStatus} />
-                  </span>
-                ) : null}
-              </button>
-            );
-
-            return (
-              // `relative`: the sr-only status label is absolutely positioned and must
-              // stay inside the scroll viewport, or it stretches the workspace's
-              // scrollable area and focusing a field scrolls the whole page.
-              <li className="relative" key={record.id}>
-                {publishable ? <Tooltip content={summary} side="right">{row}</Tooltip> : row}
-                {/* Outside the button so it describes it without joining its name. */}
-                {publishable ? <span className="sr-only" id={statusId}>{summary}</span> : null}
-              </li>
-            );
-          })}
+          {records.map((record) => (
+            <PaneRow
+              collection={collection}
+              id={`${idPrefix}-${record.id}-status`}
+              key={record.id}
+              onSelect={select}
+              record={record}
+              ref={record.id === selectedRecordId ? selectedRow : undefined}
+              selected={record.id === selectedRecordId}
+            />
+          ))}
         </ul>
       </ScrollArea>}
     </div>
   );
 }
+
+type PaneRowProps = {
+  collection: CmsCollectionSummary;
+  /** Of the row's status for screen readers. */
+  id: string;
+  onSelect: (recordId: string) => void;
+  record: CmsRecord;
+  ref?: Ref<HTMLButtonElement>;
+  selected: boolean;
+};
+
+const PaneRow = memo(function PaneRow({ collection, id, onSelect, record, ref, selected }: PaneRowProps) {
+  const redirects = collection.id === "redirect-rules";
+  const publishable = hasPublishWorkflow(collection);
+  const title = redirects && record.values.sourcePath ? sitePath(String(record.values.sourcePath)) : getRecordTitle(collection, record);
+  const summary = publishable ? statusSummary(record.publishStatus, Boolean(record.liveValues)) : "";
+  const row = (
+    <button
+      aria-current={selected ? "true" : undefined}
+      aria-describedby={publishable ? id : undefined}
+      className={rowClass(selected)}
+      onClick={() => onSelect(record.id)}
+      ref={ref}
+      type="button"
+    >
+      {redirects ? (
+        <span className="grid min-w-0 flex-1 gap-1">
+          <span className="truncate text-cms-text" title={title}>{title}</span>
+          <span className="truncate font-normal text-cms-muted" title={String(record.values.targetUrl || "")}>
+            → {String(record.values.targetUrl || "No target")}
+          </span>
+        </span>
+      ) : <span className="min-w-0 flex-1 truncate"><OriginalMark collection={collection} record={record} />{title}</span>}
+      {collection.id === "form-submissions" && record.values.unread === "yes" ? <span className="font-medium text-cms-text">Unread</span> : null}
+      {publishable ? <StatusBadge compact live={Boolean(record.liveValues)} status={record.publishStatus} /> : null}
+    </button>
+  );
+  return (
+    <li className={itemClass}>
+      {publishable ? <Tooltip content={summary} side="right">{row}</Tooltip> : row}
+      {/* Outside the button so it describes it without joining its name. */}
+      {publishable ? <span className="sr-only" id={id}>{summary}</span> : null}
+    </li>
+  );
+});

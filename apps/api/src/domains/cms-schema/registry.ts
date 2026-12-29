@@ -1,3 +1,4 @@
+import { withTranslations } from "./languages.js";
 import { studioCollections } from "./studio.js";
 import type { CmsCollection, SelectOption } from "./types.js";
 
@@ -31,7 +32,7 @@ const ratingOptions: SelectOption[] = [
   { label: "1 — Terrible", value: "1" }
 ];
 
-export const collectionRegistry: CmsCollection[] = [
+const definitions: CmsCollection[] = [
   // --- Content ---------------------------------------------------------------
   {
     id: "articles",
@@ -58,12 +59,12 @@ export const collectionRegistry: CmsCollection[] = [
     ],
     listColumns: [
       { key: "title", label: "Name", width: "minmax(240px, 1.6fr)" },
-      { key: "publishStatus", label: "Status", valueType: "status", width: "200px" },
+      { key: "publishStatus", label: "Status", valueType: "status", width: "128px" },
       { key: "author", label: "Author", width: "140px" },
       { key: "category", label: "Category", width: "130px" },
       { key: "featured", label: "Featured", valueType: "boolean", width: "100px" },
-      { key: "publishedAt", label: "Published", valueType: "datetime", width: "170px" },
-      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "170px" }
+      { key: "publishedAt", label: "Published", valueType: "datetime", width: "110px", dateOnly: true },
+      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -80,16 +81,16 @@ export const collectionRegistry: CmsCollection[] = [
       { key: "bio", label: "Bio", type: "textarea", required: true, helpText: "Short biography for the author page and article footers." },
       { key: "avatar", label: "Avatar", type: "image", bucket: "cms-assets", accept: "image/*" },
       { key: "email", label: "Email", type: "text", unique: true, helpText: "Contact address; not shown on the site." },
-      { key: "websiteUrl", label: "Website", type: "text", helpText: "Absolute URL, e.g. https://amarastone.com." },
-      { key: "xHandle", label: "X (Twitter) handle", type: "text", helpText: "Without the URL, e.g. @amarastone." },
-      { key: "instagramHandle", label: "Instagram handle", type: "text", helpText: "Without the URL, e.g. @amarastone." },
-      { key: "linkedinUrl", label: "LinkedIn URL", type: "text", helpText: "Absolute profile URL." }
+      { key: "websiteUrl", label: "Website", type: "text", localized: false, helpText: "Absolute URL, e.g. https://amarastone.com." },
+      { key: "xHandle", label: "X (Twitter) handle", type: "text", localized: false, helpText: "Without the URL, e.g. @amarastone." },
+      { key: "instagramHandle", label: "Instagram handle", type: "text", localized: false, helpText: "Without the URL, e.g. @amarastone." },
+      { key: "linkedinUrl", label: "LinkedIn URL", type: "text", localized: false, helpText: "Absolute profile URL." }
     ],
     listColumns: [
       { key: "name", label: "Name", width: "minmax(200px, 1.3fr)" },
       { key: "role", label: "Role", width: "minmax(160px, 1fr)" },
-      { key: "publishStatus", label: "Status", valueType: "status", width: "200px" },
-      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "170px" }
+      { key: "publishStatus", label: "Status", valueType: "status", width: "128px" },
+      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -109,8 +110,8 @@ export const collectionRegistry: CmsCollection[] = [
       { key: "name", label: "Name", width: "minmax(200px, 1.4fr)" },
       { key: "slug", label: "Slug", width: "minmax(160px, 1fr)" },
       { key: "sortOrder", label: "Order", valueType: "number", width: "90px" },
-      { key: "publishStatus", label: "Status", valueType: "status", width: "200px" },
-      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "170px" }
+      { key: "publishStatus", label: "Status", valueType: "status", width: "128px" },
+      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -137,24 +138,14 @@ export const collectionRegistry: CmsCollection[] = [
           { label: "Account", value: "account" }
         ]
       },
-      { key: "sortOrder", label: "Sort order", type: "number", helpText: "Order within the topic; lower numbers appear first." },
-      {
-        key: "translationOf", label: "Original question", type: "reference", collectionId: "faqs",
-        editorSection: "Translation (optional)",
-        helpText: "Leave both fields empty for an original. A translation uses the original’s topic and order."
-      },
-      {
-        key: "language", label: "Translation language", type: "text", format: "locale",
-        editorSection: "Translation (optional)",
-        helpText: "Use a language from Settings → General, such as fr. Save to preview, then publish this question separately."
-      }
+      { key: "sortOrder", label: "Sort order", type: "number", helpText: "Order within the topic; lower numbers appear first." }
     ],
     listColumns: [
       { key: "question", label: "Question", width: "minmax(280px, 2fr)" },
       { key: "topic", label: "Topic", width: "150px" },
       { key: "sortOrder", label: "Order", valueType: "number", width: "90px" },
-      { key: "publishStatus", label: "Status", valueType: "status", width: "200px" },
-      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "170px" }
+      { key: "publishStatus", label: "Status", valueType: "status", width: "128px" },
+      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -180,7 +171,7 @@ export const collectionRegistry: CmsCollection[] = [
       { key: "quote", label: "Quote", width: "minmax(260px, 2fr)" },
       { key: "rating", label: "Rating", width: "120px" },
       { key: "featured", label: "Featured", valueType: "boolean", width: "100px" },
-      { key: "publishStatus", label: "Status", valueType: "status", width: "200px" }
+      { key: "publishStatus", label: "Status", valueType: "status", width: "128px" }
     ]
   },
 
@@ -240,8 +231,8 @@ export const collectionRegistry: CmsCollection[] = [
       { key: "price", label: "Price", valueType: "currency", currencyField: "currency", width: "110px" },
       { key: "inventory", label: "Stock", valueType: "number", width: "90px" },
       { key: "availability", label: "Availability", width: "130px" },
-      { key: "publishStatus", label: "Status", valueType: "status", width: "200px" },
-      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "170px" }
+      { key: "publishStatus", label: "Status", valueType: "status", width: "128px" },
+      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -262,7 +253,7 @@ export const collectionRegistry: CmsCollection[] = [
       { key: "name", label: "Name", width: "minmax(200px, 1.4fr)" },
       { key: "slug", label: "Slug", width: "minmax(160px, 1fr)" },
       { key: "sortOrder", label: "Order", valueType: "number", width: "90px" },
-      { key: "publishStatus", label: "Status", valueType: "status", width: "200px" }
+      { key: "publishStatus", label: "Status", valueType: "status", width: "128px" }
     ]
   },
   {
@@ -302,7 +293,7 @@ export const collectionRegistry: CmsCollection[] = [
       { key: "customerName", label: "Customer", width: "140px" },
       { key: "rating", label: "Rating", width: "120px" },
       { key: "approved", label: "Approved", valueType: "boolean", width: "100px" },
-      { key: "submittedAt", label: "Submitted", valueType: "datetime", width: "170px" }
+      { key: "submittedAt", label: "Submitted", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -383,19 +374,19 @@ export const collectionRegistry: CmsCollection[] = [
       { key: "testPayment", label: "Test payment", type: "boolean", readOnly: true, helpText: "Paid in the provider’s test mode. No money was taken, and sales totals leave it out." },
       { key: "currency", label: "Currency", type: "select", required: true, readOnly: true, options: currencyOptions },
       { key: "placedAt", label: "Placed at", type: "datetime", required: true, readOnly: true },
-      { key: "shippingCity", label: "Shipping city", type: "text" },
-      { key: "shippingCountry", label: "Shipping country", type: "text", helpText: "ISO country code, e.g. ZA." },
-      { key: "trackingNumber", label: "Tracking number", type: "text" },
-      { key: "notes", label: "Internal notes", type: "textarea" },
       { key: "shippingName", label: "Shipping name", type: "text" },
       { key: "shippingAddress", label: "Shipping address", type: "textarea" },
+      { key: "shippingCity", label: "Shipping city", type: "text" },
       { key: "shippingPostalCode", label: "Shipping postal code", type: "text" },
+      { key: "shippingCountry", label: "Shipping country", type: "text", helpText: "ISO country code, e.g. ZA." },
+      { key: "customerPhone", label: "Customer phone", type: "text" },
+      { key: "trackingNumber", label: "Tracking number", type: "text" },
+      { key: "notes", label: "Internal notes", type: "textarea" },
       { key: "billingName", label: "Billing name", type: "text", readOnly: true },
       { key: "billingAddress", label: "Billing address", type: "textarea", readOnly: true },
       { key: "billingCity", label: "Billing city", type: "text", readOnly: true },
       { key: "billingPostalCode", label: "Billing postal code", type: "text", readOnly: true },
-      { key: "billingCountry", label: "Billing country", type: "text", readOnly: true },
-      { key: "customerPhone", label: "Customer phone", type: "text" }
+      { key: "billingCountry", label: "Billing country", type: "text", readOnly: true }
     ],
     listColumns: [
       { key: "orderNumber", label: "Order", width: "120px" },
@@ -451,7 +442,7 @@ export const collectionRegistry: CmsCollection[] = [
       { key: "totalOrders", label: "Orders", valueType: "number", width: "90px" },
       { key: "lifetimeValue", label: "Lifetime value", valueType: "currency", width: "150px" },
       { key: "marketingOptIn", label: "Opt-in", valueType: "boolean", width: "90px" },
-      { key: "lastOrderAt", label: "Last order", valueType: "datetime", width: "170px" }
+      { key: "lastOrderAt", label: "Last order", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -560,7 +551,7 @@ export const collectionRegistry: CmsCollection[] = [
       { key: "altText", label: "Alt text", type: "textarea" },
       {
         key: "license",
-        label: "License",
+        label: "Licence",
         type: "select",
         options: [
           { label: "Owned", value: "owned" },
@@ -581,11 +572,11 @@ export const collectionRegistry: CmsCollection[] = [
     ],
     listColumns: [
       { key: "assetName", label: "Name", width: "minmax(220px, 1.5fr)" },
-      { key: "license", label: "License", width: "150px" },
+      { key: "license", label: "Licence", width: "150px" },
       { key: "width", label: "Width", width: "90px" },
       { key: "height", label: "Height", width: "90px" },
       { key: "sensitive", label: "Sensitive", valueType: "boolean", width: "100px" },
-      { key: "uploadedAt", label: "Uploaded", valueType: "datetime", width: "170px" }
+      { key: "uploadedAt", label: "Uploaded", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -627,7 +618,7 @@ export const collectionRegistry: CmsCollection[] = [
       // The code's label already says permanent or temporary, so there is no separate Permanent column.
       { key: "statusCode", label: "Code", width: "150px" },
       { key: "hits", label: "Hits", valueType: "number", width: "90px" },
-      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "170px" }
+      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -663,6 +654,7 @@ export const collectionRegistry: CmsCollection[] = [
         key: "favicon",
         label: "Favicon",
         type: "image",
+        localized: false,
         bucket: "cms-assets",
         accept: "image/png,image/svg+xml,image/x-icon",
         altText: false,
@@ -676,22 +668,37 @@ export const collectionRegistry: CmsCollection[] = [
           { label: "None", value: "none" },
           { label: "Plausible", value: "plausible" },
           { label: "Google Analytics 4", value: "ga4" },
+          { label: "Google Tag Manager", value: "gtm" },
           { label: "Fathom", value: "fathom" }
         ],
-        helpText: "Where page views are sent. None turns tracking off."
+        helpText: "Where visits and events are sent. None turns tracking off."
       },
-      { key: "analyticsId", label: "Site ID", type: "text", helpText: "The ID the provider gives this site." },
-      { key: "analyticsPaused", label: "Pause analytics", type: "boolean", helpText: "Stop tracking after publishing. Keep the provider and ID for later." },
-      { key: "analyticsConsent", label: "Open consent preferences on first visit", type: "boolean", helpText: "Show the footer choices expanded until a visitor decides. Tracking always requires permission. Visitors can withdraw it in the footer." },
-      { key: "twitterHandle", label: "Twitter handle", type: "text", helpText: "e.g. @threeacts" },
+      { key: "analyticsId", label: "Site ID", type: "text", localized: false, helpText: "The ID the provider gives this site." },
       {
-        key: "locale", label: "Locale", type: "text", format: "locale",
-        helpText: "Sets the website language and how dates and prices appear. Use en_ZA or zh-Hant-TW. The currency stays the same."
+        key: "analyticsTracking",
+        label: "Visitor consent",
+        type: "select",
+        options: [
+          { label: "Ask visitors first", value: "ask" },
+          { label: "Track without asking", value: "always" },
+          { label: "Don’t track", value: "off" }
+        ],
+        helpText: "Empty asks first. Visitors can change their choice in the footer."
+      },
+      { key: "twitterHandle", label: "Twitter handle", type: "text", localized: false, helpText: "e.g. @threeacts" },
+      {
+        key: "locale", label: "Default language", type: "text", format: "locale",
+        helpText: "The language your content is written in, and how dates and prices appear. Use en_ZA or zh-Hant-TW. The currency stays the same."
       },
       {
-        key: "faqLanguages", label: "Additional FAQ languages", type: "text", format: "locale-list",
-        helpText: "Optional. List language codes in display order, such as fr, de. A language appears after its first published translation. Missing answers show the original with its language. Topic headings stay in the website’s language."
+        key: "languages", label: "Other languages", type: "text", format: "locale-list",
+        helpText: "Language codes in display order, such as fr, de. Each language gets its own web addresses, like /fr/about."
       },
+      {
+        key: "languageRules", label: "Who sees each language", type: "text", format: "language-rules",
+        helpText: "Chosen for each language: by the visitor’s browser, by country, by either or both, or never automatically. A new language follows the browser."
+      },
+      { key: "languagePicker", label: "Show a language picker", type: "boolean", helpText: "Adds a menu to the website’s header where visitors can change the language. Their choice is remembered." },
       {
         key: "allowIndexing",
         label: "Allow search engine indexing",
@@ -717,8 +724,8 @@ export const collectionRegistry: CmsCollection[] = [
     ],
     listColumns: [
       { key: "siteName", label: "Name", width: "minmax(220px, 1.5fr)" },
-      { key: "publishStatus", label: "Status", valueType: "status", width: "200px" },
-      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "170px" }
+      { key: "publishStatus", label: "Status", valueType: "status", width: "128px" },
+      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   },
   {
@@ -730,7 +737,7 @@ export const collectionRegistry: CmsCollection[] = [
     settingsView: "pages",
     description: "Search and sharing settings for static website routes. Empty meta fields use the website’s route defaults.",
     fields: [
-      { key: "pageName", label: "Page name", type: "text", required: true },
+      { key: "pageName", label: "Page name", type: "text", required: true, localized: false },
       {
         key: "pagePath",
         label: "Page path",
@@ -755,6 +762,7 @@ export const collectionRegistry: CmsCollection[] = [
         key: "canonicalUrl",
         label: "Canonical URL",
         type: "text",
+        localized: false,
         helpText: "Absolute URL or path. Empty uses the page path."
       },
       {
@@ -806,8 +814,10 @@ export const collectionRegistry: CmsCollection[] = [
     listColumns: [
       { key: "pageName", label: "Name", width: "minmax(200px, 1.3fr)" },
       { key: "pagePath", label: "Path", width: "minmax(160px, 1fr)" },
-      { key: "publishStatus", label: "Status", valueType: "status", width: "200px" },
-      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "170px" }
+      { key: "publishStatus", label: "Status", valueType: "status", width: "128px" },
+      { key: "modifiedAt", label: "Modified", valueType: "datetime", width: "110px", dateOnly: true }
     ]
   }
 ];
+
+export const collectionRegistry = definitions.map(withTranslations);

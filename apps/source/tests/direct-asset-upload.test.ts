@@ -18,7 +18,7 @@ test("the CMS returns the public media reference only after Cloudflare accepts t
     return target as T;
   };
   let status = 403;
-  const put = t.mock.method(globalThis, "fetch", async (url, init) => {
+  const put = t.mock.method(globalThis, "fetch", async (url: string | URL | Request, init?: RequestInit) => {
     assert.equal(url, target.uploadUrl);
     assert.equal(init?.method, "PUT");
     assert.deepEqual(init?.headers, target.headers);

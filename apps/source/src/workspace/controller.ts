@@ -3,7 +3,9 @@ import type { ReferenceUse } from "@three-acts/authoring/cms";
 import { referenceLabelFor, subscribeReferenceLabels } from "../hooks/use-reference-labels";
 import { subscribeReferenceUses } from "../lib/reference-uses";
 import type { CmsBackend, CmsCollectionSummary, CmsRecord } from "../cms/types";
+import { inLanguage, ownWords } from "../lib/languages";
 import { createCollections, createCollectionsRefresher, type CollectionsActions } from "./collections";
+import { createLanguages, type LanguagesActions } from "./languages";
 import { createRecordList, createRecordListWriter, type RecordListActions } from "./record-list";
 import { createArticlePages, type ArticlePage } from "./article-pages";
 import { autosavesCollection, createRecordSession, type RecordSessionActions, type RecordSessionMeta } from "./record-session";
@@ -15,6 +17,7 @@ import {
   createInitialState,
   createSelectors,
   differsFromLive,
+  languageOf,
   selectDraftRecord,
   selectIsDirty,
   selectLastSavedRecord,
@@ -60,8 +63,17 @@ export type RecordListView = {
 export type RecordSessionView = {
   collection: CmsCollectionSummary | undefined;
   selectedId: string | null;
+  /** The open item, in `language`. */
   record: CmsRecord | null;
   lastSaved: CmsRecord | null;
+  /** What it's shown and edited in. Empty for the original. */
+  language: string;
+  /** Only what the item says in `language`, to tell a translation from the original it falls back to. */
+  own: CmsRecord | null;
+  /** The whole item, in every language. */
+  stored: CmsRecord | null;
+  /** Made with New and not changed yet. Leaving it removes it. */
+  isUntouchedNew: boolean;
   isDirty: boolean;
   isSaving: boolean;
   saveIssue: string | null;
@@ -72,6 +84,7 @@ export type RecordSessionView = {
   fieldErrors: readonly FieldError[];
   uploadingField: string | null;
   loadError: string | null;
+  isGone: boolean;
   /** Records pointing at this record's saved values (null while unknown). See `RecordSessionState`. */
   referenceUses: ReferenceUse[] | null;
   autosave: AutosaveSnapshot;
@@ -98,6 +111,7 @@ export type WorkspaceController = {
     collections: CollectionsActions;
     list: RecordListActions;
     session: RecordSessionActions;
+    languages: LanguagesActions;
     clearError: () => void;
     clearNotice: () => void;
   };
@@ -117,7 +131,8 @@ export function createWorkspaceController(backend: Pick<CmsBackend, "data" | "st
   const setError = (message: string | null) => store.set((state) => (state.error === message ? state : { ...state, error: message }));
   const setNotice = (message: WorkspaceNotice | null) => store.set((state) => (state.notice === message ? state : { ...state, notice: message }));
   const refreshCollections = createCollectionsRefresher(store, backend.data, setError);
-  const deps = { store, data: backend.data, storage: backend.storage, selectors, setError, setNotice, refreshCollections };
+  const languages = createLanguages(store, backend.data, workspaceSlug);
+  const deps = { store, data: backend.data, storage: backend.storage, selectors, setError, setNotice, refreshCollections, selectLanguage: languages.select };
 
   const pages = options?.pagedArticles ? createArticlePages(deps) : undefined;
   const writer = createRecordListWriter(deps, pages);
@@ -193,11 +208,15 @@ export function createWorkspaceController(backend: Pick<CmsBackend, "data" | "st
   );
 
   const sessionView = memoizeOne(
-    (sessionState: WorkspaceState["session"], collection: CmsCollectionSummary | undefined, record: CmsRecord | null, lastSaved: CmsRecord | null, isDirty: boolean): RecordSessionView => ({
+    (sessionState: WorkspaceState["session"], collection: CmsCollectionSummary | undefined, record: CmsRecord | null, lastSaved: CmsRecord | null, isDirty: boolean, language: string): RecordSessionView => ({
       collection,
       selectedId: sessionState.selectedId,
-      record,
-      lastSaved,
+      record: inLanguage(record, language),
+      lastSaved: inLanguage(lastSaved, language),
+      language,
+      own: ownWords(record, language),
+      stored: record,
+      isUntouchedNew: sessionState.isUntouchedNew,
       isDirty,
       isSaving: sessionState.isSaving,
       saveIssue: sessionState.saveIssue,
@@ -206,6 +225,7 @@ export function createWorkspaceController(backend: Pick<CmsBackend, "data" | "st
       saveIssueKind: sessionState.saveIssueKind,
       fieldErrors: sessionState.fieldErrors,
       loadError: sessionState.loadError,
+      isGone: sessionState.isGone,
       referenceUses: sessionState.referenceUses,
       uploadingField: sessionState.uploadingField,
       autosave: sessionState.autosave,
@@ -219,9 +239,9 @@ export function createWorkspaceController(backend: Pick<CmsBackend, "data" | "st
     views: {
       collections: (state) => collectionsView(state.collections.items, state.collections.activeId, state.collections.isLoading),
       list: (state) => listView(state.list, selectors.activeCollection(state), selectors.filteredRecords(state), selectors.selectedRecords(state)),
-      session: (state) => sessionView(state.session, selectors.activeCollection(state), selectDraftRecord(state), selectLastSavedRecord(state), selectIsDirty(state))
+      session: (state) => sessionView(state.session, selectors.activeCollection(state), selectDraftRecord(state), selectLastSavedRecord(state), selectIsDirty(state), languageOf(state, selectors.activeCollection(state)))
     },
-    actions: { collections, list, session: session.actions, clearError: () => setError(null), clearNotice: () => setNotice(null) },
+    actions: { collections, languages, list, session: session.actions, clearError: () => setError(null), clearNotice: () => setNotice(null) },
     meta: { session: session.meta, selectors },
     connect
   };

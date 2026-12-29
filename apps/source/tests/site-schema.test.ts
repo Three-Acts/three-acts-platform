@@ -47,8 +47,8 @@ test("definitions become the collections the API serves", () => {
     { key: "bio", label: "Bio", type: "textarea", format: "rich-text" }
   ]);
   const link = fields.find(({ key }) => key === "website")!;
-  assert.throws(() => validateFieldValue(link, "#top"), /site path/);
-  assert.match(String(validateFieldValue(link, "/contact")), /contact/);
+  assert.throws(() => validateFieldValue(link, "#top", false), /site path/);
+  assert.match(String(validateFieldValue(link, "/contact", false)), /contact/);
 });
 
 test("problems name the collection or field to fix", () => {

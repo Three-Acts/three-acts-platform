@@ -1,6 +1,7 @@
 import type { ComponentPropsWithRef } from "react";
 import { ScrollArea as BaseScrollArea } from "@base-ui/react/scroll-area";
 import { cn } from "../../lib/class-names";
+import { insetFocusRing } from "./styles";
 
 type ScrollAreaProps = Omit<ComponentPropsWithRef<typeof BaseScrollArea.Root>, "className"> & {
   className?: string;
@@ -17,7 +18,7 @@ const scrollbar =
 export function ScrollArea({ children, className, viewportClassName, viewportProps, ...props }: ScrollAreaProps) {
   return (
     <BaseScrollArea.Root {...props} className={cn("min-h-0", className)}>
-      <BaseScrollArea.Viewport data-scroll-viewport="" {...viewportProps} className={cn("size-full overscroll-contain", viewportClassName, viewportProps?.className)}>{children}</BaseScrollArea.Viewport>
+      <BaseScrollArea.Viewport data-scroll-viewport="" {...viewportProps} className={cn("size-full overscroll-contain", insetFocusRing, viewportClassName, viewportProps?.className)}>{children}</BaseScrollArea.Viewport>
       <BaseScrollArea.Scrollbar className={cn(scrollbar, "w-2 justify-center")} orientation="vertical">
         <BaseScrollArea.Thumb className="w-full rounded-full bg-cms-track" />
       </BaseScrollArea.Scrollbar>

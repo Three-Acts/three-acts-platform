@@ -2,7 +2,7 @@
  * The stored format of `format: "rich-text"` Collection Fields: a small,
  * documented Markdown subset with no HTML. It lives in the schema package
  * because it is part of the field contract — the API (reading time), the CMS
- * editor and the public site (`@three-acts/content` re-exports it) all read
+ * editor and the public site (`@three-acts/sdk/content` re-exports it) all read
  * the same parser.
  */
 /**
@@ -131,6 +131,12 @@ export function isExternalHref(href: string): boolean {
 
 // --- Inline parsing --------------------------------------------------------------
 
+/**
+ * How deep emphasis, or brackets inside a link's address, can go. The rest stays as typed.
+ * Without a limit, a long run of openers that never close is read again from each one.
+ */
+const MAX_NESTING = 32;
+
 const URL_AUTOLINK = /https?:\/\/[^\s)]+/y;
 const PATH_AUTOLINK = /\/(?:shop|blog)\/[a-zA-Z0-9\-/_]+/y;
 
@@ -217,6 +223,7 @@ function readLink(source: string, index: number): { text: string; href: string; 
     }
     if (char === "(") {
       depth += 1;
+      if (depth > MAX_NESTING) return null;
     } else if (char === ")") {
       if (depth === 0) break;
       depth -= 1;
@@ -277,7 +284,7 @@ function interpretRun(stack: DelimiterKind[], count: number, canClose: boolean, 
 
   let opens: DelimiterKind | null = null;
   let literalBefore = 0;
-  if (canOpen && remaining > 0) {
+  if (canOpen && remaining > 0 && stack.length < MAX_NESTING) {
     literalBefore = Math.max(0, remaining - 3);
     const opening = remaining - literalBefore;
     opens = opening === 3 ? "both" : opening === 2 ? "strong" : "em";

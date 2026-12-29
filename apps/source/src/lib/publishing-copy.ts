@@ -21,10 +21,10 @@ export type PublishToast =
 
 const targetName = (target: PublishTarget) => target === "staging" ? "Staging" : "Production";
 
-/** "Dec 8" for a build from this year, "Dec 8, 2025" otherwise. */
+/** "8 Dec" for a build from this year, "8 Dec 2025" otherwise. */
 export function shortDate(iso: string, now = new Date()): string {
   const date = new Date(iso);
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+  return date.toLocaleDateString("en-GB", { month: "short", day: "numeric", ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
 }
 
 export function publishToast(state: PublishToast): Omit<ToastOptions, "actions"> {
@@ -75,10 +75,10 @@ export function domainNote(domain: SiteDomain): string {
   return "Also serves the site";
 }
 
-/** "Dec 8, 2026, 4:12 PM · 14 records, 2 pages". */
+/** "8 Dec 2026, 16:12 · 14 records, 2 pages". */
 export function lastPublishText(lastPublish: SitePublishing["lastPublish"]): string {
   if (!lastPublish) return "Not published yet";
-  return `${formatDateTime(lastPublish.at)} · ${plural(lastPublish.records, "record")}, ${plural(lastPublish.pages, "page")}`;
+  return `${formatDateTime(lastPublish.at)} · ${plural(lastPublish.records, "item")}, ${plural(lastPublish.pages, "page")}`;
 }
 
 type Settings = SitePublishing["domainSettings"];

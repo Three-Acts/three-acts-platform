@@ -14,7 +14,7 @@ const fieldKey = z.string().regex(/^[a-z][A-Za-z0-9]{0,31}$/);
 const collections = z.array(z.strictObject({
   id: collectionId, label: name, fields: z.array(z.strictObject({
     key: fieldKey, label: name, type: z.enum(["text","textarea","datetime","number","boolean","reference","image","file","video","link","select"]),
-    required: z.boolean().optional(), helpText: z.string().max(160).optional(), format: z.literal("rich-text").optional(),
+    required: z.boolean().optional(), localized: z.boolean().optional(), helpText: z.string().max(160).optional(), format: z.literal("rich-text").optional(),
     collectionId: collectionId.optional(), cardinality: z.enum(["single","multiple"]).optional(),
     options: z.array(z.strictObject({ value: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/), label: name })).min(1).max(24).optional()
   }))

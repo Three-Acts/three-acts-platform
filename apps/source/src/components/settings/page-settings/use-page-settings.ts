@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useCmsBackend } from "../../../cms/backend-context";
 import type { CmsCollectionSummary, CmsRecord, CmsRecordValue, ImportUpdateResult, PageRouteManifest } from "../../../cms/types";
 import { useSettingsRecord } from "../../../hooks/use-settings-record";
+import { inLanguage } from "../../../lib/languages";
 import { readSiteDefaults, text } from "./seo";
 import type { SiteDefaults } from "./seo";
 
@@ -60,7 +61,7 @@ export function usePageSettings(collection: CmsCollectionSummary, { initialRecor
         setPages(sorted);
         const selected = initialRecordId ? sorted.find(({ id }) => id === initialRecordId) : sorted[0];
         load(selected ?? null);
-        if (initialRecordId && !selected) reportError(new Error("Reopen Publish to see the latest changes."), "This page is no longer available");
+        if (initialRecordId && !selected) reportError(new Error("It may have been deleted."), "This page is no longer available");
       })
       .catch(() => {
         if (isMounted) {
@@ -143,9 +144,9 @@ export function usePageSettings(collection: CmsCollectionSummary, { initialRecor
   }, [data]);
 
   const site: SiteDefaults = useMemo(() => {
-    const defaults = readSiteDefaults(siteRecord);
+    const defaults = readSiteDefaults(inLanguage(siteRecord, record.language));
     return manifest ? { ...defaults, titleTemplate: manifest.titleTemplate, canonicalOrigin: manifest.canonicalOrigin } : defaults;
-  }, [siteRecord, manifest]);
+  }, [siteRecord, manifest, record.language]);
 
   const missing = useMemo(() => {
     if (isLoading || pagesFailed) return [];

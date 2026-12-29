@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, ReactElement } from "react";
 import { Button as BaseButton } from "@base-ui/react/button";
 import { cn } from "../../lib/class-names";
-import { iconButtonVariants } from "./styles";
+import { iconButtonVariants, onClass } from "./styles";
 
 type IconButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   /** Compose the button with a Base UI part, e.g. `<Toolbar.Button />`. */
@@ -10,7 +10,7 @@ type IconButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   size?: "sm" | "md";
 };
 
-/** Icon-only action that sits raised off the panel, at button and input height by default. */
+/** Icon-only action that sits raised off the panel, at button and input height by default. As a toggle (`aria-pressed`) it turns pale blue while on. */
 export function IconButton({ className, size = "sm", type = "button", ...props }: IconButtonProps) {
-  return <BaseButton className={cn(iconButtonVariants({ tone: "raised", size }), className)} type={type} {...props} />;
+  return <BaseButton className={cn(iconButtonVariants({ tone: "raised", size }), props["aria-pressed"] === true && onClass, className)} type={type} {...props} />;
 }

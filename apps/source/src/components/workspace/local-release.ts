@@ -6,7 +6,7 @@ export async function savedReleaseQueue(
   flush: () => Promise<unknown>,
   signal: AbortSignal
 ) {
-  if (await flush() === false) throw new Error("Save or resolve the open record first. Your editor is still open.");
+  if (await flush() === false) throw new Error("Save or resolve the open item first. Your editor is still open.");
   signal.throwIfAborted();
   const changes = await loadQueuedChanges(data, signal);
   signal.throwIfAborted();

@@ -178,6 +178,11 @@ async function fetchLatestProductionDeploymentId(projectId: string): Promise<str
   }
 }
 
+/** Vercel may have received a request that it never answered. */
+function unconfirmed(): never {
+  throw new ApiError(502, "deploy_unconfirmed", "Check Vercel before retrying. The build may have started.");
+}
+
 /** A deploy hook is pinned to its original ref. Deploy the actual project branch instead. */
 export async function triggerDeploy(target?: PublishTarget, git?: ProjectGit | null, revision?: string): Promise<DeployTriggerResult> {
   const triggeredAt = new Date().toISOString();
@@ -200,7 +205,7 @@ export async function triggerDeploy(target?: PublishTarget, git?: ProjectGit | n
       }
     }).catch(() => null);
     if (!deployment?.id || !DEPLOYMENT_ID_PATTERN.test(deployment.id)) {
-      throw new ApiError(502, "deploy_unconfirmed", "Check Vercel before retrying. The build may have started.");
+      unconfirmed();
     }
     return { triggered: true, deploymentId: deployment.id, state: "pending", triggeredAt };
   }
@@ -219,7 +224,7 @@ export async function triggerDeploy(target?: PublishTarget, git?: ProjectGit | n
   const baselineDeploymentId =
     token && projectId ? await fetchLatestProductionDeploymentId(projectId) : undefined;
 
-  const response = await fetch(hookUrl, { method: "POST", redirect: "error", signal: AbortSignal.timeout(10000) });
+  const response = await fetch(hookUrl, { method: "POST", redirect: "error", signal: AbortSignal.timeout(10000) }).catch(unconfirmed);
   if (!response.ok) {
     throw new ApiError(502, "deploy_hook_failed", "Deploy hook failed. Try again shortly.");
   }
@@ -235,21 +240,22 @@ export async function triggerDeploy(target?: PublishTarget, git?: ProjectGit | n
   };
 }
 
-async function fetchDeploymentById(id: string, projectId: string | undefined, target?: PublishTarget): Promise<DeploymentStatus> {
-  const url = buildUrl(`/v13/deployments/${encodeURIComponent(id)}`, {});
-  const response = await fetch(url, { headers: authHeaders() });
-  if (!response.ok) {
+/** Reads deployments. When Vercel can't answer, the caller is told that rather than kept waiting. */
+async function lookUp<T>(path: string, params?: Record<string, string>): Promise<T> {
+  return vercelRequest<T>(path, { params }).catch(() => {
     throw new ApiError(502, "vercel_lookup_failed", "Vercel deployment lookup failed.");
-  }
+  });
+}
 
-  const deployment = (await response.json()) as {
+async function fetchDeploymentById(id: string, projectId: string | undefined, target?: PublishTarget): Promise<DeploymentStatus> {
+  const deployment = await lookUp<{
     projectId?: string;
     readyState?: string;
     status?: string;
     url?: string;
     ready?: number;
     createdAt?: number;
-  };
+  }>(`/v13/deployments/${encodeURIComponent(id)}`);
 
   if ((workspacesEnabled() || target !== undefined) && deployment.projectId !== projectId) {
     throw new ApiError(404, "not_found", "Deployment not found for this site.");
@@ -270,13 +276,7 @@ async function fetchDeploymentAfter(
   after: string | undefined,
   since: string | undefined
 ): Promise<DeploymentStatus> {
-  const url = buildUrl("/v6/deployments", { projectId, target: "production", limit: "10" });
-  const response = await fetch(url, { headers: authHeaders() });
-  if (!response.ok) {
-    throw new ApiError(502, "vercel_lookup_failed", "Vercel deployments query failed.");
-  }
-
-  const payload = (await response.json()) as { deployments?: RawDeployment[] };
+  const payload = await lookUp<{ deployments?: RawDeployment[] }>("/v6/deployments", { projectId, target: "production", limit: "10" });
   const deployments = payload.deployments ?? [];
   const sinceMs = since !== undefined ? Date.parse(since) : undefined;
 
@@ -300,13 +300,7 @@ async function fetchDeploymentAfter(
 }
 
 async function fetchLatestDeployment(projectId: string): Promise<DeploymentStatus> {
-  const url = buildUrl("/v6/deployments", { projectId, target: "production", limit: "1" });
-  const response = await fetch(url, { headers: authHeaders() });
-  if (!response.ok) {
-    throw new ApiError(502, "vercel_lookup_failed", "Vercel deployments query failed.");
-  }
-
-  const payload = (await response.json()) as { deployments?: RawDeployment[] };
+  const payload = await lookUp<{ deployments?: RawDeployment[] }>("/v6/deployments", { projectId, target: "production", limit: "1" });
   const latest = payload.deployments?.[0];
   if (!latest) {
     return { state: "unknown", message: "No deployments found for this project." };

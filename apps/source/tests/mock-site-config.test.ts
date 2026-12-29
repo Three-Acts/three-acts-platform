@@ -61,9 +61,22 @@ test("a site can’t be archived while money that arrived late isn’t handled",
 });
 
 test("a duplicate keeps the pricing and the sender, and a cleared sender goes back to the agency’s", async () => {
-  await save({ email });
+  await save({ email, analytics: { propertyId: "412345678" } });
   await owner.duplicateSite(key, site, { name: "Outlet", slug: "outlet" });
   const copy = await owner.siteConfig(key, "outlet");
   assert.deepEqual([copy.version, copy.email, copy.source.email], [1, email, "stored"]);
+  assert.equal(copy.analytics, null, "its reports are its own");
   assert.equal((await save({ email: null })).source.email, "environment");
+});
+
+test("only the agency connects a site’s reports, by the property’s number", async () => {
+  const analytics = { propertyId: "412345678" };
+  const { analyticsAccount, source } = await owner.siteConfig(key, site);
+  assert.ok(analyticsAccount);
+  assert.equal(source.analytics, "none");
+  await assert.rejects(save({ analytics: { propertyId: "G-ABC123" } }), refused(422, "invalid"));
+  const saved = await save({ analytics });
+  assert.deepEqual([saved.analytics, saved.source.analytics], [analytics, "stored"]);
+  await assert.rejects(clientAdmin.updateSiteConfig(key, site, { expectedVersion: saved.version, analytics: null }), refused(403, "forbidden"));
+  assert.deepEqual([(await save({ analytics: null })).analytics], [null]);
 });

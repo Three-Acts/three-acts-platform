@@ -11,7 +11,7 @@ import { isShopCollection, siteCollectionRegistry } from "./site-registry.js";
 import { shopError } from "../shop/shared-shop.js";
 import type { RecordVersion, VersionQuery } from "./versions.js";
 import {
-  markPublished, selectFileDeletions, type CmsDataStore, type FileDeletionQuery, type NewRecordRow,
+  keepPaused, markPublished, selectFileDeletions, type CmsDataStore, type FileDeletionQuery, type NewRecordRow,
   type PublicationQueues, type QueuedFileDeletion, type UpdateRecordOptions
 } from "./store.js";
 
@@ -37,6 +37,14 @@ type Snapshot = {
   records: Record<string, SharedRecord[]>;
   deletions: QueuedFileDeletion[];
 };
+
+/** Settings saved by an API from before the languages migration still say whether tracking is paused. */
+function readPaused(settings: CmsRecord[] = []) {
+  for (const { values, liveValues } of settings) {
+    keepPaused(values, values.analyticsPaused);
+    if (liveValues) keepPaused(liveValues, liveValues.analyticsPaused);
+  }
+}
 
 // History retention is independent of the size of the live catalogue.
 function trimEditHistory(state: Snapshot) {
@@ -281,7 +289,10 @@ class SharedStore implements CmsDataStore {
 
   private read() {
     this.checkScope();
-    return this.snapshot ??= rpc<Snapshot>("read");
+    return this.snapshot ??= rpc<Snapshot>("read").then((snapshot) => {
+      readPaused(snapshot.records["site-settings"]);
+      return snapshot;
+    });
   }
 
   /** Forgets the snapshot, so the next read sees the website as it is now. */
@@ -382,7 +393,10 @@ class SharedStore implements CmsDataStore {
         (!sort || (sort.key === "createdAt" && sort.direction === "desc"))) {
       this.checkScope();
       const result = await rpc<Snapshot | { page: CmsRecord[]; total: number }>("read", { pageCollection: c.id, limit, offset });
-      if ("page" in result) return { records: result.page, total: result.total };
+      if ("page" in result) {
+        if (c.id === "site-settings") readPaused(result.page);
+        return { records: result.page, total: result.total };
+      }
       // A database still running 008 ignores the paging arguments.
       return this.engine(result, c).listLive(options);
     }

@@ -4,7 +4,7 @@ export const SLUG_MAX = 48;
 export const NAME_MAX = 80;
 const slugFormat = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // Deliberately loose: one @, something on each side, a dot in the domain.
-const emailFormat = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const emailFormat = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/;
 const domainFormat = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 /** Reserved for the single-site legacy mode and never usable as a client workspace. */
 export const RESERVED_WORKSPACE_KEYS = new Set(["default"]);
@@ -32,7 +32,7 @@ export function normalizeEmail(value: string): string {
 }
 
 export function isEmail(value: string): boolean {
-  return emailFormat.test(value) && value.length <= 254;
+  return value.length <= 254 && emailFormat.test(value);
 }
 
 export function emailDomain(email: string): string {

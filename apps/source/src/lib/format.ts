@@ -1,3 +1,6 @@
+const day = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" });
+const dayAndTime = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
+
 // All stored datetime values are ISO 8601 UTC strings (with a trailing "Z") or "".
 
 export function formatDateTime(value: string, { dateOnly = false }: { dateOnly?: boolean } = {}): string {
@@ -13,12 +16,7 @@ export function formatDateTime(value: string, { dateOnly = false }: { dateOnly?:
     return value;
   }
 
-  return new Intl.DateTimeFormat("en", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    ...(dateOnly ? {} : { hour: "numeric", minute: "2-digit" })
-  }).format(date);
+  return (dateOnly ? day : dayAndTime).format(date);
 }
 
 /** Local wall-clock "YYYY-MM-DDTHH:mm" for an <input type="datetime-local">. */

@@ -1,5 +1,5 @@
 export { WorkspaceProvider } from "./provider";
-export { useCollections, useHeldCollections, useRecordList, useRecordSession, useRecordSessionMeta, useWorkspace, useWorkspaceActions, useWorkspaceState } from "./hooks";
+export { useCollections, useHeldCollections, useLanguages, useRecordList, useRecordSession, useWorkspace, useWorkspaceActions, useWorkspaceState } from "./hooks";
 export type { CollectionsView, RecordListView, RecordSessionView, WorkspaceController } from "./controller";
 export { createWorkspaceController } from "./controller";
 export type { FieldReset, RecordSessionActions, RecordSessionMeta, UploadableField } from "./record-session";

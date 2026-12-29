@@ -58,6 +58,8 @@ Run `npm ci --ignore-scripts --prefix tools/source-mcp`. Register `node /absolut
    | `select` | One value from `options`, a list of 1 to 24 `{"value", "label"}` pairs. A value has 1 to 40 lowercase letters, digits and hyphens. |
    | `reference` | A record in `collectionId`, or an ordered list with `"cardinality": "multiple"`. |
 
+   Text, media and links can differ by [language](../languages.md). Add `"localized": true` to let a number, choice or date differ too, or `false` to share text.
+
    Options can be added, reordered and relabelled. The API refuses an update that removes an option value.
 
    A saved field can still change in these ways. The database checks the saved values, drafts and live ones, in the same transaction.

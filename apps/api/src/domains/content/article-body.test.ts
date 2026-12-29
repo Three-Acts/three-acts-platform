@@ -477,3 +477,27 @@ describe("article body format: plain text", () => {
     assert.equal(bodyToPlainText("[x](javascript:alert(1)) <b>"), "x <b>");
   });
 });
+
+describe("text that never closes what it opens", () => {
+  it("is read in one pass, so one article can't hold up every website", () => {
+    for (const opener of ["[a](", " *a", "[a](b(c)", "**a*", "[`"]) {
+      const body = opener.repeat(100_000 / opener.length);
+      const started = performance.now();
+      assert.equal(bodyToPlainText(body).length > 0, true);
+      assert.ok(performance.now() - started < 3000, opener);
+    }
+  });
+
+  it("keeps long addresses, brackets in addresses and layered emphasis", () => {
+    const long = `https://example.com/?q=${"a".repeat(5000)}`;
+    const [paragraph] = parseArticleBody(`[long](${long}) and [wiki](https://example.com/A_(b_(c)))`);
+    assert.deepEqual(paragraph, {
+      type: "p",
+      children: [
+        { type: "link", href: long, children: [{ type: "text", text: "long" }] },
+        { type: "text", text: " and " },
+        { type: "link", href: "https://example.com/A_(b_(c))", children: [{ type: "text", text: "wiki" }] }
+      ]
+    });
+  });
+});

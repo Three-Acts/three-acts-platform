@@ -15,7 +15,7 @@ const row = {
     file: "https://cdn.example/studio/a3_blossom.jpg", fileSize: 31200, fileType: "image/jpeg",
     assetName: "blossom.jpg", altText: "Almond blossom in spring", width: 640, height: 480
   }
-} as CmsRecord;
+} as Partial<CmsRecord> as CmsRecord;
 const [photo] = mediaFileOptions([media], new Map([[media.id, [row]]]));
 
 test("the existing URL carries library facts and an independently editable default description", () => {
@@ -49,9 +49,9 @@ test("full galleries allow precise replacement without dropping siblings or appe
 test("concurrent loads share only the current adapter's request and a later open refreshes", async () => {
   let calls = 0;
   const adapter = (records: CmsRecord[]) => ({
-    async listCollections() { return [media]; },
+    async listCollections() { return [{ ...media, count: 1, queuedCount: 0 }]; },
     async listRecords() { calls++; return { records, total: records.length }; }
-  } as CmsDataAdapter);
+  } as Partial<CmsDataAdapter> as CmsDataAdapter);
   const first = adapter([row]);
   const other = adapter([]);
   const [one, two, three] = await Promise.all([mediaFileLoader(first)(), mediaFileLoader(first)(), mediaFileLoader(other)()]);

@@ -1,5 +1,5 @@
-import { useEffect, useId, useState } from "react";
-import { ArrowUpRightIcon, CaretDownIcon, CaretRightIcon, DatabaseIcon, FileIcon, GearSixIcon, GitBranchIcon, ImageIcon, ShoppingCartIcon, SpinnerGapIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { useEffect, useId, useState, type ComponentProps } from "react";
+import { ArrowUpRightIcon, CaretDownIcon, CaretRightIcon, DatabaseIcon, FileIcon, GearSixIcon, GitBranchIcon, ImageIcon, ShoppingCartIcon, SpinnerGapIcon, WarningCircleIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
 import { Popover } from "@base-ui/react/popover";
 import { useCmsBackend } from "../../cms/backend-context";
 import type { PublishTarget } from "../../cms/types";
@@ -7,6 +7,7 @@ import { describeCmsError } from "../../cms/errors";
 import { useSitePublishing } from "../../hooks/use-site-publishing";
 import { launchCopyNotice } from "../../lib/publishing-copy";
 import { cn } from "../../lib/class-names";
+import { useLanguages } from "../../workspace";
 import { BareIconButton, Button, Checkbox, Counter, focusRing, insetFocusRing, PopoverFooter, PopoverHeader, PopoverPopup, ScrollArea } from "../atoms";
 import { collectionArea } from "../site/site-areas";
 import { LocalPublishReview, type LocalReviewActions } from "./local-publish-review";
@@ -25,9 +26,12 @@ export type PublishDestination = {
 };
 
 type PublishReviewProps = {
+  /** What to hang the panel under. */
+  anchor?: ComponentProps<typeof PopoverPopup>["anchor"];
   homepageSource?: "launch";
   localReview?: LocalReviewActions;
   destinations: PublishDestination[];
+  initialPanel?: SchedulePanel;
   initialTargets?: PublishTarget[];
   /** A review opened from the current editor or a retry must never expand to the whole queue. */
   items?: PublishChange[];
@@ -54,6 +58,7 @@ function QueuedChanges({ changes, omitted, onOmit, onOpenRecord }: {
 }) {
   const [expanded, setExpanded] = useState(() => changes.some(({ addressChange }) => addressChange));
   const listId = useId();
+  const { nameOf } = useLanguages();
   return (
     <section aria-label="Queued publication changes" className="border-t border-cms-line">
       <button
@@ -106,7 +111,7 @@ function QueuedChanges({ changes, omitted, onOmit, onOpenRecord }: {
                     <Icon aria-hidden="true" className={cn("shrink-0 text-cms-muted", color)} size={16} />
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="truncate font-medium" title={title}>{title}</span>
-                      <span className="truncate text-cms-muted">{label}</span>
+                      <span className="truncate text-cms-muted">{[label, change.languages?.map(nameOf).join(", ")].filter(Boolean).join(" · ")}</span>
                       {change.addressChange ? (
                         <span className={cn("mt-1", change.addressChange.redirect ? "text-cms-muted" : "text-cms-draft")}>
                           {change.addressChange.redirect ? "Permanent redirect" : "Address change without redirect"}
@@ -130,12 +135,12 @@ function QueuedChanges({ changes, omitted, onOmit, onOpenRecord }: {
 export function PublishReview(props: PublishReviewProps) {
   const { publishing } = useCmsBackend();
   if (props.mode === "publish" && !props.items && props.localReview && publishing?.localRelease) {
-    return <LocalPublishReview {...props.localReview} open={props.open} onClose={props.onClose} request={publishing.localRelease} />;
+    return <LocalPublishReview {...props.localReview} anchor={props.anchor} open={props.open} onClose={props.onClose} request={publishing.localRelease} />;
   }
   return <DestinationReview {...props} />;
 }
 
-function DestinationReview({ homepageSource, destinations, initialTargets = ["staging"], items, mode, onClose, onConfirm, onOpenRecord, open }: PublishReviewProps) {
+function DestinationReview({ anchor, homepageSource, destinations, initialPanel = "actions", initialTargets = ["staging"], items, mode, onClose, onConfirm, onOpenRecord, open }: PublishReviewProps) {
   const { data, name } = useCmsBackend();
   const { info } = useSitePublishing();
   const [queue, setReview] = useState<QueueReview>({ state: "loading" });
@@ -143,7 +148,7 @@ function DestinationReview({ homepageSource, destinations, initialTargets = ["st
   const review: QueueReview = items ? { state: "ready", changes: items } : queue;
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState(initialTargets);
-  const [panel, setPanel] = useState<SchedulePanel>("actions");
+  const [panel, setPanel] = useState(initialPanel);
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
@@ -151,7 +156,7 @@ function DestinationReview({ homepageSource, destinations, initialTargets = ["st
       setReview({ state: "loading" });
       setOmitted(new Set());
       setSelected(initialTargets);
-      setPanel("actions");
+      setPanel(initialPanel);
     }
   }
 
@@ -186,7 +191,7 @@ function DestinationReview({ homepageSource, destinations, initialTargets = ["st
   }
 
   return (
-    <PopoverPopup className="max-h-[min(34rem,var(--available-height))] w-96" collisionPadding={8} sideOffset={8}>
+    <PopoverPopup anchor={anchor} className="max-h-[min(34rem,var(--available-height))] w-96" collisionPadding={8} sideOffset={8}>
       <PopoverHeader
         end={
           <BareIconButton aria-label="Close publication options" onClick={onClose}>
@@ -217,7 +222,7 @@ function DestinationReview({ homepageSource, destinations, initialTargets = ["st
               {href ? (
                 <a
                   aria-label={`Open ${label} in a new tab, ${href}`}
-                  className={cn("flex min-w-0 items-center justify-self-end gap-1 rounded-cms-sm text-cms-muted hover:text-cms-text hover:underline", branch && "col-span-2 ml-6", focusRing)}
+                  className={cn("flex min-w-0 items-center justify-self-end gap-1 rounded-cms-sm text-cms-muted transition-colors hover:text-cms-text", branch && "col-span-2 ml-6", focusRing)}
                   href={href}
                   rel="noopener noreferrer"
                   target="_blank"
@@ -228,10 +233,15 @@ function DestinationReview({ homepageSource, destinations, initialTargets = ["st
                 </a>
               ) : null}
               {reason ? <span className="ml-auto text-right text-cms-subtle">{reason}</span> : null}
+              {id === "production" && info?.status === "failed" ? (
+                <p className="col-span-2 m-0 ml-6 mt-1 flex items-start gap-1.5 text-cms-draft">
+                  <WarningIcon aria-hidden="true" className="mt-0.5 shrink-0" size={13} />The last build failed. The previous site is still up.
+                </p>
+              ) : null}
             </div>
           ))}
           {homepageSource === "launch" ? <p className="m-0 mt-2 text-cms-muted">{launchCopyNotice}</p> : null}
-          {mode === "publish" && review.state === "ready" && review.changes.length > 0 && options.some(option => option.id === "staging" && !option.reason) ? (
+          {mode === "publish" && review.state === "ready" && review.changes.length > 0 && selected.includes("staging") && !selected.includes("production") ? (
             <p className="m-0 mt-2 text-cms-muted">Publishing to Staging keeps changes in the queue until you publish to Production.</p>
           ) : null}
         </section>

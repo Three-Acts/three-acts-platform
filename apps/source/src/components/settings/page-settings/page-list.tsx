@@ -1,5 +1,6 @@
 import { ArrowsClockwiseIcon } from "@phosphor-icons/react";
-import { Button, NavItem } from "../../atoms";
+import { Button, NavItem, StatusBadge, statusSummary } from "../../atoms";
+import { formatDateTime } from "../../../lib/format";
 import * as SitePanel from "../../site/site-panel";
 import { text } from "./seo";
 import type { usePageSettings } from "./use-page-settings";
@@ -14,10 +15,16 @@ type PageListProps = {
 export function PageList({ disabled, onSelect, settings }: PageListProps) {
   const { adding, isLoading, manifest, missing, pages, pagesFailed, routeStatus, selectedId, selectedPath } = settings;
   const checking = routeStatus === "checking";
-  const build = manifest && new Date(manifest.builtAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const build = manifest && formatDateTime(manifest.builtAt);
   const paths = new Set(manifest?.routes.map(({ path }) => path));
   const listed = (present: boolean) => pages.filter((page) => (!manifest || paths.has(text(page.values, "pagePath"))) === present).map((page) => (
-    <NavItem active={page.id === selectedId} key={page.id} onSelect={() => onSelect(page.id)}>
+    <NavItem
+      active={page.id === selectedId}
+      description={statusSummary(page.publishStatus, Boolean(page.liveValues))}
+      key={page.id}
+      onSelect={() => onSelect(page.id)}
+      status={<StatusBadge compact live={Boolean(page.liveValues)} status={page.publishStatus} />}
+    >
       {text(page.values, "pageName") || "Untitled page"}
     </NavItem>
   ));

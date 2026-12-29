@@ -1,8 +1,8 @@
 /**
  * The three public forms the site collects (contact page, footer newsletter
  * signup, wholesale/inquiry page). Must match the `form-submissions`
- * collection's `form` select options in `@three-acts/cms-schema/registry` —
- * enforced at test time by `./registry-check`.
+ * collection's `form` select options in `domains/cms-schema/registry.ts` —
+ * enforced at test time by `domains/forms/registry-check.ts`.
  */
 export type FormType = "contact" | "newsletter" | "inquiry";
 

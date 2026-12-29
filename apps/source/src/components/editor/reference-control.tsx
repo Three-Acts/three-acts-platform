@@ -101,7 +101,7 @@ export function ReferenceControl({ error, field, label = field.label, onChange, 
         </div>
       ) : null}
       {state && !state.error && state.options.length === 0 ? (
-        <p className="m-0 text-ui text-cms-subtle">No related records are available. Add one in the related collection first.</p>
+        <p className="m-0 text-ui text-cms-subtle">No related items are available. Add one in the related collection first.</p>
       ) : null}
       {missing ? (
         <p className="m-0 text-ui text-cms-draft">This saved reference is unavailable. Its value has been kept; choose a replacement when ready.</p>

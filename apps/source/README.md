@@ -27,7 +27,7 @@ cp apps/api/.env.example apps/api/.env
 npm run dev:api
 ```
 
-Set `CMS_AUTH_MODE=open` in the API's local environment to try the single-site editor with any nonempty email and password. Local open sign-in is for disposable development data. To exercise multiple workspaces and agency roles, configure the API's agency store and users. Workspace admins can set optional features from the website card’s **Manage capabilities…** action. A feature the site still uses, such as forms it already has, can’t be switched off. The API enforces the saved configuration and the website picks it up on rebuild. [Platform workspace guide](https://github.com/Three-Acts/three-acts-api/blob/main/docs/cms/client-workspaces.md)
+Set `CMS_AUTH_MODE=open` in the API's local environment to try the single-site editor with any nonempty email and password. Local open sign-in is for disposable development data. To exercise multiple workspaces and agency roles, configure the API's agency store and users. Workspace admins can set optional features from the website card’s **Manage capabilities…** action. A feature the site still uses, such as forms it already has, can’t be switched off. The API enforces the saved configuration and the website picks it up on rebuild. [Platform workspace guide](../api/docs/cms/client-workspaces.md)
 
 In `apps/source`, copy its environment example and restart Source.
 
@@ -52,7 +52,7 @@ The Articles table loads 15 rows at a time. Search and status filters cover the 
 
 ## Organize sites
 
-In the workspace overview, select **New site** or open the adjoining menu and choose **New project**. Drag a site card or list row into a project, or open its **••• → Move site** menu. To move a site out, choose **No project**. A project’s **•••** menu lets you rename it, create a site there, move an existing site in or delete the project. Deleting a project returns its sites to the workspace with their content and settings intact.
+In the workspace overview, open **Create New** and choose a site or a project. Drag a site card or list row into a project, or open its **••• → Move site** menu. To move a site out, choose **No project**. A project’s **•••** menu lets you rename it, create a site there, move an existing site in or delete the project. Deleting a project returns its sites to the workspace with their content and settings intact.
 
 Site managers can move sites within one workspace. The site keeps its address, CMS data and deployment settings. A site that supplies shared content or participates in a shared shop must be unlinked from that service before it can move. A site whose slug is already a registered project key can move between projects but cannot take that same key as a standalone site.
 
@@ -66,6 +66,17 @@ Select **+** beside **Collections** to make one. Name it and add its fields; the
 
 In **Forms**, select **+** beside **Form submissions** to make a form: its questions, who gets an email and whether it accepts messages. The website shows it once a developer adds the form by its ID, and later changes to its questions reach the website without a new build. Right-click a form to edit it. Forms the website sets up itself only let you choose who gets an email. **••• → Default email recipients…** sets who hears about every form without its own addresses. A form that still has messages can’t be deleted. Switch off **Accept new messages** to stop it instead.
 
+## Work in several languages
+
+Add languages under **Settings → Languages**. The language select in the top bar then appears wherever content can differ, beside Preview. Whatever it shows is the language you see and edit: items, page SEO, site settings and Preview all follow it.
+
+- **From English** beside a field means it isn't translated yet and visitors see the original. Type to translate it. **Use English** goes back.
+- **All languages** marks a field every language shares, such as a slug, a date or a price. In a collection made in Source, a field's type menu has **Different in each language**.
+- **EN** before a title in a list shows an item that still needs translating.
+- All languages of an item save, queue and publish together. New items start in the original language.
+
+Each language has its own address, such as `/fr/about`, with its own title, description and place in the sitemap. The website opens in the visitor's language by itself. For each language, choose whether that goes by the visitor's browser, their country, either or both. **Show a language picker** is optional. A visitor's own choice always wins. [Website languages](https://github.com/Three-Acts/three-acts-web/blob/main/docs/languages.md) · [How translations are stored](../api/docs/languages.md)
+
 ## Preview a draft
 
 Click the play icon while editing a record. Source waits for pending record saves. Save page or site settings first. Preview opens the selected page or the current item’s generated detail page using saved drafts. FAQ items open on their language page when the website maps them there. Items without a route open Home. The website’s route map determines which items have pages, even when several collections use slugs. Internal links open the corresponding draft and update the page picker. In-page links and native controls work locally. A renderer with the optional client runtime also enables compiled website components, such as a product quantity stepper. Changing the device width reuses the render. Click the play icon again to resume editing.
@@ -78,7 +89,7 @@ The preview runs in an isolated iframe. It cannot use the editor's session or lo
 
 In REST mode, preview uses the authenticated API and a private renderer running the website's Web checkout. A missing renderer shows a setup message. The **Visit** action on a website card still opens the live address. For mock mode, install dependencies in the adjacent `../three-acts-web` checkout and open the Vite development server on localhost or 127.0.0.1. Source starts the local website renderer on demand. Only the current tab’s saved editorial data is sent to the local renderer. Follow links to explore that build, or refresh the preview to pick up code and data changes. Reloading the Source tab resets the mock data. The bridge is unavailable in production builds.
 
-Configure a unique server secret on the API and renderer, then run `npm run preview:drafts` from the website checkout. The Source application needs only its usual API connection. [Renderer setup](https://github.com/Three-Acts/three-acts-web/blob/main/docs/draft-preview.md) · [API settings](https://github.com/Three-Acts/three-acts-api/blob/main/docs/cms/saved-preview.md)
+Configure a unique server secret on the API and renderer, then run `npm run preview:drafts` from the website checkout. The Source application needs only its usual API connection. [Renderer setup](https://github.com/Three-Acts/three-acts-web/blob/main/docs/draft-preview.md) · [API settings](../api/docs/cms/saved-preview.md)
 
 ## Review and restore changes
 
@@ -117,17 +128,30 @@ Choose one destination, then select **Schedule…** and enter a date and time in
 
 The server checks saved versions, editor access and the destination again when the job runs. Editing a scheduled version can make the job fail. A manual publish that includes a reserved version for the same destination is blocked. Deselect that version or cancel the schedule first.
 
-The schedule action is available on configured dedicated databases. Shared CMS sites support immediate publication of selected items. To enable scheduling on a dedicated database, set up the [publishing worker and migrations](https://github.com/Three-Acts/three-acts-api/blob/main/docs/cms/scheduled-publishing.md). The local mock simulates the worker while the tab stays open. Demo sites share sample records. Reloading clears mock changes, version history and schedules.
+The schedule action is available on configured dedicated databases. Shared CMS sites support immediate publication of selected items. To enable scheduling on a dedicated database, set up the [publishing worker and migrations](../api/docs/cms/scheduled-publishing.md). The local mock simulates the worker while the tab stays open. Demo sites share sample records. Reloading clears mock changes, version history and schedules.
 
 ### Restore the site
 
 **Settings → Published versions** lists every publish with its date, how it was made and who made it. Open an older row's **•••** menu and choose **Restore this version…** to put the whole live site back to it. The restore becomes the newest version, so the one it replaced stays in the list, and production rebuilds as it does after a publish. Restoring a staging version puts that content on the live site. Only content changes: products, orders, customers and form messages stay as they are, and items added since are unpublished, not deleted. Redirects go back too (ones added since are deleted), and items deleted since come back. Client and agency administrators can restore.
 
-### Analytics and discovery
+### Search engines and AI
 
-In **Settings → Analytics & SEO**, pause analytics to retain the saved provider configuration while stopping collection. Visitors can accept, decline or withdraw consent. Manage AI search and training crawler requests separately in `robots.txt` and choose whether to publish `llms.txt`. These public files guide cooperating clients. Keep private content behind access controls. Save and publish site settings to update the website.
+In **Settings → Analytics & SEO**, manage AI search and training crawler requests separately in `robots.txt` and choose whether to publish `llms.txt`. These public files guide cooperating clients. Keep private content behind access controls. Save and publish site settings to update the website.
 
 **Show the live site in search engines** is on by default and the staging switch is off. An orange icon beside the live switch explains when the site is hidden, or will be after the next publish. To hide one page, turn on **Hide this page from search engines** in Pages.
+
+## See what visitors do
+
+**Analytics** in the rail shows visitors, sessions, sources, countries, devices, languages, pages, scroll depth, clicks and forms, read from Google Analytics. Click a page, country or source to see only its visitors, or use **Filter**. Each report can be searched, sorted and exported, and **Columns** hides what you don't need.
+
+Under **Settings → Analytics & SEO**:
+
+1. Choose Google Analytics or Google Tag Manager and enter its ID. Every website then records the same events, listed there. Only Three Acts can choose Tag Manager, because it can run any code on the website.
+2. Choose whether the website asks visitors first, always records, or records nothing. Asking is the default. Check what the law requires before choosing always.
+3. Save and publish site settings to update the website.
+4. To see the reports in Source, give the address shown there Viewer access in Google Analytics, then enter the property ID and connect. Administrators can do this once the API has a Google service account. [Analytics setup](../api/docs/analytics.md)
+
+Reports take Google up to two days to complete. On sample data, Fieldwork Studio's Journal has Analytics on.
 
 ## Website members, live values and activity
 
@@ -137,7 +161,7 @@ On a connected site, administrators see the sections Three Acts has enabled unde
 - In **Live values**, use **Edit** to change an available field or total capacity. The next website request sees the saved value. If a reservation or another edit has changed it, reload and check the new figures first.
 - In **Website activity**, search or filter the latest 100 events. If an action fails, give Three Acts its label and time so they can investigate. Only Three Acts can change the underlying rules or retry a delivery.
 
-[Agency setup and rollout](https://github.com/Three-Acts/three-acts-api/blob/main/docs/client-workflows.md)
+[Agency setup and rollout](../api/docs/client-workflows.md)
 
 ## Shop, emails and usage
 

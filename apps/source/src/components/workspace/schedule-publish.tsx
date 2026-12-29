@@ -246,9 +246,12 @@ function ScheduleActions({ panel, setPanel, onClose, onConfirm, canConfirm, revi
                   setError("");
                 }} />
             </FormField>
-            <p className="m-0 text-cms-muted">{timeZone}{time.instant ? " · " + new Date(time.instant).toLocaleString("en", { timeZoneName: "shortOffset", hour: "numeric", minute: "2-digit" }) : ""}</p>
-            {problem || error ? (
-              <p className="m-0 wrap-anywhere text-cms-danger" role="alert">{problem || error}</p>
+            <p className="m-0 text-cms-muted">{timeZone}{time.instant ? " · " + new Date(time.instant).toLocaleString("en-GB", { timeZoneName: "shortOffset", hour: "numeric", minute: "2-digit" }) : ""}</p>
+            {error ? (
+              <p className="m-0 wrap-anywhere text-cms-danger" role="alert">{error}</p>
+            ) : problem ? (
+              // What is left to choose, not a mistake.
+              <p className="m-0 text-cms-text" role="status">{problem}</p>
             ) : (
               <p className="m-0 text-cms-muted">Changes to any selected item or the destination will stop this publish.</p>
             )}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, type ReactNode } from "react";
 import { useCmsConnection } from "../cms/backend-context";
 import { lockInbox } from "./collections";
-import { selectIsDirty } from "./state";
+import { selectIsDirty, type WorkspaceState } from "./state";
 import { useStoreSelector } from "./store";
 import { createWorkspaceController, WorkspaceContext, type WorkspaceController } from "./controller";
 
@@ -37,6 +37,9 @@ export function WorkspaceProvider({ children, controller: injected }: { children
   const activeId = useStoreSelector(store, selectActiveId);
   useEffect(() => (activeId ? actions.list.load(activeId) : undefined), [actions, activeId]);
 
+  const settingsId = useStoreSelector(store, selectSettingsId);
+  useEffect(() => { if (settingsId) void actions.languages.load(); }, [actions, settingsId]);
+
   const selectedId = useStoreSelector(store, selectSelectedId);
   const draftId = useStoreSelector(store, selectDraftId);
   const loadAttempt = useStoreSelector(store, selectLoadAttempt);
@@ -69,20 +72,27 @@ export function WorkspaceProvider({ children, controller: injected }: { children
     const onVisibility = () => {
       if (document.visibilityState === "hidden") flush();
     };
+    // A failed save waits up to half a minute to try again. Being back online is the reason to do it now.
+    const onOnline = () => {
+      if (store.get().session.autosave.retryInMs !== null) void actions.session.flush();
+    };
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", flush);
+    window.addEventListener("online", onOnline);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", flush);
+      window.removeEventListener("online", onOnline);
       // Final flush, then stop the queue's timers so no backoff retry outlives the workspace.
       void actions.session.shutdown();
     };
-  }, [actions]);
+  }, [actions, store]);
 
   return <WorkspaceContext.Provider value={controller}>{children}</WorkspaceContext.Provider>;
 }
 
 const selectActiveId = (state: { collections: { activeId: string } }) => state.collections.activeId;
+const selectSettingsId = (state: WorkspaceState) => state.collections.items.find(({ settingsView }) => settingsView === "site")?.id;
 const selectSelectedId = (state: { session: { selectedId: string | null } }) => state.session.selectedId;
 const selectIsUploading = (state: { session: { uploadingField: string | null } }) => state.session.uploadingField !== null;
 const selectDraftId = (state: { session: { draft: { id: string } | null } }) => state.session.draft?.id ?? null;

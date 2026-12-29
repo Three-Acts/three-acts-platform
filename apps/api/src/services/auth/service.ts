@@ -1,6 +1,6 @@
 import { requireFeature } from "../features.js";
 import { timingSafeEqual } from "node:crypto";
-import { CmsError, collectionRegistry, type CmsRecordValue } from "../../domains/cms-schema/index.js";
+import { CmsError, collectionRegistry, isEmailAddress, type CmsRecordValue } from "../../domains/cms-schema/index.js";
 import type { AuthScope, AuthUser, Session, SignInRequest, SignUpInput, UpdateAccountRequest } from "../../domains/auth/index.js";
 import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from "../../domains/auth/server/index.js";
 import { toCustomer, type Customer } from "../../domains/ecommerce/index.js";
@@ -14,8 +14,6 @@ import { agencyStoreKind, loadAgency, touchPerson } from "../agency/service.js";
 import { withProjectShopData, sharedShopBinding } from "../shop/project-shop.js";
 import { issueSession } from "./sessions.js";
 import { typedTextProblem } from "../typed-text.js";
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function normalizeEmail(value: unknown): string {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -35,7 +33,7 @@ function validateSignUpInput(input: SignUpInput): ValidatedSignUp {
   if (typedTextProblem(name)) throw new CmsError("validation", "name has characters that can't be used. Type it again.");
 
   const email = normalizeEmail(input?.email);
-  if (!email || email.length > 254 || !EMAIL_PATTERN.test(email) || typedTextProblem(email)) {
+  if (!email || email.length > 254 || !isEmailAddress(email) || typedTextProblem(email)) {
     throw new CmsError("validation", "email must be a valid email address.");
   }
 

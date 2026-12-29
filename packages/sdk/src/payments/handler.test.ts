@@ -18,8 +18,7 @@ const environment = {
 const pending = {
   attemptId, reference: "pay_1", status: "pending" as const, amountMinor: 1234, currency: "zar", redirectUrl: "https://pay.example.test/pay_1"
 };
-const { redirectUrl: _page, ...withoutPage } = pending;
-const paid = { ...withoutPage, status: "paid" as const };
+const paid = { attemptId, reference: "pay_1", status: "paid" as const, amountMinor: 1234, currency: "zar" };
 
 type Setup = { adapter?: Partial<Record<keyof PaymentAdapter, unknown>>; env?: Record<string, string | undefined>; api?: typeof fetch; keyName?: string };
 

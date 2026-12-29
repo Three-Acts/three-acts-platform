@@ -7,7 +7,7 @@ import {
 import { absoluteApiUrl, websiteHeaders } from "../scope.js";
 import { isRecord } from "../transport/response.js";
 import {
-  InvalidWebhookError, PaymentProviderError, PaymentSetupError, type PaymentAdapter, type PaymentEnv, type Payments
+  InvalidWebhookError, PaymentProviderError, PaymentSetupError, type PaymentEnv, type Payments
 } from "./adapter.js";
 
 type Variables = Record<string, string | undefined>;

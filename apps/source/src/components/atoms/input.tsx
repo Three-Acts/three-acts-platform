@@ -2,6 +2,7 @@ import type { ComponentPropsWithoutRef, ComponentPropsWithRef, ReactNode } from 
 import { MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { Input as BaseInput } from "@base-ui/react/input";
 import { cn } from "../../lib/class-names";
+import { useTextLanguage } from "./field-aside";
 import { frameInputClass, inputFrameClass, inputVariants } from "./styles";
 
 type InputProps = Omit<ComponentPropsWithoutRef<typeof BaseInput>, "className"> & {
@@ -29,10 +30,11 @@ type InputProps = Omit<ComponentPropsWithoutRef<typeof BaseInput>, "className"> 
  * still reads as one control.
  */
 export function Input({ className, frameClassName, invalid, leading, mono, trailing, ...props }: InputProps) {
+  const text = useTextLanguage();
   const start = leading ?? (props.type === "search" ? <MagnifyingGlassIcon aria-hidden="true" className="shrink-0 text-cms-subtle" size={13} /> : null);
 
   if (!start && !trailing) {
-    return <BaseInput aria-invalid={invalid || undefined} className={cn(inputVariants(), "h-control-sm", mono && "font-mono tabular-nums", className)} {...props} />;
+    return <BaseInput aria-invalid={invalid || undefined} className={cn(inputVariants(), "h-control-sm", mono && "font-mono tabular-nums", className)} {...text} {...props} />;
   }
 
   return (
@@ -55,5 +57,5 @@ export function InputFrame({ className, invalid, ...props }: ComponentPropsWithR
 
 /** The bare text input inside an `InputFrame`: the frame draws its border and ring. */
 export function FrameInput({ className, ...props }: Omit<ComponentPropsWithoutRef<typeof BaseInput>, "className"> & { className?: string }) {
-  return <BaseInput className={cn(frameInputClass, className)} {...props} />;
+  return <BaseInput className={cn(frameInputClass, className)} {...useTextLanguage()} {...props} />;
 }

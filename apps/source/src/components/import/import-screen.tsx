@@ -102,7 +102,8 @@ const typeLabels: Record<CmsField["type"], string> = {
   video: "Video",
   file: "File",
   link: "Link",
-  readonly: "Read-only"
+  readonly: "Read-only",
+  translations: "Translations"
 };
 
 function typeLabel(field: CmsField) {
@@ -485,7 +486,7 @@ export function ImportScreen({
         {header(<Button onClick={close}>Cancel</Button>)}
         <div className="grid flex-1 place-items-center overflow-auto p-6">
           <div className="grid w-full max-w-xl gap-4 text-center">
-            <p className="m-0 text-ui text-cms-muted">{intro ?? `Choose a CSV, confirm its header row, map its columns to fields, and review the rows before creating new ${publishable ? "unpublished " : ""}records. Existing records are never updated.`}</p>
+            <p className="m-0 text-ui text-cms-muted">{intro ?? `Choose a CSV, confirm its header row, map its columns to fields, and review the rows before creating new ${publishable ? "unpublished " : ""}items. Existing items are never updated.`}</p>
             <FileDropZone
               accept=".csv,text/csv"
               icon={<FileTextIcon aria-hidden="true" className="text-cms-muted" size={16} />}
@@ -757,8 +758,8 @@ export function ImportScreen({
                       <RowValue mapped={mapped} value={value} />
                     </dd>
                     {issue ? <dd className="m-0 text-cms-danger">{issue.message}</dd> : null}
-                    {isMatchField && mapped && !matchedRecord && !issue ? <dd className="m-0 text-cms-subtle">No {noun?.one ?? "record"} has this URL, so this row is skipped.</dd> : null}
-                    {takenRows?.[current] === field.key && !issue ? <dd className="m-0 text-cms-subtle">Already used by {noun ? `a ${noun.one}` : "a record"}, so this row is skipped.</dd> : null}
+                    {isMatchField && mapped && !matchedRecord && !issue ? <dd className="m-0 text-cms-subtle">No {noun?.one ?? "item"} has this URL, so this row is skipped.</dd> : null}
+                    {takenRows?.[current] === field.key && !issue ? <dd className="m-0 text-cms-subtle">Already used by {noun ? `a ${noun.one}` : "an item"}, so this row is skipped.</dd> : null}
                     {isNewReference && !issue ? <dd className="m-0 text-cms-subtle">New — created by the import.</dd> : null}
                   </div>
                 );

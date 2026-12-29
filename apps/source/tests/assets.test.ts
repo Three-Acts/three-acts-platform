@@ -7,7 +7,7 @@ import { assetMeta, detailsMeta, formatBytes, isAcceptedAssetFile, mediaTypeOf, 
 import { assetUseSources, describeUses, findAssetUses, loadAssetUses, loadSiteAssetUses } from "../src/components/assets/asset-uses.ts";
 
 function record(id: string, values: CmsRecord["values"], createdAt = "2026-12-01T10:00:00.000Z"): CmsRecord {
-  return { id, values, status: "draft", createdAt, modifiedAt: createdAt } as CmsRecord;
+  return { id, values, publishStatus: "not_published", createdAt, modifiedAt: createdAt };
 }
 
 const library = [
@@ -101,7 +101,7 @@ describe("asset uses", () => {
       fields: [{
         key: "blocks", label: "Blocks", type: "object", cardinality: "multiple",
         fields: [
-          { key: "poster", label: "Poster", type: "image" },
+          { key: "poster", label: "Poster", type: "image", bucket: "cms-assets", accept: "image/*" },
           { key: "caption", label: "Caption", type: "textarea", format: "rich-text" }
         ]
       }]

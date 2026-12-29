@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEv
 import { ArrowSquareOutIcon, ArrowsClockwiseIcon, CopyIcon, DownloadIcon, FileIcon, FileTextIcon, FilmStripIcon, ImageIcon, UploadIcon, XIcon } from "@phosphor-icons/react";
 import { ApiRequestError } from "@three-acts/sdk";
 import { cn } from "../../lib/class-names";
+import { formatDateTime } from "../../lib/format";
 import { plural } from "../../lib/plural";
 import { useCmsConnection } from "../../cms/backend-context";
 import { canRetry, describeCmsError, describeUploadError } from "../../cms/errors";
@@ -11,7 +12,7 @@ import type { CmsCollectionSummary, CmsRecord } from "../../cms/types";
 import { assetEdits, type AssetEdit } from "./asset-edits";
 import { prepareLibraryFile } from "./asset-uploads";
 import { onLibraryUpload, reportFromClosedSite, trackLibraryUpload, uploadScreen } from "./library-uploads";
-import { Bar, BareIconButton, Button, Checkbox, ConfirmDialog, DetailList, DetailRow, focusRing, FormField, iconButtonVariants, Input, NavItem, ScrollArea, Section, Select, Tooltip, useToast } from "../atoms";
+import { Bar, BareIconButton, Button, Checkbox, ConfirmDialog, DetailList, DetailRow, focusRing, FormField, iconButtonVariants, NavItem, ScrollArea, Section, Select, Textarea, Tooltip, useToast } from "../atoms";
 import { Toggle } from "../atoms/editor";
 import * as SitePanel from "../site/site-panel";
 import * as Toolbar from "../workspace/toolbar";
@@ -293,7 +294,7 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
         title: `Replaced with ${file.name}`,
         description: saved.publishStatus === "queued_to_publish"
           ? "Image replacement queued. Publish to update the website."
-          : usedIn > 0 ? `The old file is still used in ${plural(usedIn, "place")}. Choose the replacement in the affected records to update them.` : undefined,
+          : usedIn > 0 ? `The old file is still used in ${plural(usedIn, "place")}. Choose the replacement in the affected items to update them.` : undefined,
         duration: usedIn > 0 || saved.publishStatus === "queued_to_publish" ? 8000 : 4000
       })
     });
@@ -494,7 +495,7 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
           type="file"
         />
         {body}
-        <footer className="flex h-9 shrink-0 items-center border-t border-cms-line px-3">
+        <footer className="flex h-7 shrink-0 items-center border-t border-cms-line px-3">
           {records === null
             ? null
             : selected
@@ -568,7 +569,7 @@ function Thumbnail({ asset, className }: { asset: Asset; className?: string }) {
   );
 }
 
-const cardClass = "group relative grid w-full overflow-hidden rounded-cms-lg border bg-cms-surface text-left transition-colors";
+const cardClass = "group relative grid w-full overflow-hidden rounded-cms border bg-cms-surface text-left transition-colors";
 
 function AssetCard({ asset, current, onActivate, selected }: { asset: Asset; current: boolean; onActivate: () => void; selected: boolean | undefined }) {
   const selecting = selected !== undefined;
@@ -646,8 +647,6 @@ const licenseOptions = [
   { label: "Unknown", value: "unknown" }
 ];
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-
 type AssetDetailsProps = {
   asset: Asset;
   edit?: AssetEdit;
@@ -673,7 +672,7 @@ function AssetDetails({ asset, onOpenRecord, edit, removing, onClose, onDelete, 
     ["Type", typeLabel(asset)],
     ...(asset.width > 0 && asset.height > 0 ? [["Dimensions", `${asset.width} × ${asset.height}`] as [string, string]] : []),
     ...(asset.size > 0 ? [["Size", formatBytes(asset.size)] as [string, string]] : []),
-    ["Uploaded", asset.uploadedAt ? dateFormat.format(new Date(asset.uploadedAt)) : "—"]
+    ["Uploaded", formatDateTime(asset.uploadedAt ?? "") || "—"]
   ];
 
   function saveAlt() {
@@ -734,26 +733,30 @@ function AssetDetails({ asset, onOpenRecord, edit, removing, onClose, onDelete, 
             </div>
           </div>
         ) : null}
-        <Thumbnail asset={asset} className="aspect-4/3 rounded-cms-lg" key={asset.url} />
+        <Thumbnail asset={asset} className="aspect-4/3 rounded-cms" key={asset.url} />
         <div className="mb-4 mt-3 grid gap-0.5">
           <p className="m-0 break-all text-ui font-medium text-cms-text">{asset.name}</p>
           <p className="m-0 text-micro text-cms-subtle">{detailsMeta(asset)}</p>
         </div>
         {asset.kind === "image" ? (
           <FormField description="Describe the image for screen readers." label="Alt text">
-            <Input
+            <Textarea
+              className="field-sizing-content min-h-14 resize-none"
               disabled={locked}
               onBlur={saveAlt}
+              onChange={(event) => setAlt(event.target.value.replace(/\n/g, " "))}
               onKeyDown={(event) => {
-                if (event.key === "Enter") saveAlt();
+                if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                saveAlt();
               }}
-              onValueChange={setAlt}
               placeholder="What the image shows"
+              rows={2}
               value={alt ?? asset.alt}
             />
           </FormField>
         ) : null}
-        <FormField label="License">
+        <FormField label="Licence">
           <Select disabled={locked} onValueChange={(license) => onSave({ license })} options={licenseOptions} value={asset.license || "unknown"} />
         </FormField>
         <FormField description="Blurred until someone clicks it." inline label="Sensitive">
@@ -815,7 +818,7 @@ function DeleteAssets({ assets, onClose, onConfirm }: { assets: Asset[]; onClose
     : !lookup.complete
       ? lookup.problem ?? "Some uses couldn’t be checked. Check again before deleting."
       : uses.length
-        ? `Still in use by ${describeUses(uses).toLowerCase()}. Remove those references first.${uses.some(use => use.live) ? " Publish the updated live records." : ""}${uses.some(use => use.snapshot === "staging") ? " Publish the changes to staging." : ""}${many ? " To delete other assets, cancel and deselect the ones in use." : ""}`
+        ? `Still in use by ${describeUses(uses).toLowerCase()}. Remove those references first.${uses.some(use => use.live) ? " Publish the updated live items." : ""}${uses.some(use => use.snapshot === "staging") ? " Publish the changes to staging." : ""}${many ? " To delete other assets, cancel and deselect the ones in use." : ""}`
         : "Unused files, including earlier versions, are removed after the next publish goes live. This can’t be undone.";
   return (
     <ConfirmDialog

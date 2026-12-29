@@ -77,10 +77,18 @@ describe("people and product imports", () => {
   it("needs a name and a real email for each person", () => {
     assert.equal(isEmailAddress("ada@studio.example"), true);
     assert.equal(isEmailAddress("ada@studio"), false);
+    for (const email of ["a@b.c", "a@b..c", "a@.b.c", "a.b@c.d.e"]) assert.equal(isEmailAddress(email), true, email);
+    for (const email of ["a@.b", "a@b.", "@b.c", "a@b@c.d", "a b@c.d", "a@b c.d", "a@.."]) assert.equal(isEmailAddress(email), false, email);
     assert.deepEqual(personImportProblem({ name: "Ada", email: "" }), { field: "email", message: "Email is required." });
     assert.deepEqual(personImportProblem({ name: "Ada", email: "ada at studio" }), { field: "email", message: "“ada at studio” isn’t an email address." });
     assert.deepEqual(personImportProblem({ name: " ", email: "ada@studio.example" }), { field: "name", message: "Name is required." });
     assert.equal(personImportProblem({ name: "Ada", email: "ada@studio.example" }), null);
+  });
+
+  it("answers at once for a long made-up address, which used to hold up every website", () => {
+    const started = performance.now();
+    assert.equal(isEmailAddress(`a@${".".repeat(500_000)}@`), false);
+    assert.ok(performance.now() - started < 1000);
   });
 
   it("refuses an email or name that isn't text, rather than failing on it", () => {

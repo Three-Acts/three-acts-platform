@@ -27,7 +27,7 @@ const { data, people } = mockCmsBackend;
 
 const collection = (id: string) => collectionRegistry.find((item) => item.id === id) as CmsCollection;
 /** The collection as an area's import shows it: only its fields, by its names. */
-const scoped = (id: string, keys: readonly string[], copy: Record<string, { label?: string }> = {}): CmsCollection => {
+const scoped = (id: string, keys: readonly string[], copy: Record<string, { label?: string; [detail: string]: unknown }> = {}): CmsCollection => {
   const source = collection(id);
   return { ...source, fields: keys.map((key) => ({ ...source.fields.find((field) => field.key === key)!, ...(copy[key]?.label ? { label: copy[key].label } : {}) })) };
 };
@@ -104,7 +104,7 @@ describe("area import previews", () => {
     const preview = previewImport(table, peopleImportCollection, mapping, [], undefined, { transforms: peopleImport.transforms, checkRow: peopleImport.checkRow });
     assert.equal(preview.rows[0].email, "ada@studio.example");
     assert.deepEqual(preview.issues.map((issue) => [issue.row, issue.message]), [[2, "Joined can’t be in the future."]]);
-    const existing = peopleImport.existingFrom([{ id: "per_1", name: "Ben", email: "Ben@Studio.example", status: "active", signInMethod: "email", emailVerified: null, lastSignedInAt: null, source: "signup", createdAt: "2026-01-01T00:00:00.000Z" }]);
+    const existing = peopleImport.existingFrom([{ id: "per_1", name: "Ben", email: "Ben@Studio.example", status: "active", signInMethod: "password", emailVerified: null, lastSignedInAt: null, source: "signed_up", createdAt: "2026-01-01T00:00:00.000Z" }]);
     assert.equal(existing[0].values.email, "ben@studio.example");
   });
 

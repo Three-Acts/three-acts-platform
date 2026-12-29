@@ -36,8 +36,7 @@ describe("CSV export, import and export again", () => {
       for (const field of textFields) {
         records.forEach(({ values }, index) => {
           const original = String(values[field.key] ?? "");
-          // Tags are normalised by the field itself.
-          if (field.type !== "tags") assert.equal(String(once[index][field.key] ?? ""), original, `${field.key}: ${JSON.stringify(original)}`);
+          assert.equal(String(once[index][field.key] ?? ""), original, `${field.key}: ${JSON.stringify(original)}`);
         });
       }
       const again = reimport(collection, once.map(record));

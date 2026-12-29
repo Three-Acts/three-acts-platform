@@ -57,7 +57,7 @@ const rowClass = "flex h-14 items-center gap-4 border-b border-cms-line py-2.5 p
 
 export function MemberRow({ actions, avatar, detail, highlighted, name, role, roleRef, rowRef, secondary, status, tag }: MemberRowProps) {
   return (
-    <div className={cn(rowClass, "transition-colors has-data-[popup-open]:bg-cms-raised", highlighted && "bg-cms-raised")} ref={rowRef} role="row">
+    <div className={cn(rowClass, "transition-colors hover:bg-cms-raised has-data-[popup-open]:bg-cms-raised", highlighted && "bg-cms-raised")} ref={rowRef} role="row">
       <div className="flex min-w-0 flex-1 items-center gap-2.5 pl-3" role="cell">
         <Avatar initials={avatar} name={name} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">

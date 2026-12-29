@@ -10,18 +10,22 @@ import { cn, cv } from "../../lib/class-names";
  *
  * `outline-solid` is required: Tailwind v4's `outline-hidden`/`outline-none` set
  * `--tw-outline-style: none`, which silently suppresses a later `outline-2`.
+ *
+ * The colour is set at rest: `transition-colors` animates it, so a ring that only
+ * got its colour on focus would flash white first.
  */
 export const focusRing =
-  "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-cms-accent";
+  "outline-hidden outline-cms-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2";
 
 /**
  * The focus ring for full-width rows inside a scroll viewport (table rows,
  * record and page lists): drawn inset, so the viewport and sticky headers
  * never clip it. `outline-none` rather than `outline-hidden` at rest, so
  * forced-colors mode doesn't outline every row; focus still shows there.
+ * The current row is lighter, where the accent would be too faint to see.
  */
 export const insetFocusRing =
-  "outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-cms-accent";
+  "outline-none outline-cms-accent [&[aria-current]]:outline-cms-light focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid";
 
 /**
  * Forced-colors mode flattens the fill and weight that mark the current
@@ -43,13 +47,19 @@ export const currentRowBarClass =
  * not the label, so the ring keys off `:has(:focus-visible)` instead.
  */
 export const fileLabelFocusRing =
-  "outline-hidden has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-solid has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-cms-accent";
+  "outline-hidden outline-cms-accent has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-solid has-[:focus-visible]:outline-offset-2";
 
 /**
  * Marks a composite control's outer frame (tag input, code editor) so an
  * invalid `FormField` can draw its danger border, as inputs do on their own.
  */
 export const controlFrameClass = "cms-control-frame";
+
+/**
+ * On: a toggle that is pressed, or a choice that is away from its default
+ * (Figma State=On). Pale blue, so it never reads as hover or as a raised button.
+ */
+export const onClass = "bg-cms-accent/15 text-cms-light hover:bg-cms-accent/30 forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]";
 
 /** Raised bevel for controls that sit above a panel (buttons, steppers). */
 export const controlShadow = "shadow-cms-control";

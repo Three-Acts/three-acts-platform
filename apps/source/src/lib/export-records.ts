@@ -38,7 +38,7 @@ export function recordsToCsv(collection: CmsCollection, records: CmsRecord[]): s
   return toCsv(headers, rows);
 }
 
-function downloadCsv(fileName: string, csv: string): void {
+export function downloadCsv(fileName: string, csv: string): void {
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

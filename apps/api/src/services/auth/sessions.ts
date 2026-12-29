@@ -1,4 +1,5 @@
 import type { VercelRequest } from "@vercel/node";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { timingSafeEqual } from "node:crypto";
 import type { AuthUser, Session } from "../../domains/auth/index.js";
 import { signSessionToken, verifySessionToken } from "../../domains/auth/server/index.js";
@@ -180,6 +181,11 @@ const DEV_STOPGAP_USER: AuthUser = {
   role: "editor"
 };
 
+const signedIn = new AsyncLocalStorage<AuthUser>();
+
+/** Who the current request belongs to, once `requireCmsAuth` has checked it. Absent for the API's own work. */
+export const currentCmsUser = () => signedIn.getStore();
+
 /**
  * Requires CMS access: accepts either a valid `scope: "cms"` session token,
  * or — for backwards compatibility with deploy scripts/CI that predate
@@ -197,6 +203,12 @@ const DEV_STOPGAP_USER: AuthUser = {
  * configured `PUBLISH_TOKEN` requires the bearer to match it.
  */
 export function requireCmsAuth(request: VercelRequest): AuthUser {
+  const user = checkCmsAuth(request);
+  signedIn.enterWith(user);
+  return user;
+}
+
+function checkCmsAuth(request: VercelRequest): AuthUser {
   if (agencyEnabled()) return requireAgencySiteAuth(request);
   if (workspacesEnabled()) {
     const user = authenticate(request);

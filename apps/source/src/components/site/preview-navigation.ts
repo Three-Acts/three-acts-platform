@@ -1,7 +1,8 @@
 import { previewProblem, type PreviewChoice, type PreviewRequest } from "./preview-document";
 import { accessLost } from "./preview-loader";
 
-export type PreviewSelection = PreviewRequest & { anchor?: string; navigation?: boolean };
+/** `path` is the page in any language. `language` is the one it opens in, empty for the original. */
+export type PreviewSelection = Omit<PreviewRequest, "locale"> & { language: string; anchor?: string; navigation?: boolean };
 export type PreviewFrame = { selection: PreviewSelection; channel: string; document: string; path: string; items: PreviewChoice[] };
 type Navigation = {
   current?: PreviewFrame;

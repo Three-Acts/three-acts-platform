@@ -1,15 +1,16 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { CaretDownIcon, SpinnerGapIcon } from "@phosphor-icons/react";
+import { ArrowsClockwiseIcon, ArrowUpRightIcon, CalendarBlankIcon, RocketLaunchIcon, SpinnerGapIcon } from "@phosphor-icons/react";
 import { Popover } from "@base-ui/react/popover";
 import type { AuthUser } from "@three-acts/sdk/auth";
 import { cn } from "../../lib/class-names";
-import { Bar, Button, focusRing, IconButton, Logo, Tooltip } from "../atoms";
+import { Bar, focusRing, IconButton, Logo, MenuItem, MenuSeparator, SplitButton, Tooltip } from "../atoms";
 import { useCmsConnection } from "../../cms/backend-context";
 import { useSitePublishing } from "../../hooks/use-site-publishing";
 import { DashboardIcon } from "../dashboard/dashboard-icon";
 import { DashboardAccountMenu } from "../dashboard/dashboard-account-menu";
 import { PublishReview, type PublishDestination } from "../workspace/publish-review";
 import type { LocalReviewActions } from "../workspace/local-publish-review";
+import { destinationUrl } from "../workspace/publish-review-data";
 import { SiteSwitcher, type SiteSwitcherProps } from "./site-switcher";
 
 type SiteTopBarProps = {
@@ -19,6 +20,8 @@ type SiteTopBarProps = {
   /** The brand mark goes back to the workspace's sites. */
   onOpenWorkspace?: () => void;
   deviceControls?: ReactNode;
+  /** The language everything is shown and edited in: `LanguageSwitcher`. */
+  languages: ReactNode;
   preparingPreview: boolean;
   pageControls?: ReactNode;
   onTogglePreview?: () => void;
@@ -43,17 +46,50 @@ function publishDestinations({ info, infoState }: Pick<ReturnType<typeof useSite
   });
 }
 
+/** Behind the arrow of Publish. Each publishing item opens the review, so nothing goes live from the menu itself. */
+function PublishMenu({ destinations }: { destinations: PublishDestination[] }) {
+  const { backend } = useCmsConnection();
+  const { info, openReview } = useSitePublishing();
+  const icon = (Icon: typeof CalendarBlankIcon) => <Icon aria-hidden="true" size={13} />;
+  const production = destinations.find(({ id }) => id === "production");
+  const sites = destinations.flatMap(({ id, url }) => {
+    const href = destinationUrl(url);
+    return href ? [{ href, label: id === "staging" ? "Open staging site" : "Open live site" }] : [];
+  });
+  return (
+    <>
+      {info?.localSchedule ? null : (
+        <>
+          <MenuItem disabled={Boolean(production?.disabledReason)} icon={icon(RocketLaunchIcon)} onClick={() => openReview("publish", { initialTargets: ["production"] })}>
+            Publish to production…
+          </MenuItem>
+          {backend.name === "mock" || info?.scheduling ? (
+            <MenuItem icon={icon(CalendarBlankIcon)} onClick={() => openReview("publish", { initialPanel: "list" })}>Schedules</MenuItem>
+          ) : null}
+        </>
+      )}
+      <MenuItem icon={icon(ArrowsClockwiseIcon)} onClick={() => openReview("deployment")}>Rebuild site…</MenuItem>
+      {sites.length ? <MenuSeparator /> : null}
+      {sites.map(({ href, label }) => (
+        <MenuItem icon={icon(ArrowUpRightIcon)} key={href} render={<a href={href} rel="noopener noreferrer" target="_blank" />}>{label}</MenuItem>
+      ))}
+    </>
+  );
+}
+
 /**
- * The top bar of a site. Edit: the workspace / site switcher on the left.
- * Preview: the device widths instead. Right: Preview, Publish and the account.
+ * The top bar of a site. Left, the workspace / site switcher or, while
+ * previewing, the device widths. Right, the language, Preview (lit while it's
+ * on), Publish and the account.
  */
-export function SiteTopBar({ localReview, onOpenRecord, onOpenWorkspace, onTogglePreview, onSignOut, pageControls, preparingPreview, deviceControls, switcher, user }: SiteTopBarProps) {
+export function SiteTopBar({ languages, localReview, onOpenRecord, onOpenWorkspace, onTogglePreview, onSignOut, pageControls, preparingPreview, deviceControls, switcher, user }: SiteTopBarProps) {
   const { site, workspace } = useCmsConnection();
   const { closeReview, info, infoState, openReview, publish, rebuild, review, running } = useSitePublishing();
   const destinations = publishDestinations({ info, infoState });
   const publishTriggerId = useId();
   const isPublishing = running !== null;
   const publishTrigger = useRef<HTMLButtonElement>(null);
+  const publishButton = useRef<HTMLDivElement>(null);
   const returnToPublish = useRef(false);
   useEffect(() => {
     if (!isPublishing) {
@@ -79,7 +115,8 @@ export function SiteTopBar({ localReview, onOpenRecord, onOpenWorkspace, onToggl
     // A retry opened from a toast anchors to the Publish button too.
     <Popover.Root
       open={review.open}
-      onOpenChange={(open) => (open ? openReview("publish") : closeReview())}
+      // The dot on Publish is about Production, so that's what it opens on.
+      onOpenChange={(open) => (open ? openReview("publish", info?.status === "failed" ? { initialTargets: ["production"] } : undefined) : closeReview())}
       triggerId={publishTriggerId}
     >
       <Bar
@@ -97,19 +134,21 @@ export function SiteTopBar({ localReview, onOpenRecord, onOpenWorkspace, onToggl
         }
         render={<header />}
         start={
-          preview ? deviceControls : site && workspace && switcher ? (
-            <SiteSwitcher {...switcher} disabled={running !== null} site={site} workspaceName={workspace.name} />
-          ) : site ? (
-            <span className="truncate px-2 font-medium text-cms-text">{site.name}</span>
-          ) : null
+          <>
+            {preview ? deviceControls : site && workspace && switcher ? (
+              <SiteSwitcher {...switcher} disabled={running !== null} site={site} workspaceName={workspace.name} />
+            ) : site ? (
+              <span className="truncate px-2 font-medium text-cms-text">{site.name}</span>
+            ) : null}
+          </>
         }
         end={
           <>
+            {languages}
             <Tooltip content={preview ? "Back to editing" : preparingPreview ? "Saving edits…" : onTogglePreview ? "Preview the site" : "Loading the selected item…"}>
               <IconButton
                 aria-label={preview ? "Back to editing" : preparingPreview ? "Saving edits for preview" : "Preview"}
                 aria-pressed={preview}
-                className={cn(!preview && "bg-transparent shadow-none hover:bg-cms-surface")}
                 disabled={preparingPreview || !onTogglePreview}
                 data-preview-toggle=""
                 onClick={onTogglePreview}
@@ -117,18 +156,21 @@ export function SiteTopBar({ localReview, onOpenRecord, onOpenWorkspace, onToggl
                 {preparingPreview ? <SpinnerGapIcon aria-hidden="true" className="animate-spin" size={13} /> : <DashboardIcon name="play" />}
               </IconButton>
             </Tooltip>
-            <Button
-              aria-label={running === "preview" ? "Building preview" : isPublishing ? "Publishing site" : "Publish site"}
-              className="group"
-              disabled={running !== null}
-              focusableWhenDisabled
-              ref={publishTrigger}
-              render={<Popover.Trigger id={publishTriggerId} />}
-            >
-              {isPublishing ? <SpinnerGapIcon aria-hidden="true" className="animate-spin" size={12} /> : null}
-              {running === "preview" ? "Building preview…" : isPublishing ? "Publishing…" : "Publish"}
-              <CaretDownIcon aria-hidden="true" className="transition-transform group-data-popup-open:rotate-180" size={13} />
-            </Button>
+            <div className="inline-flex" ref={publishButton}>
+              <SplitButton
+                aria-label={running === "preview" ? "Building preview" : isPublishing ? "Publishing site" : info?.status === "failed" ? "Publish site, the last build failed" : "Publish site"}
+                disabled={isPublishing}
+                focusableWhenDisabled
+                menu={<PublishMenu destinations={destinations} />}
+                menuLabel="More publishing options"
+                ref={publishTrigger}
+                render={<Popover.Trigger id={publishTriggerId} />}
+              >
+                {isPublishing ? <SpinnerGapIcon aria-hidden="true" className="animate-spin" size={12} /> : null}
+                {running === "preview" ? "Building preview…" : isPublishing ? "Publishing…" : "Publish"}
+                {!isPublishing && info?.status === "failed" ? <span aria-hidden="true" className="size-1.5 rounded-full bg-cms-draft forced-colors:bg-[Highlight]" /> : null}
+              </SplitButton>
+            </div>
             <DashboardAccountMenu email={user.email} name={user.name} onSignOut={onSignOut} />
           </>
         }
@@ -140,9 +182,11 @@ export function SiteTopBar({ localReview, onOpenRecord, onOpenWorkspace, onToggl
         ) : null}
       </Bar>
       <PublishReview
+        anchor={publishButton}
         homepageSource={info?.homepageSource}
         localReview={info?.localSchedule ? localReview : undefined}
         destinations={destinations}
+        initialPanel={review.initialPanel}
         initialTargets={review.initialTargets}
         items={review.items}
         onOpenRecord={onOpenRecord}

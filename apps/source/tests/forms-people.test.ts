@@ -37,8 +37,8 @@ describe("form submissions", () => {
   });
 
   it("lists the website's own forms first, then the others by name, and knows which were made in Source", () => {
-    const made = { ...submissions, fields: submissions.fields.map((field) => field.key === "form"
-      ? { ...field, options: [...(field.options ?? []), { label: "Trade account", value: "custom-trade" }, { label: "Other forms", value: "custom-other-forms" }] } : field) };
+    const made = { ...submissions, fields: submissions.fields.map((field) => field.key === "form" && field.type === "select"
+      ? { ...field, options: [...field.options, { label: "Trade account", value: "custom-trade" }, { label: "Other forms", value: "custom-other-forms" }] } : field) };
     const counts = new Map([["custom-job-application", 2], ["contact", 1]]);
     assert.deepEqual(listedForms(made, counts).map(({ label }) => label), ["Contact", "Newsletter", "Inquiry", "Job application", "Trade account"]);
     assert.deepEqual(["custom-trade", "custom-job-application", "contact", "custom-other-forms"].map((id) => isDefinedForm(made, id)), [true, false, false, false]);

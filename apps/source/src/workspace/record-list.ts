@@ -11,7 +11,7 @@ import { mergeRecordResponse } from "../lib/merge-record-response";
 import { invalidateReferenceLabels } from "../hooks/use-reference-labels";
 import { invalidateReferenceUses } from "../lib/reference-uses";
 import type { RecordFieldFilter, RecordSort, RecordStatusFilter } from "../lib/record-query";
-import type { RecordSession, WorkspaceDeps } from "./record-session";
+import { namedFieldErrors, type RecordSession, type WorkspaceDeps } from "./record-session";
 import type { ArticlePages } from "./article-pages";
 import { areValuesEqual, selectDraftRecord, selectIsDirty, type BulkIssue, type RecordListState } from "./state";
 
@@ -45,11 +45,6 @@ export type RecordListActions = {
   refresh: () => Promise<void>;
 };
 
-/**
- * `onExisting: "skip"` leaves out rows whose unique values are taken (see
- * ImportRecordsBody). `notice` words the toast once it's done, from the
- * number imported and the number skipped.
- */
 /** An import that failed. `refused`: the API turned it down, so nothing was saved. */
 export class ImportFailedError extends Error {
   constructor(message: string, readonly refused: boolean) {
@@ -62,6 +57,11 @@ function isImportRefusal(error: unknown): boolean {
   return isCmsError(error) && error.code !== "unavailable" && error.code !== "unknown";
 }
 
+/**
+ * `onExisting: "skip"` leaves out rows whose unique values are taken (see
+ * ImportRecordsBody). `notice` words the toast once it's done, from the
+ * number imported and the number skipped.
+ */
 export type ListImportOptions = {
   restore?: ImportRecordsOptions["restore"];
   isCurrent?: () => boolean;
@@ -94,7 +94,7 @@ export function createRecordListWriter({ store }: Pick<WorkspaceDeps, "store">, 
 
 export function createRecordList(deps: WorkspaceDeps, session: RecordSession, writer: RecordListWriter, pages?: ArticlePages): RecordListActions {
   const { store, data, selectors, setError, setNotice, refreshCollections } = deps;
-  const noun = (count: number) => recordNoun(activeCollection() ?? { id: "", label: "records" }, count);
+  const noun = (count: number) => recordNoun(activeCollection() ?? { id: "", label: "items" }, count);
   let statusAttempt = 0;
   let loadRequest = 0;
   const setList = (patch: Partial<RecordListState> | ((list: RecordListState) => Partial<RecordListState>)) =>
@@ -262,7 +262,7 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
         const skipped = ids.length - deletedCount - failedCount;
         const subject = failedCount === 1 && skipped > 0
           ? `“${titles.get(failedId) ?? "Untitled"}”`
-          : `${failedCount} of ${ids.length} record${ids.length === 1 ? "" : "s"}`;
+          : `${failedCount} of ${ids.length} item${ids.length === 1 ? "" : "s"}`;
         const detail = skipped > 0
           ? ` ${skipped} related deletion${skipped === 1 ? " was" : "s were"} not attempted because an earlier deletion failed.`
           : "";
@@ -359,7 +359,7 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
           const byId = new Map(current.map((row) => [row.id, row]));
           const rows = records.flatMap(({ id }) => byId.get(id) ?? []);
           if (rows.length !== records.length) {
-            setError(`A ${inbox ? "submission" : "record"} is no longer available. Review the updated list and export again.`);
+            setError(`A ${inbox ? "submission" : "item"} is no longer available. Review the updated list and export again.`);
             return void actions.refresh();
           }
           download(rows);
@@ -380,7 +380,9 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
         return;
       }
       const pager = paging();
-      if (!pager) return download(records);
+      // The list may show another language. The file has every language, as stored.
+      const stored = new Map(store.get().list.records.map((record) => [record.id, record]));
+      if (!pager) return download(records.flatMap(({ id }) => stored.get(id) ?? []));
       if (store.get().list.selectionMode) return void pager.reviewSelection(records, () => download(records));
       void pager.exportView(download);
     },
@@ -426,13 +428,7 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
             ? named
                 .filter((item): item is { id: string; title?: unknown; message?: unknown; fields?: unknown } => Boolean(item) && typeof (item as { id?: unknown }).id === "string")
                 .map((item) => {
-                  const fields = Array.isArray(item.fields)
-                    ? item.fields.flatMap((field) => {
-                        if (!field || typeof field !== "object") return [];
-                        const issue = field as { field?: unknown; message?: unknown };
-                        return typeof issue.field === "string" && typeof issue.message === "string" ? [{ field: issue.field, message: issue.message }] : [];
-                      })
-                    : [];
+                  const fields = namedFieldErrors(collection, item.fields);
                   return {
                     id: item.id,
                     title: typeof item.title === "string" && item.title ? item.title : (titles.get(item.id) ?? "Untitled"),

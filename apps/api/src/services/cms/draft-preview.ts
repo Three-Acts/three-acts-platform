@@ -1,5 +1,6 @@
 import type { VercelRequest } from "@vercel/node";
 import type { AuthUser } from "../../domains/auth/index.js";
+import { displayLocale } from "../../contracts/content/index.js";
 import { hasPublishWorkflow, type CmsCollection, type CmsRecord } from "../../domains/cms-schema/index.js";
 import { mayViewCollection } from "../auth/operations.js";
 import { isCollectionEnabled, siteFeatures } from "../features.js";
@@ -17,7 +18,7 @@ const maxHtmlBytes = 2 * 1024 * 1024;
 const rendering = new Set<string>();
 
 type Target = { collectionId: string; recordId: string };
-type Selection = { target?: Target; path?: string };
+type Selection = { target?: Target; path?: string; locale?: string };
 type PreviewLabel = { label: string; publishStatus: CmsRecord["publishStatus"] } & (
   { kind: "page" } | { kind: "cms"; collectionId: string; collectionLabel: string }
 );
@@ -69,15 +70,17 @@ function pagePath(value: unknown): value is string {
 }
 
 function selection(input: unknown): Selection {
-  if (!object(input) || Object.keys(input).some((key) => key !== "target" && key !== "path")) invalid();
-  const { target, path } = input;
+  if (!object(input) || Object.keys(input).some((key) => key !== "target" && key !== "path" && key !== "locale")) invalid();
+  const { target, path, locale } = input;
   if (path !== undefined && !pagePath(path)) invalid();
-  if (target === undefined) return { path };
+  // A path already names its language. This one is for opening a record's own page.
+  if (locale !== undefined && (typeof locale !== "string" || displayLocale(locale) !== locale)) invalid();
+  if (target === undefined) return { path, locale };
   if (!object(target) || Object.keys(target).some((key) => key !== "collectionId" && key !== "recordId")) invalid();
   const { collectionId, recordId } = target;
   if (typeof collectionId !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(collectionId) ||
       typeof recordId !== "string" || !/^[A-Za-z0-9_-]{1,160}$/.test(recordId)) invalid();
-  return { target: { collectionId, recordId }, path };
+  return { target: { collectionId, recordId }, path, locale };
 }
 
 function trustedOrigin(value: unknown, allowLocal: boolean): value is string {
@@ -107,7 +110,6 @@ async function snapshot(editor: AuthUser, selected: Selection, signal: AbortSign
   if (selected.target && !target && selected.path === undefined) missing();
   const store = getDataStore();
   const collections: Record<string, CmsRecord[]> = {};
-  let faqBaseline: CmsRecord | undefined;
   const labels = new Map<string, Map<string, PreviewLabel>>();
   for (const collection of registry) {
     const rows: CmsRecord[] = [];
@@ -127,24 +129,7 @@ async function snapshot(editor: AuthUser, selected: Selection, signal: AbortSign
         seen.add(row.id);
         if (row.publishStatus !== "published" && row.publishStatus !== "draft" && row.publishStatus !== "queued_to_publish" &&
             !(row.publishStatus === "not_published" && target?.collectionId === collection.id && row.id === target.recordId)) continue;
-        let record: CmsRecord;
-        if (collection.id === "faqs") {
-          // Fallback must use the same scoped, declared fields as the public
-          // website. Only the explicitly selected FAQ can expose working text.
-          const live = row.publishStatus !== "not_published" && row.liveValues
-            ? buildRecord(collection, { ...row, values: row.liveValues }, "published")
-            : undefined;
-          if (target?.collectionId === collection.id && target.recordId === row.id) {
-            record = buildRecord(collection, row);
-            if (row.publishStatus !== "published") faqBaseline = live;
-          } else {
-            if (!live) continue;
-            record = live;
-          }
-        } else {
-          record = buildRecord(collection, row);
-        }
-        rows.push(record);
+        rows.push(buildRecord(collection, row));
       }
     } while (seen.size < total);
     collections[collection.id] = rows;
@@ -154,7 +139,7 @@ async function snapshot(editor: AuthUser, selected: Selection, signal: AbortSign
   // Keep an explicit page usable without forwarding a stale target to Web.
   const available = target && labels.get(target.collectionId)?.has(target.recordId) ? target : undefined;
   if (target && !available && selected.path === undefined) missing();
-  const body = JSON.stringify({ workspace, site, features, target: available, path: selected.path, collections, faqBaseline });
+  const body = JSON.stringify({ workspace, site, features, target: available, path: selected.path, locale: selected.locale, collections });
   return { body, labels };
 }
 

@@ -6,7 +6,7 @@ import { canRetry, describeAccountError, describeCmsError, describeServiceError,
 import { createRestCmsBackend } from "../src/cms/rest-backend.ts";
 import { CmsError } from "../src/cms/types.ts";
 
-const recordChanged = "This record was changed elsewhere. Reload it to see the latest version before saving again.";
+const recordChanged = "This item was changed elsewhere. Reload it to see the latest version before saving again.";
 
 test("a record someone else saved asks for a reload", () => {
   for (const message of [

@@ -1,5 +1,7 @@
 # Automatic database updates
 
+> This still runs from `three-acts-api`. Merging in this repository doesn't change any database until [the switch](../../../../docs/switching-over.md) is done.
+
 When a change is merged to `main`, the **Database updates** check runs the files in `schema/shared` that the shared Supabase database doesn't have yet. Vercel then releases the new API. If a file fails, it is undone and the new API isn't released.
 
 ## Set up once
@@ -35,7 +37,7 @@ The database remembers each file in `source_updates.files`. Files that somebody 
 | A file is the same as one that already ran | Give the file its old name back. |
 | A file was already run by another update | Nothing. Only one run applies each file. |
 
-This repository is public, and so are its logs. They show file names and error messages, never the connection or saved content.
+`three-acts-api` is public, and so are its logs. They show file names and error messages, never the connection or saved content.
 
 Sites with their own database aren't part of this. Their files are in `schema/migrations`.
 

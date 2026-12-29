@@ -41,7 +41,7 @@ export function AssetUsage({ asset, lookup, onOpen, retry }: {
   return (
     <Section className="mt-4" inset={false} level={3} title="Where used in Source">
       <div className="grid gap-3 text-ui">
-        {lookup === null ? <p className="m-0 text-cms-subtle" role="status">Checking pages and records…</p> : null}
+        {lookup === null ? <p className="m-0 text-cms-subtle" role="status">Checking pages and items…</p> : null}
         {lookup && versions.map(({ url, name: originalName }, index) => {
           const current = url === asset.url;
           const uses = lookup.uses.filter(use => use.assetUrl === url);
@@ -68,7 +68,7 @@ export function AssetUsage({ asset, lookup, onOpen, retry }: {
         ) : asset.record.liveValues?.file ? (
           <p className="m-0 text-cms-muted">The website uses the published replacement for earlier versions of this image.</p>
         ) : earlierUses.some(use => !use.mode || use.mode === "editorial") ? (
-          <p className="m-0 text-cms-muted">To switch files, open a record and choose the current file from Assets. Publish when ready.</p>
+          <p className="m-0 text-cms-muted">To switch files, open an item and choose the current file from Assets. Publish when ready.</p>
         ) : null}
         {earlierUses.some(use => use.collectionId === "redirect-rules") ? (
           <p className="m-0 text-cms-muted">Open the redirect to update its target or evidence. Saved changes go live on the next rebuild.</p>

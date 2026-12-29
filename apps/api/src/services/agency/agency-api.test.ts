@@ -1093,6 +1093,9 @@ test("site schemas are site-scoped, versioned, additive and managed by the agenc
   refused(await api("PATCH", path, ama, update), 409);
   refused(await api("PATCH", path, ama, { expectedVersion: 1, collections: [] }), 422);
   refused(await api("PATCH", path, ama, { expectedVersion: 1, collections: [{ ...courses, fields: [] }] }), 422);
+  const reserved = await api("PATCH", path, ama, { expectedVersion: 1, collections: [{ ...courses, fields: [...courses.fields, { key: "translations", type: "text", label: "Mine" }] }] });
+  refused(reserved, 422);
+  assert.match(JSON.stringify(reserved.body), /other languages/);
   assert.deepEqual(data(await api("GET", path.replace("journal", "main"), ama)), { version: 0, collections: [] });
   assert.deepEqual(data(await api("GET", path, ama)), { version: 1, collections: [courses] });
 });
@@ -1411,6 +1414,7 @@ test("hosted MCP sends its instructions to the agent", async (t) => {
   } as unknown as VercelRequest, response as unknown as VercelResponse);
   assert.equal(status, 200, text);
   assert.match(JSON.parse(text).result.instructions, /Source manages website content/);
+  assert.match(JSON.parse(text).result.instructions, /translations field holds them all as JSON text/);
 });
 
 test("an agency administrator can manage a large collection schema without a plan quota", async t => {

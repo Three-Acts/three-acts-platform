@@ -116,3 +116,17 @@ test("staging checks the website and revision served, even for a READY build", a
   assert.equal(await stagingLive("dpl_test", "a" + revision.slice(1), origin), false);
   assert.equal(await stagingLive("dpl_test", revision, origin), true);
 });
+
+test("an outage at Vercel is reported as one, and never as a build that didn't start", async (t) => {
+  setup(t);
+  const limits: unknown[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string | URL | Request, init?: RequestInit) => {
+    limits.push(init?.signal);
+    throw new TypeError("fetch failed");
+  });
+  for (const query of [{ id: "dpl_live" }, { after: "dpl_before" }, {}]) {
+    await assert.rejects(getDeploymentStatus({ target: "production", ...query }), { status: 502, code: "vercel_lookup_failed" });
+  }
+  await assert.rejects(triggerDeploy("production"), { status: 502, code: "deploy_unconfirmed" });
+  assert.equal(limits.length > 3 && limits.every((signal) => signal instanceof AbortSignal), true, "every request has a time limit");
+});
