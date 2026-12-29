@@ -134,7 +134,7 @@ function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onPeriod
             </SegmentedControl>
           ) : <Toolbar.Search aria-label={`Search ${searched}`} onChange={setSearch} placeholder={`Search ${searched}…`} value={search} />}
           <FilterMenu filters={filters} onChange={onFilters} period={period} />
-          {charted ? <TilesMenu disabled={Boolean(problem)} onToggle={toggleTile} tiles={tiles} /> : null}
+          {charted ? <TilesMenu disabled={!data || Boolean(problem || nothing)} onToggle={toggleTile} tiles={tiles} /> : null}
           <PeriodPicker onChange={onPeriod} period={period} />
         </Toolbar.Actions>
       </Toolbar.Root>

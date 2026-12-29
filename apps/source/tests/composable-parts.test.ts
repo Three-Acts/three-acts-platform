@@ -73,6 +73,8 @@ test("Bar lays out leading, start and end with its edge, and composes a tag", ()
   const plain = renderToStaticMarkup(createElement(Bar, { start: "x" } as never)).match(/^<div[^>]*class="([^"]*)"/)?.[1].split(" ") ?? [];
   assert.ok(plain.includes("border-b") && plain.includes("pl-3"), "a bottom edge and 12px sides by default");
   assert.doesNotMatch(renderToStaticMarkup(createElement(Bar, { edge: "none", start: "x" } as never)), /border-/);
+  const small = renderToStaticMarkup(createElement(Bar, { size: "sm", start: "x" } as never)).match(/^<div[^>]*class="([^"]*)"/)?.[1].split(" ") ?? [];
+  assert.ok(["h-8", "border-b", "border-cms-line-strong"].every((name) => small.includes(name)) && !small.includes("h-bar"), "the small size lines up with a table's headings");
 });
 
 test("Button shows a Counter after its label, and none at zero", () => {
