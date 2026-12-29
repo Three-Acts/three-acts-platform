@@ -39,6 +39,8 @@ test("staging snapshots hold reviewed and live content only, with a site-specifi
   const db = await listen(t, createServer(async (req, res) => {
     const path = req.url?.split("?")[0];
     res.setHeader("content-type", "application/json");
+    // Joining raw chunks breaks a character that two of them share.
+    req.setEncoding("utf8");
     if (path === "/rest/v1/cms_publication") return res.end(JSON.stringify({ revision: liveRevision }));
     if (path === "/rest/v1/rpc/cms_apply_selection") {
       let text = "";
