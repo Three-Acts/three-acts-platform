@@ -1,10 +1,10 @@
-import { formTypes, isCustomFormId } from "@three-acts/sdk/forms";
+import { formTypes, isCustomFormId, isTimeZone, parseAvailability, type Availability } from "@three-acts/sdk/forms";
 import { choiceProblems, customIdFrom, fieldKeyFrom, isRenamed, labelProblem, repeatedNames, type Choice } from "../lib/field-keys";
 
 /** A form's extra questions. Every form also asks for a name and an email address. */
 export type SiteFormFieldType = "text" | "textarea" | "email" | "boolean" | "select";
 export type SiteFormField = { key: string; label: string; type: SiteFormFieldType; required?: boolean; options?: Choice[] };
-export type SiteFormDefinition = { id: string; label: string; fields: SiteFormField[]; enabled?: boolean };
+export type SiteFormDefinition = { id: string; label: string; fields: SiteFormField[]; enabled?: boolean; availability?: Availability };
 /** A form's own list replaces the default one. An empty list sends nothing. */
 export type FormRecipients = { default: string[]; forms: Record<string, string[]> };
 export type SeenForm = { id: string; count: number; lastAt: string };
@@ -14,10 +14,12 @@ export type SiteFormSettings = {
   recipients: FormRecipients;
   /** Nothing is stored here, and the developer's own setting decides who is emailed. Saving any addresses replaces it for every form. */
   environmentInbox?: true;
+  /** The clock every booking is on. Unset until someone chooses one or makes the first booking form. */
+  timeZone?: string;
   /** Every form with stored submissions, whether or not it has a definition. */
   seen: SeenForm[];
 };
-export type SiteFormsPatch = { expectedVersion: number; definitions?: SiteFormDefinition[]; recipients?: FormRecipients };
+export type SiteFormsPatch = { expectedVersion: number; definitions?: SiteFormDefinition[]; recipients?: FormRecipients; timeZone?: string };
 
 /** What a site holds. Source has no limits to compare it with. */
 export type SiteUsage = { records: number; bytes: number; submissions: number };
@@ -75,8 +77,21 @@ export function definitionsProblem(definitions: readonly SiteFormDefinition[], s
     }
     const [problem] = Object.values(formProblems(form, saved.filter(({ id }) => id === form.id)));
     if (problem) return problem;
+    const unavailable = form.availability && availabilityProblem(form.availability);
+    if (unavailable) return unavailable;
   }
 }
+
+/** Why a form can't be booked like this, or undefined. The API reads it with the same rules. */
+export function availabilityProblem(availability: Availability): string | undefined {
+  try {
+    parseAvailability(availability);
+  } catch (error) {
+    return error instanceof Error ? error.message : "Check when people can book.";
+  }
+}
+
+export const timeZoneProblem = (timeZone: string) => isTimeZone(timeZone) ? undefined : "Choose a time zone, such as Africa/Johannesburg.";
 
 export const normalizeAddress = (value: string) => value.trim().toLowerCase();
 

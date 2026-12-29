@@ -20,7 +20,7 @@ import { linkLabel } from "../../lib/table-values";
 import { Checkbox, ListFieldCell, PopoverPopup, Select, useTextLanguage, useToast } from "../atoms";
 import { fileNameFromImage, fileNameFromMedia, matchesAccept } from "../atoms/file-utils";
 import { ImageMenuPopup } from "../atoms/image-menu";
-import { focusRing } from "../atoms/styles";
+import { listCellButtonClass, listCellInputClass } from "../atoms/styles";
 import { useNumberText } from "../atoms/use-number-text";
 import { useReferenceLabel } from "../../hooks/use-reference-labels";
 import { cellKind } from "./list-field-model";
@@ -114,10 +114,6 @@ export function CellValue({ field, readOnly, value }: { field: CmsField; readOnl
   return <span className={cn("truncate", tone)}>{format === "rich-text" ? plainText(text) : text.split("\n")[0]}</span>;
 }
 
-/** Same look as a cell's text, so a button cell reads like its neighbours. */
-const cellButton = cn("flex h-full w-full min-w-0 items-center gap-1.5 rounded-cms px-2 text-left text-field text-cms-text hover:bg-cms-raised data-popup-open:bg-cms-raised disabled:cursor-not-allowed", focusRing);
-const inlineInput = "h-full w-full min-w-0 truncate bg-transparent px-2 text-field text-cms-text outline-none placeholder:text-cms-subtle";
-
 type ListCellProps = {
   field: CmsField;
   value: CmsRecordValue | undefined;
@@ -187,7 +183,7 @@ export function ListCell({ field, invalid, label, onChange, onImageFile, onKeepF
   if (kind === "text") {
     return (
       <ListFieldCell editable flush invalid={invalid}>
-        <input aria-invalid={invalid ? true : undefined} aria-label={label} className={inlineInput} onChange={(event) => onChange(event.target.value)} placeholder="Empty" size={1} value={String(value ?? "")} {...text} />
+        <input aria-invalid={invalid ? true : undefined} aria-label={label} className={listCellInputClass} onChange={(event) => onChange(event.target.value)} placeholder="Empty" size={1} value={String(value ?? "")} {...text} />
       </ListFieldCell>
     );
   }
@@ -217,7 +213,7 @@ export function ListCell({ field, invalid, label, onChange, onImageFile, onKeepF
   return (
     <ListFieldCell flush invalid={invalid}>
       <Popover.Root>
-        <Popover.Trigger className={cellButton}>
+        <Popover.Trigger className={listCellButtonClass}>
           {/* Named by the cell and its visible value: "Context, row 2: Up from 1,200". */}
           <span className="sr-only">{label}: </span>
           <CellValue field={field} readOnly={readOnly} value={value} />
@@ -234,7 +230,7 @@ function NumberCell({ invalid, label, onChange, value }: { invalid?: string; lab
   const text = useNumberText(typeof value === "number" ? value : String(value ?? ""), (next) => onChange(next ?? ""));
   return (
     <ListFieldCell editable flush invalid={invalid}>
-      <input aria-invalid={invalid ? true : undefined} aria-label={label} className={cn(inlineInput, "tabular-nums")} placeholder="Empty" size={1} {...text} />
+      <input aria-invalid={invalid ? true : undefined} aria-label={label} className={cn(listCellInputClass, "tabular-nums")} placeholder="Empty" size={1} {...text} />
     </ListFieldCell>
   );
 }
@@ -273,7 +269,7 @@ function ImageCell({ field, invalid, label, onChange, onFile, onKeepFocus, readO
     if (readOnly) return <ListFieldCell><span className={empty}>—</span></ListFieldCell>;
     return (
       <ListFieldCell flush invalid={invalid}>
-        <button aria-label={`Add image: ${label}`} className={cellButton} onClick={() => inputRef.current?.click()} type="button">
+        <button aria-label={`Add image: ${label}`} className={listCellButtonClass} onClick={() => inputRef.current?.click()} type="button">
           <CellValue field={field} value={value} />
         </button>
         {input}
@@ -287,7 +283,7 @@ function ImageCell({ field, invalid, label, onChange, onFile, onKeepFocus, readO
   return (
     <ListFieldCell flush invalid={invalid}>
       <Popover.Root>
-        <Popover.Trigger aria-label={`${label}: ${fileName}`} className={cn(cellButton, "w-auto")}>
+        <Popover.Trigger aria-label={`${label}: ${fileName}`} className={cn(listCellButtonClass, "w-auto")}>
           <img alt="" className={thumb} src={image.src} />
         </Popover.Trigger>
         <ImageMenuPopup

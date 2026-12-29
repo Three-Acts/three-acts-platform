@@ -1,15 +1,16 @@
 import { createHash } from "node:crypto";
-import { isCustomFormId, OTHER_FORMS_ID, type CustomFormId, type FormDefinition, type FormFieldDefinition } from "../../contracts/forms/index.js";
+import { isCustomFormId, OTHER_FORMS_ID, parseAvailability, type Availability, type CustomFormId, type FormDefinition, type FormFieldDefinition } from "../../contracts/forms/index.js";
 import { ApiError } from "../http.js";
 import { currentSite, workspaceEnv } from "../workspaces.js";
 
-const formProperties = new Set(["id", "label", "fields", "enabled"]);
+const formProperties = new Set(["id", "label", "fields", "enabled", "availability"]);
 const fieldProperties = new Set(["key", "label", "type", "required", "options"]);
 const optionProperties = new Set(["value", "label"]);
 const reservedKeys = new Set(["email", "name", "website", "form", "fields", "revision", "prototype"]);
 
 export type StoredFormDefinition = Omit<FormDefinition, "revision"> & { enabled?: boolean };
-type ConfiguredForm = { enabled: boolean; definition: FormDefinition };
+/** `availability` also holds one that is turned off. The definition only has it while visitors can book. */
+type ConfiguredForm = { enabled: boolean; definition: FormDefinition; availability?: Availability };
 
 export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -79,14 +80,17 @@ export function parseSiteForms(raw: string): ConfiguredForm[] {
   if (!Array.isArray(input) || input.length > 16) throw new Error("Define up to 16 forms.");
   const ids = new Set<CustomFormId>();
   return input.map((value) => {
-    const { id, label, fields, enabled } = strictObject(value, formProperties, "Form definition");
+    const { id, label, fields, enabled, availability: booked } = strictObject(value, formProperties, "Form definition");
     if (!isCustomFormId(id) || ids.has(id)) throw new Error("Each form must use a unique custom- slug of up to 48 characters.");
     if (id === OTHER_FORMS_ID) throw new Error(id + " is reserved for forms without a definition.");
     ids.add(id);
     if (enabled !== undefined && typeof enabled !== "boolean") throw new Error("Form enabled must be true or false.");
     const definition = { id, label: requiredLabel(label), fields: formFields(fields) };
     const revision = createHash("sha256").update(JSON.stringify(definition)).digest("hex");
-    return { enabled: enabled !== false, definition: { ...definition, revision } };
+    if (booked === undefined) return { enabled: enabled !== false, definition: { ...definition, revision } };
+    const availability = parseAvailability(booked);
+    const offered = availability.enabled === false ? {} : { availability };
+    return { enabled: enabled !== false, definition: { ...definition, revision, ...offered }, availability };
   });
 }
 
@@ -112,7 +116,15 @@ export function definedFormIds(): string[] {
 
 /** The definitions in use, in the shape an administrator edits. */
 export function editableFormDefinitions(): StoredFormDefinition[] {
-  return siteForms().map(({ enabled, definition: { id, label, fields } }) => ({ id, label, fields, ...(enabled ? {} : { enabled }) }));
+  return siteForms().map(storedDefinition);
+}
+
+export const storedDefinition = ({ availability, enabled, definition: { id, label, fields } }: ConfiguredForm): StoredFormDefinition =>
+  ({ id, label, fields, ...(enabled ? {} : { enabled }), ...(availability ? { availability } : {}) });
+
+/** The forms people book with, for the inbox. Someone who reads it may not be able to read the form settings. */
+export function bookingForms(): { id: string; availability: Availability; fields: FormFieldDefinition[] }[] {
+  return siteForms().flatMap(({ availability, definition: { id, fields } }) => availability ? [{ id, availability, fields }] : []);
 }
 
 export function requireFormDefinition(id: unknown): FormDefinition {

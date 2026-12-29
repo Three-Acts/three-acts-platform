@@ -25,6 +25,7 @@ dist/
 /src/content/models.ts
 /src/content/redirects.ts
 /src/forms/api-contract.ts
+/src/forms/bookings.ts
 /src/forms/models.ts
 /src/forms/validate.ts
 /src/site-contract.ts

@@ -112,6 +112,9 @@ async page => {
     await page.getByRole('button', { name: `Use “a-b-${stamp}”`, exact: true }).press('Enter');
     check(await slug.evaluate((input) => input === document.activeElement), 'focus stays on the slug after using the suggestion');
 
+    // Its own save would otherwise meet the expired session below, and cover the field before the click.
+    check(await until(async () => (await get('article-categories', category.id)).values.slug === `a-b-${stamp}`), 'the suggested slug is saved');
+
     // The sign-in dialog leaves the field able to take typing.
     let expired = true;
     await page.route(`**/records/${category.id}*`, async (route) => {

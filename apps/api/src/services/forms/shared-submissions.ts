@@ -21,7 +21,7 @@ function unavailable(): never {
   throw new ApiError(503, "forms_unavailable", "Form submissions are temporarily unavailable. Try again in a few minutes.");
 }
 
-async function rpc<T>(name: "source_form_submit" | "source_form_submit_notify" | "source_forms", args: object): Promise<T> {
+async function rpc<T>(name: "source_form_submit" | "source_form_submit_notify" | "source_forms" | "source_bookings", args: object): Promise<T> {
   const url = process.env.AGENCY_SUPABASE_URL;
   const key = process.env.AGENCY_SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) unavailable();
@@ -33,6 +33,9 @@ async function rpc<T>(name: "source_form_submit" | "source_form_submit_notify" |
     case undefined: break;
     case "PGRST202":
     case "42883":
+      if (name === "source_bookings") {
+        throw new ApiError(503, "bookings_not_installed", "Bookings aren't set up on this server yet. Ask your agency to finish the database setup.");
+      }
       throw new ApiError(503, "forms_not_installed", "Forms aren't set up on this server yet. Ask your agency to finish the database setup.");
     case "PT403": throw new ApiError(403, "forbidden", "Site access was revoked.");
     case "PT404": throw new ApiError(404, "not_found", "Site unavailable.");
@@ -48,6 +51,16 @@ function inbox<T>(operation: string, input: object = {}): Promise<T> {
   const { editor } = requestScope();
   if (!editor) throw new ApiError(403, "forbidden", "Sign in to read submissions.");
   return rpc<T>("source_forms", { actor_id: editor.id, session_nonce: editor.sessionVersion ?? null, operation, input });
+}
+
+/** Visitors read taken time and book. The database refuses anything else without an administrator. */
+export async function bookingRpc<T>(operation: "busy" | "book" | "add" | "move" | "cancel", input: object, routes?: object | null): Promise<T> {
+  if (operation === "busy" || operation === "book") {
+    return rpc<T>("source_bookings", { actor_id: null, session_nonce: null, operation, input, ...(routes && { routes }) });
+  }
+  const { editor } = requestScope();
+  if (!editor) throw new ApiError(403, "forbidden", "Sign in to change bookings.");
+  return rpc<T>("source_bookings", { actor_id: editor.id, session_nonce: editor.sessionVersion ?? null, operation, input });
 }
 
 /** Compares a retry with the stored receipt. No stored answer is read. */

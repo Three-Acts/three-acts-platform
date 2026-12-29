@@ -61,7 +61,7 @@ export type FormRecipients = {
 };
 
 /** Validated form definitions and notification addresses. Returned only by the site's own forms route. */
-export type SiteForms = { version: number; definitions?: unknown[]; recipients?: FormRecipients };
+export type SiteForms = { version: number; definitions?: unknown[]; recipients?: FormRecipients; timeZone?: string };
 
 export type Site = {
   /** Validated, operator-managed editorial definitions, never raw SQL. */

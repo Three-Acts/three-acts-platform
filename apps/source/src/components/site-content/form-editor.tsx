@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { LockIcon } from "@phosphor-icons/react";
 import type { SiteAdministration } from "../../cms/backend-context";
+import { formatBooking, localNow } from "@three-acts/sdk/forms";
 import { MAX_FORM_FIELDS } from "../../cms/site-forms";
 import type { CmsCollectionSummary, CmsRecord } from "../../cms/types";
 import { useAddressReach } from "../../hooks/use-address-reach";
 import { useSiteContent } from "../../hooks/use-site-content";
+import { bookedFor, newlyClosed, type Booked } from "../../lib/bookings";
+import { deviceTimeZone } from "../../lib/time-zone";
 import { canBecome, type FieldDraft } from "../../lib/field-drafts";
 import { useNavigationGuard, useReportSaving } from "../../workspace/navigation";
-import { eyebrowClass, FormField, Input, Select, useToast } from "../atoms";
+import { ConfirmDialog, eyebrowClass, FormField, Input, Select, useToast } from "../atoms";
 import { Toggle } from "../atoms/editor";
 import { TypeIcon } from "../editor/field-type-icon";
 import { FieldBuilder } from "../field-builder/field-builder";
@@ -16,6 +19,7 @@ import { answersByQuestion, answerValues, askedQuestions } from "../forms/answer
 import { AddressList } from "./address-list";
 import { contentFailure } from "./content-errors";
 import { ContentStatus } from "./content-status";
+import { AvailabilityEditor } from "./availability-editor";
 import { EditorScreen } from "./editor-screen";
 import { applyForm, canRoute, emptyForm, formDraft, formRows, questionTypes, type FormDraft, type Routing } from "./form-draft";
 import { FormPreview } from "./form-preview";
@@ -45,6 +49,8 @@ export default function FormEditor({ administration, collection, id, messages, o
   const [edited, setEdited] = useState<FormDraft>();
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** Bookings on a date that is about to be closed, for someone to look at first. */
+  const [closing, setClosing] = useState<Booked[]>([]);
   useReportSaving(busy);
   const answers = useMemo(() => answersByQuestion(messages), [messages]);
   const asked = useMemo(() => askedQuestions(collection, messages), [collection, messages]);
@@ -58,6 +64,11 @@ export default function FormEditor({ administration, collection, id, messages, o
   const dirty = edited !== undefined && (!settings || JSON.stringify([next?.definitions, next?.recipients, draft.typed]) !== JSON.stringify([before?.definitions, before?.recipients, ""]));
   const problems = checked && next ? next.problems : {};
   const label = draft.label.trim();
+  const books = draft.defined && draft.availability !== undefined && draft.availability.enabled !== false;
+  // The first form to take bookings sets where the business is. "Time zone…" changes it.
+  const timeZone = settings?.timeZone ?? deviceTimeZone();
+  const booked = useMemo(() => id ? bookedFor(messages, id) : [], [id, messages]);
+  const now = localNow(timeZone);
 
   useEffect(() => {
     setSettingsDirty(dirty, "What you changed here hasn’t been saved.");
@@ -77,7 +88,7 @@ export default function FormEditor({ administration, collection, id, messages, o
     const { definitions, id: savedId, recipients } = next;
     setBusy(true);
     try {
-      setSettings(await content.updateForms({ expectedVersion: settings.version, ...(definitions ? { definitions } : {}), ...(recipients ? { recipients } : {}) }));
+      setSettings(await content.updateForms({ expectedVersion: settings.version, ...(definitions ? { definitions } : {}), ...(recipients ? { recipients } : {}), ...(books && !settings.timeZone ? { timeZone } : {}) }));
     } catch (error) {
       setBusy(false);
       problem.show(id ? `Couldn’t save “${label}”` : `Couldn’t create “${label}”`, contentFailure(error, "Your changes are still here. Check your connection and try again."), { title: "Someone else changed the forms", load: loadLatest });
@@ -101,7 +112,9 @@ export default function FormEditor({ administration, collection, id, messages, o
   function submit() {
     setChecked(true);
     if (!next || Object.keys(next.problems).length) return false;
-    void send();
+    const affected = books && draft.availability ? newlyClosed(initial.availability, draft.availability, booked, now) : [];
+    if (affected.length) setClosing(affected);
+    else void send();
     return true;
   }
 
@@ -120,11 +133,12 @@ export default function FormEditor({ administration, collection, id, messages, o
       canSubmit={Boolean(settings) && !missing && (!id || dirty)}
       onCancel={() => guard(onClose)}
       onSubmit={submit}
-      preview={<FormPreview emailRequired={draft.defined} questions={questions} />}
+      preview={<FormPreview availability={books ? draft.availability : undefined} booked={booked} emailRequired={draft.defined} now={now} questions={questions} />}
       status={missing ? <ContentStatus failure={{ final: true, message: "This form has been deleted." }} label="" onRetry={reload} />
         : settings || (!id && !loadFailure) ? undefined : <ContentStatus failure={loadFailure} label="Loading the form…" onRetry={reload} />}
       submitLabel={id ? "Save changes" : "Create form"}
       title={id ? `Edit ${row?.label ?? "form"}` : "New form"}
+      wide={books}
     >
       <FormField error={problems.label} label="Name" required={draft.defined}>
         {draft.defined
@@ -149,6 +163,9 @@ export default function FormEditor({ administration, collection, id, messages, o
           />
         ) : <WebsiteQuestions questions={asked} />}
       </fieldset>
+      {draft.defined ? (
+        <AvailabilityEditor checked={checked} disabled={busy} now={now} onChange={(availability) => change({ availability })} saved={initial.availability} value={draft.availability} />
+      ) : null}
       {canRoute(draft.id) ? (
         <section aria-label="Email notifications" className="mb-4">
           <h3 className={`${eyebrowClass} m-0 mb-2`}>Notifications</h3>
@@ -182,6 +199,24 @@ export default function FormEditor({ administration, collection, id, messages, o
           <Toggle checked={draft.enabled} disabled={busy} onChange={(enabled) => change({ enabled })} />
         </FormField>
       ) : null}
+      <ConfirmDialog
+        confirmLabel="Save changes"
+        confirmVariant="primary"
+        description={closing.length === 1 ? "It stays booked. Move or cancel it yourself if it can’t go ahead." : "They stay booked. Move or cancel them yourself if they can’t go ahead."}
+        onConfirm={() => void send()}
+        onOpenChange={(open) => { if (!open) setClosing([]); }}
+        open={closing.length > 0}
+        title={closing.length === 1 ? "Someone has booked a date you’re closing" : `${closing.length} people have booked dates you’re closing`}
+      >
+        <ul aria-label="Bookings" className="m-0 mb-4 max-h-60 list-none overflow-y-auto rounded-cms border border-cms-line p-0">
+          {closing.map(({ booking, record }) => (
+            <li className="flex h-8 items-center justify-between gap-3 border-b border-cms-line px-3 text-ui last:border-b-0" key={record.id}>
+              <span className="min-w-0 truncate text-cms-text">{String(record.values.submittedBy || "No name")}</span>
+              <span className="shrink-0 tabular-nums text-cms-muted">{formatBooking(booking)}</span>
+            </li>
+          ))}
+        </ul>
+      </ConfirmDialog>
     </EditorScreen>
   );
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { MembersView } from "@three-acts/authoring/agency";
 import { addressReach, applyAddresses, applyForm, canRoute, emptyForm, formDraft, formRows, withoutForm, withTyped } from "../src/components/site-content/form-draft.ts";
+import { startAvailability } from "../src/lib/availability.ts";
 import { definitionsProblem, recipientsProblem, type SiteFormSettings } from "../src/cms/site-forms.ts";
 
 const settings: SiteFormSettings = {
@@ -95,4 +96,13 @@ test("an address that was typed but not added is saved too, or says what's wrong
   const own = { ...emptyForm(), label: "Visit", routing: "own" as const };
   assert.deepEqual(applyForm({ ...own, typed: "c@b.co" }, settings).recipients?.forms["custom-visit"], ["c@b.co"]);
   assert.ok(applyForm({ ...own, typed: "c@b" }, settings).problems.addresses);
+});
+
+test("a form that takes bookings keeps its availability when something else changes", () => {
+  const availability = startAvailability("sessions");
+  const booking = { ...settings, definitions: [{ ...settings.definitions[0], availability }] };
+  const draft = formDraft(formRows(booking).find(({ id }) => id === "custom-quote")!, booking);
+  assert.deepEqual(applyForm({ ...draft, label: "Tasting" }, booking).definitions?.[0], { ...booking.definitions[0], label: "Tasting" });
+  const unnamed = applyForm({ ...draft, availability: startAvailability("appointments") }, booking);
+  assert.ok(unnamed.problems.availability, "a service needs a name before it can be saved");
 });

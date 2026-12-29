@@ -1,3 +1,4 @@
+import type { AddBookingRequest, Availability, ChangeBookingRequest, FormFieldDefinition } from "../../contracts/forms/index.js";
 import type { CmsRecord, CmsRecordValue, PublishStatus } from "../../contracts/cms/index.js";
 export type { CmsRecord, CmsRecordValue, PublishStatus } from "../../contracts/cms/index.js";
 
@@ -331,6 +332,8 @@ export type CmsCollectionSummary = CmsCollection & {
   unavailable?: string;
   /** The one configured form this site's manager can revise, when the pilot is enabled. */
   formBuilder?: string;
+  /** The forms that take bookings, when they can be booked and the business's time zone. */
+  bookings?: { timeZone: string; forms: { id: string; availability: Availability; fields: FormFieldDefinition[] }[] };
   count: number;
   /** Records currently `queued_to_publish`; drives whether "Publish site" is offered. */
   queuedCount: number;
@@ -414,6 +417,9 @@ export type ImportUpdateResult = { records: CmsRecord[]; unmatched: number };
  */
 export type CmsDataAdapter = {
   markSubmissionRead?: (recordId: string) => Promise<CmsRecord>;
+  /** Someone at the desk books for a visitor. The visitor gets an email when there's an address. */
+  addBooking?: (booking: AddBookingRequest) => Promise<CmsRecord>;
+  changeBooking?: (recordId: string, change: ChangeBookingRequest) => Promise<CmsRecord>;
   listCollections: () => Promise<CmsCollectionSummary[]>;
   listRecords: (collectionId: string, options?: ListRecordsOptions) => Promise<ListRecordsResult>;
   getRecord: (collectionId: string, recordId: string) => Promise<CmsRecord>;

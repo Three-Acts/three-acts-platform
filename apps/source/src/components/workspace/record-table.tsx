@@ -1,4 +1,4 @@
-import { memo, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from "react";
 import { shopConfig } from "@three-acts/authoring/commerce";
 import { CaretLeftIcon, CaretRightIcon, CheckIcon, ImageIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { articlePageSize, type ArticlePage } from "../../workspace/article-pages";
@@ -34,8 +34,15 @@ export type LeadingRow = {
   cells: Record<string, ReactNode>;
 };
 
+/** A heading over the rows that share it, such as the session they booked. */
+export type RowGroup = { key: string; label: string; end?: ReactNode };
+
 type RecordTableProps = {
   collection: CmsCollectionSummary;
+  /** Keeps the chosen columns apart when the table is one part of a collection, such as a form. */
+  columnsId?: string;
+  /** The heading each record goes under. Records that share one must follow each other. */
+  groups?: ReadonlyMap<string, RowGroup>;
   leading?: LeadingRow[];
   page?: ArticlePage & { load: (offset: number) => void };
   /**
@@ -176,8 +183,10 @@ function LoadingRows() {
 
 function RecordGrid({
   collection,
+  columnsId,
   empty,
   focusRecordId,
+  groups,
   hasSearch,
   isLoading,
   leading = NO_ROWS,
@@ -205,7 +214,7 @@ function RecordGrid({
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const appliedFocusIdRef = useRef<string | null>(null);
-  const { choices, columns, hidden, toggle } = useTableColumns(collection);
+  const { choices, columns, hidden, toggle } = useTableColumns(collection, columnsId);
   const references = useReferenceLabels(useMemo(() => ({ ...collection, listColumns: columns }), [collection, columns]));
   const instructionsId = useId();
   // Leading rows can't be selected, so the keyboard passes them by while selecting.
@@ -346,26 +355,43 @@ function RecordGrid({
             {columns.map((column) => <Cell column={column} key={column.key}>{row.cells[column.key] ?? "—"}</Cell>)}
           </div>
         ))}
-        {records.map((record, index) => (
-          <RecordRow
-            activate={activate}
-            collection={collection}
-            columns={columns}
-            fieldsByKey={fieldsByKey}
-            gridTemplateColumns={gridTemplateColumns}
-            handlers={handlers}
-            key={record.id}
-            onFocus={setFocusedId}
-            record={record}
-            references={references}
-            rowIndex={page ? page.offset + index + 2 : undefined}
-            selected={selectedIds.has(record.id)}
-            selectionMode={selectionMode}
-            tabStop={record.id === tabStopId}
-          />
-        ))}
+        {records.map((record, index) => {
+          const group = groups?.get(record.id);
+          const heading = group && (!index || groups?.get(records[index - 1].id)?.key !== group.key) ? group : undefined;
+          return (
+            <Fragment key={record.id}>
+              {heading ? <GroupRow group={heading} /> : null}
+              <RecordRow
+                activate={activate}
+                collection={collection}
+                columns={columns}
+                fieldsByKey={fieldsByKey}
+                gridTemplateColumns={gridTemplateColumns}
+                handlers={handlers}
+                onFocus={setFocusedId}
+                record={record}
+                references={references}
+                rowIndex={page ? page.offset + index + 2 : undefined}
+                selected={selectedIds.has(record.id)}
+                selectionMode={selectionMode}
+                tabStop={record.id === tabStopId}
+              />
+            </Fragment>
+          );
+        })}
       </div>
     </ScrollArea>
+  );
+}
+
+function GroupRow({ group: { end, label } }: { group: RowGroup }) {
+  return (
+    <div className="flex h-8 items-center border-b border-cms-line bg-cms-surface px-3 text-ui font-semibold text-cms-text" role="row">
+      <span className="flex min-w-0 flex-1 items-center gap-3" role="rowheader">
+        <span className="min-w-0 flex-1 truncate tabular-nums">{label}</span>
+        {end}
+      </span>
+    </div>
   );
 }
 
@@ -573,7 +599,7 @@ function renderColumnValue(collection: CmsCollectionSummary, record: CmsRecord, 
   if (field?.type === "link") return linkLabel(value, field);
 
   // Select fields show the label editors see in the form, not the stored value.
-  return selectOptionLabel(field, value);
+  return selectOptionLabel(field, value) || (collection.id === "form-submissions" ? "—" : "");
 }
 
 /** A picture's cell. One that's missing or won't load keeps its place, so rows line up. */

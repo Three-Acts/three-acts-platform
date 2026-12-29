@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeftIcon, CopyIcon, DownloadIcon, EnvelopeIcon, FileTextIcon, GaugeIcon, TrashIcon } from "@phosphor-icons/react";
-import { cn } from "../../lib/class-names";
-import { formatDateTime } from "../../lib/format";
-import { answerText, parseSubmissionSnapshot } from "../../lib/form-submission";
-import { getRecordTitle } from "../../lib/records";
+import { ArrowLeftIcon, CalendarBlankIcon, CopyIcon, DownloadIcon, EnvelopeSimpleIcon, ProhibitIcon, TrashIcon } from "@phosphor-icons/react";
+import { bookingForm, bookingOf } from "../../lib/bookings";
+import { parseSubmissionSnapshot } from "../../lib/form-submission";
 import { useRecordSession, useWorkspaceActions, type RecordSessionView } from "../../workspace";
 import { useNavigationGuard } from "../../workspace/navigation";
-import { BareIconButton, Button, ConfirmDialog, DetailList, DetailRow, ScrollArea, Section, Tooltip, useToast } from "../atoms";
-import { buttonVariants, focusRing } from "../atoms/styles";
+import { BareIconButton, Button, ConfirmDialog, ScrollArea, Tooltip, useToast } from "../atoms";
+import { buttonVariants } from "../atoms/styles";
+import { CancelBookingDialog, MoveBookingDialog } from "../bookings/booking-dialogs";
 import * as Layout from "../editor/record-editor-layout";
 import { SettingsHeader } from "../editor/settings-header";
-import { BriefDownload } from "./brief-download";
-import { attachmentName, canExportRecords, consentText, deleteSubmissionDescription, emailHref, formLabel, replyHref, submissionSourceNote } from "./submissions";
+import { SubmissionDetails } from "./submission-details";
+import { canExportRecords, deleteSubmissionDescription, formLabel, replyHref, senderOf } from "./submissions";
 
 const selectRecord = (view: RecordSessionView) => view.record;
 const selectCollection = (view: RecordSessionView) => view.collection;
@@ -19,10 +18,8 @@ const selectError = (view: RecordSessionView) => view.loadError;
 const selectIsGone = (view: RecordSessionView) => view.isGone;
 
 /**
- * A form submission, read like a message: what they wrote, who sent it, the
- * other fields the form asked for, then where it came from. Submissions come
- * from the site and can't be edited: Reply opens an email to the sender, and
- * Delete removes it (and its attachment) after a confirmation.
+ * A form submission or a booking. Neither can be edited: Reply opens an email to
+ * the sender, a booking can be moved or cancelled, and a submission deleted.
  */
 export function SubmissionPane() {
   const record = useRecordSession(selectRecord);
@@ -32,7 +29,7 @@ export function SubmissionPane() {
   const { collections, list, session } = useWorkspaceActions();
   const { guard } = useNavigationGuard();
   const toast = useToast();
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [asking, setAsking] = useState<"delete" | "move" | "cancel" | null>(null);
   const rootRef = useRef<HTMLElement>(null);
 
   // Opening a submission lands on its title, as opening a record does.
@@ -59,18 +56,14 @@ export function SubmissionPane() {
     );
   }
 
-  const values = record.values;
+  const { values } = record;
   const manager = canExportRecords(collection);
-  const newsletter = values.form === "newsletter";
-  const anonymousSignup = newsletter && (values.submittedBy === "Newsletter subscriber" || values.submittedBy === "Newsletter signup request");
-  const sender = anonymousSignup ? "Newsletter signup request" : getRecordTitle(collection, record);
+  const sender = senderOf(collection, record).name;
   const email = String(values.email ?? "");
-  const configured = parseSubmissionSnapshot(values.customFields);
-  const formName = configured?.formLabel ?? formLabel(collection, values.form);
-  const message = String(values.message ?? "").trim();
-  const attachment = String(values.attachment ?? "");
-  const briefName = String(values.briefName ?? "");
-  const received = String(values.submittedAt || record.createdAt);
+  const booking = bookingOf(record);
+  const stands = booking !== null && booking.status !== "cancelled";
+  const form = bookingForm(collection, String(values.form ?? ""), [record]);
+  const formName = parseSubmissionSnapshot(values.customFields)?.formLabel ?? formLabel(collection, values.form);
 
   const copyEmail = async () => {
     try {
@@ -85,12 +78,17 @@ export function SubmissionPane() {
     <Layout.Root aria-label={`Submission from ${sender}`} id="record-editor" ref={rootRef}>
       <SettingsHeader
         action={
-          email ? (
-            <a className={buttonVariants({ size: "sm", variant: "normal" })} href={replyHref(email, formName)}>
-              <EnvelopeIcon aria-hidden="true" size={13} />
-              Reply
-            </a>
-          ) : null
+          <>
+            {email ? (
+              <a className={buttonVariants({ size: "sm", variant: "normal" })} href={replyHref(email, formName, booking)}>
+                <EnvelopeSimpleIcon aria-hidden="true" size={13} />
+                Reply
+              </a>
+            ) : null}
+            {manager && stands && form ? (
+              <Button onClick={() => setAsking("move")}><CalendarBlankIcon aria-hidden="true" size={13} />Move</Button>
+            ) : null}
+          </>
         }
         leading={
           <Tooltip content="Back to submissions">
@@ -108,88 +106,29 @@ export function SubmissionPane() {
 
       <ScrollArea className="min-h-0 flex-1">
         {values.unread === "yes" ? <UnreadNotice key={record.id} recordId={record.id} /> : null}
-        {message ? (
-          <Section title="Message">
-            <p className="m-0 whitespace-pre-wrap rounded-cms border border-cms-line bg-cms-surface px-4 py-3 text-ui leading-6 text-cms-text">{message}</p>
-          </Section>
-        ) : null}
-
-        <Section title="Sender">
-          <DetailList>
-            {!anonymousSignup ? <DetailRow label="Name">{sender}</DetailRow> : null}
-            <DetailRow label="Email">
-              {email ? (
-                <a className={cn("rounded-cms-sm text-cms-text underline underline-offset-2 hover:text-cms-light", focusRing)} href={emailHref(email)}>
-                  {email}
-                </a>
-              ) : (
-                "—"
-              )}
-            </DetailRow>
-            <DetailRow label="Received"><span className="tabular-nums">{formatDateTime(received)}</span></DetailRow>
-          </DetailList>
-        </Section>
-
-        <Section title="Fields">
-          <DetailList>
-            {values.company ? <DetailRow label="Company">{String(values.company)}</DetailRow> : null}
-            {values.phone ? <DetailRow label="Phone">{String(values.phone)}</DetailRow> : null}
-            <DetailRow label="May store details to reply">{consentText(values.replyConsent)}</DetailRow>
-            <DetailRow label="Marketing emails">
-              {newsletter && values.marketingConsent === "yes" ? "Yes — product updates and release news" : consentText(values.marketingConsent)}
-            </DetailRow>
-            {configured?.fields.map((answer) => (
-              <DetailRow key={answer.key} label={answer.label}>
-                <span className="whitespace-pre-wrap wrap-anywhere">{answerText(answer) || "—"}</span>
-              </DetailRow>
-            ))}
-            {attachment ? <DetailRow label="Attachment"><AttachmentChip url={attachment} /></DetailRow> : null}
-            {briefName ? (
-              <DetailRow label="Project brief">
-                <BriefDownload key={record.id} recordId={record.id} name={briefName} onDenied={() => void collections.refresh()} />
-              </DetailRow>
-            ) : null}
-          </DetailList>
-        </Section>
-
-        <Section title="Submission">
-          <DetailList>
-            <DetailRow label="Form">{formName || "—"}</DetailRow>
-            {values.originalForm ? <DetailRow label="Original form ID"><code className="font-mono text-ui">{String(values.originalForm)}</code></DetailRow> : null}
-            {newsletter ? <DetailRow label="Request status">Signup requested · Enrolment unconfirmed</DetailRow> : null}
-            {values.formRevision ? <DetailRow label="Form revision"><span className="wrap-anywhere">{String(values.formRevision)}</span></DetailRow> : null}
-            <DetailRow label="Submission ID"><code className="font-mono text-ui">{String(values.submissionId || record.id)}</code></DetailRow>
-            {values.score !== undefined && values.score !== null && values.score !== "" ? (
-              <DetailRow label="Lead score">
-                <span className="inline-flex items-center gap-1.5 tabular-nums">
-                  <GaugeIcon aria-hidden="true" size={13} />
-                  {String(values.score)}
-                </span>
-              </DetailRow>
-            ) : null}
-          </DetailList>
-        </Section>
-        <Layout.Footer
-          className="gap-3"
-          end={manager ? (
-            <Button onClick={() => setConfirmingDelete(true)} variant="danger-subtle">
-              <TrashIcon aria-hidden="true" size={13} />
-              Delete
-            </Button>
-          ) : null}
-          start={<p className="m-0 min-w-0 truncate text-ui text-cms-subtle">{submissionSourceNote(formName)}</p>}
-        />
+        <SubmissionDetails collection={collection} onDenied={() => void collections.refresh()} record={record} />
       </ScrollArea>
+      {manager ? (
+        <Layout.Footer
+          end={stands ? (
+            <Button onClick={() => setAsking("cancel")}><ProhibitIcon aria-hidden="true" size={13} />Cancel booking</Button>
+          ) : (
+            <Button onClick={() => setAsking("delete")} variant="danger-subtle"><TrashIcon aria-hidden="true" size={13} />Delete</Button>
+          )}
+        />
+      ) : null}
 
+      {asking === "move" && stands && form ? <MoveBookingDialog form={form} onClose={() => setAsking(null)} record={record} /> : null}
+      <CancelBookingDialog onClose={() => setAsking(null)} open={manager && stands && asking === "cancel"} record={record} />
       <ConfirmDialog
         confirmLabel="Delete submission"
-        description={deleteSubmissionDescription(sender, Boolean(attachment || briefName))}
+        description={deleteSubmissionDescription(sender, Boolean(values.attachment || values.briefName))}
         onConfirm={() => {
-          setConfirmingDelete(false);
+          setAsking(null);
           void list.deleteRecords([record.id]);
         }}
-        onOpenChange={setConfirmingDelete}
-        open={manager && confirmingDelete}
+        onOpenChange={(open) => { if (!open) setAsking(null); }}
+        open={manager && asking === "delete"}
         title="Delete this submission?"
       />
     </Layout.Root>
@@ -221,24 +160,5 @@ function UnreadNotice({ recordId }: { recordId: string }) {
         {status === "saving" ? "Saving…" : status === "failed" ? "Retry" : "Mark as read"}
       </Button>
     </div>
-  );
-}
-
-/** The file the sender attached: its name, opening it in a new tab or downloading it. */
-function AttachmentChip({ url }: { url: string }) {
-  const name = attachmentName(url);
-  return (
-    <a
-      className={cn("inline-flex h-9 max-w-full items-center gap-2 rounded-cms border border-cms-line bg-cms-surface px-3 text-cms-text hover:border-cms-line-strong", focusRing)}
-      download={name}
-      href={url}
-      rel="noreferrer"
-      target="_blank"
-    >
-      <FileTextIcon aria-hidden="true" className="shrink-0 text-cms-muted" size={14} />
-      <span className="min-w-0 truncate">{name}</span>
-      <DownloadIcon aria-hidden="true" className="shrink-0 text-cms-muted" size={14} />
-      <span className="sr-only">(download)</span>
-    </a>
   );
 }

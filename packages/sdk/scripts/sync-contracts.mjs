@@ -14,7 +14,7 @@ const files = [
   "commerce/api-contract.ts", "commerce/models.ts", "commerce/presentation.ts", "commerce/read-models.ts",
   "commerce/website-payments.ts",
   "content/languages.ts", "content/mappers.ts", "content/models.ts", "content/redirects.ts",
-  "forms/api-contract.ts", "forms/models.ts", "forms/validate.ts",
+  "forms/api-contract.ts", "forms/bookings.ts", "forms/models.ts", "forms/validate.ts",
   "site-contract.ts"
 ];
 

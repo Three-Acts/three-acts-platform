@@ -1,7 +1,11 @@
 import type { CmsCollectionSummary, CmsField, CmsRecord, CmsRecordValue, PublishStatus } from "../cms/types";
+import { localNow } from "@three-acts/sdk/forms";
+import { bookingForm, bookingOf, compareBookings } from "./bookings";
 import { getRecordTitle } from "./records";
 
-export type RecordStatusFilter = "all" | PublishStatus;
+/** Bookings have two of their own: a cancelled one leaves the list, but it is kept. */
+export type RecordStatusFilter = "all" | PublishStatus | "cancelled" | "everything";
+/** `modified-desc` is every list's usual order. For bookings that is their own date, with the next one first. */
 export type RecordSort = "modified-desc" | "name-asc" | "name-desc" | "created-desc";
 
 /** Only records whose `key` field holds `value`, e.g. form submissions from one form. */
@@ -46,6 +50,13 @@ function recordMatchesSearch(collection: CmsCollectionSummary, record: CmsRecord
   );
 }
 
+function hasStatus(record: CmsRecord, status: RecordStatusFilter): boolean {
+  const booking = bookingOf(record);
+  if (status === "everything") return true;
+  if (booking) return (booking.status === "cancelled") === (status === "cancelled");
+  return status === "all" || record.publishStatus === status;
+}
+
 function timestamp(value: string): number {
   const parsed = Date.parse(value);
   // Legacy or imported items may lack valid dates. Keep them at the end of a
@@ -58,10 +69,16 @@ export function queryRecords(collection: CmsCollectionSummary, records: readonly
   const search = query.search.trim().toLowerCase();
   const field = query.field;
   const matches = records.filter((record) =>
-    (query.status === "all" || record.publishStatus === query.status) &&
+    hasStatus(record, query.status) &&
     (!field || String(record.values[field.key] ?? "") === field.value) &&
     recordMatchesSearch(collection, record, search, resolveReference)
   );
+
+  const booked = field && bookingForm(collection, field.value, matches);
+  if (booked && query.sort === "modified-desc") {
+    const now = localNow(booked.timeZone);
+    return matches.sort((left, right) => compareBookings(left, right, now));
+  }
 
   // ECMAScript's stable sort retains the source order when values are equal.
   // This avoids rows jumping unexpectedly when an editor changes the view.

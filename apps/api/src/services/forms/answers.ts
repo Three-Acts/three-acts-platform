@@ -1,8 +1,9 @@
 import {
-  lengthOfAnswer, openFormLimits, validateConfiguredSubmission, type SubmissionAnswer
+  lengthOfAnswer, openFormLimits, validateConfiguredSubmission, type BookingPlacement, type SubmissionAnswer
 } from "../../contracts/forms/index.js";
 import { CmsError } from "../../domains/cms-schema/index.js";
 import { ApiError } from "../http.js";
+import { requirePlacement } from "./bookings.js";
 import { sharedCms } from "../workspaces.js";
 import { definedFormIds, isObject, readLabel } from "./definitions.js";
 import { isAnswerKey, isAnswerValue, openSubmission, type AnswerSnapshot } from "./open-forms.js";
@@ -12,6 +13,8 @@ type CustomSubmission = {
   id: string; revision: string; email?: string; name?: string; snapshot: string;
   /** No definition exists for this form, so tighter limits apply. */
   open?: true;
+  /** The time it asks for. It isn't taken until the submission is stored. */
+  placement?: BookingPlacement;
 };
 
 export async function validateCustomSubmission(body: Record<string, unknown>): Promise<CustomSubmission> {
@@ -30,7 +33,8 @@ export async function validateCustomSubmission(body: Record<string, unknown>): P
   }
   const { email, name, answers } = result.value;
   const snapshot: AnswerSnapshot = { formLabel: definition.label, fields: answers };
-  return { id: definition.id, revision: definition.revision, email, name, snapshot: JSON.stringify(snapshot) };
+  return { id: definition.id, revision: definition.revision, email, name, snapshot: JSON.stringify(snapshot),
+    ...(definition.availability ? { placement: requirePlacement(definition.availability, body.booking) } : {}) };
 }
 
 /** Backups restore validated snapshots independently of the site's current form definition. */

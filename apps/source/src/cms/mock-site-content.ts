@@ -1,6 +1,6 @@
 import { conflict, invalid, notFound } from "@three-acts/authoring/agency";
 import type { SiteContentClient } from "./site-content-client";
-import { definitionsProblem, normalizeAddress, recipientsProblem, type SeenForm, type SiteFormSettings } from "./site-forms";
+import { definitionsProblem, normalizeAddress, recipientsProblem, timeZoneProblem, type SeenForm, type SiteFormSettings } from "./site-forms";
 import { emptyFieldMessage, paragraphsMessage, schemaChangeProblem, valueChecks } from "./site-schema";
 import { MOCK_FORM_INBOX_KEY, mockSetting } from "./mock-faults";
 import { mockSiteContent, saveMockSiteContent } from "./mock-site-store";
@@ -78,7 +78,7 @@ export function createMockSiteContent({ authorize, settle }: Options): SiteConte
         return formSettings(mockSeenForms());
       });
     },
-    async updateForms(key, siteSlug, { expectedVersion, definitions, recipients }) {
+    async updateForms(key, siteSlug, { expectedVersion, definitions, recipients, timeZone }) {
       const { mockSeenForms } = await records();
       return settle(() => {
         authorize(key, siteSlug, "manageSites");
@@ -91,6 +91,8 @@ export function createMockSiteContent({ authorize, settle }: Options): SiteConte
         if (used) throw conflict("form_in_use", `“${used.label}” still has messages. Delete them first.`);
         const refusal = recipients && recipientsProblem(recipients);
         if (refusal) throw invalid(refusal.field, refusal.message);
+        const zoneProblem = timeZone === undefined ? undefined : timeZoneProblem(timeZone);
+        if (zoneProblem) throw invalid("timeZone", zoneProblem);
         const normalize = (list: string[]) => list.map(normalizeAddress);
         saveMockSiteContent({ forms: {
           version: current.version + 1,
@@ -98,7 +100,8 @@ export function createMockSiteContent({ authorize, settle }: Options): SiteConte
           recipients: recipients ? {
             default: normalize(recipients.default),
             forms: Object.fromEntries(Object.entries(recipients.forms).map(([id, list]) => [id, normalize(list)]))
-          } : current.recipients
+          } : current.recipients,
+          timeZone: timeZone ?? current.timeZone
         } });
         return formSettings(seen);
       });

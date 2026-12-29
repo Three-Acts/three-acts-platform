@@ -240,3 +240,8 @@ export const toneTextVariants = cv({
 export const segmentActiveClass = "bg-cms-raised text-cms-text shadow-[inset_0_0.5px_0.5px_rgba(255,255,255,0.1),0_0.5px_0.5px_rgba(0,0,0,0.8)]";
 /** An item: 24px, a quieter icon until hovered or pressed. Also for a trailing "…" trigger inside the well. */
 export const segmentItemClass = cn("grid size-6 shrink-0 place-items-center rounded-cms-sm text-cms-muted transition-colors hover:text-cms-text", focusRing);
+
+/** A button that fills a list field's cell. Same look as a cell's text, so it reads like its neighbours. */
+export const listCellButtonClass = cn("flex h-full w-full min-w-0 items-center gap-1.5 rounded-cms px-2 text-left text-field text-cms-text hover:bg-cms-raised data-popup-open:bg-cms-raised disabled:cursor-not-allowed", focusRing);
+/** A text box that fills a list field's cell. */
+export const listCellInputClass = "h-full w-full min-w-0 truncate bg-transparent px-2 text-field text-cms-text outline-none placeholder:text-cms-subtle";

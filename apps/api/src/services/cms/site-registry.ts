@@ -246,6 +246,7 @@ const sharedSubmissions = collectionRegistry.filter(({ id }) => id === "form-sub
   ...collection,
   fields: collection.fields.filter(({ key }) => key !== "attachment").flatMap((field): CmsField[] => {
     if (field.key === "email") return [{ ...field, required: false }];
+    if (field.key === "customFields") return [field, { key: "booking", label: "Booking", type: "readonly" }];
     if (field.key !== "form" || field.type !== "select") return [field];
     return [
       { ...field, options: [...field.options, { label: "Other forms", value: OTHER_FORMS_ID }] },

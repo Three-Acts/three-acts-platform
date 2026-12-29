@@ -1,13 +1,22 @@
-import type { CustomFormId, CustomFormSubmission, FormDefinition, FormSubmission, OpenFormSubmission } from "./models.js";
+import type { BookingRequest } from "./bookings.js";
+import type { CustomFormId, CustomFormSubmission, FormDefinition, FormFieldValue, FormSubmission, OpenFormSubmission } from "./models.js";
 
 export const formsApiPaths = {
   submit: (): `/${string}` => "/forms/submit",
   builder: (): `/${string}` => "/cms/form-builder",
   brief: (recordId: string): `/${string}` => `/forms/brief/${encodeURIComponent(recordId)}`,
+  availability: (id: CustomFormId): `/${string}` => `/forms/availability?form=${encodeURIComponent(id)}`,
+  /** Staff add a booking here, and move or cancel one under its own ID. */
+  bookings: (): `/${string}` => "/cms/bookings",
+  booking: (recordId: string): `/${string}` => `/cms/bookings/${encodeURIComponent(recordId)}`,
   definition: (id: CustomFormId): `/${string}` => `/forms/definitions?form=${encodeURIComponent(id)}`
 };
 
 export type SubmitFormRequest = FormSubmission | CustomFormSubmission | OpenFormSubmission;
+
+/** A booking someone made by phone or at the desk. The email address is optional. */
+export type AddBookingRequest = { form: CustomFormId; name: string; email?: string; fields: Record<string, FormFieldValue>; booking: BookingRequest };
+export type ChangeBookingRequest = { action: "move"; booking: BookingRequest } | { action: "cancel" };
 
 export type ChoiceQuestion = { label: string; choices: string[]; required: boolean };
 export type FormPublicationRequest = {

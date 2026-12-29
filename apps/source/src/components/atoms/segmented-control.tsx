@@ -14,8 +14,8 @@ type SegmentedControlProps<TValue extends string> = {
 };
 
 /**
- * One choice among a few icon items (device widths, views), sunk into a 28px
- * well. A trailing control that isn't a choice, such as a "…" menu, can sit
+ * One choice among a few items, sunk into a 28px well: icons (device widths,
+ * views) or, where an icon wouldn't say enough, words. A trailing control that isn't a choice, such as a "…" menu, can sit
  * inside it styled with `segmentItemClass` (and `segmentActiveClass` when its
  * choice is the current one).
  */
@@ -36,14 +36,20 @@ export function SegmentedControl<TValue extends string>({ children, onValueChang
   );
 }
 
+const pressedClass = "data-pressed:bg-cms-raised data-pressed:text-cms-text data-pressed:shadow-[inset_0_0.5px_0.5px_rgba(255,255,255,0.1),0_0.5px_0.5px_rgba(0,0,0,0.8)]";
+
 type ItemProps = { icon: ReactNode; label: string; value: string };
 
 export function SegmentedControlItem({ icon, label, value }: ItemProps) {
   return (
     <Tooltip content={label}>
-      <Toggle aria-label={label} className={cn(segmentItemClass, "data-pressed:bg-cms-raised data-pressed:text-cms-text data-pressed:shadow-[inset_0_0.5px_0.5px_rgba(255,255,255,0.1),0_0.5px_0.5px_rgba(0,0,0,0.8)]")} value={value}>
+      <Toggle aria-label={label} className={cn(segmentItemClass, pressedClass)} value={value}>
         {icon}
       </Toggle>
     </Tooltip>
   );
+}
+
+export function SegmentedControlText({ children, disabled, value }: { children: string; disabled?: boolean; value: string }) {
+  return <Toggle className={cn(segmentItemClass, pressedClass, "w-auto px-2 text-ui font-medium disabled:cursor-not-allowed")} disabled={disabled} value={value}>{children}</Toggle>;
 }

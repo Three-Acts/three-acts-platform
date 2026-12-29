@@ -8,6 +8,7 @@ import type {
 } from "./commerce/api-contract.js";
 import { getCheckoutStatus, startCheckout, type CheckoutAttemptOptions } from "./commerce/checkout-client.js";
 import { formsApiPaths, type SubmitFormRequest } from "./forms/api-contract.js";
+import type { BookingAvailability } from "./forms/bookings.js";
 import { createFormAttempt } from "./forms/attempt.js";
 import type { CustomFormId, FormDefinition } from "./forms/models.js";
 import { websiteHeaders, type WebsiteIdentity } from "./scope.js";
@@ -48,6 +49,9 @@ export function createWebsiteClient(options: WebsiteOptions) {
     forms: {
       definition: (id: CustomFormId, read?: WebsiteReadOptions) =>
         publicFetch<FormDefinition>(formsApiPaths.definition(id), { credentials: "omit", signal: read?.signal }),
+      /** The rules and taken times of a form that takes bookings. Read it again when a time turns out to be taken. */
+      availability: (id: CustomFormId, read?: WebsiteReadOptions) =>
+        publicFetch<BookingAvailability>(formsApiPaths.availability(id), { credentials: "omit", signal: read?.signal }),
       /** Keep this attempt for uncertain retries. Start another for a separate enquiry. */
       createAttempt: (input: SubmitFormRequest) => createFormAttempt(publicFetch, input),
       /** One-shot submit. Supply the original UUID and identical answers to retry. */

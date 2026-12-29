@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type FormEvent, type ReactNode } from "react";
+import { cn } from "../../lib/class-names";
 import { Bar, Button, ScrollArea } from "../atoms";
 
 type EditorScreenProps = {
@@ -13,13 +14,15 @@ type EditorScreenProps = {
   /** Shown in place of the details and the preview, while they load or when they can't. */
   status?: ReactNode;
   children: ReactNode;
+  /** The details hold tables, which need more room. */
+  wide?: boolean;
   preview: ReactNode;
 };
 
 const paneTitle = "m-0 text-ui font-semibold text-cms-text";
 
 /** Making or changing a collection or a form: its details beside a preview, in place of the list. */
-export function EditorScreen({ busy, canSubmit, children, onCancel, onSubmit, preview, status, submitLabel, title }: EditorScreenProps) {
+export function EditorScreen({ busy, canSubmit, children, onCancel, onSubmit, preview, status, submitLabel, title, wide }: EditorScreenProps) {
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -34,7 +37,7 @@ export function EditorScreen({ busy, canSubmit, children, onCancel, onSubmit, pr
     if (busy || !canSubmit || onSubmit()) return;
     requestAnimationFrame(() => {
       const problem = form.current?.querySelector<HTMLElement>("[aria-invalid=true], [data-invalid] input, input[data-invalid]") ??
-        form.current?.querySelector<HTMLElement>("[data-field-error]")?.closest("[role=group]")?.querySelector<HTMLElement>("input");
+        form.current?.querySelector<HTMLElement>("[data-field-error]")?.closest("[role=group]")?.querySelector<HTMLElement>("input:not([aria-hidden]), button:not([disabled])");
       problem?.focus();
       problem?.scrollIntoView({ block: "nearest" });
     });
@@ -50,7 +53,7 @@ export function EditorScreen({ busy, canSubmit, children, onCancel, onSubmit, pr
         render={<header />}
         start={<h1 className="m-0 min-w-0 truncate text-ui-lg font-semibold text-cms-text outline-none" ref={heading} tabIndex={-1}>{title}</h1>}
       />
-      {status ? <div className="p-3">{status}</div> : <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,30rem)_minmax(0,1fr)]">
+      {status ? <div className="p-3">{status}</div> : <div className={cn("grid min-h-0 flex-1", wide ? "grid-cols-[minmax(0,7fr)_minmax(0,5fr)]" : "grid-cols-[minmax(0,30rem)_minmax(0,1fr)]")}>
         <div className="flex min-h-0 min-w-0 flex-col border-r border-cms-line-strong">
           <Bar start={<h2 className={paneTitle}>Details</h2>} />
           <ScrollArea className="flex min-h-0 flex-1 flex-col" viewportClassName="min-h-0 flex-1">

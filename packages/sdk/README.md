@@ -96,7 +96,7 @@ The browser client defaults to the same-origin `/api` proxy. An explicit remote 
 - `auth` exposes `signIn`, `signUp`, `restore` and `signOut`. Browser sessions are scoped to the configured API, workspace and site. Set `storage: null` for in-memory session storage. `signOut` clears the stored session before it returns its promise, so the device is signed out even if the network hangs or the page closes. It then tells the API, and the promise settles when the API answers or after two seconds.
 - `account` exposes `get` and `update` using the active shopper session.
 - `commerce` exposes product and review reads, review submission, discount validation, quotes, checkout and shopper orders. The shared API calculates the quote. The same route contracts and response types are available from the commerce subpath.
-- `forms.definition` reads an enabled site's published custom form definition. `forms.submit` accepts built-in forms and typed custom fields. Local validators and React hooks provide input feedback. The API applies the published site's validation rules.
+- `forms.definition` reads an enabled site's published custom form definition. `forms.availability` reads the [times people can book](#bookings). `forms.submit` accepts built-in forms and typed custom fields. Local validators and React hooks provide input feedback. The API applies the published site's validation rules.
 - When a quote reports `payment.mode === "hosted"`, use `commerce.startCheckout` with an application-generated UUID v4 idempotency key. Keep the same key for a retry of the same request and for `commerce.getCheckoutStatus` on the same attempt. A pending result may include the approved provider redirect. Redirect arrival alone is insufficient to verify payment. Use the headerless legacy `commerce.checkout` path for a quote without hosted mode; the API rejects a hosted attempt after a payment configuration downgrade.
 
 ### Member content and changing values
@@ -138,7 +138,7 @@ A failed request throws `ApiRequestError` with a `kind` and `code` to branch on.
 
 ### Cancelling website reads
 
-Pass an optional final `{ signal }` to `site.features`, `account.get`, `forms.definition`, the opt-in `training.read` and the commerce methods `products`, `product`, `reviews`, `validateDiscount`, `quote`, `orders` and `order`. The original `quote(input, signal)` also works. For `getCheckoutStatus`, include the signal alongside the attempt key.
+Pass an optional final `{ signal }` to `site.features`, `account.get`, `forms.definition`, `forms.availability`, the opt-in `training.read` and the commerce methods `products`, `product`, `reviews`, `validateDiscount`, `quote`, `orders` and `order`. The original `quote(input, signal)` also works. For `getCheckoutStatus`, include the signal alongside the attempt key.
 
 Use one controller per view. Call `controller.abort()` when leaving it or switching products. Start a fresh controller for the next load or retry.
 
@@ -228,6 +228,46 @@ export function createSendHandler() {
 ```
 
 Create one handler per form. Disable Send while pending. After a network failure call the same handler with the original answers to retry. The API can replay a saved receipt even after the definition changes. On `form_changed`, load the current definition and let the visitor review their answers. Changed answers, a reviewed new revision or a fresh handler for a deliberate second enquiry start a new attempt. A successful send also releases the previous attempt. For non-React hints use `validateConfiguredSubmission(definition, answers)` from `@three-acts/sdk/forms`.
+
+### Bookings
+
+A form takes bookings when its definition has `availability`. Bookings need a shared site. Read the rules and the taken times together, let the visitor choose a free time, and send it as `booking` with the other answers. A booking always needs a `name`.
+
+```ts
+import { ApiRequestError, createWebsiteClient } from "@three-acts/sdk";
+import { formatStart, upcomingSessions } from "@three-acts/sdk/forms";
+
+const client = createWebsiteClient({ workspace: "acme", site: "winery" });
+
+export async function loadSessions(people: number) {
+  const { availability, ...context } = await client.forms.availability("custom-tasting");
+  if (availability.type !== "sessions") return [];
+  return upcomingSessions(availability, context, { people }).map(({ free, left, start }) => ({ start, free, left, label: formatStart(start) }));
+}
+
+export async function book(start: string, people: number, name: string, email: string) {
+  const { revision } = await client.forms.definition("custom-tasting");
+  try {
+    await client.forms.submit({ form: "custom-tasting", revision, name, email, fields: {}, booking: { start, people } });
+  } catch (error) {
+    // Someone else was faster. Load the times again and let the visitor choose another.
+    if (error instanceof ApiRequestError && error.code === "booking_full") return false;
+    throw error;
+  }
+  return true;
+}
+```
+
+| `availability.type` | Show the visitor | Send in `booking` |
+| --- | --- | --- |
+| `appointments` | The services, then `bookableTimes(availability, { date, service }, context)` | `service`, `start` |
+| `reservations` | `bookableTimes(availability, { date, people, item, length }, context)`. Offer the items when `chooseItem` is set, and `bookingLengths(availability)` when there is more than one. | `start`, `end`, `people`, and `item` when chosen |
+| `sessions` | `upcomingSessions` | `start`, `people` |
+| `multi-day` | Dates first, then `bookableItems(availability, { start, end, people }, context)`. Times are the visitor's only when `availability.times` is set. | `start`, `end`, `item`, `people` |
+
+Leave out `people` when `asksPeople(availability)` is false. Times are the business's own clock, such as `2026-12-30T18:00`, whatever time zone the visitor is in. Never convert them with `new Date`. `formatStart`, `formatDay` and `formatClock` show them, and `timeZone` names the zone.
+
+The API checks every booking again and takes the time while it saves the answers, so two people never get the same one. A taken time returns HTTP 409 `booking_full`. Other problems are under `booking.start`, `booking.end`, `booking.people`, `booking.item` and `booking.service`.
 
 ## Authenticated server routes
 

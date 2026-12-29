@@ -25,16 +25,16 @@ export function NavItem({ active = false, children, count, description, onSelect
       aria-current={active ? "page" : undefined}
       aria-description={description}
       className={cn(
-        "grid h-7 w-full grid-cols-fill-auto items-center gap-2 rounded-cms px-2 text-left text-ui transition-colors",
+        "flex h-7 w-full items-center gap-2 rounded-cms px-2 text-left text-ui transition-colors",
         active ? cn("bg-cms-raised font-medium text-cms-text", forcedCurrentClass) : "text-cms-muted hover:bg-cms-surface hover:text-cms-text",
         focusRing
       )}
       onClick={onSelect}
       type="button"
     >
-      <span className="truncate">{children}</span>
-      {status}
-      {count === undefined ? null : <span className={cn("tabular-nums text-cms-subtle", active && "forced-colors:text-[HighlightText]")}>{count}</span>}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {status ? <span className="flex shrink-0 items-center">{status}</span> : null}
+      {count === undefined ? null : <span className={cn("shrink-0 tabular-nums text-cms-subtle", active && "forced-colors:text-[HighlightText]")}>{count}</span>}
     </button>
   );
 }

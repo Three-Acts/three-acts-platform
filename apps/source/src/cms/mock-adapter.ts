@@ -1,11 +1,12 @@
 import { assetAddress, assetFileUrls, trackAssetReplacement } from "./types";
 import { markSampleTestPayment } from "./mock-test-payment";
-import { mockRegistry } from "./mock-site-store";
+import { createMockBookings, sampleBookings } from "./mock-bookings";
+import { mockRegistry, mockSiteContent } from "./mock-site-store";
 import { validateArticleRoutes, validateRouteChanges } from "./types";
 import { assertTypedDeleteAllowed, withTypedReferenceLock } from "@three-acts/authoring/cms";
 import { cloneSeedCollections, seedBrand } from "@three-acts/authoring/cms/seed";
 import { discountCodeKey, validateStockAvailability } from "./types";
-import { isCustomFormId } from "@three-acts/sdk/forms";
+import { isCustomFormId, type AddBookingRequest, type ChangeBookingRequest } from "@three-acts/sdk/forms";
 import { CmsError, MAX_ASSET_UPLOAD_BYTES, applyComputedFields, assertReferencesKept, canCreateRecords, createValidationCollector, defaultValueForField, hasPublishWorkflow, importUpdateStatus, isUniqueField, matchImportRows, resolveSavedStatus, isReadOnlyField, validateFieldValue, validateTranslations, validateUniqueFieldValues, preserveReadOnlyChildren, resolveFieldPath, serializeImageGallery, serializeImageValue, validateReferences, withoutExistingUniqueValues } from "./types";
 import type {
   AssetUploadResult,
@@ -115,6 +116,12 @@ for (const [index, [name, email, answers]] of ([
     values: { submittedBy: name, email, form: "custom-job-application", submittedAt: at, unread: "", customFields: JSON.stringify({ formLabel: "Job application", fields }) }
   });
 }
+
+const bookable = new Set(mockSiteContent().forms.definitions.flatMap(({ availability, id }) => availability ? [id] : []));
+(records["form-submissions"] ??= []).push(...sampleBookings().filter(({ values }) => bookable.has(String(values.form))).map((sample) => {
+  const empty = createEmptyRecord(getCollection("form-submissions"));
+  return { ...empty, ...sample, values: { ...empty.values, ...sample.values } };
+}));
 
 /** Only the system action can assign a linked rule ID, just like the API. */
 export async function createMockSlugRedirect(change: SlugChange) {
@@ -272,17 +279,25 @@ function delay<T>(value: T, ms = 180): Promise<T> {
   });
 }
 
+const bookings = createMockBookings({
+  settings: () => mockSiteContent().forms,
+  records: () => records["form-submissions"] ??= []
+});
+
 const backend = {
   name: "mock",
 
   data: {
+    addBooking: async (booking: AddBookingRequest) => delay(cloneRecord(bookings.add(booking)), 160),
+    changeBooking: async (recordId: string, change: ChangeBookingRequest) => delay(cloneRecord(bookings.change(recordId, change)), 160),
+
     async listCollections() {
       return delay(
         mockRegistry().map((collection) => {
           const collectionRecords = records[collection.id] ?? [];
           return {
             ...collection,
-            ...(collection.id === "form-submissions" ? { submissionAccess: "manage" as const } : {}),
+            ...(collection.id === "form-submissions" ? { submissionAccess: "manage" as const, ...bookings.summary() } : {}),
             count: collectionRecords.length,
             // Only collections with a publish workflow can carry queued records —
             // mirrors the same check in publishQueued.

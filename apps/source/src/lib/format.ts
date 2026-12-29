@@ -19,6 +19,13 @@ export function formatDateTime(value: string, { dateOnly = false }: { dateOnly?:
   return (dateOnly ? day : dayAndTime).format(date);
 }
 
+const shortDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+/** "31 Aug", where there's no room for more. */
+export function formatDayMonth(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : shortDay.format(date);
+}
+
 /** Local wall-clock "YYYY-MM-DDTHH:mm" for the date picker. */
 export function toDateTimeLocal(iso: string): string {
   if (!iso) {

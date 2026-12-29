@@ -3,13 +3,14 @@ import { submissionPermissions } from "../../domains/forms/permissions.js";
 import { inboxRule } from "../../services/forms/inbox-rules.js";
 import { notifyRecipients, notifyResponder } from "../../services/forms/inbox.js";
 import { limitOpenForms } from "../../services/forms/open-forms.js";
+import { notifyVisitor, storeBooking } from "../../services/forms/bookings.js";
 import { sharedReceipt } from "../../services/forms/shared-submissions.js";
 import { limitRequest } from "../../services/request-limit.js";
 import { typedTextProblem } from "../../services/typed-text.js";
 import { isHosted, sharedCms } from "../../services/workspaces.js";
 import { createHmac, randomUUID } from "node:crypto";
-import { isCustomFormId } from "../../contracts/forms/index.js";
-import { isCmsError } from "../../domains/cms-schema/index.js";
+import { isCustomFormId, type BookingPlacement } from "../../contracts/forms/index.js";
+import { isCmsError, type CmsRecord } from "../../domains/cms-schema/index.js";
 import { isHoneypotTripped, leadScore, validateSubmission, type FormSubmission } from "../../domains/forms/index.js";
 import { ApiError, json, ok, readJsonBody, withApi } from "../../services/http.js";
 import { createSystemRecord, getRecord } from "../../services/cms/service.js";
@@ -56,7 +57,7 @@ function isRateLimited(email: string): boolean {
   return false;
 }
 
-const explained = new Set(["submission_conflict", "forms_not_installed"]);
+const explained = new Set(["submission_conflict", "forms_not_installed", "booking_full", "bookings_not_installed"]);
 
 /** The inputs a visitor types: the website's name for each, the stored key and what to call it. */
 const typedFields = [
@@ -141,7 +142,7 @@ export default withApi(["POST"], async (request, response) => {
     if (await storeSubmission(() => hasReceipt(id, submissionId))) return received();
   }
 
-  async function save(email: string, values: Parameters<typeof createSystemRecord>[1], options: { briefData?: string; open?: boolean } = {}) {
+  async function save(email: string, values: Parameters<typeof createSystemRecord>[1], options: { briefData?: string; open?: boolean; placement?: BookingPlacement } = {}) {
     // The database refuses these, which would read as an outage to try again later.
     for (const [field, key, label] of typedFields) {
       if (typedTextProblem(String(values[key] ?? ""))) {
@@ -153,7 +154,17 @@ export default withApi(["POST"], async (request, response) => {
     await limitRequest(request, "forms", email, 5);
     assertRateLimit(email);
     const rule = inboxRule(values.form);
+    let booked: CmsRecord | undefined;
     const created = await storeSubmission(async () => {
+      if (options.placement) {
+        const stored = await storeBooking({
+          id, receipt: submissionId, placement: options.placement,
+          values: { ...values, unread: rule ? "yes" : "" } as CmsRecord["values"]
+        });
+        if (stored.result === "conflict") throw new ApiError(409, "submission_conflict", "Use a new submission key for changed answers.");
+        booked = stored.record;
+        return stored.result === "created";
+      }
       try {
         await createSystemRecord("form-submissions", { ...values, submissionId, unread: rule ? "yes" : "" }, "not_published", id, options.briefData);
         return true;
@@ -163,7 +174,8 @@ export default withApi(["POST"], async (request, response) => {
       }
     });
     if (created && rule?.recipient) await notifyResponder(rule.recipient, id);
-    if (created && rule?.recipients) await notifyRecipients(rule.recipients, id, values);
+    if (created && rule?.recipients) await notifyRecipients(rule.recipients, id, booked?.values ?? values);
+    if (created && booked) await notifyVisitor("made", booked);
     received();
   }
 
@@ -180,7 +192,7 @@ export default withApi(["POST"], async (request, response) => {
       email: submission.email ?? "",
       customFields: submission.snapshot,
       submittedAt: new Date().toISOString()
-    }, { open: submission.open });
+    }, { open: submission.open, placement: submission.placement });
     return;
   }
 

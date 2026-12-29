@@ -97,6 +97,18 @@ A form that still has messages can't be deleted (`409 form_in_use`). Delete its 
 
 The [HTTP contract](../http-contract.md) lists the `/forms` and `/usage` routes.
 
+### Bookings
+
+A form with `availability` also books a time. There are four kinds: `appointments` with a service, `reservations` of an item such as a table, `sessions` with a number of slots, and `multi-day` for rooms or equipment. Bookings need the shared database with [016](../../schema/shared/016_bookings.sql). Without it other forms keep working, and a booking returns `503 bookings_not_installed`. Sites with their own database can't take bookings.
+
+A booking is an ordinary submission with its time in `booking`. A trigger copies the taken time to `source_private.form_bookings`, so deleting or restoring a submission also frees or takes its time. Each booking is checked against the others while the database holds a lock for that form.
+
+- Times are the business's own clock without an offset. The site's `timeZone` decides what time it is now. It is UTC until someone saves one.
+- Site administrators add, move and cancel bookings. They aren't held to how far ahead visitors can book. Everyone who reads the inbox sees them.
+- The person who booked gets an email when it is made, moved or cancelled, if they gave an address and the site can send email. A site sends at most 60 of these in 10 minutes. The booking stands either way.
+- Closing a date or changing the times leaves existing bookings as they are.
+- Switching bookings off keeps the settings with `enabled: false` in `availability`.
+
 ## Shops and customer accounts
 
 Turning on `commerce`, `auth` or `order-history` for a site creates its shop. Nobody runs SQL per site. A site administrator saves the features, Source installs the shop, and only then turns the features on. If the installation fails, the features stay as they were.
