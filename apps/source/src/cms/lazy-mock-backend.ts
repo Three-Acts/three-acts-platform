@@ -35,7 +35,9 @@ export const lazyMockCmsBackend: CmsBackend = {
     importRecords: true,
     importUpdates: true,
     publishQueued: true,
-    setPublishStatus: true
+    setPublishStatus: true,
+    addBooking: true,
+    changeBooking: true
   }),
   analytics: forward<CmsAnalyticsAdapter>((backend) => backend.analytics!, { report: true, annotations: true, saveAnnotation: true, deleteAnnotation: true }),
   storage: forward<CmsStorageAdapter>((backend) => backend.storage, { uploadAsset: true }),

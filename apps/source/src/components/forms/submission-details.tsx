@@ -55,6 +55,8 @@ export function SubmissionDetails({ collection, onDenied, record, stacked }: Sub
   const message = String(values.message ?? "").trim();
   const newsletter = values.form === "newsletter";
   const hasLegacyConsent = values.consent !== undefined && values.consent !== null && values.consent !== "";
+  // Someone who books hasn't always been asked. Only an answer is worth a line there.
+  const asked = (value: unknown) => booking ? value === "yes" || value === "no" : Boolean(value) || hasLegacyConsent;
   const line = (key: string, LineIcon: Icon, label: string, value: ReactNode) => <DetailLine icon={<LineIcon size={16} />} key={key} label={label} stacked={stacked}>{value}</DetailLine>;
   const answerLine = (answer: Answer) => line(`answer-${answer.key}`, goesLast(answer) ? TextAlignLeftIcon : iconOf(answer), answer.label, <AnswerValue answer={answer} />);
 
@@ -78,12 +80,12 @@ export function SubmissionDetails({ collection, onDenied, record, stacked }: Sub
       {values.company ? line("company", BuildingsIcon, "Company", String(values.company)) : null}
       {values.phone ? line("phone", PhoneIcon, "Phone", String(values.phone)) : null}
       {answers.filter((answer) => !goesLast(answer)).map(answerLine)}
-      {values.replyConsent || hasLegacyConsent ? line("reply", CheckCircleIcon, "May store details", consentText(values.replyConsent)) : null}
-      {values.marketingConsent || hasLegacyConsent ? line("marketing", CheckCircleIcon, "Marketing emails", newsletter && values.marketingConsent === "yes" ? "Yes, product updates and release news" : consentText(values.marketingConsent)) : null}
+      {asked(values.replyConsent) ? line("reply", CheckCircleIcon, "May store details", consentText(values.replyConsent)) : null}
+      {asked(values.marketingConsent) ? line("marketing", CheckCircleIcon, "Marketing emails", newsletter && values.marketingConsent === "yes" ? "Yes, product updates and release news" : consentText(values.marketingConsent)) : null}
       {newsletter ? line("request", InfoIcon, "Request status", "Signup requested · Enrolment unconfirmed") : null}
       {values.attachment ? line("attachment", PaperclipIcon, "Attachment", <AttachmentChip url={String(values.attachment)} />) : null}
       {values.briefName ? line("brief", PaperclipIcon, "Project brief", <BriefDownload key={record.id} name={String(values.briefName)} onDenied={onDenied} recordId={record.id} />) : null}
-      {values.score !== undefined && values.score !== null && values.score !== "" ? line("score", GaugeIcon, "Lead score", <span className="tabular-nums">{String(values.score)}</span>) : null}
+      {!booking && values.score !== undefined && values.score !== null && values.score !== "" ? line("score", GaugeIcon, "Lead score", <span className="tabular-nums">{String(values.score)}</span>) : null}
       {values.originalForm ? line("original", HashIcon, "Original form ID", String(values.originalForm)) : null}
       {booking ? null : line("id", HashIcon, "Submission ID", String(values.submissionId || record.id))}
       {line("received", TrayIcon, "Received", <span className="tabular-nums">{formatDateTime(String(values.submittedAt || record.createdAt))}</span>)}

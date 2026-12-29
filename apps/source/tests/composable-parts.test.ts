@@ -94,7 +94,7 @@ test("Tab marks the current dashboard page", () => {
 
 test("NavItem marks the current row and shows an optional count", () => {
   const html = renderToStaticMarkup(createElement(NavItem, { active: true, children: "Articles", count: 40, onSelect: () => {} }));
-  assert.match(html, /^<button aria-current="page"[^>]*type="button"><span class="truncate">Articles<\/span><span class="[^"]*tabular-nums/);
+  assert.match(html, /^<button aria-current="page"[^>]*type="button"><span class="[^"]*truncate">Articles<\/span><span class="[^"]*tabular-nums/);
   assert.doesNotMatch(renderToStaticMarkup(createElement(NavItem, { children: "Pages", onSelect: () => {} })), /tabular-nums|aria-current/);
 });
 

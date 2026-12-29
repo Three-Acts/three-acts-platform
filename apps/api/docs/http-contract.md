@@ -43,8 +43,8 @@ The next three routes need permission to manage sites in the workspace.
 
 | Request | Contract |
 | --- | --- |
-| `GET /api/cms/agency/workspaces/:key/sites/:siteSlug/forms` | Returns `{ version, definitions, recipients: { default, forms }, seen: [{ id, count, lastAt }] }`. Definitions from `PLATFORM_FORMS` appear until stored ones replace them. `FORM_INBOX` addresses are never returned. `environmentInbox: true` says they are in use because no recipients are stored. `seen` lists every form name with stored submissions. |
-| `PATCH /api/cms/agency/workspaces/:key/sites/:siteSlug/forms` | Takes `{ expectedVersion, definitions?, recipients? }` and returns the same shape. A part left out is unchanged. An outdated version returns `409 forms_changed`. Leaving out a definition deletes that form, which returns `409 form_in_use` while the form has messages. |
+| `GET /api/cms/agency/workspaces/:key/sites/:siteSlug/forms` | Returns `{ version, definitions, recipients: { default, forms }, timeZone?, seen: [{ id, count, lastAt }] }`. A definition with `availability` takes [bookings](cms/shared-source.md#bookings). Definitions from `PLATFORM_FORMS` appear until stored ones replace them. `FORM_INBOX` addresses are never returned. `environmentInbox: true` says they are in use because no recipients are stored. `seen` lists every form name with stored submissions. |
+| `PATCH /api/cms/agency/workspaces/:key/sites/:siteSlug/forms` | Takes `{ expectedVersion, definitions?, recipients?, timeZone? }` and returns the same shape. A part left out is unchanged. An outdated version returns `409 forms_changed`. Leaving out a definition deletes that form, which returns `409 form_in_use` while the form has messages. |
 | `GET /api/cms/agency/workspaces/:key/sites/:siteSlug/usage` | Returns `{ records, bytes, submissions }`: content items, their size, and form messages. |
 
 The public feature response is served without CDN caching. Hosted API instances may retain their agency snapshot for up to five seconds. Rebuild the static website after changes to publish matching routes and components.
@@ -54,9 +54,12 @@ The public feature response is served without CDN caching. Hosted API instances 
 | Request | Contract |
 | --- | --- |
 | `GET /api/forms/definitions?form=:id` | Reads the approved public field definition for a custom form on the selected website. |
-| `POST /api/forms/submit` | Validates and saves a contact, newsletter, inquiry, or site-configured form. The receipt confirms storage only. Legacy built-in inputs remain supported. Shared sites also accept [custom forms with no definition](cms/shared-source.md#forms). |
+| `GET /api/forms/availability?form=:id` | Returns `{ availability, timeZone, now, busy }` for a form that takes bookings. `busy` lists taken times without saying whose they are. |
+| `POST /api/forms/submit` | Validates and saves a contact, newsletter, inquiry, or site-configured form. A form that takes bookings also needs `booking` and `name`, and returns `409 booking_full` when the time has been taken. The receipt confirms storage only. Legacy built-in inputs remain supported. Shared sites also accept [custom forms with no definition](cms/shared-source.md#forms). |
 | `GET /api/cms/collections/form-submissions/records` | Inbox readers receive private submissions. Pass `purpose=export` for downloads. Only submission managers can export, import or delete. |
 | `POST /api/cms/collections/form-submissions/records/:recordId` | An inbox reader can send `{"action":"mark-read"}` to acknowledge a shared unread item. Returns the submission. |
+| `POST /api/cms/bookings` | A submission manager adds a booking with `{ form, name, email?, fields, booking }`. Returns the submission. |
+| `POST /api/cms/bookings/:recordId` | A submission manager sends `{"action":"move","booking":{…}}` or `{"action":"cancel"}`. Returns the submission. |
 | `GET /api/forms/brief/:recordId` | Downloads a [private enquiry PDF](cms/inquiry-briefs.md) for an authorised inbox reader with a signed editor session. |
 | `POST /api/auth/sign-up` | Creates a site shopper and returns a signed session. |
 | `POST /api/auth/sign-in` | Takes `{email,password,scope?}` and returns a session. The default scope is `shop`. Source requests `cms`. |

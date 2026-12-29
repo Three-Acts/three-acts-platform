@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { CaretLeftIcon, CaretRightIcon, PlusIcon } from "@phosphor-icons/react";
 import { addDays, localNow } from "@three-acts/sdk/forms";
 import type { CmsCollectionSummary, CmsRecord } from "../../cms/types";
@@ -70,7 +70,11 @@ export function BookingsView({ canManage, collection, form, isLoading, loadError
     focusPanel();
   }
 
-  const setStart = useCallback((start: string | undefined) => setPanel((current) => current?.kind === "new" ? { kind: "new", start } : current), []);
+  // The calendar goes along to what is chosen, which can be weeks away.
+  const setStart = (start: string | undefined) => {
+    setPanel((current) => current?.kind === "new" ? { kind: "new", start } : current);
+    if (start) setMonday(weekOf(start));
+  };
   const selected = panel?.kind === "entry" ? panel.key
     : panel?.kind === "booking" ? panel.from ?? entries.find((candidate) => candidate.booked.some(({ record }) => record.id === panel.id))?.key
     : availability.type === "sessions" ? panel?.start : undefined;

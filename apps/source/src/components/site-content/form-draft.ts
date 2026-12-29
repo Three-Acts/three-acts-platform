@@ -1,9 +1,9 @@
 import type { MembersView } from "@three-acts/authoring/agency";
-import { formTypes } from "@three-acts/sdk/forms";
+import { formTypes, type Availability } from "@three-acts/sdk/forms";
 import type { FieldTypeOption } from "../field-builder/field-types";
 import { formNameFromId } from "../forms/submissions";
 import {
-  addressProblem, formProblems, newFormFieldKey, newFormId, normalizeAddress, OTHER_FORMS_ID,
+  addressProblem, availabilityProblem, formProblems, newFormFieldKey, newFormId, normalizeAddress, OTHER_FORMS_ID,
   type FormRecipients, type SiteFormDefinition, type SiteFormField, type SiteFormFieldType, type SiteFormSettings
 } from "../../cms/site-forms";
 import { keyedChoices, keyedFields, problemsByRow, type FieldDraft } from "../../lib/field-drafts";
@@ -15,6 +15,8 @@ export type FormDraft = {
   label: string;
   fields: FieldDraft[];
   enabled: boolean;
+  /** When people can book through it. A form that has stopped taking bookings keeps this, switched off. */
+  availability?: Availability;
   /** Its questions can be edited here. Built-in and undefined forms are the website's own. */
   defined: boolean;
   routing: Routing;
@@ -55,6 +57,7 @@ export function formDraft(row: FormRow, { definitions, recipients }: SiteFormSet
   const own = recipients.forms[row.id];
   return {
     id: row.id, label: row.label, defined: Boolean(definition), enabled: definition?.enabled !== false,
+    ...(definition?.availability ? { availability: definition.availability } : {}),
     fields: (definition?.fields ?? []).map((field) => ({ ...field, uid: field.key })),
     routing: own === undefined ? "default" : own.length ? "own" : "none",
     addresses: own ?? [], typed: ""
@@ -82,7 +85,7 @@ export function withTyped(addresses: string[], typed: string): { addresses: stri
 
 const sameAddresses = (a?: string[], b?: string[]) => JSON.stringify(a) === JSON.stringify(b);
 
-/** What to save for one form, and what's wrong with it: `label`, `addresses`, or a question's row. */
+/** What to save for one form, and what's wrong with it: `label`, `addresses`, `availability`, or a question's row. */
 export function applyForm(draft: FormDraft, settings: SiteFormSettings): { id: string; definitions?: SiteFormDefinition[]; recipients?: FormRecipients; problems: Record<string, string> } {
   const taken = [...settings.definitions, ...settings.seen].map(({ id }) => id);
   const id = draft.id || newFormId(draft.label, taken);
@@ -91,11 +94,14 @@ export function applyForm(draft: FormDraft, settings: SiteFormSettings): { id: s
   if (draft.defined) {
     const definition: SiteFormDefinition = {
       id, label: draft.label.trim(), fields: keyedFields(draft.fields.map(toQuestion), newFormFieldKey),
-      ...(draft.enabled ? {} : { enabled: false })
+      ...(draft.enabled ? {} : { enabled: false }),
+      ...(draft.availability ? { availability: draft.availability } : {})
     };
     definitions = draft.id ? settings.definitions.map((form) => form.id === id ? definition : form) : [...settings.definitions, definition];
     const found = formProblems(definition, settings.definitions);
     if (found.label) problems.label = found.label;
+    const unavailable = draft.availability && availabilityProblem(draft.availability);
+    if (unavailable) problems.availability = unavailable;
     Object.assign(problems, problemsByRow(found, definition.fields.map(({ key }, index) => ({ place: key, uid: draft.fields[index].uid }))));
   }
   const own = withTyped(draft.addresses, draft.typed);
