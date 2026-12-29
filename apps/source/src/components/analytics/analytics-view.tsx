@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { Menu } from "@base-ui/react/menu";
-import { ChartLineIcon, CheckIcon, ColumnsIcon, PlugsIcon, SquaresFourIcon, TableIcon } from "@phosphor-icons/react";
-import { ANALYTICS_REPORTS, isAnalyticsReport, type AnalyticsReport, type AnalyticsReportId, type ReportColumn, type ReportFilter } from "@three-acts/sdk/analytics";
+import { ChartLineIcon, CheckIcon, PlugsIcon, SquaresFourIcon, TableIcon } from "@phosphor-icons/react";
+import { ANALYTICS_REPORTS, isAnalyticsReport, type AnalyticsReport, type AnalyticsReportId, type ReportFilter } from "@three-acts/sdk/analytics";
 import type { ReportFilters, ReportQuery } from "../../cms/analytics";
 import { requestProblem } from "../../cms/errors";
 import { cn } from "../../lib/class-names";
@@ -134,7 +134,7 @@ function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onPeriod
             </SegmentedControl>
           ) : <Toolbar.Search aria-label={`Search ${searched}`} onChange={setSearch} placeholder={`Search ${searched}…`} value={search} />}
           <FilterMenu filters={filters} onChange={onFilters} period={period} />
-          {charted ? <TilesMenu disabled={!data || Boolean(problem || nothing)} onToggle={toggleTile} tiles={tiles} /> : <ColumnsMenu columns={allColumns} hidden={hidden} onToggle={toggle} />}
+          {charted ? <TilesMenu disabled={!data || Boolean(problem || nothing)} onToggle={toggleTile} tiles={tiles} /> : null}
           <PeriodPicker onChange={onPeriod} period={period} />
         </Toolbar.Actions>
       </Toolbar.Root>
@@ -157,8 +157,8 @@ function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onPeriod
                 <div className={cn("flex min-h-0 flex-col", detail ? "w-72 shrink-0" : "flex-1")}>
                   {found.length ? (
                     <ReportTable
-                      columns={columns} days={data} label={label} lines={found} onFilter={onNarrow} onOpen={hasDetail(report) ? setOpened : undefined}
-                      onSort={setSort} opened={detail && opened} report={report} sort={sort}
+                      columns={columns} days={data} hidden={hidden} label={label} lines={found} onFilter={onNarrow} onOpen={hasDetail(report) ? setOpened : undefined}
+                      onSort={setSort} onToggleColumn={toggle} opened={detail && opened} report={report} sort={sort}
                     />
                   ) : <p className="m-0 p-8 text-center text-ui text-cms-muted">Nothing matches “{search}”.</p>}
                 </div>
@@ -190,25 +190,6 @@ function Loading() {
       <Skeleton className="h-20 w-full" />
       <Skeleton className="h-56 w-full" />
     </div>
-  );
-}
-
-function ColumnsMenu({ columns: [, ...columns], hidden, onToggle }: { columns: readonly ReportColumn[]; hidden: string[]; onToggle: (key: string) => void }) {
-  return (
-    <Menu.Root>
-      <Menu.Trigger aria-label="Columns" render={<Button />}>
-        <ColumnsIcon aria-hidden="true" size={13} />
-        <span className={Toolbar.compactLabelClass}>Columns</span>
-      </Menu.Trigger>
-      <MenuPopup className="w-44">
-        {columns.map(({ key, label }) => (
-          <Menu.CheckboxItem checked={!hidden.includes(key)} className={menuItemClass} closeOnClick={false} key={key} onCheckedChange={() => onToggle(key)}>
-            <span className="flex-1">{label}</span>
-            <Menu.CheckboxItemIndicator className="text-cms-accent"><CheckIcon aria-hidden="true" size={13} /></Menu.CheckboxItemIndicator>
-          </Menu.CheckboxItem>
-        ))}
-      </MenuPopup>
-    </Menu.Root>
   );
 }
 

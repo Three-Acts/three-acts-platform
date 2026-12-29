@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ANALYTICS_REPORTS, type AnalyticsReportId, type ReportColumn } from "@three-acts/sdk/analytics";
-import { keepChoice, readChoice } from "./stored-choice";
+import { keepChoice, readChoice } from "../../lib/stored-choice";
 
 const STORAGE_KEY = "three-acts:analytics-hidden-columns:v2";
 type Hidden = Record<AnalyticsReportId, string[]>;
