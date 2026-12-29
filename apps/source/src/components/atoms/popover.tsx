@@ -1,10 +1,10 @@
-import type { ComponentPropsWithoutRef, ReactNode } from "react";
+import type { ComponentPropsWithoutRef, ComponentPropsWithRef, ReactNode } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { cn } from "../../lib/class-names";
 import { Bar, type BarProps } from "./bar";
 import { popupClass } from "./styles";
 
-type PopoverPopupProps = Omit<ComponentPropsWithoutRef<typeof Popover.Popup>, "className"> & {
+type PopoverPopupProps = Omit<ComponentPropsWithRef<typeof Popover.Popup>, "className"> & {
   align?: "start" | "center" | "end";
   alignOffset?: number;
   anchor?: ComponentPropsWithoutRef<typeof Popover.Positioner>["anchor"];
