@@ -79,8 +79,8 @@ function PublishMenu({ destinations }: { destinations: PublishDestination[] }) {
 
 /**
  * The top bar of a site. Left, the workspace / site switcher or, while
- * previewing, the device widths. Right, the language, Preview (lit while it's
- * on), Publish and the account.
+ * previewing, the device widths. Right, Preview (lit while it's on), the
+ * language, Publish and the account.
  */
 export function SiteTopBar({ languages, localReview, onOpenRecord, onOpenWorkspace, onTogglePreview, onSignOut, pageControls, preparingPreview, deviceControls, switcher, user }: SiteTopBarProps) {
   const { site, workspace } = useCmsConnection();
@@ -144,7 +144,6 @@ export function SiteTopBar({ languages, localReview, onOpenRecord, onOpenWorkspa
         }
         end={
           <>
-            {languages}
             <Tooltip content={preview ? "Back to editing" : preparingPreview ? "Saving edits…" : onTogglePreview ? "Preview the site" : "Loading the selected item…"}>
               <IconButton
                 aria-label={preview ? "Back to editing" : preparingPreview ? "Saving edits for preview" : "Preview"}
@@ -156,6 +155,7 @@ export function SiteTopBar({ languages, localReview, onOpenRecord, onOpenWorkspa
                 {preparingPreview ? <SpinnerGapIcon aria-hidden="true" className="animate-spin" size={13} /> : <DashboardIcon name="play" />}
               </IconButton>
             </Tooltip>
+            {languages}
             <div className="inline-flex" ref={publishButton}>
               <SplitButton
                 aria-label={running === "preview" ? "Building preview" : isPublishing ? "Publishing site" : info?.status === "failed" ? "Publish site, the last build failed" : "Publish site"}
