@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildRevision, deploymentRevision, inspectPublication, publicationFeatureDigest, verificationOrigin, verifiedLiveSince } from "./revision.js";
+import { buildRevision, deploymentRevision, inspectPublication, publicationFeatureDigest, replacedByNewerBuild, verificationOrigin, verifiedLiveSince } from "./revision.js";
 import { getLiveDeploymentCreatedAt, getDeploymentStatus } from "../vercel.js";
 
 const marker = {
@@ -105,4 +105,22 @@ test("a rebuilt site accepts the current CMS revision or prepared deployment tok
   revision = marker.sharedContent.revision;
   await assert.rejects(deploymentRevision(prepared, address), { code: "publication_changed" });
   await assert.rejects(deploymentRevision(marker.revision, address), { code: "publication_changed" });
+});
+
+test("a build that a newer publication replaced is done once that one is live, and not before", async () => {
+  const current = { ...marker, revision: "0d1bb1a5-31c6-4c6b-8f5c-0a4d52b3c0aa" };
+  const later = "2026-12-12T01:05:00.000Z";
+  const check = (options: { served?: unknown; live?: string; created?: string; revision?: string } = {}) =>
+    replacedByNewerBuild(options.revision ?? expected, "created" in options ? options.created : when, {
+      address: "https://site.example", read: async () => current,
+      live: async () => "live" in options ? options.live : later, fetchMarker: async () => options.served ?? current
+    });
+  assert.equal(await check(), true);
+  assert.equal(await check({ live: when }), true);
+  assert.equal(await check({ served: marker }), false, "the newer build isn't live yet");
+  assert.equal(await check({ live: "2026-12-12T00:59:00.000Z" }), false, "an older build is live");
+  assert.equal(await check({ live: undefined }), false);
+  assert.equal(await check({ created: undefined }), false);
+  assert.equal(await check({ revision: buildRevision(current) }), false, "the latest publication has its own check");
+  assert.equal(await check({ revision: "nonsense" }), false);
 });

@@ -177,6 +177,33 @@ export async function verifiedLiveSince(...args: Parameters<typeof inspectPublic
   return (await inspectPublication(...args))?.since;
 }
 
+/**
+ * Someone else published before this build was confirmed, so the revision it was
+ * made for will never be the live one again. It is done once the live site shows
+ * the latest publication from a build that is as new or newer.
+ */
+export async function replacedByNewerBuild(
+  expected: string | undefined, createdAt: string | undefined,
+  { address, read = publicationMarker, live = getLiveDeploymentCreatedAt, fetchMarker = readLiveMarker }: {
+    address?: string;
+    read?: typeof publicationMarker;
+    live?: typeof getLiveDeploymentCreatedAt;
+    fetchMarker?: typeof readLiveMarker;
+  } = {}
+): Promise<boolean> {
+  if (!createdAt || !expected || !/^[a-f0-9]{64}$/.test(expected)) return false;
+  try {
+    const current = await read();
+    if (buildRevision(current) === expected) return false;
+    const when = await live();
+    if (!when || when < createdAt) return false;
+    return samePublication(await fetchMarker(verificationOrigin(address ?? workspaceEnv("PUBLISH_VERIFY_ORIGIN"))), current);
+  } catch {
+    // Inconclusive, like any other failed check. Source asks again.
+    return false;
+  }
+}
+
 /** Settings opened outside a publish run must also confirm the current revision. */
 export async function currentPublication(id: string | undefined, address?: string) {
   if (!verifyDeployments()) return { live: true };
