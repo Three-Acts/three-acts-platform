@@ -85,7 +85,7 @@ export async function loadAgency(options: { fresh?: boolean } = {}): Promise<Sto
   if (!options.fresh && cache && Date.now() - cache.at < CACHE_MS) return cache.stored;
   const target = agencyStore();
   const started = Date.now();
-  let stored = await target.read().catch(() => {
+  let stored = await target.read(cache?.stored).catch(() => {
     throw new ApiError(503, "agency_unavailable", "This is temporarily unavailable. Try again in a moment.");
   });
   if (Date.now() - started >= 1000) console.warn("[agency] slow directory read", { elapsedMs: Date.now() - started });

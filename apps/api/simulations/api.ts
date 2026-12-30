@@ -38,12 +38,15 @@ const perSite: Record<string, (prefix: string) => string> = {
   VERCEL_STAGING_PROJECT_ID: (prefix) => `prj_${slugOf(prefix).replaceAll("-", "_")}_staging`,
   VERCEL_TOKEN: () => "lab", PAYMENT_MODE: () => "demo", STAGING_CONTENT_SECRET: () => "lab-staging-content-secret-of-32-chars",
   PAYMENT_PROVIDER: () => "mock",
+  // The template's own renderer for drafts, when one runs for the website that `preview-site` names.
+  DRAFT_PREVIEW_ORIGIN: (prefix) => existsSync(`${lab}/preview-site`) && readFileSync(`${lab}/preview-site`, "utf8").trim() === slugOf(prefix) ? "https://preview.lab.example" : "",
+  DRAFT_PREVIEW_SECRET: () => "local-lab-preview-secret-of-32-characters",
   PUBLISH_VERIFY_ORIGIN: (prefix) => `https://${slugOf(prefix)}.sites.example.org`
 };
 process.env = new Proxy(settings as NodeJS.ProcessEnv, {
   get(target, name) {
     if (typeof name !== "string" || name in target) return Reflect.get(target, name) as string | undefined;
-    const [, prefix, key] = /^WORKSPACE_([A-Z0-9_]+?_)(VERCEL_STAGING_PROJECT_ID|VERCEL_PROJECT_ID|VERCEL_TOKEN|PAYMENT_MODE|PAYMENT_PROVIDER|PUBLISH_VERIFY_ORIGIN|STAGING_CONTENT_SECRET)$/.exec(name) ?? [];
+    const [, prefix, key] = /^WORKSPACE_([A-Z0-9_]+?_)(VERCEL_STAGING_PROJECT_ID|VERCEL_PROJECT_ID|DRAFT_PREVIEW_ORIGIN|DRAFT_PREVIEW_SECRET|VERCEL_TOKEN|PAYMENT_MODE|PAYMENT_PROVIDER|PUBLISH_VERIFY_ORIGIN|STAGING_CONTENT_SECRET)$/.exec(name) ?? [];
     return key ? perSite[key]?.(prefix) : undefined;
   }
 });
@@ -95,6 +98,7 @@ globalThis.fetch = async (input, init) => {
     if (existsSync(`${lab}/database-outage`)) throw new TypeError("fetch failed");
     return realFetch(target, init);
   }
+  if (url.hostname === "preview.lab.example") return realFetch("http://127.0.0.1:5321" + url.pathname, init);
   if (url.hostname === "api.vercel.com") return vercel(url, init);
   if (url.hostname === "api.resend.com") {
     if (existsSync(`${lab}/email-outage`)) return new Response("Temporary outage", { status: 503 });

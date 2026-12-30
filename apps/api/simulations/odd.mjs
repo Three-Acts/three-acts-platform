@@ -54,7 +54,7 @@ const areas = {
       const next = structuredClone(collections); edit(next.find(({ id }) => id === "custom-stories"), next);
       const saved = await owner.call("PATCH", path, { body: { expectedVersion: version, collections: next } });
       const [first] = (await editor.must("GET", `${list("custom-stories")}?limit=1`)).records;
-      const write = await editor.call("PATCH", `${list("custom-stories")}/${first.id}`, { body: { expectedModifiedAt: first.modifiedAt, values: { ...first.values, title: `${first.values.title}.` } } });
+      const write = await editor.call("PUT", `${list("custom-stories")}/${first.id}`, { body: { expectedModifiedAt: first.modifiedAt, values: { ...first.values, title: `${first.values.title}.` } } });
       const { records } = await editor.must("GET", `${list("custom-stories")}?limit=100`);
       const queued = records.filter(({ publishStatus }) => publishStatus === "queued").map(({ id }) => id);
       say(what, `saved: ${short(saved)}`.slice(0, 260), `client saves: ${short(write).slice(0, 200)}`, `queued ${queued.length}`, await live());
