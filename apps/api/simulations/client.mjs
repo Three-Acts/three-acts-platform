@@ -60,6 +60,7 @@ export class Person {
       text = await response.text();
     } catch (error) {
       this.simulation.log({ ...entry, status: 0, ms: Date.now() - started, error: String(error) });
+      if (process.env.CRASHES) { this.simulation.count("serverGone"); throw new Lost("The server went away."); }
       this.simulation.anomaly("no_answer", `${method} ${path} gave no answer: ${error}`);
       return { status: 0, error: { code: "no_answer", message: String(error) } };
     }

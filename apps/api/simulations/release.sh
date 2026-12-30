@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 for _ in $(seq "${1:-1}"); do
   for n in 1 2 3; do
     port=530$n
-    [ "${2:-}" = crash ] || { touch "$LAB_DIR/resting-$port"; sleep 5; }
+    [ "${2:-}" = crash ] || { touch "$LAB_DIR/resting-$port"; sleep 20; }
     kill -9 "$(cat "$LAB_DIR/api-$n.pid")"
     touch "$LAB_DIR/resting-$port"
     LAB_INSTANCE=$n PORT=$port node --import tsx simulations/api.ts >>"$LAB_DIR/log/api-$n.log" 2>&1 & echo $! >"$LAB_DIR/api-$n.pid"
