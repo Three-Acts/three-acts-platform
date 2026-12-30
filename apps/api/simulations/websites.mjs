@@ -16,7 +16,9 @@ function scope(project) {
 async function build({ id, projectId }) {
   const { staging, headers } = scope(projectId);
   const read = async (path) => {
-    const response = await fetch(api + path, { headers });
+    // The website template asks again too when the API doesn't answer.
+    const ask = (left) => fetch(api + path, { headers }).catch((error) => { if (!left) throw error; return new Promise((done) => setTimeout(done, 300)).then(() => ask(left - 1)); });
+    const response = await ask(4);
     const body = await response.json();
     if (!response.ok) throw new Error(`${path} ${response.status} ${body.error?.code}`);
     return body.data;
