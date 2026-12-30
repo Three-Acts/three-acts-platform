@@ -60,7 +60,7 @@ CONF
   node simulations/websites.mjs >>"$LAB_DIR/log/websites.log" 2>&1 & echo $! >"$LAB_DIR/websites.pid"
   node simulations/gateway.mjs >>"$LAB_DIR/log/gateway.log" 2>&1 & echo $! >"$LAB_DIR/gateway.pid"
   for _ in $(seq 60); do
-    if curl -sf --noproxy 127.0.0.1 http://127.0.0.1:5300/api/platform-health >/dev/null && curl -sf --noproxy 127.0.0.1 http://127.0.0.1:5303/api/platform-health >/dev/null; then echo "Lab ready on http://127.0.0.1:5300"; return; fi
+    if curl -sf --noproxy 127.0.0.1 http://127.0.0.1:5300/api/platform-health >/dev/null && curl -sf --noproxy 127.0.0.1 http://127.0.0.1:5303/api/platform-health >/dev/null && [ "$(curl -s --noproxy 127.0.0.1 -o /dev/null -w '%{http_code}' http://127.0.0.1:5310/agency_documents)" = 401 ]; then echo "Lab ready on http://127.0.0.1:5300"; return; fi
     sleep 0.5
   done
   echo "The lab did not start. See $LAB_DIR/log" >&2; return 1
