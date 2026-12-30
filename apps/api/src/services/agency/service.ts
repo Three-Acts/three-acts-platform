@@ -3,6 +3,7 @@ import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import path from "node:path";
 import type { VercelRequest } from "@vercel/node";
 import {
+  AgencyError,
   applyCommand,
   findPerson,
   projectForSite,
@@ -26,6 +27,8 @@ import { FileAgencyStore, MemoryAgencyStore, SupabaseAgencyStore, type AgencySto
 const CACHE_MS = 5_000;
 /** Source gives up on a write after 20 seconds, so nothing starts again after this. */
 const RETRY_MS = 10_000;
+/** For notes that nobody waits for, such as "last active". */
+const BEST_EFFORT_MS = 1_500;
 const LAST_ACTIVE_GAP_MS = 5 * 60 * 1000;
 
 let store: AgencyStore | undefined;
@@ -113,8 +116,62 @@ export function queryAgency<TInput, TResult>(doc: AgencyDocument, command: Comma
   return applyCommand(doc, command, commandContext(actorId), input).result;
 }
 
-/** Writes in this process that collided and wait to run again, one at a time. */
-let turn: Promise<unknown> = Promise.resolve();
+type Written = { doc: AgencyDocument; result: unknown };
+type Waiting = { apply: (doc: AgencyDocument) => Written; until: number; resolve: (written: Written) => void; reject: (error: unknown) => void };
+
+/** Writes in this process that wait for the document. */
+const waiting: Waiting[] = [];
+let writing = false;
+
+/** Stores everything that waits in one write. */
+async function writeWaiting(): Promise<void> {
+  writing = true;
+  let alone = 0;
+  for (let pause = 25; waiting.length;) {
+    const batch = waiting.splice(0, alone ? 1 : waiting.length);
+    if (alone) alone -= 1;
+    try {
+      const stored = await loadAgency({ fresh: true });
+      let doc = stored.doc;
+      // Each command sees the ones before it. A refused one changes nothing.
+      const outcomes = batch.map((entry) => {
+        try {
+          const written = entry.apply(doc);
+          doc = written.doc;
+          return () => entry.resolve(written);
+        } catch (error) {
+          return () => entry.reject(error);
+        }
+      });
+      const version = doc === stored.doc ? stored.version : await agencyStore().write(doc, stored.version);
+      if (version !== null) {
+        cache = { stored: { doc, version }, at: Date.now() };
+        for (const settle of outcomes) settle();
+        pause = 25;
+        continue;
+      }
+      cache = undefined;
+    } catch (error) {
+      // The database refuses one of these changes. Each finds out for itself.
+      if (batch.length > 1 && error instanceof AgencyError) {
+        alone = batch.length;
+        waiting.unshift(...batch);
+      } else for (const { reject } of batch) reject(error);
+      continue;
+    }
+    // Another process was first. Everyone decides again on what it stored.
+    const now = Date.now();
+    for (const { until, reject } of batch) {
+      if (until <= now) reject(new ApiError(409, "conflict", "Someone else changed this at the same time. Try again."));
+    }
+    const again = batch.filter(({ until }) => until > now);
+    if (alone) alone += again.length;
+    waiting.unshift(...again);
+    await wait(Math.random() * pause);
+    pause = Math.min(pause * 2, 400);
+  }
+  writing = false;
+}
 
 /**
  * Applies a command and stores the result. A concurrent write makes the
@@ -122,36 +179,28 @@ let turn: Promise<unknown> = Promise.resolve();
  * so every rule is checked against what is actually stored.
  *
  * The whole agency is one document, so people working on unrelated websites
- * collide too. The first attempt never waits. After a collision, writes in this
- * process take turns, and a random pause keeps processes from colliding again.
+ * collide too. After a collision, the writes that wait in this process are
+ * stored together, and a random pause keeps processes from colliding again.
  */
 export async function mutateAgency<TInput, TResult>(
   command: Command<TInput, TResult>,
   actorId: string,
-  input: TInput
+  input: TInput,
+  patience = RETRY_MS
 ): Promise<{ doc: AgencyDocument; result: TResult }> {
-  const started = Date.now();
-  const attempt = async (fresh: boolean) => {
-    const stored = await loadAgency({ fresh });
-    const { doc, result } = applyCommand(stored.doc, command, commandContext(actorId), input);
+  const until = Date.now() + patience;
+  const apply = (doc: AgencyDocument) => applyCommand(doc, command, commandContext(actorId), input);
+  if (!writing) {
+    const stored = await loadAgency();
+    const { doc, result } = apply(stored.doc);
     const version = await agencyStore().write(doc, stored.version);
     cache = version === null ? undefined : { stored: { doc, version }, at: Date.now() };
-    return version === null ? undefined : { doc, result };
-  };
-  const written = await attempt(false);
-  if (written) return written;
-  const again = turn.then(async () => {
-    for (let pause = 25; Date.now() - started < RETRY_MS; pause = Math.min(pause * 2, 400)) {
-      const retried = await attempt(true);
-      if (retried) return retried;
-      await wait(Math.random() * pause);
-    }
-    return undefined;
+    if (version !== null) return { doc, result };
+  }
+  return new Promise((resolve, reject) => {
+    waiting.push({ apply, until, reject, resolve: (written) => resolve(written as { doc: AgencyDocument; result: TResult }) });
+    if (!writing) void writeWaiting();
   });
-  turn = again.catch(() => undefined);
-  const retried = await again;
-  if (retried) return retried;
-  throw new ApiError(409, "conflict", "Someone else changed this at the same time. Try again.");
 }
 
 /**
@@ -234,7 +283,7 @@ export async function touchPerson(doc: AgencyDocument, personId: string): Promis
   const person = findPerson(doc, personId);
   if (person?.lastActiveAt && Date.now() - Date.parse(person.lastActiveAt) < LAST_ACTIVE_GAP_MS) return;
   try {
-    await mutateAgency(touchLastActive, personId, { minimumGapMs: LAST_ACTIVE_GAP_MS });
+    await mutateAgency(touchLastActive, personId, { minimumGapMs: LAST_ACTIVE_GAP_MS }, BEST_EFFORT_MS);
   } catch (error) {
     console.warn("[agency] couldn't record last active", error);
   }
@@ -245,7 +294,7 @@ export async function recordSitePublish(personId: string): Promise<void> {
   const workspace = currentWorkspace();
   if (!workspace) return;
   try {
-    await mutateAgency(recordPublish, personId, { key: workspace.key, siteSlug: currentSite()?.slug ?? MAIN_SITE_SLUG });
+    await mutateAgency(recordPublish, personId, { key: workspace.key, siteSlug: currentSite()?.slug ?? MAIN_SITE_SLUG }, BEST_EFFORT_MS);
   } catch (error) {
     console.warn("[agency] couldn't record the publish", error);
   }

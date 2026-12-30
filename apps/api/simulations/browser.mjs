@@ -168,6 +168,7 @@ const journeys = {
     let blank;
     const until = Date.now() + 45_000;
     while (Date.now() < until) {
+      if (page.url() === "about:blank") await page.goto(`${source}/workspaces/${site.key}/${site.slug}`);
       const targets = await page.locator('button:visible, a:visible, [role="gridcell"]:visible, [role="menuitem"]:visible, [role="option"]:visible, input:visible, textarea:visible, [contenteditable="true"]:visible').all().catch(() => []);
       if (!targets.length && (blank = (blank ?? 0) + 1) < 12) { await wait(1000); continue; }
       if (targets.length) blank = 0;
