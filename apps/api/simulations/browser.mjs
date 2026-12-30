@@ -198,6 +198,36 @@ const journeys = {
     check("Trying again doesn't import the rows twice", stored === 12, { stored, notices: await notices(page) });
     return page;
   },
+  /** Reception adds a booking by phone, the answer gets lost, and they press the button again. */
+  async "desk"(check) {
+    const page = await open("desk");
+    const name = `Phone ${Date.now().toString(36)}`;
+    await section(page, "Forms");
+    await page.getByRole("button", { name: /^Booking/ }).first().click();
+    await wait(1000);
+    await page.getByRole("button", { name: /Calendar/ }).or(page.getByRole("radio", { name: /Calendar/ })).last().click();
+    await page.locator("[data-toolbar-action=add-booking]").click();
+    await wait(800);
+    await page.shot("panel");
+    await page.getByLabel("Name", { exact: false }).last().fill(name);
+    await page.getByText("Choose a time").click();
+    await page.getByRole("option").nth(3).click();
+    await wait(600);
+    await page.shot("filled");
+    await loseAnswers(page, "POST", "**/api/cms/bookings");
+    const add = page.locator("button[type=submit]", { hasText: "Add booking" });
+    await add.click();
+    await wait(2500);
+    await page.shot("lost");
+    check("After the lost answer", await page.getByRole("alert").allInnerTexts());
+    if (await add.isVisible()) await add.click();
+    await wait(2500);
+    await page.shot("again");
+    const { records } = (await api("/cms/collections/form-submissions/records?limit=100", { token: page.token })).data;
+    const made = records.filter(({ values }) => values.submittedBy === name).length;
+    check("One booking, not two", made === 1, { made });
+    return page;
+  },
   async "monkey"(check, seed = "a", options = {}) {
     const page = await open(`monkey-${seed}`, Number(seed) % 2 ? "admin" : "editor", options);
     const pick = random(`monkey${seed}`);
