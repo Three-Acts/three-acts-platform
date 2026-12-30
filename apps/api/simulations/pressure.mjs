@@ -95,6 +95,23 @@ const work = {
       "100 people sign in": await count(100, (i) => visitor.call("POST", "/auth/sign-in", { body: { email: `a${i}@school.example`, password: "wrong", scope: "shop" } }))
     };
   },
+  /** Staff close a day while visitors have the booking page open. Each API process keeps the settings for a few seconds. */
+  async closing(sim) {
+    const path = `${sim.siteBase}/forms`, { revision } = await steps.visitorOf(sim).must("GET", "/forms/definitions?form=custom-booking");
+    const answers = {};
+    for (let i = 0; i < 12; i++) {
+      const date = new Date(Date.now() + (20 + i) * 864e5).toISOString().slice(0, 10);
+      await Promise.all([1, 2, 3].map(() => steps.visitorOf(sim).call("GET", "/forms/availability?form=custom-booking")));
+      const current = await sim.admin.must("GET", path);
+      await sim.admin.must("PATCH", path, { body: { expectedVersion: current.version, definitions: current.definitions.map((entry) => entry.availability ? { ...entry, availability: { ...entry.availability, closed: [...entry.availability.closed ?? [], { date }] } } : entry) } });
+      for (let n = 0; n < 3; n++) {
+        const { status } = await steps.visitorOf(sim, 10 + i * 3 + n).call("POST", "/forms/submit", { body: { form: "custom-booking", revision, name: "Bo", email: `bo${i}-${n}@visitor.example`, fields: { notes: "" }, booking: { start: `${date}T19:00`, people: 2 } } });
+        answers[status] = (answers[status] ?? 0) + 1;
+      }
+    }
+    sim.check("Nobody books a day that was just closed", !answers[201], answers);
+    return answers;
+  },
   /** The email service, the hosting and the database stop, one after another. */
   async outages(sim) {
     const { admin, editor, owner } = sim;
@@ -139,7 +156,7 @@ const work = {
     return seen;
   }
 };
-const names = { large: "The Harbour Post", crowd: "The Harbour Post", agency: "Rivermouth Trust", "one-address": "Molar House", outages: "The Harbour Post" };
+const names = { large: "The Harbour Post", crowd: "The Harbour Post", agency: "Rivermouth Trust", "one-address": "Molar House", outages: "The Harbour Post", closing: "Ember Table" };
 await Promise.all(process.argv.slice(2).map(async (name) => {
   const sim = await site(name[0] + name.at(-1), names[name]);
   let measured;

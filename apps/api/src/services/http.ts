@@ -76,7 +76,9 @@ export const withApi = (
         response.setHeader("Cache-Control", "no-store");
         // A cached directory may still list a site that was archived a moment ago.
         const includeArchived = workspace === "including-archived";
-        const fresh = includeArchived || /^\/api\/site\/(?:revision|readiness|features|staging)\/?(?:\?|$)/.test(request.url ?? "");
+        // An order or a booking must not slip through on settings from a few seconds ago, such as a day that was just closed.
+        const commits = request.method === "POST" && /^\/api\/(?:forms\/submit|shop\/checkout)\/?(?:\?|$)/.test(request.url ?? "");
+        const fresh = includeArchived || commits || /^\/api\/site\/(?:revision|readiness|features|staging)\/?(?:\?|$)/.test(request.url ?? "");
         await withWorkspace(request, workspace !== "optional", () => {
           if (feature) requireFeature(feature);
           return handler(request, response);

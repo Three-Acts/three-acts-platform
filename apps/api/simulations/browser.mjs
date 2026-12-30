@@ -161,6 +161,43 @@ const journeys = {
     check("The words are still there to copy", (await page.getByRole("textbox", { name: /^Title/ }).inputValue().catch(() => "")) === "Typed after the session ended", "gone");
     return page;
   },
+  /** Spreadsheets as people really save them: Excel's semicolons and old letters, the wrong file, and an answer lost on the way back. */
+  async "spreadsheet"(check) {
+    const page = await open("spreadsheet");
+    const start = async (name, buffer) => {
+      await page.goto(`${source}/workspaces/${site.key}/${site.slug}`);
+      await collection(page, first);
+      await page.getByRole("button", { name: "Import", exact: true }).click();
+      await page.locator('input[type="file"]').first().setInputFiles({ name, mimeType: "text/csv", buffer: Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer) });
+      await wait(1500);
+    };
+    const count = async (word) => (await items(page.token, first)).filter((item) => JSON.stringify(item).includes(word)).length;
+    for (const [name, bytes] of [["photo.jpg.csv", Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1])], ["empty.csv", ""], ["book.csv", Buffer.from("PK\u0003\u0004xl/worksheets/sheet1.xml", "latin1")]]) {
+      await start(name, bytes);
+      await page.shot(`wrong-${name}`);
+      check(`What ${name} shows`, [...await notices(page), await page.getByRole("heading").first().innerText()]);
+    }
+    const tag = `Sheet${Date.now().toString(36)}`;
+    const rows = Array.from({ length: 12 }, (_, i) => `${tag} caf\u00e9 ${i}`);
+    await start("excel.csv", Buffer.from(`Name;Summary\r\n${rows.map((name) => `${name};"Half; price"`).join("\r\n")}\r\n;;\r\n`, "latin1"));
+    await page.shot("header");
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await wait(800);
+    await page.shot("map");
+    await loseAnswers(page, "POST", "**/api/cms/**");
+    const send = page.getByRole("button", { name: /^Import \d+/ });
+    check("Import button", await send.innerText());
+    await send.click();
+    await wait(3000);
+    await page.shot("lost");
+    check("After the lost answer", await notices(page));
+    const again = page.locator("[data-cms-toast] button", { hasText: "Try again" }).last();
+    if (await again.isVisible()) { await again.click(); await wait(4000); }
+    await page.shot("again");
+    const stored = await count(tag);
+    check("Trying again doesn't import the rows twice", stored === 12, { stored, notices: await notices(page) });
+    return page;
+  },
   async "monkey"(check, seed = "a", options = {}) {
     const page = await open(`monkey-${seed}`, Number(seed) % 2 ? "admin" : "editor", options);
     const pick = random(`monkey${seed}`);
