@@ -228,6 +228,26 @@ const journeys = {
     check("One booking, not two", made === 1, { made });
     return page;
   },
+  /** Looks at a page before publishing it. `preview-site` in the lab folder names the website that has a renderer. */
+  async "preview"(check) {
+    const page = await open("preview");
+    await page.getByRole("button", { name: "Preview", exact: true }).first().click();
+    const frame = page.frameLocator("iframe").first();
+    const started = Date.now();
+    await frame.locator("h1, h2").first().waitFor({ timeout: 40000 });
+    check("Seconds until the page shows", Math.round((Date.now() - started) / 100) / 10);
+    await page.shot("home");
+    const before = page.url();
+    await frame.locator("a[href]").nth(3).click({ timeout: 5000 }).catch(() => undefined);
+    await wait(9000);
+    await page.shot("after-link");
+    check("A link in the preview doesn't leave Source", new URL(page.url()).origin === new URL(before).origin, page.url());
+    await Promise.all(["Refresh preview", "Refresh preview"].map((name) => page.getByRole("button", { name }).click({ timeout: 3000 }).catch(() => undefined)));
+    await wait(9000);
+    await page.shot("refreshed");
+    check("Notices", await notices(page));
+    return page;
+  },
   async "monkey"(check, seed = "a", options = {}) {
     const page = await open(`monkey-${seed}`, Number(seed) % 2 ? "admin" : "editor", options);
     const pick = random(`monkey${seed}`);
