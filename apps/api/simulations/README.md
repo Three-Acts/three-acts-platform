@@ -21,13 +21,16 @@ Use a new `RUN` name each time, because a website's address can only be used onc
 | `client.mjs` | A person with a connection that can be slow or lose requests and answers |
 | `scenarios.mjs` | What people do, and what must be true afterwards |
 | `run.mjs`, `report.py` | Runs many websites and sums up the logs |
-| `pressure.mjs` | `agency crowd one-address large outages`: thousands of items, many people at once, and services that stop |
+| `pressure.mjs` | `agency crowd one-address large closing outages`: thousands of items, many people at once, and services that stop |
+| `release.sh` | `[rounds] [crash]`: replaces the API processes one after another while other simulations run. With `crash` they die in the middle of a request, so start those simulations with `CRASHES=1` |
 | `odd.mjs`, `odd-content.mjs` | Input that people really type or paste. It prints the answers to read. |
 | `agent.mjs` | An AI agent that fills in Source's tools carelessly |
 | `browser-site.mjs`, `browser.mjs` | A finished website, then Source in a browser: two editors, lost connections, random clicks (`monkey:<seed>`) |
 | `serve-website.mjs`, `visit.mjs` | A website built from the template, used by a visitor on a phone |
 
 `browser.mjs` needs Source running against `http://127.0.0.1:5300`, and Playwright.
+
+To preview drafts, run the template's `npm run preview:drafts` with `DRAFT_PREVIEW_PORT=5321` and write `<workspace>--<site>` to `$LAB_DIR/preview-site`.
 
 To switch something off while people work, create a file in `$LAB_DIR`: `database-outage`, `email-outage`, or `build-behaviour` with `fail`, `outage` or a number of seconds. `outages` in `pressure.mjs` affects everyone, so don't run it beside other simulations.
 
