@@ -1,3 +1,4 @@
+import { setTimeout as wait } from "node:timers/promises";
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import type { VercelRequest } from "@vercel/node";
@@ -23,7 +24,8 @@ import { FileAgencyStore, MemoryAgencyStore, SupabaseAgencyStore, type AgencySto
 
 /** Reads within this window reuse the last document; a write replaces it at once. */
 const CACHE_MS = 5_000;
-const WRITE_ATTEMPTS = 5;
+/** Source gives up on a write after 20 seconds, so nothing starts again after this. */
+const RETRY_MS = 10_000;
 const LAST_ACTIVE_GAP_MS = 5 * 60 * 1000;
 
 let store: AgencyStore | undefined;
@@ -81,7 +83,7 @@ export async function loadAgency(options: { fresh?: boolean } = {}): Promise<Sto
   const target = agencyStore();
   const started = Date.now();
   let stored = await target.read().catch(() => {
-    throw new ApiError(503, "agency_unavailable", "The workspace directory is temporarily unavailable.");
+    throw new ApiError(503, "agency_unavailable", "This is temporarily unavailable. Try again in a moment.");
   });
   if (Date.now() - started >= 1000) console.warn("[agency] slow directory read", { elapsedMs: Date.now() - started });
   if (!stored) {
@@ -111,26 +113,44 @@ export function queryAgency<TInput, TResult>(doc: AgencyDocument, command: Comma
   return applyCommand(doc, command, commandContext(actorId), input).result;
 }
 
+/** Writes in this process that collided and wait to run again, one at a time. */
+let turn: Promise<unknown> = Promise.resolve();
+
 /**
  * Applies a command and stores the result. A concurrent write makes the
  * compare-and-swap fail; the command then runs again on the fresh document,
  * so every rule is checked against what is actually stored.
+ *
+ * The whole agency is one document, so people working on unrelated websites
+ * collide too. The first attempt never waits. After a collision, writes in this
+ * process take turns, and a random pause keeps processes from colliding again.
  */
 export async function mutateAgency<TInput, TResult>(
   command: Command<TInput, TResult>,
   actorId: string,
   input: TInput
 ): Promise<{ doc: AgencyDocument; result: TResult }> {
-  for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
-    const stored = await loadAgency({ fresh: attempt > 0 });
+  const started = Date.now();
+  const attempt = async (fresh: boolean) => {
+    const stored = await loadAgency({ fresh });
     const { doc, result } = applyCommand(stored.doc, command, commandContext(actorId), input);
     const version = await agencyStore().write(doc, stored.version);
-    if (version !== null) {
-      cache = { stored: { doc, version }, at: Date.now() };
-      return { doc, result };
+    cache = version === null ? undefined : { stored: { doc, version }, at: Date.now() };
+    return version === null ? undefined : { doc, result };
+  };
+  const written = await attempt(false);
+  if (written) return written;
+  const again = turn.then(async () => {
+    for (let pause = 25; Date.now() - started < RETRY_MS; pause = Math.min(pause * 2, 400)) {
+      const retried = await attempt(true);
+      if (retried) return retried;
+      await wait(Math.random() * pause);
     }
-    cache = undefined;
-  }
+    return undefined;
+  });
+  turn = again.catch(() => undefined);
+  const retried = await again;
+  if (retried) return retried;
   throw new ApiError(409, "conflict", "Someone else changed this at the same time. Try again.");
 }
 
