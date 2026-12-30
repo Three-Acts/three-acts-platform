@@ -43,6 +43,39 @@ const areas = {
     say("what websites get", JSON.stringify((await admin.must("GET", "/content/redirects")).redirects).slice(0, 900));
     say("editor adds one", short(await editor.call("POST", list("redirect-rules"), { body: { values: { sourcePath: "/ed", targetUrl: "/x", statusCode: "301" } } })));
   },
+  /** The agency reshapes the content of a website that is already live, and the client carries on writing. */
+  async structure(sim, say) {
+    const { admin, editor, owner } = sim, path = `${sim.siteBase}/schema`, visitor = steps.visitorOf(sim, 3, "fibre");
+    await steps.writeContent(sim); await steps.goLive(sim);
+    const live = async () => { await wait(300); const { total, records } = await visitor.must("GET", "/content/collections/custom-stories/records?limit=5"); return `${total} live, first ${JSON.stringify(records[0]?.values).slice(0, 110)}`; };
+    say("before", await live());
+    const change = async (what, edit) => {
+      const { collections, version } = await owner.must("GET", path);
+      const next = structuredClone(collections); edit(next.find(({ id }) => id === "custom-stories"), next);
+      const saved = await owner.call("PATCH", path, { body: { expectedVersion: version, collections: next } });
+      const [first] = (await editor.must("GET", `${list("custom-stories")}?limit=1`)).records;
+      const write = await editor.call("PATCH", `${list("custom-stories")}/${first.id}`, { body: { expectedModifiedAt: first.modifiedAt, values: { ...first.values, title: `${first.values.title}.` } } });
+      const { records } = await editor.must("GET", `${list("custom-stories")}?limit=100`);
+      const queued = records.filter(({ publishStatus }) => publishStatus === "queued").map(({ id }) => id);
+      say(what, `saved: ${short(saved)}`.slice(0, 260), `client saves: ${short(write).slice(0, 200)}`, `queued ${queued.length}`, await live());
+      return saved.status;
+    };
+    const field = (key, label, type, more) => ({ key, label, type, ...more });
+    await change("a new required field", (stories) => stories.fields.push(field("byline", "Byline", "text", { required: true })));
+    await change("a new optional field", (stories) => stories.fields.push(field("place", "Place", "text")));
+    await change("a field renamed for people", (stories) => { stories.fields[0].label = "Story"; });
+    await change("a field's key changed", (stories) => { stories.fields[0].key = "story"; });
+    await change("text turned into a number", (stories) => { stories.fields[0].type = "number"; });
+    await change("a choice in use taken away", (stories) => { const desk = stories.fields.find(({ key }) => key === "desk"); desk.options = desk.options.slice(1); });
+    await change("a choice renamed for people", (stories) => { stories.fields.find(({ key }) => key === "desk").options[0].label = "Headlines"; });
+    await change("the fields in another order", (stories) => stories.fields.reverse());
+    await change("the collection renamed for people", (stories) => { stories.label = "Articles"; });
+    await change("the collection taken away", (_, all) => { all.splice(all.findIndex(({ id }) => id === "custom-stories"), 1); });
+    await change("two collections with one name", (stories, all) => all.push({ ...structuredClone(stories), id: "custom-again" }));
+    await change("a second collection with the same id", (stories, all) => all.push(structuredClone(stories)));
+    say("a client tries it", short(await admin.call("PATCH", path, { body: { expectedVersion: (await owner.must("GET", path)).version, collections: [] } })));
+    say("publishing afterwards", short(await editor.call("GET", "/cms/publishing")).slice(0, 300));
+  },
   async languages(sim, say) {
     const { editor, admin } = sim;
     const settings = (await admin.must("GET", list("site-settings"))).records;
@@ -57,7 +90,7 @@ const areas = {
     const live = await steps.publish(sim, admin, [row.id, ...(site ? [] : [])]);
     say("published", JSON.stringify({ live: live.live }), JSON.stringify((await steps.visitorOf(sim).must("GET", "/content/collections/custom-stories/records")).records.map(({ values }) => values)).slice(0, 400));
   },
-  async uploads({ editor, admin }, say) {
+  async uploads({ editor }, say) {
     const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
     const put = (fileName, dataBase64, contentType, size) => editor.call("POST", "/cms/collections/media-library/assets/file", { body: { fileName, contentType, data: dataBase64, size: size ?? Buffer.from(dataBase64, "base64").length } });
     const b = (text) => Buffer.from(text).toString("base64");
@@ -76,7 +109,8 @@ const areas = {
     })) { const before = await inbox(); const result = await visitor(++n).call("POST", "/forms/submit", { headers: { "idempotency-key": uuid() }, body }); say(name, short(result), `stored ${await inbox() - before}`); }
   },
   async bookings(sim, say) {
-    const visitor = steps.visitorOf(sim, 90), { data } = await visitor.call("GET", "/forms/availability?form=custom-booking");
+    const visitor = steps.visitorOf(sim, 90);
+    await visitor.call("GET", "/forms/availability?form=custom-booking");
     const definition = (await visitor.must("GET", "/forms/definitions?form=custom-booking")); const soon = (days, time) => `${new Date(Date.now() + days * 864e5).toISOString().slice(0, 10)}T${time}`;
     let n = 0;
     const book = async (name, booking, extra = {}) => say(name, short(await steps.visitorOf(sim, 90 + ++n).call("POST", "/forms/submit", { headers: { "idempotency-key": uuid() }, body: { form: "custom-booking", revision: definition.revision, name: "Bo", email: `bo${n}@visitor.example`, fields: { notes: "" }, booking, ...extra } })));
@@ -95,7 +129,7 @@ const areas = {
     await signIn("signing in with capitals", "CY@VISITOR.EXAMPLE", "a long enough password"); await signIn("a space after the password", "cy@visitor.example", "a long enough password "); await signIn("a space after the email", "cy@visitor.example ", "a long enough password");
   }
 };
-const on = { import: "The Harbour Post", publishing: "The Harbour Post", redirects: "The Harbour Post", languages: "The Harbour Post", uploads: "The Harbour Post", forms: "The Harbour Post", bookings: "Ember Table", accounts: "Cellar Nine" };
+const on = { structure: "The Harbour Post", import: "The Harbour Post", publishing: "The Harbour Post", redirects: "The Harbour Post", languages: "The Harbour Post", uploads: "The Harbour Post", forms: "The Harbour Post", bookings: "Ember Table", accounts: "Cellar Nine" };
 const wanted = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(areas);
 await Promise.all(wanted.map(async (area, index) => {
   const sim = new Simulation({ id: `o${index}${stamp}`, blueprint: blueprints.find(({ name }) => name === on[area]), mood: calm, logFile: `${folder}/steps.jsonl` });

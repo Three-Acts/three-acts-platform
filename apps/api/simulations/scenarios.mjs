@@ -9,7 +9,7 @@ const slugify = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace
 const pricing = (currency) => ({ currency, vatRate: 0.15, pricesIncludeVat: true, shipping: { domesticCountry: "ZA", defaultCountry: null, delivery: true, domestic: 5, international: 25, freeOverInclVat: null, collection: 0 } });
 
 /** Something a person might type into a field of this type. */
-function plausible(field, random, i) {
+function plausible(field, random) {
   switch (field.type) {
     case "number": return random.between(1, 4000);
     case "boolean": return random.chance(0.5);
@@ -588,7 +588,7 @@ export async function members(sim) {
 }
 
 export async function shop(sim) {
-  const { admin, blueprint, editor, random } = sim;
+  const { admin, blueprint, editor } = sim;
   if (!blueprint.products) return;
   const stock = new Map(), prices = new Map();
   await sim.run("Fill the shop", async () => {
@@ -695,7 +695,7 @@ export async function shop(sim) {
 }
 
 export async function switches(sim) {
-  const { admin, blueprint, owner, random } = sim;
+  const { blueprint, owner, random } = sim;
   const path = `${sim.siteBase}/features`;
   const visitor = visitorOf(sim, 160);
   await sim.run("Switch features off and on", async () => {

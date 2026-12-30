@@ -1,6 +1,6 @@
 // node simulations/run.mjs [first] [last] [at once]. Each number is one website
 // with its own people, habits and network. The same number replays the same one.
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { blueprints } from "./blueprints.mjs";
 import { networks, Person, random, Simulation, wait } from "./client.mjs";
 import * as steps from "./scenarios.mjs";
