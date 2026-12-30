@@ -176,6 +176,20 @@ test("administrators add, move and cancel bookings, and the visitor hears about 
   assert.equal((await change({ action: "other" })).status, 400);
 });
 
+test("adding the same booking again after a lost answer books it once", async (t) => {
+  const { emails, rows, site } = fixture(t);
+  const desk = { id: randomUUID(), form: tasting.id, name: "Thabo", email: "thabo@example.test", booking: { start: at(1), people: 2 } };
+  const add = (body: object) => call(bookings, site, { body, actor: P.hannah });
+  const first = await add(desk);
+  const again = await add(desk);
+  assert.equal(first.status, 201, JSON.stringify(first.error));
+  assert.deepEqual([again.status, again.data?.id], [201, first.data!.id]);
+  assert.equal((await add({ ...desk, name: "Someone else" })).error?.code, "booking_exists");
+  assert.equal((await add({ ...desk, id: "1" })).error?.code, "invalid_key");
+  assert.equal(rows.size, 1);
+  assert.equal(emails.length, 1);
+});
+
 test("a booking stands when its email can't be sent", async (t) => {
   const failing = fixture(t, { emailFails: true });
   assert.equal((await call(submit, failing.site, { body: await request(failing.site, 1) })).status, 201);
