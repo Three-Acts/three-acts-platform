@@ -178,9 +178,9 @@ export async function verifiedLiveSince(...args: Parameters<typeof inspectPublic
 }
 
 /**
- * Someone else published before this build was confirmed, so the revision it was
- * made for will never be the live one again. It is done once the live site shows
- * the latest publication from a build that is as new or newer.
+ * Another build replaced this one before it was confirmed, so it will never be
+ * the live one. It is done once the live site shows the latest publication from
+ * that newer build.
  */
 export async function replacedByNewerBuild(
   expected: string | undefined, createdAt: string | undefined,
@@ -194,9 +194,9 @@ export async function replacedByNewerBuild(
   if (!createdAt || !expected || !/^[a-f0-9]{64}$/.test(expected)) return false;
   try {
     const current = await read();
-    if (buildRevision(current) === expected) return false;
     const when = await live();
-    if (!when || when < createdAt) return false;
+    // The same revision can be built twice, after a lost answer or a second click.
+    if (!when || when < createdAt || (when === createdAt && buildRevision(current) === expected)) return false;
     return samePublication(await fetchMarker(verificationOrigin(address ?? workspaceEnv("PUBLISH_VERIFY_ORIGIN"))), current);
   } catch {
     // Inconclusive, like any other failed check. Source asks again.

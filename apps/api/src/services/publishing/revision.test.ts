@@ -121,6 +121,7 @@ test("a build that a newer publication replaced is done once that one is live, a
   assert.equal(await check({ live: "2026-12-12T00:59:00.000Z" }), false, "an older build is live");
   assert.equal(await check({ live: undefined }), false);
   assert.equal(await check({ created: undefined }), false);
-  assert.equal(await check({ revision: buildRevision(current) }), false, "the latest publication has its own check");
+  assert.equal(await check({ revision: buildRevision(current) }), true, "the same revision was built twice");
+  assert.equal(await check({ revision: buildRevision(current), live: when }), false, "this build is the live one and has its own check");
   assert.equal(await check({ revision: "nonsense" }), false);
 });
