@@ -291,6 +291,20 @@ test("direct upload is bound to R2, strips credentials and blocks redirects", as
   assert.equal(put.mock.callCount(), 1);
 });
 
+test("a photo is cleaned before it is sent, straight to storage or through the API", async t => {
+  const sent = [];
+  t.mock.method(globalThis, "fetch", async (_, init) => { sent.push(init.body.toString()); return new Response(null, { status: 200 }); });
+  const clean = bytes => bytes.subarray(0, 3);
+  for (const mode of ["direct", "bridge"]) {
+    await upload(async (_, path, method, body) => {
+      assert.equal(body.size, 3);
+      if (body.data) sent.push(Buffer.from(body.data, "base64").toString());
+      return mode === "bridge" ? { mode } : { mode, uploadUrl: "https://a.r2.cloudflarestorage.com/file", headers: {}, asset: {} };
+    }, { data: Buffer.from("jpgGPS").toString("base64"), fileName: "a.jpg", contentType: "image/jpeg" }, clean);
+  }
+  assert.deepEqual(sent, ["jpg", "jpg"]);
+});
+
 /** A fixture API with one large editorial queue, as an agent meets it. */
 async function bigQueue(t) {
   const body = "## Heading\n\n" + "A long paragraph of article copy. ".repeat(140);

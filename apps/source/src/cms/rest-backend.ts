@@ -46,6 +46,7 @@ import type {
   UploadAssetBody
 } from "./types";
 import { readFileAsBase64 } from "../lib/read-file";
+import { withoutPhotoDetails } from "../lib/photo-details";
 
 export type RestCmsBackendOptions = {
   apiFetch: <TData>(path: `/${string}`, init?: RequestInit) => Promise<TData>;
@@ -234,13 +235,14 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
     },
 
     storage: {
-      async uploadAsset(collectionId: string, fieldKey: string, file: File): Promise<AssetUploadResult> {
-        if (file.size === 0) {
-          throw new CmsError("validation", `“${file.name}” is empty. Choose another file.`);
+      async uploadAsset(collectionId: string, fieldKey: string, original: File): Promise<AssetUploadResult> {
+        if (original.size === 0) {
+          throw new CmsError("validation", `“${original.name}” is empty. Choose another file.`);
         }
-        if (file.size > MAX_DIRECT_ASSET_UPLOAD_BYTES) {
-          throw new CmsError("validation", `${file.name} exceeds the 100 MiB upload limit.`);
+        if (original.size > MAX_DIRECT_ASSET_UPLOAD_BYTES) {
+          throw new CmsError("validation", `${original.name} exceeds the 100 MiB upload limit.`);
         }
+        const file = await withoutPhotoDetails(original);
 
         const path = cmsApiPaths.asset(collectionId, fieldKey);
         const metadata = {

@@ -19,6 +19,24 @@ Files uploaded inside items before this are added when their item is next saved.
 
 Deleting an asset removes its file from storage after the next publish is live. Cloudflare keeps its own copies. Files uploaded since this change carry `s-maxage=3600`, so Cloudflare checks storage again after an hour and stops serving a deleted file. Files uploaded earlier don't have that limit, and Cloudflare can serve one for up to a year after its deletion. Purge its address in Cloudflare under **Caching → Configuration → Custom Purge**. A browser that already loaded a file can keep its own copy either way.
 
+## What a photo keeps
+
+A photo or video loses what it says about the person who took it before it is stored. The picture itself isn't encoded again.
+
+| Removed | Kept |
+| --- | --- |
+| Place, date and time | Rotation and colour profile |
+| Phone or camera, lens, settings and serial numbers | Animation and transparency |
+| Names of the owner, author and people shown | Copyright and credit lines |
+| Captions, keywords, editing software and history | The link to the licence |
+| Embedded previews, and the clip or original that some phones put after the picture | The label that says a picture was made with AI |
+
+This covers JPEG, PNG, WebP, GIF, HEIC, AVIF, MP4 and MOV. A track that records the position while filming goes too. HDR photos that keep their extra brightness after the picture, as Android phones do, become standard ones.
+
+Source does this in the browser, so the original never leaves the device. The API does it for files sent through it and for images an import downloads, and the Source MCP server does it before it uploads. A program that asks for a direct upload URL and sends its own file has to use `removePhotoDetails` first, since the API never sees that file.
+
+It doesn't change documents (a PDF or Word file can name its author), TIFF or RAW photos, private files, or files that visitors send with a form. Photos uploaded before this keep their details until someone replaces them.
+
 ## Private files
 
 **Private files** in Source's Assets area use a dedicated bucket and the authenticated editor's current site. Editors can upload, download and remove files. These files have no published record, do not enter the Media Library or a collection picker, and cannot be selected for public delivery by their ID.

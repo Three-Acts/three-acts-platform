@@ -185,7 +185,7 @@ export type BlobFile = StoredBlob & Omit<StoredFileInfo, "contentType"> & { url:
 export interface CmsBlobStore {
   readonly name: string;
 
-  upload(input: BlobLocation & { data: Buffer }): Promise<BlobReference>;
+  upload(input: BlobLocation & { data: Uint8Array }): Promise<BlobReference>;
   prepareUpload?(input: BlobLocation & { size: number }): Promise<BlobUploadTarget>;
   /**
    * The stored file a public URL points at, when it's this store's file in

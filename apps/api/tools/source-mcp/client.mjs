@@ -21,7 +21,7 @@ export class SourceError extends Error {
   }
 }
 
-export function registerTools(server, { token, origin: base, transport }) {
+export function registerTools(server, { token, origin: base, transport, clean }) {
   if (!token) throw new Error("Provide a Source CMS session in SOURCE_SESSION_TOKEN.");
   const origin = new URL(base);
   if (origin.username || origin.password || (origin.protocol !== "https:" &&
@@ -68,5 +68,5 @@ export function registerTools(server, { token, origin: base, transport }) {
       }
     });
   }
-  return { request, read: register(true, false), create: register(false, false), change: register(false, true) };
+  return { request, clean, read: register(true, false), create: register(false, false), change: register(false, true) };
 }

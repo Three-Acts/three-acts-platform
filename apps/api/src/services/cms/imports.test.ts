@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { CmsError, parseImageGallery, validateFieldValue, type CmsField, type CmsRecord, type ImportUpdateResult } from "../../domains/cms-schema/index.js";
@@ -10,7 +11,7 @@ import { setBlobStoreForTests, setDataStoreForTests } from "./resolve-store.js";
 import { Readable } from "node:stream";
 import { getDataStore } from "./resolve-store.js";
 import { validateLocalReferences } from "../publishing/local-snapshot.js";
-import { createRecord, findRecords, getRecord, importRecords, importUpdates, getCollectionOrThrow, isPrivateAddress, isPrivateImageHost, publishQueued, saveRecord, setImageRequesterForTests, setPublishStatus, type ImageResponse } from "./service.js";
+import { createRecord, findRecords, getRecord, importRecords, importUpdates, getCollectionOrThrow, isPrivateAddress, isPrivateImageHost, publishQueued, saveRecord, setImageRequesterForTests, setPublishStatus, uploadAsset, type ImageResponse } from "./service.js";
 
 const ENV_KEYS = ["AUTH_SECRET", "CMS_AUTH_MODE"] as const;
 
@@ -184,6 +185,24 @@ test("a product import fetches linked images into Assets and points the product 
 
   // Without the option a gallery can't take a bare link. It is refused, not emptied.
   await assert.rejects(importRecords("products", [{ title: "Cup", sku: "IMP-CUP-1", images: "https://cdn.example/cup.jpg" }]), isValidation(/^Import row 1: Images has an image that can’t be read/));
+});
+
+test("a photo sent to the API or fetched by an import is stored without its place, phone or owner", async (t) => {
+  setup(t);
+  const phone = readFileSync(new URL("../../../test/fixtures/photo-details/phone.jpg", import.meta.url));
+  const { blobs } = stubImages(t, { "https://cdn.example/phone.jpg": { chunks: [phone] } });
+  const store = t.mock.method(blobs, "upload");
+
+  const sent = await uploadAsset("articles", "coverImage", { fileName: "phone.jpg", contentType: "image/jpeg", size: phone.length, data: phone.toString("base64") });
+  const [product] = await importRecords("products", [{ title: "Phone photo", sku: "IMP-PHONE", images: "https://cdn.example/phone.jpg" }], { downloadImages: true });
+
+  assert.equal(store.mock.callCount(), 2);
+  for (const { arguments: [{ data }] } of store.mock.calls) {
+    assert.doesNotMatch(Buffer.from(data).toString("latin1"), /iPhone|Jane Owner|SERIAL123/);
+    assert.ok(data.length < phone.length);
+    assert.equal(sent.size, data.length);
+    assert.equal(parseImageGallery(product.values.images)[0].size, data.length);
+  }
 });
 
 test("an image that can't be used refuses the import, names the row and adds nothing to Assets", async (t) => {

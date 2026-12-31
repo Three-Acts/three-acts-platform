@@ -7,12 +7,13 @@ const file = {
   data: z.base64().min(4).max(139810136).describe("Raw base64, without a data URL prefix. Up to 100 MiB with direct storage.")
 };
 
-export async function upload(request, a) {
+/** `clean` takes the place, device and names out of a photo. A direct upload doesn't pass through the API, which does the same. */
+export async function upload(request, a, clean = bytes => bytes) {
   const path = cms + "/collections/media-library/assets/file";
-  const bytes = Buffer.from(a.data, "base64");
+  const bytes = Buffer.from(clean(Buffer.from(a.data, "base64")));
   const metadata = { fileName: a.fileName, contentType: a.contentType, size: bytes.length };
   const prepared = await request(a, path, "POST", { mode: "prepare", ...metadata });
-  if (prepared.mode === "bridge") return request(a, path, "POST", { ...metadata, data: a.data });
+  if (prepared.mode === "bridge") return request(a, path, "POST", { ...metadata, data: bytes.toString("base64") });
   const url = new URL(prepared.uploadUrl);
   if (prepared.mode !== "direct" || url.protocol !== "https:" || url.username || url.password || url.port ||
     !url.hostname.endsWith(".r2.cloudflarestorage.com")) {
@@ -27,17 +28,17 @@ export async function upload(request, a) {
   return prepared.asset;
 }
 
-async function fileValues(request, a) {
-  const asset = await upload(request, a);
+async function fileValues(request, a, clean) {
+  const asset = await upload(request, a, clean);
   if (!asset?.url) throw new SourceError("upload_failed", "Missing uploaded file URL.");
   return { file: asset.url, fileSize: asset.size, fileType: a.contentType, uploadedAt: new Date().toISOString() };
 }
 
-export function media({ create, change, request }) {
+export function media({ create, change, request, clean }) {
   create("upload_asset", "Upload a public media file and register it in the library. Never upload secrets.",
     { ...file, assetName: z.string().min(1), altText: z.string().optional(), ...confirm },
-    async a => save(request, a, "media-library", { assetName: a.assetName, altText: a.altText, ...await fileValues(request, a) }));
+    async a => save(request, a, "media-library", { assetName: a.assetName, altText: a.altText, ...await fileValues(request, a, clean) }));
   change("replace_asset", "Upload a replacement while retaining previous file history.",
     { ...file, recordId: id, expectedModifiedAt: modified, ...confirm },
-    async a => update(request, a, "media-library", await fileValues(request, a)));
+    async a => update(request, a, "media-library", await fileValues(request, a, clean)));
 }
