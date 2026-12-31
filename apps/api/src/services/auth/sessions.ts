@@ -21,7 +21,7 @@ import {
   workspacesEnabled
 } from "../workspaces.js";
 import { getAuthSecret, getCmsEditors, getTokenTtlSeconds } from "./config.js";
-import { getIdentityStore } from "./identity-store.js";
+import { getIdentityStore, type Identity } from "./identity-store.js";
 
 /** Signs a `Session` for `user`, using the configured secret and TTL (see `config.ts`). */
 export function issueSession(user: AuthUser): Session {
@@ -144,23 +144,24 @@ export function requireShopAuth(request: VercelRequest): AuthUser {
   return user;
 }
 
-async function isActive(user: AuthUser): Promise<boolean> {
+/** The shopper's account, if it is enabled and this login hasn't been ended. */
+export async function activeIdentity(user: AuthUser): Promise<Identity | null> {
   const identity = await getIdentityStore().findByEmail(user.email);
-  return Boolean(identity?.passwordHash && !identity.disabledAt && identity.customerId === user.customerId && identity.sessionVersion === user.sessionVersion);
+  return identity?.passwordHash && !identity.disabledAt && identity.customerId === user.customerId && identity.sessionVersion === user.sessionVersion ? identity : null;
 }
 
 /** Returns a verified shopper whose account still exists and is enabled. */
 export async function activeShopUser(request: VercelRequest): Promise<AuthUser | null> {
   const user = authenticate(request);
   if (user?.scope !== "shop") return null;
-  return withProjectShopData(async () => await isActive(user) ? user : null);
+  return withProjectShopData(async () => await activeIdentity(user) ? user : null);
 }
 
 /** Use for protected shopper data, after checking the requester's site and its enabled features. */
 export async function withActiveShopAuth<T>(request: VercelRequest, run: (user: AuthUser) => T | Promise<T>): Promise<T> {
   const user = requireShopAuth(request);
   return withProjectShopData(async () => {
-    if (!(await isActive(user))) throw new ApiError(401, "unauthorized", "Sign in required.");
+    if (!(await activeIdentity(user))) throw new ApiError(401, "unauthorized", "Sign in required.");
     return run(user);
   });
 }

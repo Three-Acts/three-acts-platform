@@ -20,7 +20,7 @@ fetch("https://api.threeacts.dev/api/auth/sign-in", { method: "POST", headers: {
 unset password
 ```
 
-A session lasts 14 days unless the deployment sets `AUTH_TOKEN_TTL_SECONDS`. When tools answer `unauthorized`, run these commands again and restart the client. Treat the token like the password.
+A session lasts 14 days unless the deployment sets `AUTH_TOKEN_TTL_SECONDS`. It ends sooner when the same person signs out of Source. When tools answer `unauthorized`, run these commands again and restart the client. Treat the token like the password.
 
 ## Connect
 

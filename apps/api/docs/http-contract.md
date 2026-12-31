@@ -65,7 +65,7 @@ The public feature response is served without CDN caching. Hosted API instances 
 | `POST /api/auth/sign-up` | Creates a site shopper and returns a signed session. |
 | `POST /api/auth/sign-in` | Takes `{email,password,scope?}` and returns a session. The default scope is `shop`. Source requests `cms`. |
 | `GET /api/auth/session` | Returns `{user}` for a valid bearer token or `{user:null}` when no session is active. |
-| `POST /api/auth/sign-out` | The SDK drops its local token. Current bearer tokens expire according to the configured lifetime. |
+| `POST /api/auth/sign-out` | Ends every login of the person signed in, on all their devices, and answers `{ok:true}` with or without one. Local editors from `CMS_EDITORS` have no stored login to end, so theirs lasts until it expires. The SDK also drops its local token. |
 | `GET, PUT /api/auth/account` | Reads or updates the signed-in shopper's profile. |
 | `POST /api/auth/password-reset` | Takes `{token,password}` from a site-specific shopper reset or invitation link. Shoppers ask support via `/contact` and an authorised People operator requests delivery. |
 | `POST /api/auth/editor-recovery` | Takes `{email}`. With agency mail configured, acknowledges every address with `{requested:true}`. Only existing editor password holders receive a link at their stored address. Hosted, one address can ask 5 times for an email in 10 minutes, and all addresses together 10 times. |

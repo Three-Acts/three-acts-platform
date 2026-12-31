@@ -11,6 +11,7 @@ import people from "../../routes/cms/people.js";
 import person from "../../routes/cms/people/[...path].js";
 import account from "../../routes/auth/account.js";
 import passwordReset from "../../routes/auth/password-reset.js";
+import signOut from "../../routes/auth/sign-out.js";
 import type { ApiHandler, ApiResponse } from "../http.js";
 import { signIn, signUp } from "../auth/service.js";
 import { confirmDeleted } from "./person-details.js";
@@ -191,6 +192,21 @@ test("an invited account sets its first password from the invite link", async (t
   data(await call(passwordReset, { method: "POST", body: { token, password: "first-password" } }));
   assert.equal(data<SitePerson>(await call(person, { path: invited.id, token: editor })).status, "active");
   assert.ok(await signIn({ email: "sam@example.com", password: "first-password" }));
+});
+
+test("a visitor who signs out is signed out on every device", async (t) => {
+  await setup(t);
+  const first = await signUp({ name: "Nia Roast", email: "nia@example.com", password: PASSWORD });
+  const other = await signUp({ name: "Sam Reed", email: "sam@example.com", password: PASSWORD });
+  const login = () => signIn({ email: "nia@example.com", password: PASSWORD });
+  const copied = await login();
+  data(await call(account, { token: copied.token }));
+  data(await call(signOut, { method: "POST", token: first.token }));
+  for (const { token } of [first, copied]) refused(await call(account, { token }), 401);
+  data(await call(account, { token: other.token }));
+  const next = await login();
+  data(await call(signOut, { method: "POST", token: copied.token }));
+  data(await call(account, { token: next.token }));
 });
 
 test("deleting a person removes the account but keeps the customer record", async (t) => {

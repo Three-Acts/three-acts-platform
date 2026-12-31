@@ -226,7 +226,7 @@ async function sendAccountEmail(identity: Identity, name: string, purpose: Accou
 
 /**
  * Sets a password from a reset or invite link. The link stops working once
- * used, once it expires, or when the account is disabled or deleted.
+ * used, once it expires, when the person signs out, or when the account is disabled or deleted.
  */
 export async function setPasswordFromLink(token: unknown, password: unknown): Promise<void> {
   if (workspacesEnabled()) requireWorkspace();

@@ -28,6 +28,7 @@ import editorPassword from "../../routes/auth/editor-password.js";
 import { readAccountLink } from "../auth/account-links.js";
 import session from "../../routes/auth/session.js";
 import signIn from "../../routes/auth/sign-in.js";
+import signOut from "../../routes/auth/sign-out.js";
 import signUp from "../../routes/auth/sign-up.js";
 import readFeatures from "../../routes/site/features.js";
 import type { SiteFeaturesResponse, SiteFeatureSettings } from "../../contracts/site-contract.js";
@@ -755,6 +756,20 @@ test("editor recovery issues uniform acknowledgements, resets once, and never gr
   assert.deepEqual(data(await call(session, { token: ama })), { user: null });
   refused(await api("GET", "workspaces", ama), 401);
   data(await api("GET", "workspaces", data(await login(P.ama.email)).token));
+});
+
+test("signing out ends the person's logins everywhere, and an ended login can't end a newer one", async (t) => {
+  await useAgency(t);
+  const login = async () => data(await call<Session>(signIn, { method: "POST", body: { email: P.hannah.email, password: PASSWORD, scope: "cms" } })).token;
+  const open = async (token: string) => (await api("GET", "workspaces", token)).status;
+  const [office, copied] = [await login(), await login()];
+  assert.deepEqual([await open(office), await open(copied), await open(cameron)], [200, 200, 200]);
+  data(await call(signOut, { method: "POST", token: office }));
+  assert.deepEqual([await open(office), await open(copied), await open(cameron)], [401, 401, 200]);
+  assert.deepEqual(data(await call(session, { token: copied })), { user: null });
+  const next = await login();
+  for (const token of [office, copied, "not-a-token", undefined]) data(await call(signOut, { method: "POST", token }));
+  assert.equal(await open(next), 200);
 });
 
 test("invitation emails go through Resend, and a failed send withdraws the invitation", async (t) => {

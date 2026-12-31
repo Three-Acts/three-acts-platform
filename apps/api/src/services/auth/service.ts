@@ -1,5 +1,6 @@
 import { requireFeature } from "../features.js";
-import { timingSafeEqual } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import type { VercelRequest } from "@vercel/node";
 import { CmsError, collectionRegistry, isEmailAddress, type CmsRecordValue } from "../../domains/cms-schema/index.js";
 import type { AuthScope, AuthUser, Session, SignInRequest, SignUpInput, UpdateAccountRequest } from "../../domains/auth/index.js";
 import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from "../../domains/auth/server/index.js";
@@ -8,11 +9,11 @@ import { createSystemRecord, findRecords, getRecord, updateSystemRecord } from "
 import { getDataStore } from "../cms/resolve-store.js";
 import { getAuthSecret, getCmsAuthMode, getCmsEditors, shopOpenPasswords } from "./config.js";
 import { getIdentityStore } from "./identity-store.js";
-import { canSignIn, findPersonByEmail } from "../../domains/agency/index.js";
+import { canSignIn, endLogins as endPersonLogins, findPersonByEmail } from "../../domains/agency/index.js";
 import { agencyEnabled, editorWorkspaces, isHosted, requireWorkspace, workspacesEnabled } from "../workspaces.js";
-import { agencyStoreKind, loadAgency, touchPerson } from "../agency/service.js";
+import { agencyStoreKind, loadAgency, mutateAgency, touchPerson } from "../agency/service.js";
 import { withProjectShopData, sharedShopBinding } from "../shop/project-shop.js";
-import { issueSession } from "./sessions.js";
+import { activeIdentity, authenticate, cmsPerson, issueSession } from "./sessions.js";
 import { typedTextProblem } from "../typed-text.js";
 
 function normalizeEmail(value: unknown): string {
@@ -215,6 +216,24 @@ export async function signIn(input: SignInRequest): Promise<Session> {
   }
 
   return scope === "cms" ? signInCms(email, password) : signInShop(email, password);
+}
+
+/**
+ * Ends every login of whoever is signed in on this request. Only a login that
+ * still works can do it. Local editors without an agency directory have nothing
+ * stored to end: their login lasts until it expires.
+ */
+export async function endLogins(request: VercelRequest): Promise<void> {
+  const user = authenticate(request);
+  if (user?.scope === "cms") {
+    if (!agencyEnabled() || !cmsPerson((await loadAgency({ fresh: true })).doc, user)) return;
+    await mutateAgency(endPersonLogins, user.id, { sessionVersion: user.sessionVersion });
+  } else if (user) {
+    await withProjectShopData(async () => {
+      const identity = await activeIdentity(user);
+      if (identity) await getIdentityStore().update(identity.id, { sessionVersion: randomUUID() });
+    });
+  }
 }
 
 export async function getAccount(user: AuthUser): Promise<{ customer: Customer }> {

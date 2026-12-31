@@ -5952,7 +5952,20 @@ create trigger finance_guard_paid_order_update before update on {{shop}}.orders
 revoke all on function {{shop}}.finance_forget_person(text, text) from public, anon, authenticated;
 grant execute on function {{shop}}.finance_forget_person(text, text) to service_role;
 $shop_step$);
-select source_private.add_shop_step(56, '20261231100000_late_orders', $shop_step$
+select source_private.add_shop_step(56, '20261231093000_sign_out', $shop_step$
+-- Signing out gives the account a new session version, which ends its logins on
+-- every device. The API could only read that column before.
+
+
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant update (session_version) on {{shop}}.shop_identities to service_role;
+  end if;
+end;
+$$;
+$shop_step$);
+select source_private.add_shop_step(57, '20261231100000_late_orders', $shop_step$
 -- A payment that arrives after its checkout was closed becomes a normal order
 -- when the items are still in stock. Otherwise it is left to a person, who can
 -- still turn it into that order once there is stock.

@@ -294,6 +294,14 @@ try {
   await call("POST", "/auth/sign-in", { site: "journal", body: { ...shopper, scope: "shop" }, status: 401 });
   await call("GET", "/shop/orders", { token: account.token, site: "journal", status: 401 });
 
+  // Signing out ends every login the account has, so a copied token stops working.
+  const copied = account.token;
+  await call("GET", "/auth/access", { token: copied });
+  await call("POST", "/auth/sign-out", { token: copied });
+  await call("GET", "/auth/access", { token: copied, status: 401 });
+  await call("GET", "/shop/orders", { token: copied, status: 401 });
+  account.token = (await call("POST", "/auth/sign-in", { body: { ...shopper, scope: "shop" } })).token;
+
   const cart = { cart: { lines: [{ slug: "teapot", quantity: 1 }], updatedAt: new Date().toISOString() }, lineRevisions: { teapot: randomUUID() } };
   const saveCart = (revision, status) => call("POST", "/shop/cart", { token: account.token, body: { action: "save", revision, snapshot: cart }, status });
   await saveCart(0);
