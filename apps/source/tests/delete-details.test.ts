@@ -25,6 +25,15 @@ test("the two deletes say what goes and what stays", () => {
   assert.equal(cancels({ ...person, submissions: [] }), "");
 });
 
+test("messages carry the date they have in the inbox, on the site's clock", () => {
+  const late = { ...person, submissions: [{ form: "Contact", submittedAt: "2026-12-31T23:10:00.000Z" }], mentions: [{ id: "message", form: "Refer", submittedAt: "2026-12-31T23:20:00.000Z", from: "Sam" }] };
+  const value = (rows: { label: string; value: string }[], label: string) => rows.find((row) => row.label.includes(label))!.value;
+  assert.equal(value(goes(late, "details", "Africa/Johannesburg"), "form submission"), "Contact, 1 Jan 2027");
+  assert.equal(value(goes(late, "details", "UTC"), "form submission"), "Contact, 31 Dec 2026");
+  assert.match(value(stays(late, "details", "Africa/Johannesburg"), "mentioning"), /^Refer, 1 Jan 2027, from Sam/);
+  assert.match(todo(late, "details", String, "Africa/Johannesburg")[1].text, /Refer, 1 Jan 2027, from Sam$/);
+});
+
 test("the result names what is left, and what somebody still has to do", () => {
   assert.equal(doneTitle(person, "details"), "Nia Roast’s details deleted, except on 2 orders");
   assert.equal(doneTitle({ ...person, name: "" }, "sign-in"), "Sign-in deleted");

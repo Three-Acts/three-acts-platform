@@ -9,7 +9,7 @@ export type DetailRowCopy = { label: string; value: string };
 export type TodoCopy = { text: string; action?: { label: string; href: string } };
 
 const count = (amount: number, one: string, many = `${one}s`) => `${amount} ${amount === 1 ? one : many}`;
-const day = (value: string) => formatDateTime(value, { dateOnly: true });
+const day = (value: string, timeZone?: string) => formatDateTime(value, { dateOnly: true, timeZone });
 const sentence = (labels: string[]) => labels.map((label, index) => index ? label.toLowerCase() : label).join(", ");
 const listing = (labels: string[]) => labels.length > 1 ? `${sentence(labels.slice(0, -1))} and ${labels.at(-1)!.toLowerCase()}` : labels.join();
 const LISTED = 4;
@@ -21,7 +21,7 @@ function listed(values: string[]) {
 
 type Booking = NonNullable<PersonDetails["submissions"][number]["booking"]>;
 const bookingsOf = ({ submissions }: PersonDetails) => submissions.flatMap(({ form, booking }) => booking ? [{ form, ...booking }] : []);
-/** A past one with its year, one to come with its time. */
+/** A past one with its year, one to come with its time. Its start is already the time at the business. */
 const when = (booking: Booking) => booking.ahead ? formatBooking(booking) : day(booking.start);
 
 export const hasDetails = ({ accountId, profile, submissions, reviews, checkouts }: PersonDetails) =>
@@ -29,20 +29,20 @@ export const hasDetails = ({ accountId, profile, submissions, reviews, checkouts
 
 const signInRow = ({ accountId }: PersonDetails): DetailRowCopy[] => accountId ? [{ label: "Sign-in", value: "With their saved cart, if they have one" }] : [];
 
-function recordRows(details: PersonDetails): DetailRowCopy[] {
+function recordRows(details: PersonDetails, timeZone?: string): DetailRowCopy[] {
   const { profile, submissions, reviews, checkouts } = details;
   const messages = submissions.filter(({ booking }) => !booking);
   const bookings = bookingsOf(details);
   return [
     ...(profile ? [{ label: "Customer profile", value: sentence(profile) }] : []),
-    ...(messages.length ? [{ label: count(messages.length, "form submission"), value: listed(messages.map(({ form, submittedAt }) => `${form}, ${day(submittedAt)}`)) }] : []),
+    ...(messages.length ? [{ label: count(messages.length, "form submission"), value: listed(messages.map(({ form, submittedAt }) => `${form}, ${day(submittedAt, timeZone)}`)) }] : []),
     ...(bookings.length ? [{ label: count(bookings.length, "booking"), value: listed(bookings.map((booking) => `${booking.form}, ${when(booking)}`)) }] : []),
     ...(reviews ? [{ label: count(reviews, "review"), value: "Taken off the product pages" }] : []),
     ...(checkouts ? [{ label: count(checkouts, "unpaid checkout"), value: "The name, email address and items" }] : [])
   ];
 }
 
-const submission = ({ form, from, submittedAt }: PersonDetails["mentions"][number]) => `${form}, ${day(submittedAt)}${from ? `, from ${from}` : ""}`;
+const submission = ({ form, from, submittedAt }: PersonDetails["mentions"][number], timeZone?: string) => `${form}, ${day(submittedAt, timeZone)}${from ? `, from ${from}` : ""}`;
 
 const otherRows = ({ orders, payments, accountsAt }: PersonDetails): DetailRowCopy[] => [
   ...(orders ? [{ label: count(orders, "order"), value: "With their name, contact details and address. Most businesses have to keep sales records by law." }] : []),
@@ -51,25 +51,26 @@ const otherRows = ({ orders, payments, accountsAt }: PersonDetails): DetailRowCo
 ];
 
 /** Sent from another address, so they may be somebody else's to delete. */
-const mentionRow = ({ mentions }: PersonDetails): DetailRowCopy[] => mentions.length ? [{
+const mentionRow = ({ mentions }: PersonDetails, timeZone?: string): DetailRowCopy[] => mentions.length ? [{
   label: count(mentions.length, "message mentioning them", "messages mentioning them"),
-  value: `${listed(mentions.map(submission))}\n${mentions.length === 1 ? "Has" : "Have"} their email address in the text`
+  value: `${listed(mentions.map((mention) => submission(mention, timeZone)))}\n${mentions.length === 1 ? "Has" : "Have"} their email address in the text`
 }] : [];
 
-export const goes = (details: PersonDetails, scope: DeleteScope) =>
-  scope === "sign-in" ? signInRow(details) : [...signInRow(details), ...recordRows(details)];
+/** Dates are on the site's clock, like the inbox they are found in. */
+export const goes = (details: PersonDetails, scope: DeleteScope, timeZone?: string) =>
+  scope === "sign-in" ? signInRow(details) : [...signInRow(details), ...recordRows(details, timeZone)];
 
 /** What no delete here can reach. */
 const elsewhere = (scope: DeleteScope): DetailRowCopy => ({ label: "Outside this website", value: `Emails, exports and other tools${scope === "details" ? ", for you to delete" : ""}` });
 
 const keptRow = (row: DetailRowCopy): DetailRowCopy => row.label.includes("review") ? { ...row, value: "Approved ones show on the product pages" } : row;
 
-export const stays = (details: PersonDetails, scope: DeleteScope) => [
-  ...(scope === "sign-in" ? recordRows(details).map(keptRow) : []), ...otherRows(details), ...mentionRow(details), elsewhere(scope)
+export const stays = (details: PersonDetails, scope: DeleteScope, timeZone?: string) => [
+  ...(scope === "sign-in" ? recordRows(details, timeZone).map(keptRow) : []), ...otherRows(details), ...mentionRow(details, timeZone), elsewhere(scope)
 ];
 
 /** What stays once the rest is gone. Messages and copies to check are something to do by then. */
-export const left = (details: PersonDetails, scope: DeleteScope) => scope === "sign-in" ? stays(details, scope) : otherRows(details);
+export const left = (details: PersonDetails, scope: DeleteScope, timeZone?: string) => scope === "sign-in" ? stays(details, scope, timeZone) : otherRows(details);
 
 const upcoming = (details: PersonDetails) => bookingsOf(details).filter((booking) => booking.ahead).map((booking) => `${booking.form}, ${when(booking)}`);
 
@@ -86,7 +87,7 @@ const email = (details: PersonDetails, subject: string, lines: string[]) => ({
 });
 
 /** What a delete leaves for somebody to do, while there is still a way to reach the person. `open` is where a message is. */
-export function todo(details: PersonDetails, scope: DeleteScope, open: (submissionId: string) => string): TodoCopy[] {
+export function todo(details: PersonDetails, scope: DeleteScope, open: (submissionId: string) => string, timeZone?: string): TodoCopy[] {
   if (scope === "sign-in") return [{
     text: "Tell them you deleted their sign-in and kept their other details.",
     action: email(details, "Your sign-in is deleted", ["We deleted your sign-in and kept your other details."])
@@ -106,7 +107,7 @@ export function todo(details: PersonDetails, scope: DeleteScope, open: (submissi
         "We deleted your details from our website.", ...kept.map(([, line]) => line), ...bookings.map((booking) => `Cancelled: ${booking}`)
       ])
     },
-    ...details.mentions.map((mention) => ({ text: `Delete this message if you no longer need it. It has their email address in the text:\n${submission(mention)}`, action: { label: "Open message", href: open(mention.id) } })),
+    ...details.mentions.map((mention) => ({ text: `Delete this message if you no longer need it. It has their email address in the text:\n${submission(mention, timeZone)}`, action: { label: "Open message", href: open(mention.id) } })),
     ...(details.payments ? [{ text: `Look them up again once their open ${details.payments === 1 ? "payment is" : "payments are"} settled.` }] : []),
     ...(details.accountsAt ? [{ text: `Delete any account they have on ${details.accountsAt} as well.` }] : []),
     { text: "Delete the copies this can’t reach: emails in your inbox, exported files and other tools." }

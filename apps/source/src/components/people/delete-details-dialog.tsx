@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, ty
 import { ArchiveIcon, CheckCircleIcon, TrashIcon, WarningIcon } from "@phosphor-icons/react";
 import { cn } from "../../lib/class-names";
 import { copyText } from "../../lib/copy-text";
+import { useSiteTimeZone } from "../../cms/backend-context";
 import { describeCmsError } from "../../cms/errors";
 import { isCmsError, type CmsPeopleAdapter, type PersonDetails } from "../../cms/types";
 import { buttonVariants, Button, DetailList, DetailRow, FormField, Input, Modal } from "../atoms";
@@ -36,6 +37,7 @@ const place = "top-[7.5vh] translate-y-0";
 /** Staff delete what the site holds about one person, after seeing what goes and what stays. */
 export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose, onDeleted, onDenied, site }: Props) {
   const id = useId();
+  const timeZone = useSiteTimeZone();
   const [address, setAddress] = useState(known ?? "");
   const [scope, setScope] = useState<DeleteScope>("details");
   const [step, setStep] = useState<Step>(known ? { kind: "reading", email: known } : { kind: "search" });
@@ -136,7 +138,7 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
   const intro = (text: ReactNode) => <h3 className="m-0 min-w-0 break-words text-ui font-normal text-cms-muted outline-none" ref={heading} tabIndex={-1}>{text}</h3>;
 
   if (step.kind === "done") {
-    const next = todo(details, step.scope, (recordId) => itemHash("forms", { collectionId: FORM_SUBMISSIONS_ID, recordId }));
+    const next = todo(details, step.scope, (recordId) => itemHash("forms", { collectionId: FORM_SUBMISSIONS_ID, recordId }), timeZone);
     return (
       <Modal className={place} bodyClassName={body} finalFocus={finalFocus} footer={<>{known ? null : <Button onClick={another}>Look up another address</Button>}<Button onClick={onClose}>Close</Button></>} onClose={onClose} open title={doneTitle(details, step.scope)}>
         {intro(
@@ -156,7 +158,7 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
             ))}
           </ul>
         </Group>
-        <Rows icon={<ArchiveIcon aria-hidden="true" size={14} />} rows={left(details, step.scope)} title="Stays" />
+        <Rows icon={<ArchiveIcon aria-hidden="true" size={14} />} rows={left(details, step.scope, timeZone)} title="Stays" />
       </Modal>
     );
   }
@@ -168,7 +170,7 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
         {intro(kept
           ? `${site} has no account, form submissions, bookings or reviews under ${details.email}.`
           : `${site} has nothing under ${details.email}: no account, form submissions, bookings, reviews or orders, and no message mentions it. They may have used another email address.`)}
-        {kept ? <Rows icon={<ArchiveIcon aria-hidden="true" size={14} />} rows={stays(details, "details")} title="Stays" /> : null}
+        {kept ? <Rows icon={<ArchiveIcon aria-hidden="true" size={14} />} rows={stays(details, "details", timeZone)} title="Stays" /> : null}
       </Modal>
     );
   }
@@ -220,8 +222,8 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
         </fieldset>
       ) : null}
       {warning ? <Notice tone="warning">{warning}</Notice> : null}
-      <Rows danger icon={<TrashIcon aria-hidden="true" size={14} />} rows={goes(details, chosen)} title="Will be deleted" />
-      <Rows icon={<ArchiveIcon aria-hidden="true" size={14} />} rows={stays(details, chosen)} title="Stays" />
+      <Rows danger icon={<TrashIcon aria-hidden="true" size={14} />} rows={goes(details, chosen, timeZone)} title="Will be deleted" />
+      <Rows icon={<ArchiveIcon aria-hidden="true" size={14} />} rows={stays(details, chosen, timeZone)} title="Stays" />
     </Modal>
   );
 }
