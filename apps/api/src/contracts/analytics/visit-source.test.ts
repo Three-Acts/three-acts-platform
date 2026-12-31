@@ -27,6 +27,17 @@ test("anything unusable is null and never an error", () => {
   }
 });
 
+test("a link inside a tag or a path never brings its query along", () => {
+  const link = "https://x.example/?gclid=click";
+  assert.equal(read({ ads: [{ source: link }], pages: ["/a%3Fgclid=click", "/b%23c", "/a%3fgclid=click"] }), null);
+  assert.deepEqual(read({ ads: [{ source: "google", campaign: link, content: "x?gclid=click", term: "ready for summer? 50% off & more" }] }),
+    { ads: [{ source: "google", term: "ready for summer? 50% off & more" }], pages: [] });
+});
+
+test("pages that are left out don't move the others to another ad", () => {
+  assert.deepEqual(read({ ads: [{ source: "google", after: 2 }], pages: ["/@ada", "/menu", "/shop"] }), { ads: [{ source: "google", after: 1 }], pages: ["/menu", "/shop"] });
+});
+
 test("a referrer only counts without an ad", () => {
   const facebook = { source: "facebook" };
   assert.deepEqual(read({ ads: [facebook], referrer: "news.example", pages: [] }), { ads: [facebook], pages: [] });
@@ -37,7 +48,7 @@ test("a table names the first and the last, and a spreadsheet every ad with its 
   const both = (value: unknown) => [visitSourceText(JSON.stringify(value)), visitSourceDetails(JSON.stringify(value))];
   const google = { source: "google", medium: "cpc" };
   assert.deepEqual(both({ ads: [{ source: "ig", medium: "paid_social", campaign: "summer-sale" }, { source: "constructor", medium: "email" }, google] }),
-    ["Instagram ad … Google ad", "Instagram ad (summer-sale), then Constructor, then Google ad"]);
+    ["Instagram ad → Google ad (+1)", "Instagram ad (summer-sale), then Constructor, then Google ad"]);
   assert.deepEqual(both({ ads: [{ ...google, campaign: "spring" }, { ...google, campaign: "autumn" }] }), ["Google ad", "Google ad (spring), then Google ad (autumn)"]);
   assert.deepEqual(both({ referrer: "news.example" }), ["news.example", "news.example"]);
   assert.deepEqual(both({ pages: ["/"] }), ["Not known", "Not known"]);

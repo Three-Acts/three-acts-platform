@@ -111,7 +111,7 @@ export function submissionImport(formName: string, formId: string) {
     fieldKeys: [
       "submittedBy", "email", "form",
       "message", "company", "submittedAt", "phone",
-      "consent", "replyConsent", "marketingConsent", "formRevision", "score", "attachment", "customFields", "spam"
+      "consent", "replyConsent", "marketingConsent", "formRevision", "score", "attachment", "customFields", "spam", "visitSource"
     ],
     fieldCopy: {
       submittedBy: { label: "Name" },

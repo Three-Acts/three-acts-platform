@@ -33,12 +33,12 @@ const tags = ["medium", "campaign", "content", "term"] as const;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** One line of plain text. Empty for an email address, which some newsletters put in their links. */
+/** One line of plain text. Empty for an email address or a whole link with a query, which some put in their tags. */
 function line(value: unknown, longest: number): string {
   if (typeof value !== "string") return "";
   // Half a character can't be stored, and marks that turn the reading direction would disguise the rest.
   const text = value.slice(0, longest * 2).replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, " ").replace(/[\p{Cs}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, "").trim();
-  return /@|%40/.test(text) ? "" : [...text].slice(0, longest).join("");
+  return /@|%40|:\/\/|[?&#][^=]*=|%3f/i.test(text) ? "" : [...text].slice(0, longest).join("");
 }
 
 const list = (value: unknown, longest: number): unknown[] => Array.isArray(value) ? value.slice(0, longest) : [];
@@ -60,7 +60,7 @@ function campaign(value: unknown): VisitCampaign | undefined {
 
 function page(value: unknown): string {
   const path = line(value, 200);
-  return /^\/(?!\/)[^?#\\]*$/.test(path) ? path : "";
+  return /^\/(?!\/)(?!.*%23)[^?#\\]*$/.test(path) ? path : "";
 }
 
 /** Reads what a website sent or what is stored. Null when nothing in it can be used, and never an error. */
@@ -73,9 +73,14 @@ export function readVisitSource(input: unknown): VisitSource | null {
     return null;
   }
   if (!isObject(sent)) return null;
-  const ads = list(sent.ads, ADS).flatMap((ad) => campaign(ad) ?? []);
+  const opened = list(sent.pages, PAGES).map(page);
+  const pages = opened.filter(Boolean);
+  const ads = list(sent.ads, ADS).flatMap((ad) => campaign(ad) ?? []).map(({ after, ...ad }): VisitCampaign => {
+    // Pages that are left out here no longer count.
+    const before = opened.slice(0, after ?? 0).filter(Boolean).length;
+    return before ? { ...ad, after: before } : ad;
+  });
   const referrer = typeof sent.referrer === "string" && /^(?=.{4,100}$)[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(sent.referrer) ? sent.referrer : undefined;
-  const pages = list(sent.pages, PAGES).map(page).filter(Boolean);
   if (!ads.length && !referrer && !pages.length) return null;
   return {
     ads, ...(!ads.length && referrer && { referrer }), pages, ...(count(sent.skipped) && { skipped: count(sent.skipped) })
@@ -98,13 +103,14 @@ export function campaignName(campaign: VisitCampaign): string {
   return isPaidCampaign(campaign) ? `${name} ad` : name;
 }
 
-/** One line for a table, with the first and the last: "Facebook ad, then Google ad", or "Facebook ad … Google ad" with others between. */
+/** One line for a table, with the first and the last: "Facebook ad → Google ad", or "Facebook ad → Google ad (+1)" with others between. */
 export function visitSourceText(input: unknown): string {
   const visit = readVisitSource(input);
   if (!visit) return "";
   const { ads, referrer } = visit;
   if (!ads.length) return referrer ?? "Not known";
-  return [...new Set([ads[0], ads.at(-1)!].map(campaignName))].join(ads.length > 2 ? " … " : ", then ");
+  const names = [...new Set([ads[0], ads.at(-1)!].map(campaignName))].join(" → ");
+  return ads.length > 2 ? `${names} (+${ads.length - 2})` : names;
 }
 
 /** One line for a spreadsheet, with every ad and its campaign as it is written in the ad account. */

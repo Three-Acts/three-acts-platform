@@ -23,6 +23,8 @@ function pageName(path: string): string {
   } catch {
     return path;
   }
+  // A hidden mark could turn the text around.
+  if (/\p{C}/u.test(last)) return path;
   if (path === "/" || /^\/[a-z]{2}(?:-[a-z]{2})?\/?$/i.test(path)) return last ? `Home (${last})` : "Home";
   const words = last.replace(/[-_]+/g, " ").trim();
   if (/^faqs?$/i.test(words)) return "FAQ";
@@ -54,7 +56,7 @@ export function VisitPages({ pages, skipped = 0 }: { pages: string[]; skipped?: 
             <span className={cn("w-7 shrink-0 tabular-nums", quiet)}>{index ? index + skipped + 1 : 1}</span>
             <span className="min-w-0 wrap-anywhere" title={path}>{pageName(path)}</span>
           </li>
-          {skipped && !index ? <li className={cn("flex gap-2", quiet)}><span className="w-7 shrink-0 tabular-nums">{skipped === 1 ? 2 : `2–${skipped + 1}`}</span>Not recorded (long visit)</li> : null}
+          {skipped && !index ? <li className={cn("flex gap-2", quiet)}><span className="w-7 shrink-0 tabular-nums">{skipped === 1 ? 2 : `2–${skipped + 1}`}</span>Not kept. A long visit keeps the first page and the latest {pages.length - 1}.</li> : null}
         </Fragment>))}
       </ol>
     ) : null}
