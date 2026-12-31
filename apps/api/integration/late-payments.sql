@@ -171,11 +171,11 @@ begin
   for outcome in select unnest(array['expired', 'failed', 'paid', 'mismatch']) loop
     watched := gen_random_uuid();
     perform pg_temp.reserve(watched, 'LATE-' || outcome, item);
-    if exists (select from public.finance_claim_recovery(site)) then raise exception 'A fresh open attempt was checked'; end if;
+    if exists (select from public.finance_claim_recovery(site, interval '35 minutes')) then raise exception 'A fresh open attempt was checked'; end if;
     row := pg_temp.close(watched, 'admin@example.test', payable => now() + interval '40 minutes');
     if row->>'payable_until' is null or row->>'recovery_issue' is not null then raise exception 'Closing forgot the open payment page'; end if;
-    if (select array_agg(attempt_id) from public.finance_claim_recovery(site)) is distinct from array[watched] then raise exception 'A payable attempt was not checked'; end if;
-    if exists (select from public.finance_claim_recovery(site)) then raise exception 'Two workers checked it at once'; end if;
+    if (select array_agg(attempt_id) from public.finance_claim_recovery(site, interval '35 minutes')) is distinct from array[watched] then raise exception 'A payable attempt was not checked'; end if;
+    if exists (select from public.finance_claim_recovery(site, interval '35 minutes')) then raise exception 'Two workers checked it at once'; end if;
     perform public.finance_record_session(site, watched, 'fixture', 'late_' || outcome, 2500, 'zar', null);
     if (select payable_until from public.finance_checkout_attempts where id = watched) is null then raise exception 'An open page ended the checks'; end if;
     if outcome = 'mismatch' then perform public.finance_flag_payment(site, watched, 'late_mismatch', outcome);
@@ -187,19 +187,19 @@ begin
   watched := gen_random_uuid();
   perform pg_temp.reserve(watched, 'LATE-over', item);
   perform pg_temp.close(watched, 'admin@example.test', payable => now());
-  if exists (select from public.finance_claim_recovery(site)) then raise exception 'A closed attempt was checked after its time'; end if;
+  if exists (select from public.finance_claim_recovery(site, interval '35 minutes')) then raise exception 'A closed attempt was checked after its time'; end if;
   if (select inventory from public.products where id = item) <> 9 then raise exception 'Closed attempts kept stock'; end if;
 
-  -- Closed and open attempts take turns: after three runs, nine attempts were checked once each.
-  for turn in 1..9 loop
+  -- Closed and open attempts take turns: after three runs, 30 attempts were checked once each.
+  for turn in 1..30 loop
     watched := gen_random_uuid();
     perform pg_temp.reserve(watched, 'LATE-turn-' || turn, item);
     perform public.finance_record_session(site, watched, 'fixture', 'late_turn_' || turn, 2500, 'zar', null);
-    if turn <= 6 then perform pg_temp.close(watched, 'admin@example.test', payable => now() + interval '40 minutes'); end if;
+    if turn <= 22 then perform pg_temp.close(watched, 'admin@example.test', payable => now() + interval '40 minutes'); end if;
   end loop;
   for turn in 1..3 loop
     perform pg_temp.pass_time('LATE-turn-%');
-    perform public.finance_claim_recovery(site);
+    perform public.finance_claim_recovery(site, interval '35 minutes');
   end loop;
   if exists (select from public.finance_checkout_attempts where order_number like 'LATE-turn-%' and recovery_count <> 1)
   then raise exception 'Some attempts were checked again before the others had a turn'; end if;
@@ -212,10 +212,10 @@ begin
   perform pg_temp.ended('LATE-turn-1', interval '30 days 1 minute');
   perform pg_temp.ended('LATE-turn-2', interval '29 days 23 hours');
   perform pg_temp.ended('LATE-paid', interval '40 days');
-  perform public.finance_claim_recovery('fixture/other');
+  perform public.finance_claim_recovery('fixture/other', interval '35 minutes');
   if (select unpaid_order from public.finance_checkout_attempts where order_number = 'LATE-turn-1') is null
   then raise exception 'Another shop''s check cleared these details'; end if;
-  perform public.finance_claim_recovery(site);
+  perform public.finance_claim_recovery(site, interval '35 minutes');
   if (select array_agg(order_number order by order_number) from public.finance_checkout_attempts
     where order_number in ('LATE-turn-1', 'LATE-turn-2', 'LATE-paid') and unpaid_order->>'customer_email' = 'late@example.test')
     is distinct from array['LATE-paid', 'LATE-turn-2']

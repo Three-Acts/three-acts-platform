@@ -344,7 +344,8 @@ try {
     const [key, secret] = ["cedar-house/" + slug, `fixture-payment-secret-for-${slug}-website`];
     const account = { provider: "fixture", mode: slug === "shop" ? "live" : "test", fingerprint: "fixture" };
     let payment;
-    const references = ["pay_" + slug, "pay_late", "pay_short", "pay_notice", "pay_nobody"];
+    let silent = false;
+    const references = ["pay_" + slug, "pay_late", "pay_short", "pay_notice", "pay_nobody", "pay_silent", "pay_next"];
     const server = createServer(async (request, response) => {
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
@@ -354,14 +355,16 @@ try {
         const { attemptId, amountMinor, currency } = JSON.parse(text);
         payment = { attemptId, amountMinor, currency, status: "pending", reference: references.shift(), redirectUrl: "https://pay.example.test/" + slug };
       }
-      const reply = JSON.stringify(request.url === websitePaymentPaths.describe
+      const status = silent && request.url === websitePaymentPaths.retrieve ? 503 : 200;
+      const reply = JSON.stringify(status === 503 ? { error: { code: "provider_unavailable" } } : request.url === websitePaymentPaths.describe
         ? { ...account, methods: ["card"], currencies: { usd: { min: 50, max: 99_999_999 } } } : { account, payment });
-      response.setHeader(paymentSignatureHeader, await signPaymentMessage(secret, { kind: "reply", request: signature, status: 200, site: key, body: reply }));
+      response.setHeader(paymentSignatureHeader, await signPaymentMessage(secret, { kind: "reply", request: signature, status, site: key, body: reply }));
+      response.statusCode = status;
       response.end(reply);
     });
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
-    websites.push({ server, slug, secret, pay: (reported) => { payment = { ...payment, status: "paid", redirectUrl: undefined, ...reported }; } });
+    websites.push({ server, slug, secret, silence: (value) => { silent = value; }, pay: (reported) => { payment = { ...payment, status: "paid", redirectUrl: undefined, ...reported }; } });
     document.workspaces.find(x => x.key === "cedar-house").sites.find(x => x.slug === slug).siteUrl = `http://127.0.0.1:${server.address().port}`;
     const prefix = `WORKSPACE_CEDAR_HOUSE__SITE_${slug.toUpperCase()}_`;
     Object.assign(process.env, { [prefix + "PAYMENT_PROVIDER"]: "website", [prefix + "PAYMENT_SITE_SECRET"]: secret, CRON_SECRET: "fixture-worker-secret-of-32-characters" });
@@ -495,6 +498,40 @@ try {
     await recover();
     assert.equal(attemptOf(leaving), "expired|true");
     await call("POST", site("shop") + "/restore", { token: owner });
+
+    // The last one is held for whoever starts paying first. Their provider never says anything, as PayFast
+    // does for an abandoned payment, and the site is archived meanwhile. The time limit frees it all the same.
+    const stock = () => query(`select inventory::int || '|' || (published_data->>'inventory') from ${a}.products where id='${made.id}';`);
+    query(`update ${a}.products set inventory=1, published_data=published_data||'{"inventory":1}' where id='${made.id}';`);
+    const silent = await startPayment();
+    const refused = await call("POST", "/shop/checkout", { key: randomUUID(), status: 400,
+      body: { ...checkout(), customer: { email: "second@example.test", name: "Second" }, paymentMethod: "card" } });
+    assert.deepEqual([refused.message, stock()], ['"Teapot" is out of stock.', "0|0"]);
+    websites[0].silence(true);
+    await call("DELETE", site("shop"), { token: owner });
+    const wait = minutes => query(`update ${a}.finance_checkout_attempts set created_at = created_at - interval '${minutes} minutes', recovery_after = recovery_after - interval '${minutes} minutes' where id='${silent.payment.attemptId}';`);
+    wait(34);
+    const early = await recover();
+    assert.deepEqual([early.checked, early.unavailable, stock()], [1, 1, "0|0"]);
+    wait(1);
+    const over = await recover();
+    assert.deepEqual([over.checked, over.expired, over.review, stock()], [1, 1, [], "1|1"]);
+    assert.equal(query(`select closed_by from ${a}.finance_checkout_attempts where id='${silent.payment.attemptId}';`), "time limit");
+    await call("POST", site("shop") + "/restore", { token: owner });
+    // The next shopper gets it. The first one pays after all, which makes no order and is left to a person.
+    websites[0].silence(false);
+    websites[0].pay();
+    const after = await recover();
+    assert.deepEqual([after.checked, after.paid, after.review], [1, 0, ["cedar-house/shop"]]);
+    await startPayment();
+    assert.equal(stock(), "0|0");
+    assert.deepEqual(await paymentsToReview().then(rows => rows.map(({ id, issue }) => [id, issue])),
+      [[silent.payment.attemptId, "late_payment"], [query(`select id from ${a}.finance_checkout_attempts where status='pending';`), null]]);
+    assert.equal(query(`select count(*) from ${a}.orders where payment_attempt_id='${silent.payment.attemptId}';`), "0");
+    await call("POST", "/finance/resolve", { token: admin, body: { attemptId: silent.payment.attemptId, action: "late_payment_handled" } });
+    websites[0].pay({ status: "expired" });
+    query(`update ${a}.finance_checkout_attempts set created_at = now() - interval '10 minutes' where status = 'pending';`);
+    assert.equal((await recover()).expired, 1);
   } finally {
     for (const { server } of websites) server.close();
   }
@@ -573,9 +610,7 @@ try {
     return refusal.message;
   });
   const wholeWorkspace = "/cms/agency/workspaces/cedar-house";
-  payments("payable_until=now()+interval '30 minutes'");
-  assert.match(await refusedDeletion(site("shop"), "payments_unsettled"), /payment page may still be open\. Wait up to 30 minutes/);
-  payments("payable_until=null, " + unhandled);
+  payments(unhandled);
   assert.match(await refusedDeletion(site("shop"), "payments_unsettled"), /^Money arrived for 1 checkout /);
   await resolvePayment("late_payment_handled");
 
@@ -587,7 +622,9 @@ try {
   closedEarlier();
   payments("status='pending'");
   assert.match(await refusedDeletion(wholeWorkspace, "payments_unsettled"), /^1 payment is still open on .+\. Wait for it to finish\.$/);
-  payments(unhandled);
+  payments("status='expired', payable_until=now()+interval '30 minutes'");
+  assert.match(await refusedDeletion(wholeWorkspace, "payments_unsettled"), /payment page may still be open\. Wait up to 30 minutes/);
+  payments("payable_until=null, " + unhandled);
   assert.match(await refusedDeletion(wholeWorkspace, "payments_unsettled"), /^Money arrived for 1 checkout .* restore it first\.$/);
   await call("POST", site("shop") + "/restore", { token: owner });
   await resolvePayment("late_payment_handled");

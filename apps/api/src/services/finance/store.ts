@@ -59,7 +59,7 @@ export type CheckoutAttempt = {
   late_payment_at?: string | null;
   /** What the last scheduled check found, or why a person must look at an ended attempt. */
   recovery_issue?: string | null;
-  /** Set when a person closed the attempt while its payment page could still take money. */
+  /** Set when the attempt was closed while its payment page could still take money. */
   payable_until?: string | null;
   redirect_url: string | null;
   order_number: string;
@@ -84,10 +84,10 @@ export interface AttemptStore {
   getById(siteKey: string, id: string): Promise<CheckoutAttempt | null>;
   reserve(attempt: NewAttempt, memberNonce?: string): Promise<CheckoutAttempt>;
   recordSession(session: HostedSession, provider: string): Promise<CheckoutAttempt>;
-  releaseUncreated(attempt: CheckoutAttempt): Promise<CheckoutAttempt>;
-  /** Expires an abandoned test attempt, with or without a payment. */
-  releaseTest(attempt: CheckoutAttempt): Promise<CheckoutAttempt>;
-  /** Ends an open attempt on a person's word, with what the website last said about its payment. */
+  /**
+   * Ends an open attempt unpaid, with what the website last said about its
+   * payment. `actor` is the person who decided it, or the time limit.
+   */
   close(attempt: CheckoutAttempt, actor: string, found: ClosedPayment): Promise<CheckoutAttempt>;
   /**
    * Lists a refused payment for a person when its attempt has ended. An open
@@ -170,18 +170,6 @@ export function paymentStore(): AttemptStore {
     };
   }
 
-  function expire(attempt: CheckoutAttempt, reference: string | null) {
-    return rpc("finance_settle_checkout", {
-      p_site_key: attempt.site_key,
-      p_id: attempt.id,
-      p_provider: attempt.provider,
-      p_reference: reference,
-      p_amount_minor: attempt.amount_minor,
-      p_currency: attempt.currency,
-      p_status: "expired"
-    });
-  }
-
   return {
     getByKey: (siteKey, keyHash) => get(siteKey, "key_hash", keyHash),
     getById: (siteKey, id) => get(siteKey, "id", id),
@@ -203,8 +191,6 @@ export function paymentStore(): AttemptStore {
       ...verifiedArguments(session, provider),
       p_redirect_url: session.redirectUrl ?? null
     }),
-    releaseUncreated: (attempt) => expire(attempt, null),
-    releaseTest: (attempt) => expire(attempt, attempt.provider_reference),
     close: (attempt, actor, { reference, issue, payableUntil }) => rpc("finance_close_checkout", {
       p_site_key: attempt.site_key, p_id: attempt.id, p_actor: actor,
       p_reference: reference, p_issue: issue, p_payable_until: payableUntil

@@ -4,7 +4,7 @@ import { ApiError } from "../http.js";
 import { eachSite } from "../site-worker.js";
 import { getServiceClient } from "../supabase.js";
 import { siteKey } from "../workspaces.js";
-import { hostedCheckout } from "./checkout.js";
+import { hostedCheckout, stockHoldMs } from "./checkout.js";
 import { mayHaveShop } from "./lifecycle.js";
 import { missingTable, overdueMs } from "./unsettled.js";
 
@@ -58,10 +58,11 @@ export async function recoverPayments() {
   const client = getServiceClient();
   if (!client) unavailable();
   const p_site_key = siteKey();
+  const p_hold = `${stockHoldMs / 1000} seconds`;
   return runRecovery({
     async claim() {
-      const { data, error } = await client.rpc("finance_claim_recovery", { p_site_key }).abortSignal(AbortSignal.timeout(5000));
-      if (error || !Array.isArray(data) || data.length > 3) unavailable();
+      const { data, error } = await client.rpc("finance_claim_recovery", { p_site_key, p_hold }).abortSignal(AbortSignal.timeout(5000));
+      if (error || !Array.isArray(data)) unavailable();
       return data as Lease[];
     },
     async check(row) {
@@ -69,7 +70,7 @@ export async function recoverPayments() {
     },
     async defer(row, issue) {
       const { error } = await client.rpc("finance_defer_recovery", {
-        p_site_key, p_id: row.attempt_id, p_lease: row.lease_id, p_issue: issue
+        p_site_key, p_id: row.attempt_id, p_lease: row.lease_id, p_issue: issue, p_hold
       }).abortSignal(AbortSignal.timeout(5000));
       if (error) unavailable();
     }

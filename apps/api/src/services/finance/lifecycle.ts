@@ -66,7 +66,7 @@ function unsettledMessage({ name, archivedAt }: ShopSite, { open, overdue, revie
 /**
  * Run before a site is archived or its workspace deleted. Returns the sites
  * whose payments allow it, and throws for any that don't. Archiving only waits
- * for what a person has to do. Deleting waits for everything.
+ * for what a person has to do, because the scheduled check goes on. Deleting waits for everything.
  */
 export async function settledShops(workspaceKey: string, sites: readonly ShopSite[], retirement: Retirement): Promise<ReadonlySet<string>> {
   const settled = new Set<string>();
@@ -74,7 +74,7 @@ export async function settledShops(workspaceKey: string, sites: readonly ShopSit
     if (!mayHaveShop(workspaceKey, site)) continue;
     if (retirement === "delete") requireShopClosed(workspaceKey, site);
     const found = await unsettledPayments(workspaceKey, site.slug);
-    const left = retirement === "archive" ? { ...found, open: 0 } : found;
+    const left = retirement === "archive" ? { ...found, open: 0, payable: 0, payableUntil: null } : found;
     const unsettled = left.open + left.review + left.payable;
     if (unsettled) throw new ApiError(409, "payments_unsettled", unsettledMessage(site, left), { unsettled });
     settled.add(site.slug);

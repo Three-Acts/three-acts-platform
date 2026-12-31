@@ -191,7 +191,7 @@ async function resolveLines(lines: CartLine[]): Promise<ResolvedLine[]> {
       }
     }
     if (!isSellingPrice(product.price)) fail("A product price is invalid.");
-    if (!isPurchasable(product)) fail(`"${product.title}" is not available for purchase.`);
+    if (!isPurchasable(product)) fail(`"${product.title}" is ${product.availability === "out_of_stock" ? "out of stock" : "not available for purchase"}.`);
     if (product.availability !== "preorder" && line.quantity > product.inventory) {
       fail(`Only ${product.inventory} left of "${product.title}".`);
     }

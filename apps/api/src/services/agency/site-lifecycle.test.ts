@@ -216,11 +216,8 @@ test("a shop is archived in one step, and its workspace is deleted only once eve
   const late = "Money arrived for 1 checkout on Shop after it ended. Check it at the top of Orders, then mark it as handled.";
   const cases: [Row[], string][] = [
     [[row("expired", "late_payment"), row("pending")], late],
-    [[page, row("reserved")],
-      "1 payment on Shop was closed, but the customer’s payment page may still be open. Wait up to 40 minutes, then try again."],
-    [[page, page, row("failed", "mismatch"), row("expired", "credentials"), row("pending")],
-      "Money arrived for 2 checkouts on Shop after they ended. Check them at the top of Orders, then mark them as handled. " +
-      "2 payments on Shop were closed, but the customers’ payment pages may still be open. Wait up to 40 minutes, then try again."]
+    [[page, row("failed", "mismatch"), row("expired", "credentials"), row("pending")],
+      "Money arrived for 2 checkouts on Shop after they ended. Check them at the top of Orders, then mark them as handled."]
   ];
   for (const [rows, message] of cases) {
     found = rows;
@@ -228,7 +225,7 @@ test("a shop is archived in one step, and its workspace is deleted only once eve
   }
   found = { status: 500, code: "XX000" };
   refused(await archive(), 503, "payment_attempts_unavailable");
-  found = [row("reserved"), row("pending", "unavailable")];
+  found = [page, row("reserved"), row("pending", "unavailable")];
   refused(await api("DELETE", shop, daniel), 403, "forbidden");
   const before = await stored();
   data(await archive());
@@ -242,7 +239,8 @@ test("a shop is archived in one step, and its workspace is deleted only once eve
   t.mock.timers.tick(59_000);
   refused(await remove(), 409, "shop_closing");
   t.mock.timers.tick(1000);
-  assert.equal(await unsettled(remove), "2 payments are still open on Shop. Wait for them to finish.");
+  assert.equal(await unsettled(remove), "2 payments are still open on Shop. Wait for them to finish. " +
+    "1 payment on Shop was closed, but the customer’s payment page may still be open. Wait up to 39 minutes, then try again.");
   found = [page];
   assert.match(await unsettled(remove), /Wait up to 39 minutes, then try again\.$/);
   // Nobody can open an archived site, so it has to come back once a person is needed.
