@@ -57,6 +57,7 @@ export function RestoreVersionDialog({ loadPlan, onClose, onRestore, version }: 
           {plan.missing.length ? (
             <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
               <legend className="mb-2 p-0 text-ui font-medium text-cms-text">{plan.missing.length === 1 ? "Bring this back too?" : "Bring these back too?"}</legend>
+              <p className="m-0 -mt-2 text-cms-muted">Tick what should be on the website again at that publish.</p>
               <ul className="m-0 grid max-h-40 list-none gap-2 overflow-y-auto p-0">
                 {plan.missing.map((item) => (
                   <li key={keyOf(item)}>

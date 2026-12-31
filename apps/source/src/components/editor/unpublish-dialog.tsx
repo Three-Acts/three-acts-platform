@@ -118,7 +118,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
         <div className="flex items-center justify-between gap-2">
           <p className="m-0 flex gap-2 text-cms-danger" role="alert">
             <WarningCircleIcon aria-hidden="true" className="mt-0.5 shrink-0" size={14} />
-            <span>Couldn’t check what links to {ids.length === 1 ? "it" : "them"}.</span>
+            <span>Couldn’t check what shows or links to {ids.length === 1 ? "it" : "them"}.</span>
           </p>
           <Button className="shrink-0" variant="primary" onClick={() => { setReview(undefined); setAttempt((count) => count + 1); }}>Try again</Button>
         </div>
