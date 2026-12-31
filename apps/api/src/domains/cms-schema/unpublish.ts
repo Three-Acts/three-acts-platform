@@ -37,7 +37,9 @@ export function shownStatus(collectionId: string, record: Pick<CmsRecord, "publi
  */
 export function pageChange(record: CmsRecord, status: PublishStatus): CmsRecord {
   const gone = record.liveValues?.offline === true;
-  if (status === "not_published" && gone && record.values.offline === true) return record;
+  if (status === "not_published" && gone) {
+    return record.values.offline === true ? record : { ...record, values: { ...record.values, offline: true }, publishStatus: "draft" };
+  }
   const offline = status === "not_published" || (status === "draft" && gone);
   return { ...record, values: { ...record.values, offline }, publishStatus: status === "draft" ? "draft" : "queued_to_publish" };
 }

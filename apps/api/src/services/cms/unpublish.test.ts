@@ -293,3 +293,51 @@ test("an unfinished page can come off, and only the unpublish call may queue tha
   const echoed = await saveRecord("page-settings", home.id, { ...home, publishStatus: "queued_to_unpublish" });
   assert.notEqual(echoed.publishStatus, "queued_to_unpublish");
 });
+
+test("publishing something else leaves a waiting item and its redirect alone", async t => {
+  fixture(t);
+  const redirect = { targetUrl: "/faq", statusCode: "301" } as const;
+  const [a, b] = [await category("a"), await category("b")];
+  const page = await createSystemRecord("page-settings", { pageName: "About", pagePath: "/about" });
+  await setPublishStatus("article-categories", [a], "not_published", redirect);
+  await setPublishStatus("page-settings", [page.id], "not_published", redirect);
+  await live("faqs", { question: "Why?", answer: "Because.", topic: "general" });
+  assert.equal((await rules()).length, 2);
+  assert.deepEqual(await liveRedirects(), [], "both are still on the website");
+  await setPublishStatus("article-categories", [b], "not_published");
+  await publishQueued();
+  assert.deepEqual((await liveRedirects()).map(({ sourcePath, targetUrl }) => [sourcePath, targetUrl]).sort(), [["/about", "/faq"], ["/blog/category/a", "/faq"]]);
+});
+
+test("a page with a short address isn't taken for a language", async t => {
+  fixture(t);
+  const add = async (pagePath: string) => (await createSystemRecord("page-settings", { pageName: pagePath, pagePath })).id;
+  const [ai, tools] = [await add("/ai"), await add("/tools")];
+  const to = (targetUrl: string) => ({ targetUrl, statusCode: "302" as const });
+  const review = async (id: string, target: string) => (await reviewUnpublish("page-settings", [id], () => true, to(target))).targetFound;
+  assert.deepEqual([await review(tools, "/ai"), await review(tools, "/fr/ai")], [true, true]);
+  await assert.rejects(setPublishStatus("page-settings", [ai], "not_published", to("/ai")), /comes off the website too/);
+  await setPublishStatus("page-settings", [ai], "not_published", to("/tools"));
+  assert.equal(await review(await add("/other"), "/ai"), false, "it is about to go");
+  await assert.rejects(setPublishStatus("page-settings", [tools], "not_published", to("/ai")), /redirects back to/);
+  await publishQueued();
+});
+
+test("a page that waits to come off can still be edited, and one that stays off after all isn't queued", async t => {
+  fixture(t);
+  const { id } = await createSystemRecord("page-settings", { pageName: "About", pagePath: "/about" });
+  const shown = async () => shownStatus("page-settings", await getRecord("page-settings", id));
+  const edit = async (values: CmsRecord["values"]) => {
+    const page = await getRecord("page-settings", id);
+    await saveRecord("page-settings", id, { ...page, values: { ...page.values, ...values } });
+  };
+  await saveRecord("page-settings", id, { ...await getRecord("page-settings", id), publishStatus: "draft", values: { pageName: "", pagePath: "/about" } });
+  await setPublishStatus("page-settings", [id], "not_published");
+  await edit({ metaTitle: "About us" });
+  assert.equal(await shown(), "queued_to_unpublish");
+  await publishQueued();
+  await edit({ pageName: "About" });
+  await setPublishStatus("page-settings", [id], "queued_to_publish");
+  await setPublishStatus("page-settings", [id], "not_published");
+  assert.equal(await shown(), "not_published");
+});

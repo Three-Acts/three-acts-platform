@@ -3,7 +3,7 @@ import { requireTagManagerAccess } from "../auth/operations.js";
 import { referencedAssetUrls } from "./asset-references.js";
 import { randomUUID } from "node:crypto";
 import { validateRedirectPaths, validateRouteChanges } from "../../domains/cms-schema/redirects.js";
-import { awayRules, localTarget, ownRules, retiredRules, validateReleaseRedirects, type RuleChange } from "./redirects.js";
+import { awayRules, idleRules, localTarget, ownRules, validateReleaseRedirects, withoutLanguage, type RuleChange } from "./redirects.js";
 import { ApiError } from "../http.js";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request as httpsRequest } from "node:https";
@@ -683,11 +683,11 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
 
   // Saving other text doesn't call off a waiting unpublish. Only setPublishStatus does.
   const requested = isPublishStatus(record.publishStatus) ? record.publishStatus : existing.publishStatus;
-  const publishStatus = shownStatus(collection.id, existing) === "queued_to_unpublish" && requested !== "queued_to_publish"
-    ? existing.publishStatus : requested;
+  const waits = shownStatus(collection.id, existing) === "queued_to_unpublish" && (isSitePage(collection.id) || requested !== "queued_to_publish");
+  const publishStatus = waits ? existing.publishStatus : requested;
   // Editorial drafts may be incomplete; data-mode records are live as soon as
   // they are saved, so their required fields must be complete on every save.
-  const enforceRequired = !hasPublishWorkflow(collection) || publishStatus === "published" || publishStatus === "queued_to_publish";
+  const enforceRequired = !hasPublishWorkflow(collection) || publishStatus === "published" || (publishStatus === "queued_to_publish" && !waits);
   const normalizedValues = await buildRecordValues(collection, record.values, existing.values, { enforceRequired, liveValues: existing.liveValues });
   if (collection.id === "page-settings" && normalizedValues.pagePath !== existing.values.pagePath) {
     throw new CmsError("validation", "The website sets this page’s path. Refresh Pages to check for new routes.");
@@ -1750,8 +1750,9 @@ async function validateRelease(collections: CmsCollection[], queued: Map<string,
       : (await store.listRecords(collection, {})).records;
   };
   await validatePublicationProjection(collections, queued, published, (id, recordId) => store.getRecord(getCollectionOrThrow(id), recordId));
-  const retired = await retiredRules(rules.records, queued, async (id) => isCollectionEnabled(id) ? published(id) : []);
-  validateReleaseRedirects([...articles.values()], rules.records.filter(({ id }) => !retired.includes(id)));
+  const { idle, retired } = await idleRules(rules.records, queued, async (id) =>
+    isCollectionEnabled(id) ? (await store.listRecords(getCollectionOrThrow(id), {})).records : []);
+  validateReleaseRedirects([...articles.values()], rules.records.filter(({ id }) => !idle.has(id)));
   return retired;
 }
 
@@ -1784,13 +1785,10 @@ async function publishOnce(collectionId?: string, reviewed?: ReviewedRecord[], s
   // The shared store did this in the same transaction. Elsewhere it comes after:
   // these rules aren't served any more, so a failure can wait for the next publish.
   if (retired.length && !sharedCms()) {
-    try {
-      await changeRules(store, { remove: retired, insert: [] });
-      // Rules count towards the revision that the website is verified by.
-      if (result.revision) result.revision = await (await import("../publishing/revision.js")).readRevision() ?? result.revision;
-    } catch (error) {
-      console.error("[cms] couldn’t remove redirects of pages that are back; the next publish will", error);
-    }
+    await changeRules(store, { remove: retired, insert: [] })
+      .catch((error: unknown) => console.error("[cms] couldn’t remove redirects of pages that are back; the next publish will", error));
+    // Each one that went counts towards the revision that the website is verified by.
+    if (result.revision) result.revision = await (await import("../publishing/revision.js")).readRevision() ?? result.revision;
   }
 
   const changed = result.published ? collections.filter(({ id }) => queued.get(id)?.length).map(({ id }) => id) : [];
@@ -1828,7 +1826,7 @@ export async function finishPublish(changed: string[]): Promise<JournalRebuildFa
 export async function setPublishStatus(collectionId: string, recordIds: string[], status: PublishStatus, redirect?: AwayRedirect | null): Promise<CmsRecord[]> {
   const collection = getCollectionOrThrow(collectionId);
   // Asked before the write, which may run more than once.
-  const prefix = redirect && !isSitePage(collectionId) && !pagePrefix(collection) ? (await readPageLinks())?.prefixes.get(collectionId) : undefined;
+  const prefix = status === "not_published" && !isSitePage(collectionId) && !pagePrefix(collection) ? (await readPageLinks())?.prefixes.get(collectionId) : undefined;
   return siteWrite(() => setStatusOnce(collectionId, recordIds, status, redirect, prefix));
 }
 
@@ -1905,14 +1903,17 @@ async function setStatusOnce(collectionId: string, recordIds: string[], status: 
       ? pages.map((page) => saved(engine.update(page, page.modifiedAt)))
       : engine.setPublishStatus(recordIds, status));
   }
-  // A rule isn't served while its page is live, so it can safely come first.
-  if (rules.remove.length || rules.insert.length) {
+  // A rule isn't served while its page is live, so it is there first and gone last.
+  const applyRules = async () => {
+    if (!rules.remove.length && !rules.insert.length) return;
     if (store.changeWithRules) await store.changeWithRules(redirects!, rules, () => []);
     else await changeRules(store, rules);
-  }
-  if (!pages) return store.setPublishStatus(collection, recordIds, status);
+  };
+  if (unpublishing) await applyRules();
   const updated: CmsRecord[] = [];
-  for (const page of pages) updated.push(saved(await store.updateRecord(collection, page, page.modifiedAt)));
+  if (!pages) updated.push(...await store.setPublishStatus(collection, recordIds, status));
+  else for (const page of pages) updated.push(saved(await store.updateRecord(collection, page, page.modifiedAt)));
+  if (!unpublishing) await applyRules();
   return updated;
 }
 
@@ -1974,9 +1975,10 @@ export async function reviewUnpublish(
   // The pages of this website that visitors can go to instead, as far as it is known.
   const settings = (await store.listRecords(getCollectionOrThrow("page-settings"), {})).records;
   const leaving = new Set(records.flatMap((record) => liveAddresses(collection, record, prefix)));
-  const offline = new Set(settings.filter((page) => !isOnSite("page-settings", page)).map(({ values }) => values.pagePath));
+  const offline = new Set(settings.filter((page) => ["not_published", "queued_to_unpublish"].includes(shownStatus("page-settings", page))).map(({ values }) => values.pagePath));
   const pages = new Set([...settings.map(({ values }) => String(values.pagePath)), ...live?.links.keys() ?? []].filter((path) => !offline.has(path) && !leaving.has(path)));
   const target = redirect ? localTarget(redirect.targetUrl) : null;
+  const isFound = async (path: string) => pages.has(path) || await isLiveItem(path, live);
   if (redirect) {
     const redirects = redirectRules();
     if (redirects) awayRules(collection, records, redirect, (await store.listRecords(redirects, {})).records, prefix);
@@ -1984,7 +1986,7 @@ export async function reviewUnpublish(
   return {
     pagesChecked: Boolean(live),
     redirectTo: nearestPage([...leaving][0], pages),
-    ...(redirect && { targetFound: target === null || pages.has(target) || await isLiveItem(target, live) }),
+    ...(redirect && { targetFound: target === null || await isFound(target) || (!offline.has(target) && await isFound(withoutLanguage(target))) }),
     items: records.map((record) => {
       const [path] = isOnSite(collection.id, record) ? liveAddresses(collection, record, prefix) : [];
       const page = path ? live?.links.get(path) : undefined;

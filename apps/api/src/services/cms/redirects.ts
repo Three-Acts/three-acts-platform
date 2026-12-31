@@ -1,6 +1,6 @@
 import { isSafeRedirectTarget, validateRedirectPaths } from "../../domains/cms-schema/redirects.js";
 import {
-  awayOwner, awayRuleId, CmsError, isLeaving, isOnSite, isPermanentRedirectCode, isSitePage, liveAddresses, pagePrefix, validateArticleRoutes,
+  awayOwner, awayRuleId, CmsError, isLeaving, isOnSite, isPermanentRedirectCode, isSitePage, liveAddresses, pagePrefix, shownStatus, validateArticleRoutes,
   type AwayRedirect, type CmsCollection, type CmsRecord, type SlugRedirectBody
 } from "../../domains/cms-schema/index.js";
 import { isCollectionEnabled } from "../features.js";
@@ -92,14 +92,16 @@ async function slugRedirectOnce(collectionId: string, recordId: string, request:
 /** Changes to the redirect rules that go with taking items off the website or putting them back. */
 export type RuleChange = { remove: string[]; insert: CmsRecord["values"][] };
 
-/** The path a target has on this website, without its language. Null for another website. */
+/** The path a target has on this website. Null for another website. */
 export function localTarget(targetUrl: string): string | null {
   const site = currentSite()?.siteUrl ?? "https://site.invalid";
   const url = URL.parse(targetUrl, site);
   if (url?.host !== new URL(site).host) return null;
-  const path = url.pathname.replace(/(.)\/+$/, "$1");
-  return path.replace(/^\/[a-z]{2}(?:-[a-z]{2,4})?(?=\/|$)/i, "") || "/";
+  return url.pathname.replace(/(.)\/+$/, "$1");
 }
+
+/** `/faq` for `/fr/faq`. A page can have such a short address too, so look for the path itself first. */
+export const withoutLanguage = (path: string) => path.replace(/^\/[a-z]{2}(?:-[a-z]{2,4})?(?=\/|$)/i, "") || "/";
 
 /** The rules of items that stay on the website after all. They were never served, so they can go at once. */
 export function ownRules(collection: CmsCollection, records: CmsRecord[], rules: CmsRecord[]): string[] {
@@ -131,8 +133,12 @@ export function awayRules(collection: CmsCollection, records: CmsRecord[], redir
 
   // Another redirect may lead back here.
   const others = new Map(rules.filter(({ id }) => !remove.has(id)).map(({ values }) => ["/" + String(values.sourcePath ?? "").trim().replace(/^\/+|\/+$/g, ""), String(values.targetUrl)]));
-  const first = localTarget(targetUrl);
-  for (let path = first, seen = new Set<string>(); path && !seen.has(path); path = others.has(path) ? localTarget(others.get(path)!) : null) {
+  const pathOf = (url: string) => {
+    const path = localTarget(url);
+    return path === null || pages.has(path) || others.has(path) ? path : withoutLanguage(path);
+  };
+  const first = pathOf(targetUrl);
+  for (let path = first, seen = new Set<string>(); path && !seen.has(path); path = others.has(path) ? pathOf(others.get(path)!) : null) {
     seen.add(path);
     if (pages.has(path)) invalid(path === first ? `${path} comes off the website too. Send visitors to another page.` : `${first} redirects back to ${path}, which comes off the website. Send visitors to another page.`);
   }
@@ -149,27 +155,31 @@ export function awayRules(collection: CmsCollection, records: CmsRecord[], redir
   return { remove: [...remove], insert };
 }
 
-/** Rules for pages that this publish puts back on the website, or that never left. They are of no use any more. */
-export async function retiredRules(rules: CmsRecord[], queued: Map<string, CmsRecord[]>, live: (collectionId: string) => Promise<CmsRecord[]>): Promise<string[]> {
+/**
+ * The rules that do nothing after this publish, because their page is on the
+ * website. Those are of no use any more, except the ones of an item that
+ * waits to come off and isn't part of this publish.
+ */
+export async function idleRules(rules: CmsRecord[], queued: Map<string, CmsRecord[]>, saved: (collectionId: string) => Promise<CmsRecord[]>) {
   const known = new Set(siteCollectionRegistry().map(({ id }) => id));
-  const online = new Map<string, Set<string>>();
+  const collections = new Map<string, Map<string, CmsRecord>>();
+  const idle = new Set<string>();
   const retired: string[] = [];
   for (const rule of rules) {
     const owner = awayOwner(rule.values.ruleId);
     if (!owner || !known.has(owner.collectionId)) continue;
-    let ids = online.get(owner.collectionId);
-    if (!ids) {
-      const rows = new Map((await live(owner.collectionId)).map((row) => [row.id, row.values]));
-      for (const row of queued.get(owner.collectionId) ?? []) {
-        if (isLeaving(row)) rows.delete(row.id);
-        else rows.set(row.id, row.values);
-      }
-      ids = new Set([...rows].filter(([, liveValues]) => isOnSite(owner.collectionId, { liveValues })).map(([id]) => id));
-      online.set(owner.collectionId, ids);
+    let rows = collections.get(owner.collectionId);
+    if (!rows) {
+      rows = new Map((await saved(owner.collectionId)).map((row) => [row.id, row]));
+      collections.set(owner.collectionId, rows);
     }
-    if (ids.has(owner.recordId)) retired.push(rule.id);
+    const changed = queued.get(owner.collectionId)?.find(({ id }) => id === owner.recordId);
+    const row = changed ?? rows.get(owner.recordId);
+    if (!row || !isOnSite(owner.collectionId, changed ? { liveValues: isLeaving(changed) ? null : changed.values } : row)) continue;
+    idle.add(rule.id);
+    if (changed || shownStatus(owner.collectionId, row) !== "queued_to_unpublish") retired.push(rule.id);
   }
-  return retired;
+  return { idle, retired };
 }
 
 /** Load live snapshots only for collections with linked rules. Legacy manual

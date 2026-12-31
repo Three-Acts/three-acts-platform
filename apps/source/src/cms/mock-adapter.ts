@@ -667,11 +667,11 @@ const backend = {
         row.modifiedAt = new Date(Math.max(Date.now(), Date.parse(row.modifiedAt) + 1)).toISOString();
       }
 
-      // A page that is back, or that never left, needs its redirect no more.
+      // A page that is back needs its redirect no more. One that still waits to come off does.
       records["redirect-rules"] = (records["redirect-rules"] ?? []).filter(({ values }) => {
         const owner = awayOwner(values.ruleId);
         const page = owner && records[owner.collectionId]?.find(({ id }) => id === owner.recordId);
-        return !page || !isOnSite(owner.collectionId, page);
+        return !page || !isOnSite(owner.collectionId, page) || shownStatus(owner.collectionId, page) === "queued_to_unpublish";
       });
 
       siteHistory.capture({ event: isScheduledPublish(reviewed) ? "scheduled" : "production" });

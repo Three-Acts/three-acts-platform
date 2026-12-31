@@ -86,7 +86,7 @@ async page => {
     await page.waitForTimeout(300);
     await page.keyboard.press('Escape');
     answer();
-    await page.unroute('**/unpublish', { behavior: 'wait' });
+    await page.unrouteAll({ behavior: 'wait' });
     await page.waitForTimeout(800);
     check((await call('get', url('article-categories', `records/${one.id}`))).publishStatus === 'published', 'closing the window while it checks the redirect calls it off');
     await menu('Unpublish');
