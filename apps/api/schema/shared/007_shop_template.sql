@@ -5644,7 +5644,7 @@ update {{shop}}.site_settings set
 where faq_languages <> '' or analytics_paused
   or published_data->>'faqLanguages' <> '' or published_data->>'analyticsPaused' = 'true';
 $shop_step$);
-select source_private.add_shop_step(51, '20261231090000_sign_out', $shop_step$
+select source_private.add_shop_step(51, '20261231093000_sign_out', $shop_step$
 -- Signing out gives the account a new session version, which ends its logins on
 -- every device. The API could only read that column before.
 
