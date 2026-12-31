@@ -245,9 +245,9 @@ try {
     await call("POST", records("product-reviews"), { token: admin, body: { values: { title, product: slug, customerName: "Ada", rating: "5", approved: true } } });
   }
   const reviewed2 = async (slug, status) => (await call("GET", `/shop/products/${slug}/reviews`, { status })).reviews?.map(({ title }) => title);
-  const move = async (id, slug) => {
+  const move = async (id, slug, status = 200) => {
     const saved = await call("GET", `${records("products")}/${id}`, { token: admin });
-    await call("PUT", `${records("products")}/${id}`, { token: admin, body: { expectedModifiedAt: saved.modifiedAt, record: { ...saved, values: { ...saved.values, slug }, publishStatus: "draft" } } });
+    await call("PUT", `${records("products")}/${id}`, { token: admin, status, body: { expectedModifiedAt: saved.modifiedAt, record: { ...saved, values: { ...saved.values, slug }, publishStatus: "draft" } } });
   };
   const publishBoth = async () => call("POST", "/cms/publish", { token: admin, body: { reviewed: await queue("shop", [["products", made.id], ["products", cup.id], ["custom-news", article.id]]) } });
   await move(made.id, "tea-pot");
@@ -262,14 +262,16 @@ try {
   assert.deepEqual(await reviewed2("tea-pot"), ["Pours well"]);
   await move(made.id, "teapot");
   await publishBoth();
-  // Its new address is still live on another product, so taking it down would mix their reviews. That one goes first.
+  // Its reviews move only with a live product, so its new address is published before it is taken down.
   const takeDown = (status) => call("POST", records("products").replace(/records$/, "status"), { token: admin, status, body: { recordIds: [cup.id], publishStatus: "not_published" } });
   await move(made.id, "between");
   await move(cup.id, "teapot");
   await takeDown(400);
-  await call("POST", "/cms/publish", { token: admin, body: { reviewed: await queue("shop", [["products", made.id]]) } });
+  await publishBoth();
   await takeDown(200);
   assert.deepEqual([await reviewed2("between"), await reviewed2("teapot")], [["Pours well"], ["Holds tea"]]);
+  await move(cup.id, "cup", 400);
+  await publishBoth();
   await move(cup.id, "cup");
   await move(made.id, "teapot");
   await publishBoth();

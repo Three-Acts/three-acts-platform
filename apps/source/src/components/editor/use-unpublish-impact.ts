@@ -32,7 +32,7 @@ export function useUnpublishImpact(collectionId: string, ids: readonly string[],
   }, [data, key, held]);
 
   const current = typed?.key === key ? typed : null;
-  const impact = describeDeleteImpact(collectionId, mergeReferenceUses(known ?? [], current?.uses ?? []));
+  const impact = describeDeleteImpact(collectionId, mergeReferenceUses(known ?? [], current?.uses ?? []), true);
   const note = !key ? null : !current ? "Checking what else links here…" : current.complete ? null : "Some links to this couldn’t be checked.";
   return [impact, note].filter(Boolean).join(" ") || null;
 }

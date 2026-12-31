@@ -453,7 +453,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
     if (!saved || !slugField || !referencedValueFields(collection.id).includes(slugField.key)) return false;
     const value = saved.values[slugField.key];
     const uses = referenceUsesOf(data, collection.id, slugField.key, value);
-    return uses === null ? String(value ?? "") !== "" : usesHolding(collection.id, uses).length > 0;
+    return uses === null ? String(value ?? "") !== "" : usesHolding(collection.id, uses, Boolean(saved.liveValues)).length > 0;
   }
 
   const sameUses = (a: ReferenceUse[] | null, b: ReferenceUse[] | null) =>
@@ -639,15 +639,15 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
     }));
 
     try {
-      const stockOf = (record: CmsRecord | null) => collectionId === "products" ? Number(record?.values.inventory) : undefined;
+      const stockFrom = collectionId === "products" ? Number(lastSavedRecord?.values.inventory) : undefined;
       const request = ownSaves.send(collection, recordToSave, lastSavedRecord?.modifiedAt, {
-        save: (expectedModifiedAt, earlier) => data.saveRecord(collectionId, recordToSave, {
+        save: (expectedModifiedAt) => data.saveRecord(collectionId, recordToSave, {
           expectedModifiedAt,
-          stockFrom: stockOf(earlier ?? lastSavedRecord),
+          stockFrom,
           onJournalRebuildFailure: (journalRebuildFailures) => deps.setNotice({ journalRebuildFailures })
         }),
         isOpen: () => isCurrentTarget(target),
-        stockFrom: stockOf(lastSavedRecord)
+        stockFrom
       });
       trackSave(target, request);
       const stored = await request;
@@ -660,6 +660,9 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         invalidateReferenceUses(collectionId);
       }
 
+      if (stockFrom !== undefined && recordToSave.values.inventory !== lastSavedRecord?.values.inventory && savedRecord.values.inventory !== recordToSave.values.inventory) {
+        deps.setNotice({ title: "Stock changed while you were editing", description: `${savedRecord.values.inventory} left, not ${recordToSave.values.inventory}.` });
+      }
       // Merged only into the session that sent it: after a switch (even back to
       // the same record) the reopened session reads its own, newer copy.
       if (isCurrentTarget(target) && savedRecord.id === target.recordId) {

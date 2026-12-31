@@ -61,6 +61,9 @@ async page => {
       check(await becomes('inventory', 1000), 'stock of "1,000" saves as a thousand');
       await stock.press('ArrowUp');
       await stock.press('Shift+ArrowDown');
+      await page.waitForTimeout(2500);
+      check((await stored()).inventory === 1000, 'a count that is still being typed isn’t saved');
+      await stock.press('Tab');
       check(await stock.inputValue() === '991' && await becomes('inventory', 991), 'the arrow keys step by 1, and by 10 with Shift');
 
       await price.fill('12 apples');

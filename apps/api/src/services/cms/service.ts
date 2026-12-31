@@ -37,7 +37,7 @@ import {
   validateSlugSegment,
   validateUniqueFieldValues,
   validateReferences,
-  assertNamesFree,
+  assertFollowersKept,
   preserveReadOnlyChildren,
   resolveFieldPath,
   isUniqueField,
@@ -679,8 +679,9 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
   if (collection.fields.some((field) => isUniqueField(field) && normalizedValues[field.key] !== existing.values[field.key])) {
     await assertUniqueValues(collection, [nextRecord]);
   }
-  await assertReferencesKept(collection, existing.values, normalizedValues, async (referencing) => (await store.listRecords(referencing, {})).records, enabledRegistry());
-  if (existing.liveValues && publishStatus === "not_published") await requireNamesFree(store, collection, [nextRecord]);
+  const recordsOf = async (other: CmsCollection) => (await store.listRecords(other, {})).records;
+  await assertReferencesKept(collection, existing.values, normalizedValues, recordsOf, enabledRegistry());
+  if (!existing.liveValues || publishStatus === "not_published") await assertFollowersKept(collection, existing, normalizedValues, recordsOf, enabledRegistry());
   // Units sell while a product is being edited, so its count moves by what this save changes.
   const stockChange = collection.id !== "products" ? undefined : record.values?.inventory === undefined ? 0
     : Number(normalizedValues.inventory) - Number(isInventoryCount(stockFrom) ? stockFrom : existing.values.inventory);
@@ -701,7 +702,7 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
   }
   const result = collection.id === "orders" && !hasOrderDatabase(store)
     ? await saveLocalOrder(store, nextRecord, revision)
-    : await withFollowers(store, [collection], () => commitRows(store, collection, [nextRecord], () => store.updateRecord(collection, nextRecord, revision, { stockChange })));
+    : await commitRows(store, collection, [nextRecord], () => store.updateRecord(collection, nextRecord, revision, { stockChange }));
 
   if (result === "conflict") {
     throw new CmsError("conflict", "This record was changed elsewhere. Reload and try again.");
@@ -1449,7 +1450,9 @@ export async function importUpdates(collectionId: string, matchField: string, ro
     validateRouteChanges(collectionId, planned, articles.records, records, currentSite()?.siteUrl);
   }
   for (const { record, values } of updates.values()) {
-    await assertReferencesKept(collection, record.values, values, async (referencing) => (await store.listRecords(referencing, {})).records, enabledRegistry());
+    const recordsOf = async (other: CmsCollection) => (await store.listRecords(other, {})).records;
+    await assertReferencesKept(collection, record.values, values, recordsOf, enabledRegistry());
+    if (!record.liveValues) await assertFollowersKept(collection, record, values, recordsOf, enabledRegistry());
   }
 
   return { records: await saveImportUpdates(collection, [...updates.values()]), unmatched };
@@ -1791,11 +1794,6 @@ export async function setPublishStatus(collectionId: string, recordIds: string[]
   return updated;
 }
 
-async function requireNamesFree(store: CmsDataStore, collection: CmsCollection, takenDown: CmsRecord[]) {
-  if (takenDown.length === 0 || !referencingFields(collection.id, enabledRegistry()).some(({ follows }) => follows)) return;
-  assertNamesFree(collection, takenDown, (await store.listRecords(collection, {})).records, enabledRegistry());
-}
-
 async function setStatusOnce(collectionId: string, recordIds: string[], status: PublishStatus) {
   const collection = assertWritable(getCollectionOrThrow(collectionId));
 
@@ -1838,8 +1836,10 @@ async function setStatusOnce(collectionId: string, recordIds: string[], status: 
     await assertUniqueValues(collection, selectedRecords);
   }
 
-  if (status === "not_published") await requireNamesFree(store, collection, selectedRecords.filter(({ liveValues }) => liveValues));
+  if (status === "not_published") {
+    for (const record of selectedRecords) await assertFollowersKept(collection, record, record.values, async (other) => (await store.listRecords(other, {})).records, enabledRegistry());
+  }
 
-  const updated = await withFollowers(store, [collection], () => store.setPublishStatus(collection, recordIds, status));
+  const updated = await store.setPublishStatus(collection, recordIds, status);
   return { updated, withdrawn: status === "not_published" && selectedRecords.some(({ liveValues }) => liveValues) };
 }

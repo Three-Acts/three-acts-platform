@@ -131,6 +131,8 @@ export type HostedCheckoutResponse = {
       taxTotal: number;
       shippingTotal: number;
       total: number;
+      /** The buyer collects this order. */
+      collection?: true;
     } | null;
   };
 };

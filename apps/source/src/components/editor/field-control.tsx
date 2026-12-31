@@ -27,6 +27,7 @@ import { LinkControl } from "../atoms/link-control";
 import { useClientSiteOrigin, useCmsBackend, useOptionalCmsBackend } from "../../cms/backend-context";
 import { mediaFileLoader, type ReusableMediaField } from "../../lib/media-files";
 import { LibraryPicker } from "./library-picker";
+import { StockInput } from "./stock-input";
 import { RichTextSkeleton } from "../rich-text/rich-text-skeleton";
 import { ReferenceControl } from "./reference-control";
 import { StructuredControl } from "./structured-control";
@@ -472,6 +473,7 @@ export function FieldControl(props: FieldControlProps) {
   }
 
   if (field.type === "number") {
+    const Control = "commerce" in field && field.commerce === "inventory" ? StockInput : NumberInput;
     let problem = error;
     if (!problem) {
       try {
@@ -482,7 +484,7 @@ export function FieldControl(props: FieldControlProps) {
     }
     return (
       <FormField error={problem} description={field.helpText} label={label} required={field.required}>
-        <NumberInput onValueChange={(next) => onUpdateValue(field.key, next)} required={field.required} value={typeof value === "number" ? value : String(value)} />
+        <Control onValueChange={(next) => onUpdateValue(field.key, next)} required={field.required} value={typeof value === "number" ? value : String(value)} />
       </FormField>
     );
   }

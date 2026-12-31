@@ -228,7 +228,7 @@ export function paymentStore(): AttemptStore {
     }),
     async receipt(attempt) {
       const { data, error } = await client.from("orders")
-        .select("items,item_count,subtotal,discount_total,tax_total,shipping_total,total,currency")
+        .select("items,item_count,subtotal,discount_total,tax_total,shipping_total,total,currency,billing_name,shipping_address")
         .eq("payment_attempt_id", attempt.id).eq("order_number", attempt.order_number).is("shop_customer_id", null).maybeSingle();
       // An optional breakdown must never turn a confirmed payment into a failed status check.
       return error ? null : data;
