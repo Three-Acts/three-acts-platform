@@ -4,7 +4,7 @@ import type { CmsRecordValue } from "../../cms/types";
 import { formatDateTime } from "../../lib/format";
 import { Arrival, VisitPages } from "./visit-source";
 
-export const VISIT_SOURCE_TITLE = "Where they came from";
+export const VISIT_SOURCE_TITLE = "What brought them";
 
 export type VisitSourceRow = { key: string; kind: "ad" | "link" | "unknown"; label: string; value: ReactNode };
 
