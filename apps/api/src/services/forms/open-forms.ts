@@ -54,7 +54,7 @@ function contactAnswer(fields: SubmissionAnswer[], key: "email" | "name", usable
     .map(({ value }) => typeof value === "string" ? value.trim() : "").filter((text) => text && usable(text)));
   const [exact] = values((name) => name === key);
   if (exact) return exact;
-  const [other, another] = values((name) => contactKeys[key].test(name.replace(/[^a-z]/g, "")));
+  const [other, another] = values((name) => contactKeys[key].test(name.replace(/[\s_.-]+/g, "")));
   return other && !another ? other : "";
 }
 

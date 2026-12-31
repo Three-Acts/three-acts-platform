@@ -10,7 +10,7 @@ Schedule one job for the whole API. It covers every shop, on shared and dedicate
 2. Set `CRON_SECRET` on the API to 32 to 512 random characters, for example from `openssl rand -hex 32`. [Scheduled publishing](cms/scheduled-publishing.md) uses the same secret.
 3. Call `GET /api/cron/payments` over HTTPS **every minute** with `Authorization: Bearer <CRON_SECRET>`. Don't send a workspace or site header. The API reads the sites from its own directory.
 
-On Vercel Pro or Enterprise, add both jobs to the API's `vercel.json` and deploy. Vercel sends the secret itself.
+On Vercel Pro or Enterprise, add both jobs to the `crons` list in the API's `vercel.json`, keep the daily one, and deploy. Vercel sends the secret itself.
 
 ```json
 "crons": [
@@ -21,7 +21,7 @@ On Vercel Pro or Enterprise, add both jobs to the API's `vercel.json` and deploy
 
 Vercel's Hobby plan runs jobs once a day, which is too slow. Use another scheduler there.
 
-**Nothing is scheduled until you do this.** The repository's `vercel.json` has no jobs.
+**Payments aren't checked on a schedule until you do this.** The repository's `vercel.json` only has the daily job for [form emails](cms/shared-source.md#emails-about-submissions).
 
 ### Watch the result
 

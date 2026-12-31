@@ -1,4 +1,3 @@
-import type { MembersView } from "@three-acts/authoring/agency";
 import { formTypes, type Availability } from "@three-acts/sdk/forms";
 import type { FieldTypeOption } from "../field-builder/field-types";
 import { formNameFromId } from "../forms/submissions";
@@ -123,21 +122,4 @@ export function withoutForm(id: string, settings: SiteFormSettings): { definitio
     definitions: settings.definitions.filter((form) => form.id !== id),
     ...(Object.hasOwn(settings.recipients.forms, id) ? { recipients: { ...settings.recipients, forms: routesWithout(id, settings) } } : {})
   };
-}
-
-/**
- * Whether an address gets the answers or only a notice that something arrived.
- * The API sends answers to people who can read this site's submissions.
- * Undefined when that can't be told from here.
- */
-export function addressReach(address: string, members: MembersView | undefined, siteSlug: string): "full" | "notice" | undefined {
-  if (!members) return undefined;
-  const same = ({ email }: { email: string }) => normalizeAddress(email) === normalizeAddress(address);
-  if (members.agencyAdmins.some(same)) return "full";
-  const member = members.members.find(same);
-  if (member?.role !== "admin") return "notice";
-  // Newer than the pinned package: a member may open only some of the workspace's sites.
-  const access = (member as { access?: { projects: string[]; sites: string[] } }).access;
-  if (!access || access.sites.includes(siteSlug)) return "full";
-  return access.projects.length ? undefined : "notice";
 }

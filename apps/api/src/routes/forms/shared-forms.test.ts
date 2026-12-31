@@ -207,7 +207,9 @@ test("an open form can send the person's email and name among its answers", asyn
   assert.deepEqual(await contact({ email: "call me", name: "two\nlines" }), ["", "Form respondent", 2]);
   assert.deepEqual(await contact({ email: ["a@example.test"], name: 4 }), ["", "Form respondent", 2]);
   for (const key of ["emailAddress", "Email address", "your-email", "E-mail", "contact_email"]) assert.equal((await contact({ [key]: "lee@example.test" }))[0], "lee@example.test", key);
-  assert.equal((await contact({ friendEmail: "friend@example.test", "email me": true }))[0], "", "someone else's address is only an answer");
+  for (const key of ["friendEmail", "email-2", "Email 2", "Почта друга (email)"]) {
+    assert.equal((await contact({ email: "", [key]: "friend@example.test", "email me": true }))[0], "", `${key} is only an answer`);
+  }
   assert.equal((await contact({ workEmail: "a@example.test", personalEmail: "b@example.test" }))[0], "", "nothing says which one to answer");
   assert.equal((await contact({ workEmail: "a@example.test", email: "b@example.test" }))[0], "b@example.test");
 });
@@ -267,32 +269,36 @@ test("a submission whose stored answer got lost on the way still reaches the cli
   assert.deepEqual([rows.get(site)?.length, emails.length, emails[0].reply_to], [1, 1, "lee@example.test"]);
 });
 
-test("answers reach current readers only, and everyone else gets a notice", async (t) => {
-  const former = "former@example.test";
+test("everyone on a form's own list gets the full answers, and nobody else does", async (t) => {
+  const finance = "finance@example.test";
   const { site, emails } = fixture(t, { forms: { version: 1, recipients: {
-    default: [P.hannah.email, P.daniel.email, former], forms: { "custom-quiet": [], contact: [P.hannah.email] }
+    default: [P.hannah.email, P.daniel.email], forms: { "custom-quiet": [], "custom-finance": [finance] }
   } } });
   await call(submit, site, { body: open({ note: "<img src=x>\nPrivate" }, { name: "Lee" }) });
   const to = (address: string) => emails.find((mail) => mail.to[0] === address)!;
-  assert.equal(emails.length, 3);
+  assert.equal(emails.length, 2);
   assert.match(to(P.hannah.email).html, /&lt;img src=x&gt;<br>Private/);
   assert.match(to(P.hannah.email).text, new RegExp(`workspaces/cedar-house/${site}#forms/`));
-  for (const address of [P.daniel.email, former]) {
-    assert.doesNotMatch(JSON.stringify(to(address)), /Private|Lee|#forms/);
-    assert.match(to(address).text, /can't read submissions/);
-  }
+  // Someone who can't open the inbox gets the same answers without the link.
+  assert.match(to(P.daniel.email).text, /Lee[^]*Private/);
+  assert.doesNotMatch(to(P.daniel.email).text, /#forms|Source/);
+  emails.length = 0;
+  await call(submit, site, { body: { form: "custom-finance", email: "lee@example.test", fields: { invoice: "INV-7" } } });
+  assert.deepEqual(emails.map((mail) => [mail.to[0], mail.reply_to]), [[finance, "lee@example.test"]]);
+  assert.match(emails[0].text, /Invoice: INV-7/);
   emails.length = 0;
   await call(submit, site, { body: { form: "custom-quiet", fields: { note: "x" } } });
   assert.equal(emails.length, 0);
-  // The same address stops receiving answers when its access ends.
+  // The link follows the person's access. The answers follow the list.
   const responders = `WORKSPACE_CEDAR_HOUSE__SITE_${site.replaceAll("-", "_").toUpperCase()}_FORM_RESPONDERS`;
   process.env[responders] = P.daniel.email;
   await call(submit, site, { body: open({ note: "Second" }) });
-  assert.match(to(P.daniel.email).text, /Second/);
+  assert.match(to(P.daniel.email).text, /Second[^]*#forms/);
   emails.length = 0;
   delete process.env[responders];
   await call(submit, site, { body: open({ note: "Third" }) });
-  assert.doesNotMatch(to(P.daniel.email).text, /Third/);
+  assert.match(to(P.daniel.email).text, /Third/);
+  assert.doesNotMatch(to(P.daniel.email).text, /#forms/);
 });
 
 test("a missing migration refuses clearly without hiding the CMS", async (t) => {

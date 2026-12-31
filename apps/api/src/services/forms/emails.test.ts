@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { config } from "../../../api/index.js";
-import { answersEmail, noticeEmail, personOf, replyAddress, summaryEmails } from "./emails.js";
+import { answersEmail, personOf, replyAddress, summaryEmails } from "./emails.js";
 import { GATHER_SECONDS } from "./waiting-emails.js";
 
 const address = "https://source.example.test/workspaces/cedar/main#forms/";
@@ -25,7 +25,6 @@ test("a separate email replies to the person, and says so when it can't", () => 
   assert.equal(nameless.replyTo, undefined);
   assert.match(nameless.text, /Pressing Reply won't reach this person/);
   assert.notDeepEqual(mail.headers, answersEmail("Cedar", person(1), address).headers, "Gmail never stacks two people");
-  assert.equal(noticeEmail("Cedar").replyTo, undefined);
 });
 
 test("one person alone gets the normal email", () => {
@@ -49,6 +48,26 @@ test("a summary holds everyone's full details, escaped, with an address to write
   }
   assert.doesNotMatch(mail.html, /<script>|<img|<b>/);
   assert.equal(mail.html.match(/mailto:/g)?.length, 30);
+});
+
+test("someone who doesn't use Source gets the same answers without a link", () => {
+  const people = [person(1), person(2)];
+  const mails = [answersEmail("Cedar", person(1)), summaryEmails("Cedar", people)[0].mail, summaryEmails("Cedar", [person(1)])[0].mail];
+  for (const mail of mails) {
+    for (const part of ["Person 1", "p1@example.test", "+27 82 000 1", "Hello there"]) assert.ok(mail.text.includes(part) && mail.html.includes(part), part);
+    assert.doesNotMatch(mail.text + mail.html, /undefined|Source|#forms/);
+  }
+  const flood = summaryEmails("Cedar", Array.from({ length: 1000 }, (_, index) => person(index, "é".repeat(5000)))).at(-1)!.mail;
+  assert.match(flood.text, /Someone who uses Source can read the answers/);
+  assert.doesNotMatch(flood.text + flood.html, /undefined|have a link/);
+});
+
+test("a flood's short line has the phone number, not another answer with cell in its name", () => {
+  const customFields = JSON.stringify({ formLabel: "x", fields: [
+    { key: "why", label: "Cancellation reason", value: "Moved away" }, { key: "cell", label: "Cell number", value: "082 555" }, { key: "m", label: "Message", value: "é".repeat(5000) }
+  ] });
+  const people = Array.from({ length: 400 }, (_, index) => personOf(`id-${index}`, { submittedBy: `P${index}`, email: `p${index}@example.test`, customFields }));
+  assert.match(summaryEmails("Cedar", people, address).at(-1)!.mail.text, /P399, p399@example\.test, 082 555\n/);
 });
 
 test("a summary never changes another answer that is called Email", () => {

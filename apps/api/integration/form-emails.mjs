@@ -48,7 +48,9 @@ Object.assign(process.env, {
 mock.method(console, "warn", () => undefined);
 
 const owner = SAMPLE_PEOPLE.hannah.email;
+// Neither uses the platform. Finance only gets the finance form.
 const desk = "desk@example.test";
+const finance = "finance@example.test";
 const doc = sampleAgency();
 const site = doc.workspaces.find(({ key }) => key === "cedar-house").sites.find(({ slug }) => slug === "journal");
 site.features = ["forms"];
@@ -56,7 +58,7 @@ site.config = { ...site.config, email: { from: "Journal <hello@journal.example>"
 const quiet = doc.workspaces.find(({ key }) => key === "cedar-house").sites.find(({ slug }) => slug === "shop");
 quiet.features = ["forms"];
 const directory = recipients => {
-  site.forms = quiet.forms = { version: 1, recipients: { default: recipients, forms: {} } };
+  site.forms = quiet.forms = { version: 1, recipients: { default: recipients, forms: { "custom-finance": [finance] } } };
   query(`update public.agency_documents set document=${literal(JSON.stringify(doc))}, version=version+1 where id='agency';`);
 };
 directory([owner, desk]);
@@ -93,15 +95,17 @@ try {
   mock.timers.enable({ apis: ["setTimeout"] });
   for (let index = 1; index <= 126; index++) await submit(enquiry(index));
   assert.deepEqual([to(owner).length, to(desk).length, waiting()], [100, 100, 52]);
-  for (const [index, mail] of to(owner).entries()) {
-    assert.equal(mail.reply_to, `visitor${index + 1}@people.example`);
-    assert.match(mail.text, new RegExp(`Can I book for ${index + 1} people`));
+  for (const address of [owner, desk]) {
+    for (const [index, mail] of to(address).entries()) {
+      assert.equal(mail.reply_to, `visitor${index + 1}@people.example`);
+      assert.match(mail.text, new RegExp(`Can I book for ${index + 1} people`));
+      assert.equal(mail.text.includes("#forms/"), address === owner, "only someone who can open the inbox gets the link");
+    }
   }
   assert.equal(new Set(to(owner).map(mail => mail.headers["X-Entity-Ref-ID"])).size, 100);
-  for (const mail of to(desk)) {
-    assert.equal(mail.reply_to, "team@journal.example", "the notice never gives the visitor away");
-    assert.doesNotMatch(JSON.stringify(mail), /visitor|555|people\?/i);
-  }
+  // One of the people who has to wait wrote to finance.
+  await submit({ form: "custom-finance", name: "Payer", email: "payer@people.example", fields: { invoice: "INV-7" } });
+  assert.equal(waiting(), 53);
   // Three minutes after the 101st, without any other request or a schedule. The email service refuses the
   // first try, and the same wait tries again a minute later.
   emails = [];
@@ -110,23 +114,27 @@ try {
   await settle(() => false);
   assert.equal(emails.length, 0);
   let refused = 0;
-  refuse = () => ++refused <= 2;
+  refuse = () => ++refused <= 3;
   mock.timers.tick(1_000);
-  await settle(() => query("select count(*) from source_private.form_emails where attempts=1 and lease is null;") === "52");
-  assert.deepEqual([refused, emails.length], [2, 0]);
+  await settle(() => query("select count(*) from source_private.form_emails where attempts=1 and lease is null;") === "53");
+  assert.deepEqual([refused, emails.length], [3, 0]);
   over();
   mock.timers.tick(61_000);
   mock.timers.reset();
-  await settle(() => emails.length === 2 && !waiting());
+  await settle(() => emails.length === 3 && !waiting());
   assert.deepEqual([to(owner).length, to(desk).length, waiting()], [1, 1, 0]);
-  const [summary] = to(owner);
-  assert.equal(summary.subject, `26 more form submissions from ${site.name}`);
-  assert.equal(summary.reply_to, "team@journal.example");
-  for (let index = 101; index <= 126; index++) {
-    for (const answer of Object.values(contact(index)).slice(1)) assert.ok(summary.text.includes(answer) && summary.html.includes(answer), answer);
+  assert.equal(to(finance).length, 1);
+  assert.equal(to(finance)[0].reply_to, "payer@people.example");
+  assert.match(to(finance)[0].text, /INV-7/);
+  assert.doesNotMatch(to(finance)[0].text, /Visitor/);
+  for (const [summary] of [to(owner), to(desk)]) {
+    assert.doesNotMatch(summary.text, /Payer|INV-7/);
+    assert.equal(summary.subject, `26 more form submissions from ${site.name}`);
+    assert.equal(summary.reply_to, "team@journal.example");
+    for (let index = 101; index <= 126; index++) {
+      for (const answer of Object.values(contact(index)).slice(1)) assert.ok(summary.text.includes(answer) && summary.html.includes(answer), answer);
+    }
   }
-  assert.match(to(desk)[0].text, /has 26 more form submissions/);
-  assert.doesNotMatch(JSON.stringify(to(desk)), /visitor|555/i);
   assert.equal(await check(), 0, "nobody is told twice");
 
   // 2. The email service refuses for a while. The person past the limit waits, and goes out alone with a reply address.
