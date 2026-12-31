@@ -18,7 +18,7 @@ There are two deletes.
 
 ## What stays either way
 
-* **Open payments**, and late ones that somebody has to look at, keep who they are for until they are settled in Orders.
+* **Open payments** keep the whole order, with the name, contact details and address, until they end. A paid one becomes an order. An unpaid one keeps the name, email and items for 30 days, unless the person is deleted again. A late payment keeps those until somebody has handled it in Orders.
 * **Other submissions with the address in the text** are listed with their form, date and sender, for somebody to check. A submission counts as the person's own only when its email field holds exactly that address.
 * **Another website's records.** Each website is deleted from by itself. Where a website uses another one's shop, the account and orders are there, and Source names it.
 * **Copies outside Source:** emails already sent, exported files, tools that received a webhook, and database backups until they expire.
@@ -31,4 +31,4 @@ Both routes need a site administrator, and take the address in the body so that 
 * `POST /api/cms/people/details` with `{ "email" }` returns what the website holds, as counts, dates and field names, with a `revision`.
 * `POST /api/cms/people/details/delete` with `{ "email", "revision" }` deletes it. If anything was added, changed or removed since, it answers `409 conflict` and deletes nothing.
 
-The shared database needs [021](../schema/shared/021_delete_person.sql), which deletes everything in one transaction. Until then the delete answers `503 people_not_installed`. A website with its own database deletes record by record, the profile last. If that stops halfway it answers `503 people_partly_deleted`, and the same steps finish it. `503 people_unconfirmed` means that no answer came back, so look the person up again.
+The shared database needs [021](../schema/shared/021_delete_person.sql), which deletes everything in one transaction. Until then the delete answers `503 people_not_installed`. A website with its own database needs [the site migration](../schema/migrations/20261231090000_forget_unpaid_checkouts.sql). It deletes record by record, the profile last. If that stops halfway it answers `503 people_partly_deleted`, and the same steps finish it. `503 people_unconfirmed` means that no answer came back, so look the person up again.

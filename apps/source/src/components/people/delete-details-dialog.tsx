@@ -5,7 +5,7 @@ import { describeCmsError } from "../../cms/errors";
 import { isCmsError, type CmsPeopleAdapter, type PersonDetails } from "../../cms/types";
 import { buttonVariants, Button, DetailList, DetailRow, FormField, Input, Modal } from "../atoms";
 import { FORM_SUBMISSIONS_ID, itemHash } from "../site/site-areas";
-import { cancels, doneTitle, goes, gone, hasDetails, left, stays, todo, type DeleteScope, type DetailRowCopy } from "./delete-details";
+import { alreadyGone, cancels, doneTitle, goes, gone, hasDetails, left, stays, todo, type DeleteScope, type DetailRowCopy } from "./delete-details";
 
 export type DeleteDetailsAdapter = Required<Pick<CmsPeopleAdapter, "personDetails" | "deletePersonDetails" | "deletePerson">>;
 
@@ -24,7 +24,7 @@ type Props = {
 type Step =
   | { kind: "search"; error?: string }
   /** `trying` is a delete that didn't confirm: what's left says whether it went through. */
-  | { kind: "reading"; email: string; notice?: string; error?: string; trying?: { details: PersonDetails; scope: DeleteScope; changed: boolean } }
+  | { kind: "reading"; email: string; notice?: string; error?: string; trying?: { details: PersonDetails; scope: DeleteScope; before?: PersonDetails } }
   /** `before` is what there was before a delete that stopped halfway, so that its result can name all of it. */
   | { kind: "choose"; details: PersonDetails; before?: PersonDetails; notice?: string; busy?: boolean }
   | { kind: "done"; details: PersonDetails; scope: DeleteScope };
@@ -55,7 +55,7 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
         if (cancelled) return;
         const { notice, trying } = reading;
         if (trying && (trying.scope === "sign-in" ? !details.accountId : !hasDetails(details))) finish(trying.details, trying.scope);
-        else setStep({ kind: "choose", details, notice, before: trying && !trying.changed && trying.scope === "details" ? trying.details : undefined });
+        else setStep({ kind: "choose", details, before: trying?.before, notice: notice && trying?.before ? notice + alreadyGone(trying.before, details) : notice });
       },
       (error: unknown) => {
         if (cancelled) return;
@@ -88,7 +88,7 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
       // Look again whatever went wrong, so the list shows what is really left.
       const changed = isCmsError(error) && (error.code === "conflict" || error.code === "not_found");
       const notice = changed ? "Something changed while this was open. Check the list, then delete again." : describeCmsError(error);
-      setStep({ kind: "reading", email: details.email, notice, trying: { details: whole, scope: chosen, changed } });
+      setStep({ kind: "reading", email: details.email, notice, trying: { details: whole, scope: chosen, before: changed || chosen === "sign-in" ? before : whole } });
       return;
     }
     finishDelete(whole, chosen);
@@ -122,13 +122,14 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
   }
 
   const { details } = step;
-  const body = "grid gap-4 px-3 py-4";
+  // Fades out at the footer while there is more to read.
+  const body = "grid gap-4 px-3 py-4 data-[overflow-y-end]:mask-b-from-[calc(100%-1.5rem)]";
   const intro = (text: ReactNode) => <h3 className="m-0 min-w-0 break-words text-ui font-normal text-cms-muted outline-none" ref={heading} tabIndex={-1}>{text}</h3>;
 
   if (step.kind === "done") {
     const next = step.scope === "details" ? todo(details, (recordId) => itemHash("forms", { collectionId: FORM_SUBMISSIONS_ID, recordId })) : [];
     return (
-      <Modal className={place} bodyClassName={body} finalFocus={finalFocus} footer={<>{known ? null : <Button onClick={another}>Delete someone else’s</Button>}{next.length ? <Button onClick={onClose}>Close</Button> : <Button onClick={onClose} variant="primary">Done</Button>}</>} onClose={onClose} open title={doneTitle(details, step.scope)}>
+      <Modal className={place} bodyClassName={body} finalFocus={finalFocus} footer={<>{known ? null : <Button onClick={another}>Look up someone else</Button>}<Button onClick={onClose}>Close</Button></>} onClose={onClose} open title={doneTitle(details, step.scope)}>
         {intro(
           <span className="flex items-start gap-2">
             <CheckCircleIcon aria-hidden="true" className="mt-px shrink-0 text-cms-success" size={14} />
@@ -145,9 +146,10 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
                 </li>
               ))}
             </ul>
+            <p className="m-0 mt-3 text-cms-muted">Do this before you close. The list isn’t shown again.</p>
           </Group>
         ) : null}
-        <Rows icon={<ArchiveIcon aria-hidden="true" size={14} />} rows={left(details, step.scope)} title="What stays" />
+        <Rows icon={<ArchiveIcon aria-hidden="true" size={14} />} rows={left(details, step.scope)} title="Stays" />
       </Modal>
     );
   }
@@ -165,7 +167,7 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
   }
 
   const chosen = details.signInOnly ? scope : "details";
-  const warning = chosen === "details" ? cancels(details) : null;
+  const warning = chosen === "details" && cancels(details);
   return (
     <Modal
       className={place}
@@ -185,8 +187,8 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
       open
       title={details.name ? `Delete ${details.name}’s details` : lookupTitle}
     >
-      {intro(<><span className="text-cms-text">{details.email}</span> on {site}{details.accountId || details.orders ? "" : ". They have no account or orders."}</>)}
-      {step.notice ? <p className="m-0 text-cms-danger" role="alert">{step.notice}</p> : null}
+      {intro(<><span className="text-cms-text">{details.email}</span> on {site}{details.accountId || details.orders || details.accountsAt ? "" : ". They have no account or orders."}</>)}
+      {step.notice ? <Notice tone="problem">{step.notice}</Notice> : null}
       {details.signInOnly ? (
         <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0" disabled={step.busy}>
           <legend className="sr-only">What to delete</legend>
@@ -199,20 +201,14 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
           />
           <Choice
             checked={chosen === "sign-in"}
-            description="They can’t sign in any more, and everything else stays. Use this only if the business has to keep their details by law."
+            description="They can’t sign in, or sign up again with this email address. Use this only if a law makes you keep their profile, messages and reviews too."
             label="Delete only their sign-in"
             name={`${id}-scope`}
             onSelect={() => setScope("sign-in")}
           />
         </fieldset>
       ) : null}
-      {warning ? (
-        <div className="flex items-center gap-2 rounded-cms-sm border border-cms-draft-line bg-cms-draft-surface py-2 pl-3 pr-2 text-cms-draft">
-          <WarningIcon aria-hidden="true" className="shrink-0" size={14} />
-          <p className="m-0 min-w-0 flex-1">{warning.text}</p>
-          <Action {...warning.action!} />
-        </div>
-      ) : null}
+      {warning ? <Notice tone="warning">{warning}</Notice> : null}
       <Rows danger icon={<TrashIcon aria-hidden="true" size={14} />} rows={goes(details, chosen)} title="Will be deleted" />
       <Rows icon={<ArchiveIcon aria-hidden="true" size={14} />} rows={stays(details, chosen)} title="Stays" />
     </Modal>
@@ -230,6 +226,7 @@ function Group({ children, danger, icon, title }: { children: ReactNode; danger?
 }
 
 function Rows({ rows, ...group }: { danger?: boolean; icon: ReactNode; rows: DetailRowCopy[]; title: string }) {
+  if (!rows.length) return null;
   return (
     <Group {...group}>
       <DetailList className="gap-2">
@@ -238,6 +235,15 @@ function Rows({ rows, ...group }: { danger?: boolean; icon: ReactNode; rows: Det
         ))}
       </DetailList>
     </Group>
+  );
+}
+
+function Notice({ children, tone }: { children: string; tone: "warning" | "problem" }) {
+  return (
+    <p className={cn("m-0 flex items-start gap-2 rounded-cms-sm border p-3", tone === "problem" ? "border-cms-danger-line bg-cms-danger-surface text-cms-danger" : "border-cms-draft-line bg-cms-draft-surface text-cms-draft")} role={tone === "problem" ? "alert" : undefined}>
+      <WarningIcon aria-hidden="true" className="mt-px shrink-0" size={14} />
+      <span className="min-w-0">{children}</span>
+    </p>
   );
 }
 

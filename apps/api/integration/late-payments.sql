@@ -220,6 +220,15 @@ begin
     where order_number in ('LATE-turn-1', 'LATE-turn-2', 'LATE-paid') and unpaid_order->>'customer_email' = 'late@example.test')
     is distinct from array['LATE-paid', 'LATE-turn-2']
   then raise exception 'Details of unpaid checkouts were kept too long or cleared too soon'; end if;
+  -- Somebody whose details are deleted doesn't wait for that. Money for a person to look at still keeps them.
+  perform public.finance_forget_unpaid_orders('fixture/other', 'late@example.test');
+  perform public.finance_forget_unpaid_orders(site, 'ate@example.test');
+  if (select unpaid_order from public.finance_checkout_attempts where order_number = 'LATE-turn-2') is null
+  then raise exception 'Another shop''s or person''s request cleared these details'; end if;
+  if public.finance_forget_unpaid_orders(site, ' Late@Example.test ') < 1 then raise exception 'Nothing was forgotten'; end if;
+  if (select array_agg(order_number order by order_number) from public.finance_checkout_attempts
+    where order_number in ('LATE-turn-1', 'LATE-turn-2', 'LATE-paid') and unpaid_order is not null) is distinct from array['LATE-paid']
+  then raise exception 'Forgetting a person kept or cleared the wrong checkouts'; end if;
 
   -- A paid attempt is final: it can't be closed, and has no late payment.
   perform pg_temp.reserve(paid, 'LATE-3', item);
@@ -242,6 +251,7 @@ begin
     if has_function_privilege(role_name, 'public.finance_close_checkout(text,uuid,text,text,text,timestamptz)', 'EXECUTE')
       or has_function_privilege(role_name, 'public.finance_flag_payment(text,uuid,text,text,bigint,text)', 'EXECUTE')
       or has_function_privilege(role_name, 'public.finance_handle_late_payment(text,uuid,text)', 'EXECUTE')
+      or has_function_privilege(role_name, 'public.finance_forget_unpaid_orders(text,text)', 'EXECUTE')
     then raise exception 'Unexpected access to payment decisions for %', role_name; end if;
   end loop;
 end $$;

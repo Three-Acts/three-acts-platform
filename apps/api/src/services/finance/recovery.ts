@@ -129,8 +129,8 @@ export async function recoveryQueue(): Promise<RecoveryQueueResponse> {
 }
 
 /** Checkouts under an address: `ended` ones keep a name, email and items for 30 days, `open` ones until they end or somebody handles them. */
-export async function checkoutsOf(email: string): Promise<{ ended: string[]; open: number }> {
-  const found = { ended: [] as string[], open: 0 };
+export async function checkoutsOf(email: string): Promise<{ ended: number; open: number }> {
+  const found = { ended: 0, open: 0 };
   const client = getServiceClient();
   if (!client) return found;
   for (let offset = 0; ; offset += 500) {
@@ -139,23 +139,20 @@ export async function checkoutsOf(email: string): Promise<{ ended: string[]; ope
       .order("id").range(offset, offset + 499).abortSignal(AbortSignal.timeout(5000));
     if (missingTable(error?.code)) return found;
     if (error || !data) unavailable();
-    for (const row of data as Pick<AttemptRow, "id" | "status" | "checkout_payload" | "unpaid_order" | "recovery_issue">[]) {
+    for (const row of data as Pick<AttemptRow, "status" | "checkout_payload" | "unpaid_order" | "recovery_issue">[]) {
       const address = (row.unpaid_order ?? row.checkout_payload?.order)?.customer_email;
       if (address?.trim().toLowerCase() !== email) continue;
-      if (hasEnded(row) && !row.recovery_issue) found.ended.push(row.id);
+      if (hasEnded(row) && !row.recovery_issue) found.ended += 1;
       else found.open += 1;
     }
     if (data.length < 500) return found;
   }
 }
 
-/** Clears who an ended checkout was for, before its 30 days are over. */
-export async function forgetCheckouts(ids: string[]): Promise<void> {
-  for (let index = 0; index < ids.length; index += 80) {
-    const { error } = await getServiceClient()!.from("finance_checkout_attempts").update({ unpaid_order: null })
-      .eq("site_key", siteKey()).in("id", ids.slice(index, index + 80)).is("recovery_issue", null);
-    if (error) unavailable();
-  }
+/** Clears who the address's ended checkouts were for, before their 30 days are over. */
+export async function forgetCheckouts(email: string): Promise<void> {
+  const { error } = await getServiceClient()!.rpc("finance_forget_unpaid_orders", { p_site_key: siteKey(), p_email: email }).abortSignal(AbortSignal.timeout(5000));
+  if (error) unavailable();
 }
 
 /** One pass for the current site. `review` means a person has to look: an attempt is overdue, or money arrived after it ended. */

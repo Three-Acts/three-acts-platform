@@ -3,7 +3,7 @@ import test from "node:test";
 import type { CmsRecord, PersonDetails } from "../src/cms/types.ts";
 import { createMockPeople } from "../src/cms/mock-people.ts";
 import { createRestCmsBackend } from "../src/cms/rest-backend.ts";
-import { cancels, doneTitle, goes, gone, hasDetails, left, stays, todo } from "../src/components/people/delete-details.ts";
+import { alreadyGone, cancels, doneTitle, goes, gone, hasDetails, left, stays, todo } from "../src/components/people/delete-details.ts";
 
 const person: PersonDetails = {
   email: "nia@example.com", revision: "v1", name: "Nia Roast", accountId: "login", profile: ["Name", "Email", "Postal code"],
@@ -21,22 +21,26 @@ test("the two deletes say what goes and what stays", () => {
   assert.deepEqual(labels(stays(person, "details")), ["2 orders", "1 other message", "Outside this website"]);
   assert.deepEqual(labels(goes(person, "sign-in")), ["Sign-in"]);
   assert.deepEqual(labels(stays(person, "sign-in")), [...records, "2 orders", "1 other message", "Outside this website"]);
-  assert.match(cancels(person)!.text, /^This cancels an upcoming booking, /);
-  assert.equal(cancels({ ...person, submissions: [] }), null);
-  assert.match(stays(person, "sign-in")[0].value, /can’t sign up again/);
+  assert.match(cancels(person), /^This cancels an upcoming booking\. /);
+  assert.equal(cancels({ ...person, submissions: [] }), "");
 });
 
 test("the result names what is left, and what somebody still has to do", () => {
   assert.equal(doneTitle(person, "details"), "Nia Roast’s details deleted, except on 2 orders");
   assert.equal(doneTitle({ ...person, name: "" }, "sign-in"), "Sign-in deleted");
-  assert.deepEqual(labels(left(person, "details")), ["2 orders", "Outside this website"]);
+  assert.deepEqual(labels(left(person, "details")), ["2 orders"]);
   assert.equal(gone(person, "details", "Main"), "Sign-in, customer profile, 1 form submission, 1 booking, 1 review and 1 unpaid checkout deleted from Main, for nia@example.com.");
-  const [booking, message, account] = todo({ ...person, accountsAt: "Shop" }, (id) => `#forms/${id}`);
-  assert.match(booking.text, /^Tell them their booking is cancelled, if you haven’t yet:\nTasting, /);
+  const [booking, message, payment, account, copies] = todo({ ...person, payments: 1, accountsAt: "Shop" }, (id) => `#forms/${id}`);
+  assert.match(booking.text, /^Tell them their booking is cancelled:\nTasting, /);
   assert.match(booking.action!.href, /^mailto:nia%40example\.com\?subject=Your%20booking%20is%20cancelled&body=Tasting/);
   assert.match(message.text, /Contact, .*2026, from Sam$/);
   assert.deepEqual(message.action, { label: "Open message", href: "#forms/message" });
+  assert.match(payment.text, /once their open payment is settled/);
+  assert.match(copies.text, /exported files/);
   assert.equal(account.text, "Delete their account on Shop as well.");
+  assert.equal(alreadyGone(person, { ...person, submissions: [] }), " Already deleted: 1 form submission and 1 booking.");
+  assert.equal(alreadyGone(person, person), "");
+  assert.match(gone(person, "sign-in", "Main"), /can’t sign in to Main any more, or sign up again/);
   assert.equal(hasDetails({ ...person, accountId: null, profile: null, submissions: [], reviews: 0, checkouts: 0 }), false);
 });
 

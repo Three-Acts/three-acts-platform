@@ -30,11 +30,11 @@ async function find(query: PersonDetailsQuery) {
   const email = reviewEmail(query);
   const [accounts, checkouts, customers, submissions, reviews, orders] = await Promise.all([
     hasAccounts() ? getIdentityStore().list() : [],
-    hasAccounts() ? checkoutsOf(email) : { ended: [], open: 0 },
+    hasAccounts() ? checkoutsOf(email) : { ended: 0, open: 0 },
     search("customers", email), search("form-submissions", email), search("product-reviews", email), search("orders", email)
   ]);
   const now = siteNow();
-  const person = findPerson({ email }, { accounts, customers, submissions, reviews, orders, checkouts }, {
+  return findPerson({ email }, { accounts, customers, submissions, reviews, orders, checkouts }, {
     managesAccounts: siteFeatures().includes("auth") && canManageShopAtSite(),
     forms: siteCollectionRegistry().find(({ id }) => id === "form-submissions"),
     bookingOf({ values }) {
@@ -42,7 +42,6 @@ async function find(query: PersonDetailsQuery) {
       return booking ? { type: booking.type, start: booking.start, end: booking.end, ahead: booking.status !== "cancelled" && booking.end > now } : undefined;
     }
   });
-  return { ...person, checkouts: checkouts.ended };
 }
 
 /** The People route has already required a site administrator. */
@@ -75,7 +74,7 @@ export async function deletePersonDetails(request: DeletePersonDetails): Promise
   try {
     await remove("form-submissions", person.submissions);
     await remove("product-reviews", person.reviews);
-    if (person.checkouts.length) await step(() => forgetCheckouts(person.checkouts));
+    if (person.details.checkouts) await step(() => forgetCheckouts(person.details.email));
     for (const { id } of person.accounts) await step(() => getIdentityStore().delete(id));
     await remove("customers", person.profiles, false);
   } catch (error) {

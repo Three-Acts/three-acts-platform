@@ -72,7 +72,7 @@ export function createMockPeople(records: Record<string, CmsRecord[]>, forms: ()
     const email = query.email.trim().toLowerCase();
     const holding = (id: string) => (records[id] ?? []).filter(({ values }) => JSON.stringify(values).toLowerCase().includes(email));
     return findPerson(query, {
-      accounts: all().map(({ id, email, customerId = "" }) => ({ id, email, customerId })), customers: holding("customers"), submissions: holding("form-submissions"), reviews: holding("product-reviews"), orders: holding("orders"), checkouts: { ended: [], open: 0 }
+      accounts: all().map(({ id, email, customerId = "" }) => ({ id, email, customerId })), customers: holding("customers"), submissions: holding("form-submissions"), reviews: holding("product-reviews"), orders: holding("orders"), checkouts: { ended: 0, open: 0 }
     }, {
       managesAccounts: true,
       forms: forms(),

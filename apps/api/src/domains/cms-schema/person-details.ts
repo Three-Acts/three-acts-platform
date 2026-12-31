@@ -14,7 +14,7 @@ export type PersonRecords = {
   submissions: CmsRecord[];
   reviews: CmsRecord[];
   orders: CmsRecord[];
-  checkouts: { ended: string[]; open: number };
+  checkouts: { ended: number; open: number };
 };
 
 /** What the forms store when nobody gave a name. */
@@ -74,7 +74,7 @@ export function findPerson(query: PersonDetailsQuery, found: PersonRecords, { fo
     }).sort(newest),
     reviews: reviews.length,
     orders: found.orders.filter(has("customerEmail")).length,
-    checkouts: found.checkouts.ended.length,
+    checkouts: found.checkouts.ended,
     payments: found.checkouts.open,
     mentions: found.submissions.filter((record) => !submissions.includes(record) && names(record, email))
       .map((record) => ({ id: record.id, ...sent(record), from: signed(record) || text(record.values.email) })).sort(newest),
