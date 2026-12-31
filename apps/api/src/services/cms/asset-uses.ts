@@ -1,4 +1,4 @@
-import { siteBucket, siteObject, uploadId } from "./site-buckets.js";
+import { siteBucket, siteObject, mentionsUpload, uploadId } from "./site-buckets.js";
 import { assetFileUrls, CmsError, hasPublishWorkflow, type CmsCollection, type CmsRecord } from "../../domains/cms-schema/index.js";
 import { isCollectionEnabled } from "../features.js";
 import { ApiError } from "../http.js";
@@ -23,10 +23,10 @@ type AssetUse = {
 export const fileUrl = (url: string) => url.replace(/[?#].*$/, "");
 
 // URLs occur as scalars, JSON inside JSON (composable fields), markdown links,
-// rich text and JSON-LD. An upload's ID finds it however the address is written.
+// rich text and JSON-LD. An upload is known by the ID in its address.
 // For any other file, ignore cache parameters but never match a filename prefix.
 function mentions(text: string, url: string) {
-  if (!url.includes("/")) return text.includes(url);
+  if (!url.includes("/")) return mentionsUpload(text, url);
   let from = 0;
   for (;;) {
     const index = text.indexOf(url, from);
