@@ -26,9 +26,46 @@ export function parsePageRoutes(value: unknown, site: string, canonicalOrigin: s
     if (!record(route) || !validPath(route.path) || seen.has(route.path.toLowerCase()) ||
         typeof route.title !== "string" || !route.title.trim() || typeof route.description !== "string") unavailable();
     seen.add(route.path.toLowerCase());
-    return { path: route.path, title: route.title, description: route.description };
+    return { path: route.path, title: route.title, description: route.description, ...(route.offline === true && { offline: true as const }) };
   });
   return { routes, titleTemplate: value.titleTemplate, builtAt: value.builtAt, canonicalOrigin };
+}
+
+type PageLink = { pages: { path: string; title: string }[]; pageCount: number; menu: boolean };
+/** `prefixes`: where this website puts each collection's own pages, such as /blog/. */
+export type PageLinks = { links: Map<string, PageLink>; prefixes: Map<string, string> };
+
+/** What the live build found while it went through its own pages: which of them link to each page. */
+export function parsePageLinks(value: unknown, site: string): PageLinks {
+  if (!record(value) || value.version !== 1 || value.source !== "api" || value.site !== site ||
+      !Array.isArray(value.pages) || !record(value.links) || !record(value.prefixes)) unavailable();
+  const pages = value.pages.map((page: unknown) => {
+    if (!Array.isArray(page) || typeof page[0] !== "string" || !page[0].startsWith("/") || typeof page[1] !== "string") unavailable();
+    return { path: page[0], title: page[1] };
+  });
+  const prefixes = new Map(Object.entries(value.prefixes).flatMap(([id, prefix]) =>
+    typeof prefix === "string" && /^\/(?:[\w-]+\/)*$/.test(prefix) ? [[id, prefix] as const] : []));
+  const links = new Map(Object.entries(value.links).map(([path, link]) => {
+    if (!record(link) || !Array.isArray(link.from) || !Number.isSafeInteger(link.count)) unavailable();
+    return [path, {
+      pages: link.from.flatMap((index: unknown) => typeof index === "number" && pages[index] ? [pages[index]] : []),
+      pageCount: link.count as number,
+      menu: link.menu === true
+    }];
+  }));
+  return { links, prefixes };
+}
+
+/** Null when there is no live website yet, or it can't say. Unpublishing never waits for this. */
+export async function readPageLinks(): Promise<PageLinks | null> {
+  const origin = workspaceEnv("PUBLISH_VERIFY_ORIGIN");
+  if (!origin) return null;
+  try {
+    const { readLiveMarker, verificationOrigin } = await import("../publishing/revision.js");
+    return parsePageLinks(await readLiveMarker(verificationOrigin(origin), "three-acts-links.json"), siteKey());
+  } catch {
+    return null;
+  }
 }
 
 export async function readPageRoutes(): Promise<PageRouteManifest | null> {

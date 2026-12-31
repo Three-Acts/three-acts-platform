@@ -1,6 +1,7 @@
-import { isSafeRedirectTarget } from "../../domains/cms-schema/redirects.js";
+import { isSafeRedirectTarget, validateRedirectPaths } from "../../domains/cms-schema/redirects.js";
 import {
-  CmsError, isPermanentRedirectCode, validateArticleRoutes, type CmsRecord, type SlugRedirectBody
+  awayOwner, awayRuleId, CmsError, isLeaving, isOnSite, isPermanentRedirectCode, isSitePage, liveAddresses, pagePrefix, validateArticleRoutes,
+  type AwayRedirect, type CmsCollection, type CmsRecord, type SlugRedirectBody
 } from "../../domains/cms-schema/index.js";
 import { isCollectionEnabled } from "../features.js";
 import { currentSite } from "../workspaces.js";
@@ -30,10 +31,8 @@ function statusCodeFrom(value: unknown): RedirectStatusCode {
 function sitePrefixes() {
   const prefixes = new Map<string, string>();
   for (const collection of siteCollectionRegistry()) {
-    const field = collection.fields.find(field => field.type === "slug" && field.key === "slug");
-    if (field?.type === "slug" && field.urlPrefix && isCollectionEnabled(collection.id)) {
-      prefixes.set(collection.id, field.urlPrefix.replace(/^(?:https?:\/\/)?[^/]+/i, ""));
-    }
+    const prefix = pagePrefix(collection);
+    if (prefix && isCollectionEnabled(collection.id)) prefixes.set(collection.id, prefix);
   }
   return prefixes;
 }
@@ -90,15 +89,84 @@ async function slugRedirectOnce(collectionId: string, recordId: string, request:
   return createSystemRecord("redirect-rules", values);
 }
 
+/** Changes to the redirect rules that go with taking items off the website or putting them back. */
+export type RuleChange = { remove: string[]; insert: CmsRecord["values"][] };
+
+/**
+ * The rules for a choice made while unpublishing: where visitors of each
+ * page go once it is off the website. It replaces an earlier choice for the
+ * same items, and `null` leaves their addresses without a redirect.
+ */
+export function awayRules(collection: CmsCollection, records: CmsRecord[], redirect: AwayRedirect | null | undefined, rules: CmsRecord[], prefix?: string): RuleChange {
+  const ids = new Set(records.map(({ id }) => id));
+  const ownRule = (rule: CmsRecord) => {
+    const owner = awayOwner(rule.values.ruleId);
+    return owner?.collectionId === collection.id && ids.has(owner.recordId);
+  };
+  const remove = new Set(rules.filter(ownRule).map(({ id }) => id));
+  if (!redirect) return { remove: [...remove], insert: [] };
+
+  const targetUrl = String(redirect.targetUrl ?? "").trim();
+  const invalid = (message: string): never => { throw new CmsError("validation", message, { details: { field: "targetUrl" } }); };
+  if (redirect.statusCode !== "301" && redirect.statusCode !== "302") invalid("Choose a permanent or a temporary redirect.");
+  if (!/^(?:\/(?!\/)|https?:\/\/)/i.test(targetUrl)) invalid("Choose where visitors go: a path such as /blog, or an https:// address.");
+  if (!isSitePage(collection.id) && !isCollectionEnabled(collection.id)) return { remove: [...remove], insert: [] };
+
+  const pages = new Map(records.flatMap((record) => liveAddresses(collection, record, prefix).map((path) => [path, record.id] as const)));
+  const site = currentSite()?.siteUrl;
+  const target = new URL(targetUrl, site ?? "https://site.invalid");
+  const targetPath = target.pathname.replace(/\/+$/, "") || "/";
+  if ((targetUrl.startsWith("/") || (site && target.host === new URL(site).host)) && pages.has(targetPath)) {
+    invalid(`${targetPath} comes off the website too. Send visitors to another page.`);
+  }
+  const insert: CmsRecord["values"][] = [];
+  for (const [path, id] of pages) {
+    for (const rule of rules) {
+      if (remove.has(rule.id) || "/" + sourceOf(rule) !== path) continue;
+      // Left behind by an item that had this address before.
+      if (awayOwner(rule.values.ruleId)) remove.add(rule.id);
+      else throw new CmsError("validation", `${path} already has a redirect in Settings → Redirects. Remove it first, or unpublish without a redirect.`, { details: { field: "targetUrl" } });
+    }
+    const values = { ruleId: awayRuleId(collection.id, id, path), sourcePath: path, targetUrl, statusCode: redirect.statusCode };
+    validateRedirectPaths(values);
+    insert.push(values);
+  }
+  return { remove: [...remove], insert };
+}
+
+/** Rules for pages that this publish puts back on the website, or that never left. They are of no use any more. */
+export async function retiredRules(rules: CmsRecord[], queued: Map<string, CmsRecord[]>, live: (collectionId: string) => Promise<CmsRecord[]>): Promise<string[]> {
+  const known = new Set(siteCollectionRegistry().map(({ id }) => id));
+  const online = new Map<string, Set<string>>();
+  const retired: string[] = [];
+  for (const rule of rules) {
+    const owner = awayOwner(rule.values.ruleId);
+    if (!owner || !known.has(owner.collectionId)) continue;
+    let ids = online.get(owner.collectionId);
+    if (!ids) {
+      const rows = new Map((await live(owner.collectionId)).map((row) => [row.id, row.values]));
+      for (const row of queued.get(owner.collectionId) ?? []) {
+        if (isLeaving(row)) rows.delete(row.id);
+        else rows.set(row.id, row.values);
+      }
+      ids = new Set([...rows].filter(([, liveValues]) => isOnSite(owner.collectionId, { liveValues })).map(([id]) => id));
+      online.set(owner.collectionId, ids);
+    }
+    if (ids.has(owner.recordId)) retired.push(rule.id);
+  }
+  return retired;
+}
+
 /** Load live snapshots only for collections with linked rules. Legacy manual
  * rules keep their existing behavior without loading extra collections. */
 export async function liveRedirects() {
   const records = await findRecords("redirect-rules", () => true);
   const prefixes = sitePrefixes();
+  const known = new Set(siteCollectionRegistry().map(({ id }) => id).filter(isCollectionEnabled));
   const ids = new Set<string>();
   for (const record of records) {
     const [kind, id] = String(record.values.ruleId).split(":");
-    if (kind === "slug" && prefixes.has(id)) ids.add(id);
+    if (kind === "slug" ? prefixes.has(id) : kind === "away" && known.has(id)) ids.add(id);
   }
   const collections: Record<string, CmsRecord[]> = {};
   await Promise.all([...ids].map(async id => {
@@ -117,6 +185,17 @@ export function publicRedirects(records: CmsRecord[], collections: Record<string
       if (safeSlug(row.values.slug)) pages.set(prefix + row.values.slug, owner(id, row.id));
     }
   }
+  // An unpublished page's address leads on only while that page is off the
+  // website. A page from the website's code is on it unless its live settings
+  // say otherwise.
+  const away = new Map<string, { target: string; statusCode: RedirectStatusCode }>();
+  for (const rule of records) {
+    const own = awayOwner(rule.values.ruleId);
+    if (!own || own.path !== "/" + sourceOf(rule) || pages.has(own.path)) continue;
+    const live = collections[own.collectionId]?.find(({ id }) => id === own.recordId);
+    const off = isSitePage(own.collectionId) ? live?.values.offline === true : !live;
+    if (off) away.set(own.path, { target: String(rule.values.targetUrl), statusCode: statusCodeFrom(rule.values.statusCode) });
+  }
   const linked = new Map<string, { page: string; target: string }>();
   for (const rule of records) {
     const [kind, collection, id, slug] = String(rule.values.ruleId).split(":");
@@ -130,7 +209,10 @@ export function publicRedirects(records: CmsRecord[], collections: Record<string
   for (const record of records) {
     const sourcePath = String(record.values.sourcePath ?? "");
     let targetUrl = String(record.values.targetUrl ?? "");
-    if (String(record.values.ruleId).startsWith("slug:")) {
+    let statusCode = statusCodeFrom(record.values.statusCode);
+    if (awayOwner(record.values.ruleId)) {
+      if (!away.has("/" + sourceOf(record))) continue;
+    } else if (String(record.values.ruleId).startsWith("slug:")) {
       const link = linked.get("/" + sourceOf(record));
       if (!link) continue;
       // After several opted-in renames, flatten the chain to one HTTP hop.
@@ -141,11 +223,13 @@ export function publicRedirects(records: CmsRecord[], collections: Record<string
         seen.add(targetUrl);
         targetUrl = next.target;
       }
-      if (pages.get(targetUrl) !== link.page) continue;
+      // An earlier address of an unpublished page goes where that page's visitors go, for just as long.
+      const next = away.get(targetUrl);
+      if (next) ({ target: targetUrl, statusCode } = next);
+      else if (pages.get(targetUrl) !== link.page) continue;
     }
     // Rules still being filled in, and unsafe ones stored earlier, are never served.
     if (!sourcePath.trim() || !targetUrl.trim() || !isSafeRedirectTarget(targetUrl)) continue;
-    const statusCode = statusCodeFrom(record.values.statusCode);
     redirects.push({ sourcePath, targetUrl, statusCode, permanent: isPermanentRedirectCode(statusCode) });
   }
   return redirects;

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { validateRouteChanges } from "../../domains/cms-schema/redirects.js";
 import { currentSite } from "../workspaces.js";
-import { CmsError, hasPublishWorkflow, resolveSavedStatus, sameRecordValues, validateUniqueFieldValues } from "../../domains/cms-schema/index.js";
+import { CmsError, hasPublishWorkflow, isLeaving, isQueued, publishedState, resolveSavedStatus, sameRecordValues, validateUniqueFieldValues } from "../../domains/cms-schema/index.js";
 import type { CmsCollection, CmsRecord, CmsRecordValue, ListRecordsOptions, ListRecordsResult, PublishStatus } from "../../domains/cms-schema/index.js";
 import { pageArticles } from "./article-page.js";
 import { articlePublicationTime, publicSnapshot, type NewRecordRow, type PublicationQueues } from "./store.js";
@@ -17,7 +17,7 @@ export function nextModifiedAt(record: CmsRecord): string {
 const SEARCHABLE_FIELD_TYPES = new Set(["text", "textarea", "slug"]);
 
 /** Statuses whose live snapshot is on the site (a draft or queued record keeps serving its last published snapshot). */
-const LIVE_STATUSES = new Set<PublishStatus>(["published", "draft", "queued_to_publish"]);
+const LIVE_STATUSES = new Set<PublishStatus>(["published", "draft", "queued_to_publish", "queued_to_unpublish"]);
 
 export type StoredRecord = CmsRecord & { briefData?: string };
 
@@ -278,11 +278,12 @@ export class RecordCollectionEngine {
     return true;
   }
 
+  /** Puts a queued or selected item on the site, or takes it off. */
   private promote(record: CmsRecord) {
-    record.publishStatus = "published";
-    record.liveValues = { ...record.values };
+    Object.assign(record, publishedState(record));
     record.modifiedAt = nextModifiedAt(record);
-    if (this.collection.id === "articles") this.publicationTimes.set(record.id, record.modifiedAt);
+    if (!record.liveValues) this.publicationTimes.delete(record.id);
+    else if (this.collection.id === "articles") this.publicationTimes.set(record.id, record.modifiedAt);
   }
 
   /** Recheck every reviewed version before changing any local collection.
@@ -294,7 +295,7 @@ export class RecordCollectionEngine {
       const expected = new Map(queue.map(row => [row.id, row.modifiedAt]));
       if (queue.length !== expected.size) throw new CmsError("validation", "Review each selected item only once.");
       for (const row of engine.records) {
-        if (expected.get(row.id) !== row.modifiedAt || !["draft", "queued_to_publish"].includes(row.publishStatus)) continue;
+        if (expected.get(row.id) !== row.modifiedAt || !(row.publishStatus === "draft" || isQueued(row))) continue;
         expected.delete(row.id);
         selected.push({ engine, row });
       }
@@ -309,7 +310,7 @@ export class RecordCollectionEngine {
     let count = 0;
 
     for (const record of this.records) {
-      if (record.publishStatus === "queued_to_publish" && (!selection || selection.has(record.id))) {
+      if (isQueued(record) && (!selection || selection.has(record.id))) {
         this.promote(record);
         count += 1;
       }
@@ -334,11 +335,10 @@ export class RecordCollectionEngine {
       if (!record) {
         continue;
       }
-      record.publishStatus = status;
-      if (status === "not_published") {
-        record.liveValues = null;
-        this.publicationTimes.delete(id);
-      }
+      // Asking to unpublish waits for the next publish, and keeping an item that was waiting puts it back as it was.
+      if (hasPublishWorkflow(this.collection) && (status === "not_published" || (status === "draft" && isLeaving(record)))) {
+        Object.assign(record, resolveSavedStatus(this.collection, record, status, record.values));
+      } else record.publishStatus = status;
       record.modifiedAt = nextModifiedAt(record);
       updated.push(cloneRecord(record));
     }

@@ -1,7 +1,7 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { sharedStore, siteWrite } from "../cms/shared-store.js";
 import { siteCollectionRegistry } from "../cms/site-registry.js";
-import { CmsError, hasPublishWorkflow, type CmsCollection, type CmsRecord, type ReviewedRecord } from "../../domains/cms-schema/index.js";
+import { CmsError, hasPublishWorkflow, isLeaving, type CmsCollection, type CmsRecord, type ReviewedRecord } from "../../domains/cms-schema/index.js";
 import { buildRecord } from "../cms/build-record.js";
 import { publicRedirects } from "../cms/redirects.js";
 import type { PublicationQueues } from "../cms/store.js";
@@ -112,7 +112,10 @@ async function assemble(collections: CmsCollection[], queued: Map<string, CmsRec
     const live = await listPublishedRecords(collection.id, {}, { omitAnalyticsSettings: true });
     const rows = new Map(live.records.map((record) => [record.id, record]));
     if (rows.size !== live.total) throw new CmsError("conflict", "Published content changed. Review the queue again.");
-    for (const record of queued.get(collection.id) ?? []) rows.set(record.id, record);
+    for (const record of queued.get(collection.id) ?? []) {
+      if (isLeaving(record)) rows.delete(record.id);
+      else rows.set(record.id, record);
+    }
     const records = [...rows.values()].map((record) => buildRecord(collection, record, "published"));
     records.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id));
     snapshot.collections[collection.id] = records;

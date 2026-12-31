@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { collectionRegistry } from "./registry.js";
-import { resolveSavedStatus, sameRecordValues } from "./publish-model.js";
+import { publishedState, resolveSavedStatus, sameRecordValues } from "./publish-model.js";
 import type { CmsCollection, CmsField, CmsRecordValue } from "./types.js";
 
 const articles = collectionRegistry.find((collection) => collection.id === "articles")!;
@@ -55,9 +55,17 @@ describe("resolveSavedStatus (the shared publish model)", () => {
     assert.equal(status({}), "published");
     assert.equal(status({ body: "Longer text", readingTime: 2 }), "draft");
   });
-  it("keeps queued records queued and clears the snapshot on unpublish", () => {
+  it("keeps queued records queued, and keeps a live record on the site until the publish that takes it off", () => {
     assert.equal(resolveSavedStatus(articles, { publishStatus: "queued_to_publish", liveValues: live }, undefined, { ...live, title: "x" }).publishStatus, "queued_to_publish");
-    assert.deepEqual(resolveSavedStatus(articles, { publishStatus: "published", liveValues: live }, "not_published", live), { publishStatus: "not_published", liveValues: null });
+    assert.deepEqual(resolveSavedStatus(articles, { publishStatus: "published", liveValues: live }, "not_published", live), { publishStatus: "queued_to_unpublish", liveValues: live });
+    const leaving = { publishStatus: "queued_to_unpublish" as const, liveValues: live };
+    assert.deepEqual(resolveSavedStatus(articles, leaving, undefined, { ...live, title: "x" }), leaving);
+    assert.deepEqual(resolveSavedStatus(articles, leaving, "draft", live), { publishStatus: "published", liveValues: live });
+    assert.deepEqual(resolveSavedStatus(articles, leaving, "draft", { ...live, title: "x" }), { publishStatus: "draft", liveValues: live });
+    assert.deepEqual(resolveSavedStatus(articles, leaving, "queued_to_publish", live), { publishStatus: "queued_to_publish", liveValues: live });
+    assert.deepEqual(resolveSavedStatus(articles, { publishStatus: "draft", liveValues: null }, "not_published", live), { publishStatus: "not_published", liveValues: null });
+    assert.deepEqual(publishedState({ ...leaving, values: live }), { publishStatus: "not_published", liveValues: null });
+    assert.deepEqual(publishedState({ publishStatus: "queued_to_publish", values: live }), { publishStatus: "published", liveValues: live });
   });
   it("never publishes a record without a snapshot, and ignores status for collections without a workflow", () => {
     assert.equal(resolveSavedStatus(articles, { publishStatus: "not_published", liveValues: null }, "published", live).publishStatus, "draft");

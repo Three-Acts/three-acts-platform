@@ -14,8 +14,9 @@ const status = z.enum(["draft", "not_published", "queued_to_publish"]);
 const maxMatchRows = 200;
 const filters = {
   ...page, search: z.string().max(512).optional(), sortKey: key.optional(),
-  sortDirection: z.enum(["asc","desc"]).optional(), publishStatus: z.enum([...status.options, "published"]).optional()
+  sortDirection: z.enum(["asc","desc"]).optional(), publishStatus: z.enum([...status.options, "published", "queued_to_unpublish"]).optional()
 };
+const recordIds = z.array(id).min(1);
 const edit = { ...site, recordId: id, expectedModifiedAt: modified, values };
 const remove = { ...site, recordId: id, expectedModifiedAt: modified, ...confirm };
 const strict = { strictFields: 1 };
@@ -87,7 +88,7 @@ export function content({ read, create, change, request }) {
     a => request(a, records(a.collectionId) + "/" + a.recordId));
   create("create_item", "Create an item using field keys from list_collections. Editorial content starts unpublished. Data collections take effect immediately. " + richText,
     { ...collection, values }, a => save(request, a, a.collectionId, a.values));
-  change("update_item", "Patch only the supplied fields. Preserves live content and removes editorial items from the queue. Data collections update immediately. " + richText,
+  change("update_item", "Patch only the supplied fields. Preserves live content and takes an item that waits to be published out of the queue. One that waits to be unpublished stays in it. Data collections update immediately. " + richText,
     { ...edit, collectionId: id }, a => update(request, a, a.collectionId, a.values));
   change("delete_item", "Delete the selected item including its live copy. Refused while other records use it, naming them. " +
     "Change those first. Set deleteReferenced only when the user accepts that records naming it by slug will point at nothing. " +
@@ -122,12 +123,17 @@ export function content({ read, create, change, request }) {
         { rows: a.rows, match: a.match, onExisting: a.onExisting, downloadImages: a.downloadImages }, strict);
       return a.match ? { ...result, records: brief(result.records) } : brief(result);
     });
-  change("set_item_status", "Queue items for review, return them to draft or withdraw live content with not_published. Returns each record's id, title, status and modifiedAt.",
-    { ...collection, recordIds: z.array(id).min(1).max(1000), publishStatus: status, ...confirm },
+  read("review_unpublish", "Before unpublishing, read which items, pages and menus lead to these items. A page that is still linked gives visitors an error unless it gets a redirect.",
+    { ...collection, recordIds: recordIds.max(200) }, a => request(a, cms + "/collections/" + a.collectionId + "/unpublish", "POST", { recordIds: a.recordIds }));
+  change("set_item_status", "Queue items for review, call off a queued change with draft, or take live content off with not_published. All of it waits for publish_site: a live item becomes queued_to_unpublish and stays on the website until then. " +
+    "With not_published, redirect sends visitors of the removed pages elsewhere: 301 when they are gone for good, 302 when they come back. It ends when the page is published again. " +
+    "Pages from the website's code are items of page-settings: their offline value says whether they are off. Returns each record's id, title, status and modifiedAt.",
+    { ...collection, recordIds: recordIds.max(1000), publishStatus: status,
+      redirect: z.strictObject({ targetUrl: z.string().min(1).max(2048), statusCode: z.enum(["301", "302"]) }).optional(), ...confirm },
     async a => {
       const brief = await summarize(request, a);
       return brief(await request(a, cms + "/collections/" + a.collectionId + "/status", "POST",
-        { recordIds: a.recordIds, publishStatus: a.publishStatus }));
+        { recordIds: a.recordIds, publishStatus: a.publishStatus, redirect: a.redirect }));
     });
 
   read("list_pages", "Read page metadata and the website route manifest.", { ...site, ...filters },

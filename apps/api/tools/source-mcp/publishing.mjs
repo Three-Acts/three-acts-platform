@@ -13,7 +13,7 @@ export function publishing({ request, read, change }) {
   read("get_publishing", "Inspect domains, verification, destinations and publishing readiness.", site, a => request(a, cms + "/publishing"));
   read("review_queue", "Read the queue. The first page (offset 0) has reviewed, which lists every queued item. " +
     "After inspecting all pages, pass that list unchanged to publish_site, which refuses it if anything changed since. " +
-    "items are paged (limit, offset, nextOffset), and long values appear as previews under shortenedValues; " +
+    "action says whether an item goes on the website (publish) or comes off it (unpublish). items are paged (limit, offset, nextOffset), and long values appear as previews under shortenedValues; " +
     "read get_item or set includeValues for the stored text. If the queue is too large to pass back, review and publish " +
     "one collection at a time with collectionId on both tools. If one collection is still too large, publish it in smaller batches: set all its queued items to draft, " +
     "then queue some, publish them and repeat. Or the user publishes it in Source.",
@@ -21,9 +21,14 @@ export function publishing({ request, read, change }) {
       const ids = a.collectionId ? [a.collectionId] : (await request(a, cms + "/collections")).filter(c => c.queuedCount > 0).map(c => c.id);
       const items = [], collections = {};
       for (const collectionId of ids) {
-        const result = await request(a, cms + "/collections/" + id.parse(collectionId) + "/records", "GET", undefined, { publishStatus: "queued_to_publish" });
-        for (const record of result.records) items.push({ collectionId, id: record.id, modifiedAt: record.modifiedAt, values: record.values });
-        collections[collectionId] = result.records.length;
+        const waiting = await Promise.all(["queued_to_publish", "queued_to_unpublish"].map(publishStatus =>
+          request(a, cms + "/collections/" + id.parse(collectionId) + "/records", "GET", undefined, { publishStatus })));
+        const records = waiting.flatMap(result => result.records);
+        for (const { id, modifiedAt, publishStatus, values } of records) {
+          const leaving = publishStatus === "queued_to_unpublish" || (collectionId === "page-settings" && values.offline === true);
+          items.push({ collectionId, id, action: leaving ? "unpublish" : "publish", modifiedAt, values });
+        }
+        collections[collectionId] = records.length;
       }
       const offset = a.offset ?? 0, end = offset + (a.limit ?? 50);
       // The identities come first, so a client that cuts off a long answer keeps them.

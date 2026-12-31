@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import {
-  CmsError, hasPublishWorkflow, newReferences, type CmsCollection, type CmsRecord
+  CmsError, hasPublishWorkflow, isLeaving, newReferences, type CmsCollection, type CmsRecord
 } from "../../domains/cms-schema/index.js";
 import { buildRecord } from "../cms/build-record.js";
 import type { MemoryDataStore } from "../cms/memory-store.js";
@@ -14,6 +14,7 @@ export type LocalSnapshot = { collections: Record<string, CmsRecord[]>; redirect
 /** Only versions visible to this release can satisfy references. A later queued draft cannot. */
 export async function validateLocalReferences(snapshot: LocalSnapshot, selection: Selection) {
   for (const { collection, record, title } of selection) {
+    if (isLeaving(record)) continue;
     for (const { field, collectionId, valueField, value } of newReferences(collection.fields, record.values, record.liveValues)) {
       if (!snapshot.collections[collectionId]?.some((row) => (valueField ? row.values[valueField] : row.id) === value)) {
         throw new CmsError("validation", `Check ${field.label} on “${title}”. Publish its reference or include it in this release.`);
@@ -37,9 +38,10 @@ export function inspectSelection(store: MemoryDataStore, selection: Selection) {
     for (const item of selection) {
       if (item.collection.id !== collection.id) continue;
       const current = working.find(({ id }) => id === item.record.id);
-      if (current?.publishStatus === "published" && isDeepStrictEqual(current.liveValues, item.record.values)) {
+      if (isLeaving(item.record) ? current?.publishStatus === "not_published"
+        : current?.publishStatus === "published" && isDeepStrictEqual(current.liveValues, item.record.values)) {
         published++;
-        if (current.modifiedAt > publishedAt) publishedAt = current.modifiedAt;
+        if (current!.modifiedAt > publishedAt) publishedAt = current!.modifiedAt;
       }
       if (!isDeepStrictEqual(item.record, current) || !isDeepStrictEqual(item.collection, collection)) {
         changed.push(item.title);
@@ -47,7 +49,8 @@ export function inspectSelection(store: MemoryDataStore, selection: Selection) {
       }
       if (!ids.has(collection)) ids.set(collection, new Set());
       ids.get(collection)!.add(item.record.id);
-      effective.set(item.record.id, item.record);
+      if (isLeaving(item.record)) effective.delete(item.record.id);
+      else effective.set(item.record.id, item.record);
     }
     snapshot.collections[collection.id] = [...effective.values()]
       .sort((a, b) => a.id.localeCompare(b.id))

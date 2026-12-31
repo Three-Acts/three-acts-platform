@@ -27,7 +27,10 @@ test("an incomplete connection string is explained without repeating it", () => 
 
 test("every shared file can run in one transaction with its record", () => {
   const files = readFiles("schema/shared");
-  assert.deepEqual(files.map(({ name }) => name.slice(0, 3)), files.map((_, index) => String(index + 1).padStart(3, "0")));
+  // In order, each number once. A gap belongs to a file in another open pull request: they can merge in any order.
+  const numbers = files.map(({ name }) => Number(name.slice(0, 3)));
+  assert.equal(numbers[0], 1);
+  assert.ok(numbers.every((number, index) => !index || number > numbers[index - 1]), numbers.join());
   for (const file of files) {
     const run = statementsFor({ ...file, action: "run" });
     assert.equal(run.match(/^commit;$/gm).length, 1, file.name);

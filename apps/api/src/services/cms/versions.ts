@@ -1,5 +1,5 @@
 import { defaultValueForField, hasPublishWorkflow, isReadOnlyField, type CmsCollection, type CmsRecord } from "../../domains/cms-schema/index.js";
-import { isLinkedRedirect, linkedPaths } from "./redirect-policy.js";
+import { lockedPaths } from "./redirect-policy.js";
 
 export type { RecordVersion } from "../../domains/cms-schema/index.js";
 export type VersionQuery = { offset: number; limit: number } | { versionId: string };
@@ -23,7 +23,7 @@ export function versionValues(collection: CmsCollection, values: CmsRecord["valu
   const result: CmsRecord["values"] = {};
   for (const field of collection.fields) {
     if (isReadOnlyField(field) || protectedFields[collection.id]?.includes(field.key)) continue;
-    if (isLinkedRedirect(collection.id, current) && linkedPaths.includes(field.key)) continue;
+    if (collection.id === "redirect-rules" && lockedPaths(current).includes(field.key)) continue;
     // Capture a previously blank field, but never clear a new field absent from an older schema.
     if (mode === "read" && !Object.hasOwn(values, field.key)) continue;
     result[field.key] = values[field.key] ?? defaultValueForField(field);

@@ -3,7 +3,7 @@ import { requireTagManagerAccess } from "../auth/operations.js";
 import { referencedAssetUrls } from "./asset-references.js";
 import { randomUUID } from "node:crypto";
 import { validateRedirectPaths, validateRouteChanges } from "../../domains/cms-schema/redirects.js";
-import { validateReleaseRedirects } from "./redirects.js";
+import { awayRules, retiredRules, validateReleaseRedirects, type RuleChange } from "./redirects.js";
 import { ApiError } from "../http.js";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request as httpsRequest } from "node:https";
@@ -19,6 +19,14 @@ import {
   canCreateRecords,
   createValidationCollector,
   hasPublishWorkflow,
+  isLeaving,
+  isOnSite,
+  isQueued,
+  isSitePage,
+  linkUses,
+  liveAddresses,
+  pagePrefix,
+  shownStatus,
   hasTypedReference,
   isCmsError,
   isReadOnlyField,
@@ -46,6 +54,7 @@ import {
   withoutExistingUniqueValues,
   withTypedReferenceLock,
   type AssetUploadResult,
+  type AwayRedirect,
   type CmsCollection,
   type CmsCollectionSummary,
   type CmsField,
@@ -62,6 +71,7 @@ import {
   type PreparedAssetUpload,
   type PublishStatus,
   type ReviewedRecord,
+  type UnpublishReview,
   type UploadAssetBody
 } from "../../domains/cms-schema/index.js";
 import { hasSiteFeatureConfiguration, isCollectionEnabled, requireCollectionFeature, siteFeatures } from "../features.js";
@@ -71,7 +81,7 @@ import { deleteLocalOrder, hasOrderDatabase, saveLocalOrder } from "../shop/simu
 import { normalizeAnswerSnapshot } from "../forms/answers.js";
 import { hasSharedInbox } from "../forms/inbox-rules.js";
 import { formsNotInstalled } from "../forms/shared-submissions.js";
-import { requirePageRoute } from "./page-routes.js";
+import { readPageLinks, requirePageRoute } from "./page-routes.js";
 import { deployHookConfigured, vercelProject } from "../vercel.js";
 import { currentSite, sharedCms, workspacesEnabled } from "../workspaces.js";
 import { getBlobStore, getDataStore } from "./resolve-store.js";
@@ -85,7 +95,7 @@ import { rebuildAfterWithdrawal, rebuildJournalReaders } from "./journal-rebuild
 import { submissionRestore } from "./submission-restore.js";
 import { articleQuery } from "./article-page.js";
 import type { CmsBlobStore, CmsDataStore, NewRecordRow, PublicationQueues, StoredBlob } from "./store.js";
-import { isLinkedRedirect, linkedPaths } from "./redirect-policy.js";
+import { isLinkedRedirect, lockedPaths } from "./redirect-policy.js";
 
 /** How long a CDN may serve a content API answer outside workspaces: s-maxage=60 plus stale-while-revalidate=300. */
 const CONTENT_CACHE_WINDOW_MS = 360_000;
@@ -217,9 +227,9 @@ async function buildRecordValues(
   const issues = createValidationCollector();
   const analyticsDisabled = siteSettingsAnalyticsDisabled(collection.id);
 
-  if (!allowReadOnlyInput && existingValues && isLinkedRedirect(collection.id, existingValues) &&
-    linkedPaths.some(key => input && Object.hasOwn(input, key) && input[key] !== existingValues[key])) {
-    throw new CmsError("validation", "The item’s slug controls these paths. Delete this rule and add a manual redirect to change them.");
+  if (!allowReadOnlyInput && existingValues && collection.id === "redirect-rules" &&
+    lockedPaths(existingValues).some(key => input && Object.hasOwn(input, key) && input[key] !== existingValues[key])) {
+    throw new CmsError("validation", "The item this redirect was made for controls its path. Delete this rule and add a manual redirect to change it.");
   }
 
   for (const field of collection.fields) {
@@ -297,7 +307,7 @@ function insertRecords(collection: CmsCollection, rows: NewRecordRow[]) {
 }
 
 function isPublishStatus(value: unknown): value is PublishStatus {
-  return value === "published" || value === "draft" || value === "not_published" || value === "queued_to_publish";
+  return value === "published" || value === "draft" || value === "not_published" || value === "queued_to_publish" || value === "queued_to_unpublish";
 }
 
 function sanitizeFileName(fileName: string): string {
@@ -337,6 +347,19 @@ async function submissionSummary(store: CmsDataStore, collection: CmsCollection)
   }
 }
 
+/** The two ways of waiting for the next publish: to go on the site, or to come off it. */
+const QUEUED_STATUSES = ["queued_to_publish", "queued_to_unpublish"] as const;
+
+async function countQueued(store: CmsDataStore, collection: CmsCollection): Promise<number> {
+  const counts = await Promise.all(QUEUED_STATUSES.map((publishStatus) => store.countRecords(collection, { publishStatus })));
+  return counts.reduce((total, count) => total + count, 0);
+}
+
+async function listQueued(store: CmsDataStore, collection: CmsCollection): Promise<CmsRecord[]> {
+  const lists = await Promise.all(QUEUED_STATUSES.map((publishStatus) => store.listRecords(collection, { publishStatus })));
+  return lists.flatMap(({ records }) => records);
+}
+
 export async function listCollections(visible: (id: string) => boolean = () => true): Promise<CmsCollectionSummary[]> {
   const store = getDataStore();
   return Promise.all(
@@ -345,7 +368,7 @@ export async function listCollections(visible: (id: string) => boolean = () => t
       ...(sharedCms() && !hasPublishWorkflow(collection) && !isShopCollection(collection) && { versionHistory: false }),
       count: await store.countRecords(collection),
       queuedCount: hasPublishWorkflow(collection) || (sharedCms() && collection.id === MEDIA_LIBRARY)
-        ? await store.countRecords(collection, { publishStatus: "queued_to_publish" })
+        ? await countQueued(store, collection)
         : 0
     }))
   );
@@ -626,13 +649,16 @@ export async function saveRecord(
   collectionId: string,
   recordId: string,
   record: CmsRecord,
-  expectedModifiedAt?: string,
-  report?: ReportJournalFailures
+  expectedModifiedAt?: string
 ): Promise<CmsRecord> {
-  const { result, receipt, withdrawn } = await siteWrite(() => saveOnce(collectionId, recordId, record, expectedModifiedAt));
+  // Unpublishing also settles where visitors go, and a page from the website's
+  // code comes off in its own way. So the words are saved first, as a draft.
+  const unpublish = record.publishStatus === "not_published" && hasPublishWorkflow(getCollectionOrThrow(collectionId)) &&
+    (await getRecord(collectionId, recordId)).publishStatus !== "not_published";
+  const { result, receipt } = await siteWrite(() =>
+    saveOnce(collectionId, recordId, unpublish ? { ...record, publishStatus: "draft" } : record, expectedModifiedAt));
   if (receipt) await confirmAsset(receipt);
-  if (withdrawn) await rebuildAfterWithdrawal(collectionId, report);
-  return result;
+  return unpublish ? (await setPublishStatus(collectionId, [recordId], "not_published"))[0] : result;
 }
 
 /** Everything a save does up to and including its commit. */
@@ -650,7 +676,10 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
     throw new CmsError("not_found", `Unknown record: ${recordId}`);
   }
 
-  const publishStatus = isPublishStatus(record.publishStatus) ? record.publishStatus : existing.publishStatus;
+  // Saving other text doesn't call off a waiting unpublish. Only setPublishStatus does.
+  const requested = isPublishStatus(record.publishStatus) ? record.publishStatus : existing.publishStatus;
+  const publishStatus = shownStatus(collection.id, existing) === "queued_to_unpublish" && requested !== "queued_to_publish"
+    ? existing.publishStatus : requested;
   // Editorial drafts may be incomplete; data-mode records are live as soon as
   // they are saved, so their required fields must be complete on every save.
   const enforceRequired = !hasPublishWorkflow(collection) || publishStatus === "published" || publishStatus === "queued_to_publish";
@@ -658,6 +687,8 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
   if (collection.id === "page-settings" && normalizedValues.pagePath !== existing.values.pagePath) {
     throw new CmsError("validation", "The website sets this page’s path. Refresh Pages to check for new routes.");
   }
+  // Taking a page off, or bringing it back, is only ever part of the queue.
+  if (isSitePage(collection.id) && publishStatus !== "queued_to_publish") normalizedValues.offline = existing.liveValues?.offline === true;
   if (collection.id === "orders") requireOrderUpdateAllowed(existing.values, normalizedValues);
   if (hasPublishWorkflow(collection) && enforceRequired) await requireSlugReferences(collection, normalizedValues, existing.liveValues);
 
@@ -699,7 +730,7 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
   if (result === null) {
     throw new CmsError("not_found", `Unknown record: ${recordId}`);
   }
-  return { result, receipt, withdrawn: Boolean(existing.liveValues) && result.publishStatus === "not_published" };
+  return { result, receipt };
 }
 
 /** Slug references are stored by value, so deleting their target leaves them pointing at nothing. */
@@ -1617,24 +1648,24 @@ export async function validatedQueue(collectionId?: string, reviewed?: ReviewedR
   const selection = scope === "selected" ? new Set(reviewed!.map(row => row.collectionId)) : undefined;
   for (const collection of collections) {
     if (selection && !selection.has(collection.id)) continue;
-    const { records: rows } = await store.listRecords(collection, selection ? {} : { publishStatus: "queued_to_publish" });
+    const rows = selection ? (await store.listRecords(collection, {})).records : await listQueued(store, collection);
     const key = (row: CmsRecord) => JSON.stringify([collection.id, row.id, row.modifiedAt]);
     const records = selection ? rows.filter(row => remaining!.has(key(row)) &&
-      (row.publishStatus === "draft" || row.publishStatus === "queued_to_publish")) : rows;
+      (row.publishStatus === "draft" || isQueued(row))) : rows;
     queued.set(collection.id, records);
     queues[collection.tableName] = records.map(row => {
       if (remaining && !remaining.delete(key(row))) throw stale();
       return { id: row.id, modifiedAt: row.modifiedAt };
     });
-    await validatePublishRecords(collection, records, "published");
-    if (records.length) {
-      if (selection) validateUniqueFieldValues(collection, records, rows);
-      else await assertUniqueValues(collection, records);
+    const arriving = records.filter((row) => !isLeaving(row));
+    await validatePublishRecords(collection, arriving, "published");
+    if (arriving.length) {
+      if (selection) validateUniqueFieldValues(collection, arriving, rows);
+      else await assertUniqueValues(collection, arriving);
     }
   }
   if (remaining?.size) throw stale();
-  await validateRelease(collections, queued);
-  return { collections, queues, queued };
+  return { collections, queues, queued, retired: await validateRelease(collections, queued) };
 }
 
 function publishedCollections(collectionId?: string) {
@@ -1660,7 +1691,7 @@ export async function previewQueue(reviewed: ReviewedRecord[]) {
   const queues: PublicationQueues = {};
   const queued = new Map<string, CmsRecord[]>();
   for (const collection of collections) {
-    const { records } = await store.listRecords(collection, { publishStatus: "queued_to_publish" });
+    const records = await listQueued(store, collection);
     queues[collection.tableName] = records.map(({ id, modifiedAt }) => ({ id, modifiedAt }));
     const included = [...records];
     if (chosen?.collectionId === collection.id) {
@@ -1672,30 +1703,40 @@ export async function previewQueue(reviewed: ReviewedRecord[]) {
       if (record.publishStatus !== "published" && !records.some(({ id }) => id === record.id)) included.push(record);
     }
     queued.set(collection.id, included);
-    await validatePublishRecords(collection, included, "previewed");
-    if (included.length) await assertUniqueValues(collection, included);
+    const arriving = included.filter((row) => !isLeaving(row));
+    await validatePublishRecords(collection, arriving, "previewed");
+    if (arriving.length) await assertUniqueValues(collection, arriving);
   }
   await validateRelease(collections, queued);
   return { collections, queues, queued };
 }
 
-/** Redirects, references and live slugs must still work once these records join the live content. */
-async function validateRelease(collections: CmsCollection[], queued: Map<string, CmsRecord[]>) {
+/**
+ * Redirects, references and live slugs must still work once these records join
+ * the live content, and the ones that leave are gone. Returns the redirect
+ * rules this makes useless, because their page is on the website again.
+ */
+async function validateRelease(collections: CmsCollection[], queued: Map<string, CmsRecord[]>): Promise<string[]> {
   const store = getDataStore();
   const [live, rules] = await Promise.all([
     sharedCms() ? { records: [] } : listPublishedRecords("articles", {}),
     store.listRecords(getCollectionOrThrow("redirect-rules"), {})
   ]);
   const articles = new Map(live.records.map((row) => [row.id, row]));
-  for (const row of queued.get("articles") ?? []) articles.set(row.id, row);
+  for (const row of queued.get("articles") ?? []) {
+    if (isLeaving(row)) articles.delete(row.id);
+    else articles.set(row.id, row);
+  }
   validateReleaseRedirects([...articles.values()], rules.records);
-  await validatePublicationProjection(collections, queued, async id => {
+  const published = async (id: string) => {
     const collection = getCollectionOrThrow(id);
     // Operational product reviews point at live slugs but have no snapshots.
     return hasPublishWorkflow(collection)
       ? (await listPublishedRecords(id, {})).records
       : (await store.listRecords(collection, {})).records;
-  }, (id, recordId) => store.getRecord(getCollectionOrThrow(id), recordId));
+  };
+  await validatePublicationProjection(collections, queued, published, (id, recordId) => store.getRecord(getCollectionOrThrow(id), recordId));
+  return retiredRules(rules.records, queued, async (id) => isCollectionEnabled(id) ? published(id) : []);
 }
 
 export async function publishQueued(collectionId?: string, reviewed?: ReviewedRecord[], scope?: "selected"): Promise<{ published: number; revision?: string; journalRebuildFailures?: JournalRebuildFailure[] }> {
@@ -1710,20 +1751,23 @@ async function publishOnce(collectionId?: string, reviewed?: ReviewedRecord[], s
   // transaction compares this marker and all selected modification times.
   const liveRevision = store.publishReviewed
     ? await (await import("../publishing/revision.js")).readRevision() : undefined;
-  const { collections, queues, queued } = await validatedQueue(collectionId, reviewed, scope);
+  const { collections, queues, queued, retired } = await validatedQueue(collectionId, reviewed, scope);
 
   let result: { published: number; revision?: string };
   if (scope === "selected") {
     if (!store.publishSelected) throw new CmsError("unavailable", "This store cannot publish individual items.");
-    result = await store.publishSelected(collections.filter(c => queues[c.tableName]?.length), queues, liveRevision);
+    result = await store.publishSelected(collections.filter(c => queues[c.tableName]?.length), queues, liveRevision, retired);
   } else if (store.publishReviewed) {
-    result = await store.publishReviewed(queues, liveRevision);
+    result = await store.publishReviewed(queues, liveRevision, retired);
   } else {
     // Single-process development stores have no cross-table transaction.
     let published = 0;
     for (const collection of collections) published += await store.publishQueued(collection);
     result = { published };
   }
+  // A database of its own keeps them. They aren't served while their page is
+  // live, and removing them now would change what this publish is verified by.
+  if (store.name === "memory" || store.name === "file") await changeRules(store, { remove: retired, insert: [] });
 
   const changed = result.published ? collections.filter(({ id }) => queued.get(id)?.length).map(({ id }) => id) : [];
   return { result, changed };
@@ -1753,16 +1797,43 @@ export async function finishPublish(changed: string[]): Promise<JournalRebuildFa
  * Bulk status override for the selection toolbar ("Update items"). Only
  * `queued_to_publish`, `draft` and `not_published` are valid targets — `published` is
  * reached solely through `publishQueued` + a site deploy — and only
- * collections with a publish workflow can be queued at all.
+ * collections with a publish workflow can be queued at all. A live item asked
+ * to be `not_published` stays on the site as `queued_to_unpublish` until then,
+ * with where its visitors go afterwards in `redirect`.
  */
-export async function setPublishStatus(collectionId: string, recordIds: string[], status: PublishStatus, report?: ReportJournalFailures): Promise<CmsRecord[]> {
-  const { updated, withdrawn } = await siteWrite(() => setStatusOnce(collectionId, recordIds, status));
-  if (withdrawn) await rebuildAfterWithdrawal(collectionId, report);
-  return updated;
+export async function setPublishStatus(collectionId: string, recordIds: string[], status: PublishStatus, redirect?: AwayRedirect | null): Promise<CmsRecord[]> {
+  const collection = getCollectionOrThrow(collectionId);
+  // Asked before the write, which may run more than once.
+  const prefix = redirect && !isSitePage(collectionId) && !pagePrefix(collection) ? (await readPageLinks())?.prefixes.get(collectionId) : undefined;
+  return siteWrite(() => setStatusOnce(collectionId, recordIds, status, redirect, prefix));
 }
 
-async function setStatusOnce(collectionId: string, recordIds: string[], status: PublishStatus) {
+const redirectRules = () => siteCollectionRegistry().find(({ id }) => id === "redirect-rules");
+
+/** Rules made by the system carry their owner, which no editor can write. */
+async function changeRules(store: CmsDataStore, { remove, insert }: RuleChange) {
+  const collection = redirectRules();
+  if (!collection) return;
+  for (const id of remove) await store.deleteRecord(collection, id);
+  if (insert.length) await store.insertRecords(collection, insert.map((values) => ({ publishStatus: "not_published", values })));
+}
+
+/**
+ * A page from the website's code can't leave the content, because it isn't in
+ * it. Its settings say that it is off the website, and are published like any
+ * other change. Its other settings stay as they are.
+ */
+function pageChange(record: CmsRecord, status: PublishStatus): CmsRecord {
+  const gone = record.liveValues?.offline === true;
+  if (status === "not_published" && gone && record.values.offline === true) return record;
+  const offline = status === "not_published" || (status === "draft" && gone);
+  return { ...record, values: { ...record.values, offline }, publishStatus: status === "draft" ? "draft" : "queued_to_publish" };
+}
+
+async function setStatusOnce(collectionId: string, recordIds: string[], status: PublishStatus, redirect?: AwayRedirect | null, prefix?: string): Promise<CmsRecord[]> {
   const collection = assertWritable(getCollectionOrThrow(collectionId));
+  const unpublishing = status === "not_published";
+  if (redirect && !unpublishing) throw new CmsError("validation", "A redirect only goes with unpublishing.");
 
   if (!Array.isArray(recordIds) || recordIds.length === 0 || !recordIds.every((id) => typeof id === "string")) {
     throw new CmsError("validation", "recordIds must be a non-empty array of strings.");
@@ -1798,11 +1869,83 @@ async function setStatusOnce(collectionId: string, recordIds: string[], status: 
     if (!record) throw new CmsError("not_found", `Unknown record: ${recordId}`);
     selectedRecords.push(record);
   }
+  const pages = isSitePage(collection.id) ? selectedRecords.map((record) => pageChange(record, status)) : null;
+  if (pages && unpublishing && selectedRecords.some(({ values }) => values.pagePath === "/")) {
+    throw new CmsError("validation", "The home page can’t be unpublished. Every website needs one.");
+  }
   if (status === "queued_to_publish") {
     await validatePublishRecords(collection, selectedRecords, "queued");
     await assertUniqueValues(collection, selectedRecords);
   }
 
-  const updated = await store.setPublishStatus(collection, recordIds, status);
-  return { updated, withdrawn: status === "not_published" && selectedRecords.some(({ liveValues }) => liveValues) };
+  let rules: RuleChange = { remove: [], insert: [] };
+  const redirects = redirectRules();
+  if (unpublishing && redirects) {
+    rules = awayRules(collection, selectedRecords, redirect, (await store.listRecords(redirects, {})).records, prefix);
+    rules.insert = await Promise.all(rules.insert.map((values) =>
+      buildRecordValues(redirects, values, undefined, { enforceRequired: true, allowReadOnlyInput: true })));
+  }
+
+  if (store.changeWithRules && !isShopCollection(collection)) {
+    return store.changeWithRules(collection, rules, (engine) => pages
+      ? pages.map((page) => saved(engine.update(page, page.modifiedAt)))
+      : engine.setPublishStatus(recordIds, status));
+  }
+  // A rule isn't served while its page is live, so it can safely come first.
+  if (rules.remove.length || rules.insert.length) {
+    if (store.changeWithRules) await store.changeWithRules(redirects!, rules, () => []);
+    else await changeRules(store, rules);
+  }
+  if (!pages) return store.setPublishStatus(collection, recordIds, status);
+  const updated: CmsRecord[] = [];
+  for (const page of pages) updated.push(saved(await store.updateRecord(collection, page, page.modifiedAt)));
+  return updated;
+}
+
+function saved(result: CmsRecord | "conflict" | null): CmsRecord {
+  if (!result || result === "conflict") throw new CmsError("conflict", "This page was changed elsewhere. Reload and try again.");
+  return result;
+}
+
+/** Which statuses an edit made elsewhere keeps: an item that waits to come off still does. */
+export function statusAfterEdit(collectionId: string, record: CmsRecord): PublishStatus {
+  return shownStatus(collectionId, record) === "queued_to_unpublish" ? record.publishStatus : "draft";
+}
+
+/**
+ * What staff should know before these items come off the website: the pages
+ * that visitors lose, and what links to them. It changes nothing.
+ */
+export async function reviewUnpublish(collectionId: string, recordIds: string[], visible: (id: string) => boolean): Promise<UnpublishReview> {
+  const collection = getCollectionOrThrow(collectionId);
+  if (!Array.isArray(recordIds) || !recordIds.length || recordIds.length > MAX_STATUS_RECORD_IDS || recordIds.some((id) => typeof id !== "string")) {
+    throw new CmsError("validation", `Choose 1 to ${MAX_STATUS_RECORD_IDS} items.`);
+  }
+  if (!hasPublishWorkflow(collection)) throw new CmsError("validation", `${collection.label} has no publish workflow.`);
+  const store = getDataStore();
+  const wanted = new Set(recordIds);
+  const all = (await store.listRecords(collection, {})).records;
+  const records = all.filter(({ id }) => wanted.has(id));
+  if (records.length !== wanted.size) throw new CmsError("not_found", "Some of these items were deleted. Reload and try again.");
+  const linking = siteCollectionRegistry().filter((source) => isCollectionEnabled(source.id) && visible(source.id) && source.settingsView !== "site" &&
+    (hasPublishWorkflow(source) || source.id === "redirect-rules"));
+  const sources = await Promise.all(linking.map(async (source) =>
+    ({ collection: source, records: source.id === collection.id ? all : (await store.listRecords(source, {})).records })));
+  const live = await readPageLinks();
+  const prefix = pagePrefix(collection) ?? live?.prefixes.get(collection.id);
+  const uses = linkUses(collection, records, sources, currentSite()?.siteUrl, prefix);
+  return {
+    pagesChecked: Boolean(live),
+    items: records.map((record) => {
+      const [path] = isOnSite(collection.id, record) ? liveAddresses(collection, record, prefix) : [];
+      const pages = path ? live?.links.get(path) : undefined;
+      return {
+        id: record.id,
+        title: String((collection.titleField ? record.values[collection.titleField] : "") || "Untitled"),
+        ...(path && { path }),
+        links: uses.get(record.id) ?? [],
+        pages: pages?.pages ?? [], pageCount: pages?.pageCount ?? 0, menu: pages?.menu ?? false
+      };
+    })
+  };
 }

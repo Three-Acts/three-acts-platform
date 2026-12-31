@@ -66,6 +66,7 @@ test("every advertised tool makes its documented scoped request and rejects miss
       return;
     }
     let data = { sites: [], projects: [], records: [{ id: "entry", modifiedAt: "now", values: { title: "Demo" } }], total: 2 };
+    if (url.searchParams.get("publishStatus") === "queued_to_unpublish") data = { records: [], total: 0 };
     if (url.pathname === "/api/cms/member-policy") data = parsed ? { ...parsed, version: 1 } : { version: 0, policy: null };
     if (url.pathname === "/api/cms/live") data = parsed ? { ...parsed, version: 3 } :
       { configured: true, items: [{ ...definition, version: 2 }] };
@@ -133,7 +134,7 @@ test("every advertised tool makes its documented scoped request and rejects miss
       assert.equal(headers["x-site"], path.startsWith(agency) ? undefined : site.site, tool);
       assert.equal(headers["x-workspace"], path.startsWith(agency) ? undefined : site.workspace, tool);
     }
-    if (method !== "GET") assert.equal(entry.annotations.readOnlyHint, tool === "check_site_availability", tool);
+    if (method !== "GET") assert.equal(entry.annotations.readOnlyHint, ["check_site_availability", "review_unpublish"].includes(tool), tool);
     return JSON.parse(result.content[0].text);
   };
   await check("list_workspaces", {}, "GET", agency + "/workspaces");
@@ -211,6 +212,9 @@ test("every advertised tool makes its documented scoped request and rejects miss
   await check("import_items", { ...scope, ...batch }, "POST", base + collectionId + "/import", batch);
   const status = { recordIds: [recordId], publishStatus: "queued_to_publish" };
   await check("set_item_status", { ...scope, ...status }, "POST", base + collectionId + "/status", status);
+  const away = { recordIds: [recordId], publishStatus: "not_published", redirect: { targetUrl: "/blog", statusCode: "302" } };
+  await check("set_item_status", { ...scope, ...away }, "POST", base + collectionId + "/status", away);
+  await check("review_unpublish", { ...scope, recordIds: [recordId] }, "POST", base + collectionId + "/unpublish", { recordIds: [recordId] });
   for (const [noun, collection, read] of [["page", "page-settings", "list_pages"], ["site_settings", "site-settings", "get_site_settings"], ["asset", "media-library", "list_assets"]]) {
     const path = base + collection + "/records";
     await check(read, site, "GET", path);
@@ -309,7 +313,9 @@ async function bigQueue(t) {
     if (url.pathname === "/api/cms/collections") data = collections;
     else if (url.pathname.endsWith("/records") && req.method === "GET") {
       const limit = Number(url.searchParams.get("limit") ?? records.length);
-      data = { records: records.slice(0, limit), total: records.length };
+      const status = url.searchParams.get("publishStatus");
+      const found = records.filter(({ publishStatus }) => !status || publishStatus === status);
+      data = { records: found.slice(0, limit), total: found.length };
     } else if (url.pathname.endsWith("/status")) data = records;
     else if (url.pathname.endsWith("/import")) data = JSON.parse(text).match ? { records, unmatched: 2 } : records;
     res.end(JSON.stringify({ ok: true, data }));
@@ -357,6 +363,13 @@ test("publish tools answer briefly and never pass a shortened value off as the r
   assert.equal(later.total, 30);
   assert.equal(queue.reviewed[0].modifiedAt, "m0");
   records[0].modifiedAt = "m0";
+
+  records[1].publishStatus = "queued_to_unpublish";
+  const mixed = await ok("review_queue", {});
+  assert.equal(mixed.total, 30);
+  assert.deepEqual(mixed.items.filter(({ action }) => action === "unpublish").map(({ id }) => id), ["a1"]);
+  assert.ok(mixed.reviewed.some(({ id }) => id === "a1"));
+  records[1].publishStatus = "queued_to_publish";
 
   const list = await ok("list_items", { collectionId: "articles" });
   assert.equal(calls.at(-1).query.limit, "10");

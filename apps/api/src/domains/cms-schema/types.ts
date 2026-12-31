@@ -335,7 +335,7 @@ export type CmsCollectionSummary = CmsCollection & {
   /** The forms that take bookings, when they can be booked and the business's time zone. */
   bookings?: { timeZone: string; forms: { id: string; availability: Availability; fields: FormFieldDefinition[] }[] };
   count: number;
-  /** Records currently `queued_to_publish`; drives whether "Publish site" is offered. */
+  /** Records waiting for the next publish, to go on the site or to come off it; drives whether "Publish site" is offered. */
   queuedCount: number;
 };
 
@@ -368,7 +368,8 @@ export type PageRouteManifest = {
   /** Validated HTML and sharing origin. The serving website address may differ. */
   canonicalOrigin?: string;
   titleTemplate: string;
-  routes: Array<{ path: string; title: string; description: string }>;
+  /** `offline`: unpublished, so visitors can't open it. The website's code still has it. */
+  routes: Array<{ path: string; title: string; description: string; offline?: true }>;
 };
 
 export type ListRecordsResult = {
@@ -431,18 +432,22 @@ export type CmsDataAdapter = {
   /** Updates the records the rows match by `matchField` (page settings by URL); rows matching none are skipped. */
   importUpdates: (collectionId: string, matchField: string, rows: Array<Record<string, CmsRecordValue>>) => Promise<ImportUpdateResult>;
   /**
-   * Publish step 1: flip every `queued_to_publish` record (optionally in one
-   * collection) to `published`. The deploy/rebuild is step 2 and lives outside
+   * Publish step 1: put every `queued_to_publish` record on the site and take
+   * every `queued_to_unpublish` record off it (optionally in one collection). The deploy/rebuild is step 2 and lives outside
    * the data adapter.
    */
   publishQueued: (collectionId?: string, reviewed?: ReviewedRecord[], target?: PublishTarget, version?: string, scope?: "selected") => Promise<{ published: number; revision?: string; journalRebuildFailures?: JournalRebuildFailure[] }>;
   /**
    * Bulk status override for the selection toolbar ("Update items"). Only
-   * `queued_to_publish` and `not_published` are valid targets: `published` is
-   * reached solely through `publishQueued` + a site deploy.
+   * `queued_to_publish`, `draft` and `not_published` are valid targets:
+   * `published` is reached solely through `publishQueued` + a site deploy. A
+   * live record asked to be `not_published` waits as `queued_to_unpublish`.
    */
-  setPublishStatus: (collectionId: string, recordIds: string[], status: Exclude<PublishStatus, "published">, report?: ReportJournalFailures) => Promise<CmsRecord[]>;
+  setPublishStatus: (collectionId: string, recordIds: string[], status: RequestedStatus, report?: ReportJournalFailures) => Promise<CmsRecord[]>;
 };
+
+/** A status a person can ask for. The publish model decides what the record becomes. */
+export type RequestedStatus = "queued_to_publish" | "draft" | "not_published";
 
 /** File storage. Independent from data so Postgres data can pair with R2/Supabase Storage. */
 export type CmsStorageAdapter = {

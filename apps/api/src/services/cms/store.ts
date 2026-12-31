@@ -1,5 +1,7 @@
 import type { InquiryBriefDownload } from "../../contracts/forms/models.js";
 import { effectiveInventory } from "../../contracts/commerce/presentation.js";
+import type { RecordCollectionEngine } from "./collection-engine.js";
+import type { RuleChange } from "./redirects.js";
 import type { RecordVersion, VersionQuery } from "./versions.js";
 import { collectionRegistry, type CmsCollection, type CmsRecord, type CmsRecordValue, type ListRecordsOptions, type ListRecordsResult, type PublishStatus } from "../../domains/cms-schema/index.js";
 
@@ -125,13 +127,16 @@ export interface CmsDataStore {
   /** Returns whether a row was actually deleted. */
   deleteRecord(collection: CmsCollection, recordId: string, expectedModifiedAt?: string): Promise<boolean>;
 
-  /** Persistent stores promote the exact preflight snapshots and advance one site revision atomically. */
-  publishReviewed?(queues: PublicationQueues, liveRevision?: string): Promise<{ published: number; revision: string }>;
+  /**
+   * Persistent stores promote the exact preflight snapshots and advance one site revision atomically.
+   * `retired` are redirect rules to remove in the same transaction. Only the shared store takes them.
+   */
+  publishReviewed?(queues: PublicationQueues, liveRevision?: string, retired?: string[]): Promise<{ published: number; revision: string }>;
 
   /** Promote only these saved versions. Refuse stale reviews without touching other queued rows. */
-  publishSelected?(collections: CmsCollection[], queues: PublicationQueues, liveRevision?: string): Promise<{ published: number; revision?: string }>;
+  publishSelected?(collections: CmsCollection[], queues: PublicationQueues, liveRevision?: string, retired?: string[]): Promise<{ published: number; revision?: string }>;
 
-  /** Flips every `queued_to_publish` record in this collection to `published`; returns the count changed. */
+  /** Puts every `queued_to_publish` record in this collection on the site and takes every `queued_to_unpublish` one off it; returns the count changed. */
   publishQueued(collection: CmsCollection): Promise<number>;
 
   /**
@@ -140,6 +145,9 @@ export interface CmsDataStore {
    * in the same order as `recordIds`, silently skipping unknown ids.
    */
   setPublishStatus(collection: CmsCollection, recordIds: string[], status: PublishStatus): Promise<CmsRecord[]>;
+
+  /** One commit for changed redirect rules and the items they go with, where the store holds both. */
+  changeWithRules?(collection: CmsCollection, rules: RuleChange, change: (engine: RecordCollectionEngine) => CmsRecord[]): Promise<CmsRecord[]>;
 
   /**
    * The site's queue of stored files to delete (`collectDeletedFiles` in

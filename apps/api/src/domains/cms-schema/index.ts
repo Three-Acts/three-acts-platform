@@ -10,6 +10,7 @@ export * from "./publishing.js";
 export * from "./analytics.js";
 export * from "./imports.js";
 export * from "./publish-model.js";
+export * from "./unpublish.js";
 export * from "./redirects.js";
 export * from "./references.js";
 export * from "./images.js";

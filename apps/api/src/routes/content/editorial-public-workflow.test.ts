@@ -104,9 +104,13 @@ for (const backend of ["memory", "file"] as const) {
     assert.equal(revisedPublic.total, 1);
     assert.deepEqual(revisedPublic.records[0].values, draft.values, "promotion exposes exactly the reviewed working values");
 
-    await setPublishStatus("articles", [draft.id], "not_published");
+    const [leaving] = await setPublishStatus("articles", [draft.id], "not_published");
+    assert.equal(leaving.publishStatus, "queued_to_unpublish");
     reopen();
-    assert.deepEqual(await readPublicArticles(), { records: [], total: 0 }, "unpublish removes the article from public reads");
+    assert.deepEqual((await readPublicArticles()).records[0].values, draft.values, "the article stays on the site until the next publish");
+    assert.deepEqual(await publishQueued("articles"), { published: 1 }, "one publish takes it off, with nothing else waiting");
+    reopen();
+    assert.deepEqual(await readPublicArticles(), { records: [], total: 0 }, "the publish removes the article from public reads");
     const retained = await getRecord("articles", draft.id);
     assert.deepEqual(retained.values, draft.values, "unpublished content remains editable in the CMS");
     assert.equal(retained.liveValues, null);

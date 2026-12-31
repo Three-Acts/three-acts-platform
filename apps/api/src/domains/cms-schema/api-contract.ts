@@ -1,4 +1,5 @@
-import type { AssetUploadResult, CmsRecord, CmsRecordValue, ListRecordsOptions, PublishStatus, PublishTarget, ReviewedRecord, SiteDomainAction, SitePersonAction, SitePersonImport } from "./types.js";
+import type { AwayRedirect } from "./unpublish.js";
+import type { AssetUploadResult, CmsRecord, CmsRecordValue, ListRecordsOptions, PublishTarget, RequestedStatus, ReviewedRecord, SiteDomainAction, SitePersonAction, SitePersonImport } from "./types.js";
 
 /**
  * Wire contract for the CMS REST bridge (`/api/cms/*`), consumed by
@@ -20,6 +21,7 @@ import type { AssetUploadResult, CmsRecord, CmsRecordValue, ListRecordsOptions, 
  *   POST   /api/cms/collections/:collectionId/assets/:fieldKey    body UploadAssetBody    -> AssetUploadResult
  *   POST   /api/cms/collections/:collectionId/assets/:fieldKey    body PrepareAssetUploadBody -> PreparedAssetUpload
  *   POST   /api/cms/collections/:collectionId/status              body SetPublishStatusBody -> CmsRecord[]
+ *   POST   /api/cms/collections/:collectionId/unpublish           body UnpublishReviewBody -> UnpublishReview (changes nothing)
  *   GET    /api/cms/schedules                                     -> { schedules: PublicationSchedule[] }
  *   GET    /api/cms/schedules?id=:id                              -> { items: ScheduledItem[] }
  *   POST   /api/cms/schedules                body SchedulePublicationBody -> { schedules: PublicationSchedule[] }
@@ -124,7 +126,9 @@ export type PublicationSchedule = Omit<SchedulePublication, "version"> & {
   status: "scheduled" | "running" | "deploying" | "published" | "failed" | "cancelled";
   message?: string;
 };
-export type SetPublishStatusBody = { recordIds: string[]; publishStatus: Exclude<PublishStatus, "published"> };
+/** `redirect` only goes with `not_published`: where visitors of each page go once it is off the website. */
+export type SetPublishStatusBody = { recordIds: string[]; publishStatus: RequestedStatus; redirect?: AwayRedirect | null };
+export type UnpublishReviewBody = { recordIds: string[] };
 type AssetUploadMetadata = { fileName: string; contentType: string; size: number };
 export type UploadAssetBody = AssetUploadMetadata & { data: string };
 export type PrepareAssetUploadBody = AssetUploadMetadata & { mode: "prepare" };
@@ -160,3 +164,14 @@ export function listRecordsQuery(options?: ListRecordsOptions): string {
  *   GET /api/content/collections/:collectionId/records?sortKey&sortDirection&limit&offset -> ListRecordsResult
  */
 export { contentApiPaths } from "../../contracts/cms/index.js";
+
+/** One item in a version of the website that is being restored. */
+export type RestoreEntry = { collectionId: string; collectionLabel: string; id: string; title: string };
+/** What the next publish does after a restore. Redirects stay as they are. */
+export type RestorePlan = {
+  changing: RestoreEntry[];
+  /** Added since, or off the website then: they come off. */
+  leaving: RestoreEntry[];
+  /** On the website then, and unpublished or deleted since. They stay off unless someone brings them back. */
+  missing: (RestoreEntry & { was: "unpublished" | "deleted" })[];
+};

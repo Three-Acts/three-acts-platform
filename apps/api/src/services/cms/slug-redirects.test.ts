@@ -120,6 +120,8 @@ test("consecutive published renames flatten to one hop and withdrawing the item 
   assert.equal(rules.length, 2);
   assert.ok(rules.every(rule => rule.targetUrl === "/blog/category/cooking"));
   await setPublishStatus(collection, [id], "not_published");
+  assert.equal((await liveRedirects()).length, 2);
+  await publishQueued(collection);
   assert.deepEqual(await liveRedirects(), []);
   await assert.rejects(createSlugRedirect(collection, id, { liveSlug: "recipes", slug: "cooking" }), { code: "conflict" });
 });

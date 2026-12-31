@@ -1,5 +1,7 @@
 import { CmsError, type CmsCollection, type CmsRecord, type ListRecordsOptions, type PublishStatus } from "../../domains/cms-schema/index.js";
 import { sharedSubmissions } from "../forms/shared-submissions.js";
+import type { RecordCollectionEngine } from "./collection-engine.js";
+import type { RuleChange } from "./redirects.js";
 import type { sharedStore } from "./shared-store.js";
 import { shopError } from "../shop/shared-shop.js";
 import { isShopCollection } from "./site-registry.js";
@@ -87,13 +89,16 @@ class SharedSiteStore implements CmsDataStore {
     if (isShopCollection(c)) return inShop(store => store.setPublishStatus(c, ids, status));
     return isSubmissions(c) ? readonly() : this.content.setPublishStatus(c, ids, status);
   }
+  async changeWithRules(c: CmsCollection, rules: RuleChange, change: (engine: RecordCollectionEngine) => CmsRecord[]) {
+    return this.content.changeWithRules(c, rules, change);
+  }
   async listShopperOrders(c: CmsCollection, customerId: string | undefined, legacyEmail?: string, number?: string) {
     return inShop(store => store.listShopperOrders(c, customerId, legacyEmail, number));
   }
   publishQueued() { return this.content.publishQueued(); }
-  publishReviewed(queues: PublicationQueues, revision?: string) { return this.content.publishReviewed(queues, revision); }
-  publishSelected(collections: CmsCollection[], queues: PublicationQueues, revision?: string) {
-    return this.content.publishSelected(collections, queues, revision);
+  publishReviewed(queues: PublicationQueues, revision?: string, retired?: string[]) { return this.content.publishReviewed(queues, revision, retired); }
+  publishSelected(collections: CmsCollection[], queues: PublicationQueues, revision?: string, retired?: string[]) {
+    return this.content.publishSelected(collections, queues, revision, retired);
   }
   queueFileDeletions(urls: string[], at: string) { return this.content.queueFileDeletions(urls, at); }
   markFileDeletionsPublished(at: string) { return this.content.markFileDeletionsPublished(at); }

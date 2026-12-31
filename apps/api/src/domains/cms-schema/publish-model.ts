@@ -56,7 +56,9 @@ function matchesLive(collection: CmsCollection, values: Record<string, CmsRecord
  * store and the mock adapter so they cannot drift. Clients never set
  * `published` or `liveValues` directly:
  * - no publish workflow: the stored status stays and there is no snapshot;
- * - "not_published": off the site, the snapshot is cleared;
+ * - "not_published": a live item waits for the next publish to come off the
+ *   site ("queued_to_unpublish", the snapshot is kept until then); one that
+ *   isn't live is simply not published;
  * - "queued_to_publish": stays queued, the snapshot is kept until promoted;
  * - otherwise ("published" echoed back, or "draft"): "published" when the
  *   values match the live snapshot, else "draft" (the site keeps the snapshot).
@@ -74,7 +76,26 @@ export function resolveSavedStatus(
   const liveValues = stored.liveValues ?? null;
   const status = requested ?? stored.publishStatus;
 
-  if (status === "not_published") return { publishStatus: "not_published", liveValues: null };
+  if (status === "not_published" || status === "queued_to_unpublish") {
+    return { publishStatus: liveValues ? "queued_to_unpublish" : "not_published", liveValues };
+  }
   if (status === "queued_to_publish") return { publishStatus: "queued_to_publish", liveValues };
   return { publishStatus: liveValues && matchesLive(collection, values, liveValues) ? "published" : "draft", liveValues };
+}
+
+/** Waiting for the next publish, to go on the site or to come off it. */
+export function isQueued({ publishStatus }: Pick<CmsRecord, "publishStatus">): boolean {
+  return publishStatus === "queued_to_publish" || publishStatus === "queued_to_unpublish";
+}
+
+/** Whether the next publish takes this item off the site. */
+export function isLeaving({ publishStatus }: Pick<CmsRecord, "publishStatus">): boolean {
+  return publishStatus === "queued_to_unpublish";
+}
+
+/** What a queued or selected item becomes at a publish. */
+export function publishedState(record: Pick<CmsRecord, "publishStatus" | "values">): Pick<CmsRecord, "publishStatus" | "liveValues"> {
+  return isLeaving(record)
+    ? { publishStatus: "not_published", liveValues: null }
+    : { publishStatus: "published", liveValues: { ...record.values } };
 }
