@@ -320,7 +320,8 @@ export async function goLive(sim) {
     if (removed.status === 200) sim.check("A deleted page is gone for visitors", gone, removed);
     const again = await editor.call("DELETE", record(item.collection, id), {});
     sim.check("Deleting twice is harmless", again.status < 500, again);
-    if (removed.status === 200) { sim.live.pop(); sim.expected.delete(id); }
+    // When the first answer got lost, the second says the page is already gone.
+    if (gone) { sim.live.pop(); sim.expected.delete(id); }
   });
   await sim.run("Go back to an earlier version of the website", async () => {
     const { versions } = await admin.must("GET", "/cms/history?limit=25");
