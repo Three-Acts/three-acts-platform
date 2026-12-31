@@ -15,6 +15,8 @@ import {
   CmsError,
   MAX_ASSET_UPLOAD_BYTES,
   MAX_DIRECT_ASSET_UPLOAD_BYTES,
+  TRANSLATIONS,
+  addTranslations,
   applyComputedFields,
   assertReferencesKept,
   assertTypedDeleteAllowed,
@@ -1487,6 +1489,7 @@ export async function importUpdates(collectionId: string, matchField: string, ro
     // The URL identifies the page; an import never changes it. An empty stock cell says nothing about the count.
     const changes = Object.fromEntries(Object.entries(row).filter(([key, value]) => key !== matchField && !(collection.id === "products" && key === "inventory" && !String(value ?? "").trim())));
     const current = updates.get(record.id)?.values ?? record.values;
+    if (TRANSLATIONS in changes) changes[TRANSLATIONS] = addTranslations(collection, current, changes[TRANSLATIONS]);
     const publishStatus = hasPublishWorkflow(collection) ? importUpdateStatus(record.publishStatus) : record.publishStatus;
     try {
       // The same checks the save below makes, so a bad row stops the import before anything is written.

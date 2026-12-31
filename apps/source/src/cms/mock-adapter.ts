@@ -8,7 +8,7 @@ import { assertTypedDeleteAllowed, withTypedReferenceLock } from "@three-acts/au
 import { cloneSeedCollections, seedBrand } from "@three-acts/authoring/cms/seed";
 import { discountCodeKey, emptyNumber, withStock } from "./types";
 import { isCustomFormId, type AddBookingRequest, type ChangeBookingRequest } from "@three-acts/sdk/forms";
-import { CmsError, MAX_ASSET_UPLOAD_BYTES, applyComputedFields, assertReferencesKept, canCreateRecords, followedMoves, referencingFields, createValidationCollector, defaultValueForField, hasPublishWorkflow, importUpdateStatus, isUniqueField, matchImportRows, resolveSavedStatus, isReadOnlyField, validateFieldValue, validateTranslations, validateUniqueFieldValues, preserveReadOnlyChildren, resolveFieldPath, serializeImageGallery, serializeImageValue, validateReferences, withoutExistingUniqueValues } from "./types";
+import { CmsError, MAX_ASSET_UPLOAD_BYTES, addTranslations, applyComputedFields, assertReferencesKept, canCreateRecords, followedMoves, referencingFields, createValidationCollector, defaultValueForField, hasPublishWorkflow, importUpdateStatus, isUniqueField, matchImportRows, resolveSavedStatus, isReadOnlyField, validateFieldValue, validateTranslations, validateUniqueFieldValues, preserveReadOnlyChildren, resolveFieldPath, serializeImageGallery, serializeImageValue, validateReferences, withoutExistingUniqueValues } from "./types";
 import type {
   AssetUploadResult,
   CmsBackend,
@@ -608,7 +608,7 @@ const backend = {
           // An empty stock cell says nothing about the count.
           if (collectionId === "products" && field.key === "inventory" && !String(row[field.key] ?? "").trim()) continue;
           try {
-            values[field.key] = coerceValue(field, row[field.key]);
+            values[field.key] = field.type === "translations" ? addTranslations(collection, values, row[field.key]) : coerceValue(field, row[field.key]);
           } catch (error) {
             throw new CmsError("validation", `Import row ${index + 1}: ${error instanceof Error ? error.message : "Invalid value."}`);
           }

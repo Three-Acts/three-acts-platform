@@ -460,6 +460,29 @@ export function validateFieldValue(
 
 const MAX_LANGUAGES = 40;
 
+/**
+ * What an imported update leaves an item's translations as. A row holds only the
+ * languages its file has, so a language or field it leaves out stays as it is. An
+ * empty text removes that one translation. Unreadable text is left for validation to refuse.
+ */
+export function addTranslations(collection: CmsCollection, stored: CmsRecord["values"], imported: CmsRecordValue): CmsRecordValue {
+  if (!collection.fields.some(({ key, type }) => key === TRANSLATIONS && type === "translations")) return imported;
+  const text = String(imported ?? "").trim();
+  if (!text) return stored[TRANSLATIONS];
+  const added = readTranslations({ [TRANSLATIONS]: text });
+  let given: unknown;
+  try { given = JSON.parse(text); } catch { return imported; }
+  if (!given || Object.keys(given).length !== Object.keys(added).length) return imported;
+  const names = Object.keys(added).map((name) => displayLocale(name));
+  if (names.includes(undefined) || new Set(names).size < names.length) return imported;
+  const result = readTranslations(stored);
+  for (const [name, words] of Object.entries(added)) {
+    const language = displayLocale(name)!;
+    result[language] = { ...result[language], ...words };
+  }
+  return JSON.stringify(result);
+}
+
 function translationError(message: string, path = TRANSLATIONS): CmsError {
   return new CmsError("validation", message, { details: { field: path } });
 }
@@ -473,7 +496,7 @@ export function validateTranslations(
   if (raw === "") return "";
   const input = readTranslations(values);
   let given = -1;
-  try { given = Object.keys(JSON.parse(String(raw))).length; } catch { /* Reported below. */ }
+  try { if (String(raw).trim().startsWith("{")) given = Object.keys(JSON.parse(String(raw))).length; } catch { /* Reported below. */ }
   if (Object.keys(input).length !== given) throw translationError("Translations must be a JSON object, such as {\"fr\":{\"title\":\"…\"}}.");
   if (Object.keys(input).length > MAX_LANGUAGES) throw translationError(`An item can have up to ${MAX_LANGUAGES} translations.`);
 

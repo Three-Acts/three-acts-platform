@@ -109,6 +109,7 @@ export type RestoreVersionBody = { versionId: string; expectedModifiedAt: string
  * source path, a slug) already belong to a record, instead of refusing the
  * import. `match` turns the import into an update: each row updates the record
  * whose `match` field has the same value, and rows that match none are skipped.
+ * An update adds to an item's translations: languages a row leaves out stay.
  * `downloadImages` stores linked images in Assets (see ImportRecordsOptions).
  */
 export type ImportRecordsBody = import("./types.js").ImportRecordsOptions & { rows: Array<Record<string, CmsRecordValue>>; match?: string };
