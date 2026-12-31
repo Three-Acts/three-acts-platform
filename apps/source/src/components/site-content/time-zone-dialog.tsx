@@ -70,13 +70,13 @@ export default function TimeZoneDialog({ content, onChanged, onClose }: Props) {
     >
       {settings ? (
         <form aria-busy={busy || undefined} className="p-1" id={id} noValidate onSubmit={(event) => void save(event)}>
-          <FormField description="Dates you enter appear on the website in this time zone. Bookings use it too." label="Time zone">
+          <FormField label="Time zone">
             <Select compactPopup disabled={busy} onValueChange={setChosen} options={listed} size="sm" value={zone} />
           </FormField>
           {becomes === typed ? null : (
             <p className="m-0 mt-3 flex items-start gap-2 text-ui text-cms-text" role="status">
               <WarningIcon aria-hidden="true" className="mt-0.5 shrink-0 text-cms-draft" size={13} />
-              Dates already entered will show in {zoneName(zone)} time: 09:00 becomes {becomes.slice(11)}. Check the important ones before you publish.
+              Dates and bookings already entered will move to {zoneName(zone)} time. For example, 09:00 today becomes {becomes.slice(11)}, and some may fall on a different day. Check the important ones before you publish.
             </p>
           )}
         </form>

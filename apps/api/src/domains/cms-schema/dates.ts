@@ -8,7 +8,7 @@ export type DateOrder = "day-first" | "month-first" | "year-first";
 
 type Day = [year: number, month: number, day: number];
 /** A date found in a text: its day, or its three numbers when their order is unknown, and what is left of the text. */
-type Found = ({ day: Day } | { parts: [string, string, string] }) & { rest: string; yearFirst?: true };
+type Found = { day: Day; rest: string } | { parts: [string, string, string]; rest: string };
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])\\.?";
@@ -44,7 +44,7 @@ function findDate(text: string): Found | null {
   if (text.length > LONGEST) return null;
   const without = (match: RegExpExecArray) => text.slice(0, match.index) + " " + text.slice(match.index + match[0].length);
   let match = YEAR_FIRST.exec(text);
-  if (match) return { day: [Number(match[1]), Number(match[2]), Number(match[3])], rest: without(match), yearFirst: true };
+  if (match) return { day: [Number(match[1]), Number(match[2]), Number(match[3])], rest: without(match) };
   if ((match = YEAR_MONTH_DAY.exec(text))) return { day: [Number(match[1]), monthNumber(match[2]), Number(match[3])], rest: without(match) };
   if ((match = DAY_MONTH_YEAR.exec(text))) return { day: [fullYear(match[3]), monthNumber(match[2]), Number(match[1])], rest: without(match) };
   if ((match = MONTH_DAY_YEAR.exec(text))) return { day: [fullYear(match[3]), monthNumber(match[1]), Number(match[2])], rest: without(match) };
@@ -87,7 +87,7 @@ export function daysInMonthOf(text: string, order?: DateOrder): { year: number; 
 }
 
 /** The time in what a date leaves of its text: "" for none, and null when something else is there. */
-function readTime({ rest, yearFirst }: Found): { clock: string; zone: string } | null {
+function readTime(rest: string): { clock: string; zone: string } | null {
   // A time zone's name in brackets repeats the offset before it.
   const text = rest.replace(/([+-]\d{2}:?\d{2})\s*\([^)\d]*\)/, "$1").replace(WEEKDAY, " ").replace(/^[\s,.()]+|[\s,.()]+$/g, "");
   if (!text) return { clock: "", zone: "" };
@@ -95,8 +95,8 @@ function readTime({ rest, yearFirst }: Found): { clock: string; zone: string } |
   // "7" is no time without a.m. or p.m.
   if (!clock || !/:|m/i.test(clock)) return null;
   if (sign) {
-    // "19:30-21:00" is from half past seven to nine, not a time zone. One follows GMT, a T, or the seconds of a date a database wrote.
-    const written = name ? /^(?:UTC|GMT)$/i.test(name) : hours.length === 2 && (/^T$/i.test(mark) || (yearFirst && /:\d+:/.test(clock)));
+    // "19:30-21:00" is from half past seven to nine, not a time zone. One follows GMT, a T, or seconds.
+    const written = name ? /^(?:UTC|GMT)$/i.test(name) : hours.length === 2 && (/^T$/i.test(mark) || /:\d+:/.test(clock));
     if (!written || Number(minutes) > 59 || Number(hours) > (sign === "-" ? 12 : 14)) return null;
   }
   const zone = sign ? `GMT${sign}${hours.padStart(2, "0")}${minutes}` : name;
@@ -105,10 +105,7 @@ function readTime({ rest, yearFirst }: Found): { clock: string; zone: string } |
 }
 
 /** Whether a date's text gives a time as well as a day. Midnight is how spreadsheets write a day. */
-export const writesTime = (text: string): boolean => {
-  const found = findDate(text.trim());
-  return Boolean(found && readTime(found)?.clock);
-};
+export const writesTime = (text: string): boolean => Boolean(readTime(findDate(text.trim())?.rest ?? "")?.clock);
 
 /** "7:30 pm" as milliseconds into its day, or null for a time no clock shows. */
 function clockTime(text: string): number | null {
@@ -135,7 +132,7 @@ export function readDateTime(raw: string, { order, timeZone = "UTC" }: DateReadi
   if (!found) return invalid;
   if ("parts" in found && !order) return { problem: "unclear" };
   const day = "parts" in found ? inOrder(found.parts, order!) : found.day;
-  const time = readTime(found);
+  const time = readTime(found.rest);
   // The database stores years 0001 to 9999.
   if (!day || !day[0] || !isRealDay(day) || !time) return invalid;
   const clock = time.clock ? clockTime(time.clock) : 0;
