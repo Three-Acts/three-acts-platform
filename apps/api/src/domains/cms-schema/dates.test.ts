@@ -44,6 +44,27 @@ test("a date that reads one way only needs no order, and an order doesn't change
   assert.equal(read("0001-01-01"), "0001-01-01T00:00:00.000Z");
 });
 
+test("a range of times or days, or a word after the time, is refused rather than read as a time zone", () => {
+  for (const text of ["06/03/2027 19:30-21:00", "1 Feb 2027 10:00-12:00", "2027-02-01 08:00-17:00", "2027-02-01 10:00+1200", "2027-02-01 10:00 MAR", "2027-02-01 10:00 DEC",
+    "2027-02-01T10:00-13:00", "2027-02-01T10:00+15:00", "2027-02-01T10:00+02:75", "2027-02-01 10:00 EST-0500", "2027-02-01 10:00:00-12:00:00"]) {
+    assert.equal(read(text, "day-first"), "invalid", text);
+  }
+  for (const text of ["2027-02-01T10:00-05:00", "2027-02-01 10:00:00-05:00", "2027-02-01 10:00 GMT-0500", "2027-02-01 10:00 UTC-05:00", "2027-02-01 10:00 EST"]) {
+    assert.equal(read(text), "2027-02-01T15:00:00.000Z", text);
+  }
+  assert.equal(read("2027-02-01T10:00+14:00"), "2027-01-31T20:00:00.000Z");
+});
+
+test("a very long text is refused at once", () => {
+  const started = performance.now();
+  for (const text of ["2027" + " ".repeat(200_000) + "x", "1".repeat(200_000)]) {
+    assert.equal(read(text), "invalid");
+    assert.equal(possibleDateOrders(text), null);
+    assert.equal(writesTime(text), false);
+  }
+  assert.ok(performance.now() - started < 200);
+});
+
 test("a day stays that day wherever the reader is, and a time is the reader's own", (t) => {
   const zone = process.env.TZ;
   t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
