@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CmsField, CmsRecord } from "../src/cms/types";
 import { markSampleTestPayment } from "../src/cms/mock-test-payment";
-import { canDeleteEditorRecord, isTestPayment, orderEditorFields, orderLines, orderRefundSummary } from "../src/lib/order-editor";
+import { canDeleteEditorRecord, isTestPayment, orderEditorFields, orderFulfilment, orderLines, orderRefundSummary } from "../src/lib/order-editor";
 
 const trackingNumber = { key: "trackingNumber", type: "text", label: "Tracking number" } as const;
 const paymentAttemptId = { key: "paymentAttemptId", type: "readonly", label: "Payment attempt ID" } as const;
@@ -44,11 +44,28 @@ test("delivery orders separate fulfilment from billing while digital orders reta
     { key: "billingName", type: "text", label: "Billing name", readOnly: true }
   ];
   assert.deepEqual(orderEditorFields("orders", addresses), addresses.slice(0, 2));
-  const [cost, recipient, payer] = orderEditorFields("orders", addresses, "paid", undefined, true);
+  const [cost, recipient, payer] = orderEditorFields("orders", addresses, "paid", undefined, "delivery");
   assert.equal(cost.editorSection, undefined);
   assert.equal(recipient.editorSection, "Delivery address");
   assert.equal(recipient.readOnly, true);
   assert.equal(payer.editorSection, "Billing address");
+});
+
+test("a collected order tells staff not to ship it instead of showing an empty delivery address", () => {
+  assert.equal(orderFulfilment(order({ shippingAddress: "1 Main Road" })), null, "digital");
+  assert.equal(orderFulfilment(order({ billingName: "Buyer", shippingAddress: "1 Main Road" })), "delivery");
+  assert.equal(orderFulfilment(order({ billingName: "Buyer", shippingName: "Collection", shippingAddress: "" })), "collection");
+  const addresses: CmsField[] = [
+    { key: "shippingName", type: "text", label: "Shipping name" },
+    { key: "shippingAddress", type: "textarea", label: "Shipping address" },
+    trackingNumber,
+    { key: "total", type: "number", label: "Total" },
+    { key: "billingName", type: "text", label: "Billing name", readOnly: true }
+  ];
+  const shown = orderEditorFields("orders", addresses, "paid", undefined, "collection");
+  assert.deepEqual(shown.map(({ key, editorSection }) => [key, editorSection]), [["shippingName", "Collection"], ["total", undefined], ["billingName", "Billing address"]]);
+  assert.equal(shown[0].readOnly, true);
+  assert.match(shown[0].helpText ?? "", /Don’t ship/);
 });
 
 test("provider-backed order editors lock payment while retaining tracking and allowed fulfilment", () => {
@@ -79,7 +96,7 @@ test("a test order leaves its payment to the section above, and customer totals 
   const payment: CmsField[] = [
     { key: "testPayment", type: "boolean", label: "Test payment", readOnly: true }, { key: "paymentAttemptId", type: "text", label: "Payment attempt ID", readOnly: true }
   ];
-  const shown = (record: CmsRecord) => orderEditorFields("orders", [...fields, ...payment], "paid", undefined, false, isTestPayment("orders", record));
+  const shown = (record: CmsRecord) => orderEditorFields("orders", [...fields, ...payment], "paid", undefined, null, isTestPayment("orders", record));
   const testOrder = shown(order({ testPayment: true }));
   assert.ok(!testOrder.some(({ key }) => key === "testPayment" || key === "paymentAttemptId"));
   assert.ok(testOrder.length > 0 && testOrder.every(({ editorSection }) => editorSection === "Order"));

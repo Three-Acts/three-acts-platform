@@ -17,7 +17,7 @@ const refusal = (code: string, status: number, message: string, field?: string) 
 
 test("a site without saved shop settings opens with defaults, and its first save stores them", () => {
   const draft = shopDraft(null);
-  assert.deepEqual([draft.currency, draft.vat, draft.pricesIncludeVat, draft.country, draft.delivery], ["USD", "0%", true, "", false]);
+  assert.deepEqual([draft.currency, draft.vat, draft.pricesIncludeVat, draft.country, draft.delivery, draft.collection], ["USD", "0%", true, "", false, false]);
   assert.deepEqual(validateShop(draft), { country: "Choose your country." });
   assert.deepEqual(shopFromDraft({ ...draft, country: "ZA" }, null), {
     currency: "USD", vatRate: 0, pricesIncludeVat: true,
@@ -83,6 +83,17 @@ test("turning delivery off saves zeros, because the API charges saved fees eithe
   assert.equal(sameShopDraft({ ...draft, delivery: true }, shopDraft(off)), false);
   // Zeros nobody chose would make delivery free on every order once it's turned on.
   assert.deepEqual([shopDraft(off).domestic, shopDraft(off).freeOver], ["", ""]);
+});
+
+test("collection is offered only beside delivery, and nothing is stored while it’s off", () => {
+  const both = shopFromDraft({ ...shopDraft(shop), collection: true }, shop);
+  assert.deepEqual(both, { ...shop, shipping: { ...shop.shipping, offerCollection: true } });
+  assert.equal(shopDraft(both).collection, true);
+  assert.equal(sameShopDraft(shopDraft(both), shopDraft(shop)), false);
+  assert.deepEqual(shopFromDraft({ ...shopDraft(both), collection: false }, both), shop);
+  const off = { ...shopDraft(both), delivery: false };
+  assert.equal("offerCollection" in shopFromDraft(off, both).shipping, false);
+  assert.equal(sameShopDraft(off, { ...off, collection: false }), true, "hidden with delivery off");
 });
 
 test("a fee charged without delivery shows, so it can be turned off", () => {

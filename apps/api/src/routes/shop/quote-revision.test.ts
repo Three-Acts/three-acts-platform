@@ -54,7 +54,7 @@ async function changes(promise: Promise<unknown>) {
 
 test("public defaults inherit and override the site's domestic destination, including deferred estimates", async (t) => {
   const { input, estimate } = fixture(t);
-  assert.deepEqual(quoteDestination(), { defaultCountry: "US", delivery: false });
+  assert.deepEqual(quoteDestination(), { defaultCountry: "US", delivery: false, collection: false });
   const policy = (settings: Record<string, unknown>) => {
     process.env.SHOP_PRICING = JSON.stringify({
       currency: "ZAR", vatRate: 0, pricesIncludeVat: false,
@@ -66,7 +66,7 @@ test("public defaults inherit and override the site's domestic destination, incl
   await quoteRoute({ method: "GET", query: {}, headers: {} } as unknown as VercelRequest, {
     setHeader() {}, status() { return this; }, json(value: unknown) { response = value; }
   } as unknown as VercelResponse);
-  assert.deepEqual(response, { ok: true, data: { defaultCountry: "ZA", delivery: true } });
+  assert.deepEqual(response, { ok: true, data: { defaultCountry: "ZA", delivery: true, collection: false } });
   const international = await estimate();
   assert.equal(international.breakdown.shippingTotal, 150);
   input.shipping.country = "ZA";
@@ -81,6 +81,8 @@ test("public defaults inherit and override the site's domestic destination, incl
   assert.equal(quoteDestination().defaultCountry, null);
   policy({ defaultCountry: "bad" });
   assert.throws(quoteDestination, { code: "pricing_unconfigured" });
+  policy({ offerCollection: true });
+  assert.equal(quoteDestination().collection, false, "never without delivery");
   policy({ delivery: true, domestic: 0, international: 0 });
   await assert.rejects(quote({ lines: input.lines, country: "ZA", shippingMethod: "collection" }), /Collection is unavailable/);
 });

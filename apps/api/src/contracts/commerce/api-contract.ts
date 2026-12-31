@@ -52,7 +52,10 @@ export type CheckoutRequest = {
   acceptedQuote?: AcceptedQuote;
   customer: { name: string; email: string; phone?: string };
   shipping: { name: string; address: string; city: string; postalCode: string; country: string; method: ShippingMethod };
-  /** Required only for delivery orders, even if identical to shipping. The recipient determines the quote. */
+  /**
+   * Required only for delivery orders, even if identical to shipping. The recipient determines the quote.
+   * To collect an order, send the billing address as shipping with the method `collection`, and leave this out.
+   */
   billing?: Order["billing"];
   discountCode?: string;
   paymentMethod: PaymentMethod;
@@ -73,6 +76,8 @@ export type QuoteRequest = {
 export type QuoteDestination = {
   defaultCountry: string | null;
   delivery: boolean;
+  /** The buyer can choose between delivery and collecting the order. Never true without delivery. */
+  collection: boolean;
 };
 
 export type AcceptedQuote = {

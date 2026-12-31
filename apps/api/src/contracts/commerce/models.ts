@@ -137,6 +137,8 @@ export type Order = PriceBreakdown & {
   shippingCountry: string;
   /** Present for physical delivery. Older and digital orders use shipping as their billing address. */
   billing?: { name: string; address: string; city: string; postalCode: string; country: string };
+  /** The buyer collects this order, so there is no delivery address. */
+  collection?: true;
   trackingNumber: string;
 };
 

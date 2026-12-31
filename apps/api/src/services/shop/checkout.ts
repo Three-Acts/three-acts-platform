@@ -29,7 +29,7 @@ import { typedTextProblem } from "../typed-text.js";
 import { workspaceEnv } from "../workspaces.js";
 import { assertHostedTotal, hostedReturnUrls, PaymentBelowMinimum, publicPaymentOptions } from "../finance/checkout.js";
 import type { CheckoutPlan } from "../finance/store.js";
-import { simulatedCheckout } from "./simulated-checkout.js";
+import { orderAddresses, simulatedCheckout } from "./simulated-checkout.js";
 import { findDiscount, listLiveProducts } from "./catalogue.js";
 import { getPaymentProvider } from "./payments.js";
 import { checkoutPreference } from "./checkout-preference.js";
@@ -259,11 +259,17 @@ export function sitePricing(): ShopPricing | undefined {
 }
 
 export function quoteDestination(): QuoteDestination {
-  const shipping = sitePricing()?.shipping;
+  const pricing = sitePricing();
+  const shipping = pricing?.shipping;
   const defaultCountry = shipping?.defaultCountry === undefined
     ? shipping?.domesticCountry ?? shopConfig.shipping.domesticCountry
     : shipping.defaultCountry;
-  return { defaultCountry, delivery: shipping?.delivery === true };
+  return { defaultCountry, delivery: shipping?.delivery === true, collection: collects(pricing, "collection") };
+}
+
+/** Whether a shop that delivers hands this order over instead. */
+function collects(pricing: ShopPricing | undefined, method: ShippingMethod): boolean {
+  return method === "collection" && pricing?.shipping.delivery === true && pricing.shipping.offerCollection === true;
 }
 
 async function resolvePricedCart(
@@ -280,7 +286,8 @@ async function resolvePricedCart(
   let shippingMethod = options.shippingMethod;
   if (pricing) {
     if (shippingMethod === "collection") {
-      if (pricing.shipping.delivery || pricing.shipping.domestic || pricing.shipping.international) fail("Collection is unavailable for this website.");
+      const { delivery, domestic, international } = pricing.shipping;
+      if (!collects(pricing, shippingMethod) && (delivery || domestic || international)) fail("Collection is unavailable for this website.");
     } else {
       shippingMethod = options.country === pricing.shipping.domesticCountry ? "domestic" : "international";
     }
@@ -301,7 +308,7 @@ async function resolvePricedCart(
       throw new DiscountRejected("This code does not reduce the current order total.");
     }
   }
-  return { resolvedLines, currency, discount, breakdown, delivery: pricing?.shipping.delivery === true };
+  return { resolvedLines, currency, discount, breakdown, delivery: pricing?.shipping.delivery === true, collected: collects(pricing, options.shippingMethod) };
 }
 
 /** Preview uses the same stock, currency and eligibility checks as both checkout paths. */
@@ -366,7 +373,8 @@ async function priceCheckout(request: CheckoutRequest) {
   // Both checkout paths look up an exact replay before preparing a new order.
   // Never reinterpret a historical billing address as a delivery instruction.
   const pricing = sitePricing();
-  if ((pricing?.shipping.delivery === true) !== Boolean(request.billing)) {
+  const needsBilling = pricing?.shipping.delivery === true && !collects(pricing, shipping.method);
+  if (needsBilling !== Boolean(request.billing)) {
     throw new ApiError(409, "fulfillment_changed", "The store’s delivery settings changed. Confirm your address again.");
   }
   const destination = { shippingMethod: shipping.method, country: shipping.country };
@@ -417,18 +425,7 @@ function orderValues(
     shippingTotal: breakdown.shippingTotal,
     total: breakdown.total,
     currency,
-    shippingName: request.shipping.name,
-    shippingAddress: request.shipping.address,
-    shippingCity: request.shipping.city,
-    shippingPostalCode: request.shipping.postalCode,
-    shippingCountry: request.shipping.country,
-    ...(request.billing ? {
-      billingName: request.billing.name,
-      billingAddress: request.billing.address,
-      billingCity: request.billing.city,
-      billingPostalCode: request.billing.postalCode,
-      billingCountry: request.billing.country
-    } : {}),
+    ...orderAddresses(request, priced.collected),
     customerPhone: request.customer.phone ?? "",
     trackingNumber: "",
     notes: request.notes ?? ""

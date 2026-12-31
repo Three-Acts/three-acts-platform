@@ -24,7 +24,7 @@ export function ShopSettings({ config, ...page }: ConfigPageProps) {
     same: sameShopDraft,
     saved: shopDraft(config.shop),
     // Turning delivery back on before leaving brings the amounts back.
-    shown: ({ shop }, { delivery, domestic, freeOver, international }) => ({ ...shopDraft(shop), ...(delivery ? {} : { domestic, freeOver, international }) }),
+    shown: ({ shop }, { collection, delivery, domestic, freeOver, international }) => ({ ...shopDraft(shop), ...(delivery ? {} : { collection, domestic, freeOver, international }) }),
     validate: validateShop
   });
   const { draft, edit, errors, setDraft } = form;
@@ -61,6 +61,9 @@ export function ShopSettings({ config, ...page }: ConfigPageProps) {
             {amount("domestic", "Local fee", true, "What the buyer pays, VAT included.")}
             {amount("international", "Other countries fee", true)}
             {amount("freeOver", "Free delivery from")}
+            <FormField description="Buyers choose delivery or collection at checkout. Collection has no fee." label="Offer collection">
+              <Toggle checked={draft.collection} onChange={(collection) => edit({ collection }, "collection")} />
+            </FormField>
           </>
         ) : null}
       </EditorSection>

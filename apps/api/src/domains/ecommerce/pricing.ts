@@ -78,7 +78,9 @@ export function priceCart(
   // from the rounded ex-VAT subtotal could otherwise change it by a cent.
   const vatMinor = pricing.pricesIncludeVat && discountMinor === 0
     ? merchandiseMinor - subtotalMinor : Math.round(vatBasisPoints * taxableMinor / 10_000);
-  const vatApplies = options.country === pricing.shipping.domesticCountry;
+  // A collected order is handed over in the shop's own country, wherever the buyer lives.
+  const vatApplies = options.country === pricing.shipping.domesticCountry ||
+    (options.shippingMethod === "collection" && options.pricing?.shipping.delivery === true);
   const freeShippingDiscount = discount?.kind === "free_shipping";
   const feeMinor = Math.round(100 * shippingFor({
     shippingMethod: options.shippingMethod,

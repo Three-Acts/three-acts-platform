@@ -14,7 +14,7 @@ import { fieldIn, fieldLanguage } from "../../lib/languages";
 import { canCreate, getRecordTitle, hasPublishWorkflow, isEditable } from "../../lib/records";
 import { formatCellMoney, selectOptionLabel } from "../../lib/table-values";
 import { UNSAVED_ID } from "../../lib/unsaved-record";
-import { canDeleteEditorRecord, isTestPayment, orderEditorFields, orderLines, orderRefundSummary } from "../../lib/order-editor";
+import { canDeleteEditorRecord, isTestPayment, orderEditorFields, orderFulfilment, orderLines, orderRefundSummary } from "../../lib/order-editor";
 import { OrderLines } from "../finance/order-lines";
 import { BareIconButton, Button, ConfirmDialog, DetailList, DetailRow, focusRing, MenuItems, showsLiveMarker, SplitButton, StatusBadge, StatusPill, Tooltip, useToast, type ToastOptions } from "../atoms";
 import { WorkspaceContext } from "../../workspace/controller";
@@ -221,8 +221,8 @@ const selectProviderOrderStatus = (view: RecordSessionView) => {
 const selectRefundSummary = (view: RecordSessionView) => view.collection?.id === "orders"
   ? orderRefundSummary(view.lastSaved ?? view.record)
   : undefined;
-const selectDelivery = (view: RecordSessionView) =>
-  view.collection?.id === "orders" && Boolean((view.lastSaved ?? view.record)?.values.billingName);
+const selectFulfilment = ({ collection, lastSaved, record }: RecordSessionView) =>
+  collection?.id === "orders" ? orderFulfilment(lastSaved ?? record) : null;
 const selectTestPayment = (view: RecordSessionView) => isTestPayment(view.collection?.id ?? "", view.lastSaved ?? view.record);
 const selectSavedValues = (view: RecordSessionView) => (view.lastSaved ?? view.record)?.values;
 /** A title emptied in another language goes by the original's, as on the website. */
@@ -889,15 +889,15 @@ export function Fields() {
   const hasRecord = useEditor(selectHasRecord);
   const savedOrderStatus = useEditor(selectProviderOrderStatus);
   const refundSummary = useEditor(selectRefundSummary);
-  const delivery = useEditor(selectDelivery);
+  const fulfilment = useEditor(selectFulfilment);
   const testPayment = useEditor(selectTestPayment);
   const issue = useEditor(selectStatusIssue);
   const fieldErrors = useEditor(selectFieldErrors);
   const language = useEditor(selectLanguage);
   const editorFields = useMemo(
-    () => collection ? orderEditorFields(collection.id, collection.fields, savedOrderStatus, refundSummary, delivery, testPayment)
+    () => collection ? orderEditorFields(collection.id, collection.fields, savedOrderStatus, refundSummary, fulfilment, testPayment)
       .filter(({ key, type }) => type !== "translations" && (collection.id !== "articles" || key !== "previousSlugs")) : [],
-    [collection, savedOrderStatus, refundSummary, delivery, testPayment]
+    [collection, savedOrderStatus, refundSummary, fulfilment, testPayment]
   );
   if (!collection || !hasRecord) return null;
   const editable = isEditable(collection);

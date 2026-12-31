@@ -57,6 +57,8 @@ export type ShopPricing = {
     domesticCountry: string;
     defaultCountry?: string | null;
     delivery?: boolean;
+    /** A shop that delivers also lets the buyer collect the order, without a fee. */
+    offerCollection?: boolean;
     domestic: number;
     international: number;
     collection: number;

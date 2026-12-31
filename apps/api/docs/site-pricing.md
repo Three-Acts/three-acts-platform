@@ -12,9 +12,17 @@ WORKSPACE_EXAMPLE__SITE_SHOP_SHOP_PRICING={"currency":"ZAR","vatRate":0,"pricesI
 
 Set `freeOverInclVat` to `null` when no order total makes delivery free. `0` makes delivery free on every order. Use the merchant's approved values. Prices, minimums and delivery fees use major currency units with two decimal places. The API accepts a single domestic VAT rate as a fraction with up to four decimal places. International delivery uses zero VAT in this model. A store that needs other tax rules requires a corresponding server-side implementation.
 
-The API selects the delivery fee from the shipping country. The store cannot offer pickup when it charges delivery fees or enables `shipping.delivery`. Use the SDK quote with the customer's actual destination before checkout.
+The API selects the delivery fee from the shipping country. Use the SDK quote with the customer's actual destination before checkout.
 
-Set `shipping.delivery` to `true` in the site policy for a delivery-only shop. Web asks for the recipient and offers a separate billing address. Send the recipient in `shipping`, then use `shipping.country` for discount validation and pricing. Delivery orders require a `billing` block with the same address fields without `method`, even when the addresses match. Both are shown on the authorised order and in Source. A blank account profile can be filled from billing only. For a digital shop, leave the flag off and omit `billing`. The existing `shipping` block then holds billing. A new purchase submitted in the wrong mode receives `409 fulfillment_changed`. Refresh the destination settings and ask the buyer to confirm the appropriate address before trying again. An exact replay keeps the original instructions.
+Set `shipping.delivery` to `true` in the site policy for a shop that delivers. Web asks for the recipient and offers a separate billing address. Send the recipient in `shipping`, then use `shipping.country` for discount validation and pricing. Delivery orders require a `billing` block with the same address fields without `method`, even when the addresses match. Both are shown on the authorised order and in Source. A blank account profile can be filled from billing only. For a digital shop, leave the flag off and omit `billing`. The existing `shipping` block then holds billing. A new purchase submitted in the wrong mode receives `409 fulfillment_changed`. Refresh the destination settings and ask the buyer to confirm the appropriate address before trying again. An exact replay keeps the original instructions.
+
+## Delivery or collection
+
+Set `shipping.offerCollection` to `true` beside `shipping.delivery` when buyers may also collect their order ("Offer collection" in Source). `GET /api/shop/quote` then returns `collection: true`, and the website can show the choice. Without it a shop that delivers refuses collection.
+
+For a collected order, send `collection` as the shipping method to the quote, discount validation and checkout. Put the buyer's billing address in `shipping` and leave `billing` out. No delivery fee applies. The order counts as a domestic sale whatever the buyer's country, so it includes the shop's VAT. Have the merchant's accountant confirm this treatment.
+
+The saved order has the buyer's address as its billing address, "Collection" as its shipping name and no shipping address. Source tells staff not to ship it, and the SDK order has `collection: true`. An `order.paid` action with `"when": "shipping-address"` skips it. Tell buyers where and when to collect on the website itself.
 
 ## VAT on delivery
 
@@ -32,7 +40,7 @@ For example, a shop with 15% VAT and VAT-inclusive prices sells an item for R575
 
 ## Estimates and confirmation
 
-`GET /api/shop/quote` exposes only `defaultCountry` and `delivery`. The first estimate uses the shopper's selected country, their saved country, or the site's default, in that order. The default is `shipping.domesticCountry` (US on the unconfigured digital sample). Set `shipping.defaultCountry` to another uppercase two-letter code to override it, or to `null` to defer estimates until the shopper supplies a country. Web uses the same supported countries for Profile, Cart and Checkout. Adapt the sample list and FAQ together when changing a site's coverage. The list is a website choice. The API validates the two-letter format only.
+`GET /api/shop/quote` exposes only `defaultCountry`, `delivery` and `collection`. The first estimate uses the shopper's selected country, their saved country, or the site's default, in that order. The default is `shipping.domesticCountry` (US on the unconfigured digital sample). Set `shipping.defaultCountry` to another uppercase two-letter code to override it, or to `null` to defer estimates until the shopper supplies a country. Web uses the same supported countries for Profile, Cart and Checkout. Adapt the sample list and FAQ together when changing a site's coverage. The list is a website choice. The API validates the two-letter format only.
 
 Use `POST /api/shop/quote` to calculate the current breakdown. Pass `acceptedQuote` in the checkout body with the response's `revision`, `currency` and `totalMinor` calculated as `Math.round(quote.breakdown.total * 100)`. Line prices and breakdown fields remain major units. A new checkout compares the accepted values with the recalculated prices before reservation or simulated order creation. A retry of an existing attempt resumes its original terms. Older clients that omit `acceptedQuote` still submit at current prices without a price-change check.
 
