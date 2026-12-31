@@ -89,7 +89,7 @@ export function personImportProblem(person: { name?: unknown; email?: unknown })
 }
 
 /** A last day counts in full, so a time some systems write after it says nothing, and must not move it to another day. */
-export const withoutTime = (text: string) => text.length > 100 ? text : text.replace(/[T\s,]+(?:at\s+)?(?:\d{1,2}:\d{2}.*|\d{1,2}\s*[ap]\.?m\.?)$/i, "");
+export const withoutTime = (text: string) => text.length > 100 ? text : text.trim().replace(/[T\s,]+(?:at\s+)?(?:\d{1,2}:\d{2}.*|\d{1,2}\s*[ap]\.?m\.?)$/i, "");
 /** The text of an optional cell. */
 const cellText = (value: unknown) => (value === undefined || value === null ? "" : String(value).trim());
 const unreadDate = (problem: "unclear" | "invalid") => (problem === "unclear" ? "must be written year first, such as 2027-02-01" : "must be a date");

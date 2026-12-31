@@ -118,7 +118,7 @@ describe("area import previews", () => {
   });
 
   it("reads each person's level and end date, and names a level the site doesn't have before importing", () => {
-    const table = parseCsv("Name,Email,Membership level,Expiry date\nAda,ada@studio.example,gold,2027-03-31 23:59:59\nBen,ben@studio.example,Platinum,\nCy,cy@studio.example,,");
+    const table = parseCsv("Name,Email,Membership level,Expiry date\nAda,ada@studio.example,gold,31 March 2027 11pm \nBen,ben@studio.example,Platinum,\nCy,cy@studio.example,,");
     const mapping = autoMapColumns(table.headers, peopleImportCollection);
     const read = (roles: { id: string; label: string }[] | null) => previewImport(table, peopleImportCollection, mapping, [], undefined, { checkRow: peopleImport.checkRow(roles), transforms: peopleImport.transforms });
     const preview = read([{ id: "gold-member", label: "Gold" }]);
