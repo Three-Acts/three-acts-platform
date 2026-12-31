@@ -179,8 +179,6 @@ type BlobUploadTarget = BlobReference & { uploadUrl: string; headers: Record<str
 
 /** Where a stored file lives, in the blob store's own terms. */
 export type StoredBlob = { bucket: string; path: string };
-export type StoredFileInfo = { size: number; modifiedAt: string; contentType?: string };
-export type BlobFile = StoredBlob & Omit<StoredFileInfo, "contentType"> & { url: string };
 
 export interface CmsBlobStore {
   readonly name: string;
@@ -195,10 +193,6 @@ export interface CmsBlobStore {
   locate(url: string): StoredBlob | null;
   /** Check a site-owned file before restoring a historical reference to it. */
   exists?(blob: StoredBlob): Promise<boolean>;
-  /** What the store knows about a file, or `null` when it isn't there. */
-  stat?(blob: StoredBlob): Promise<StoredFileInfo | null>;
-  /** Every file of the current site in the CMS buckets, whether or not anything uses it. */
-  list?(): Promise<BlobFile[]>;
   /** Deletes a stored file. A file that's already gone counts as deleted. */
   delete(blob: StoredBlob): Promise<void>;
 }

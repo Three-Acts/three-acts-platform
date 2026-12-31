@@ -1,7 +1,7 @@
 // Every upload goes through Assets: a photo added inside an item shows there
 // once the item is saved, says where it's used, and can be deleted after the
-// item has gone. Assets takes any file type, finds what nothing uses, and offers
-// to add files uploaded before. Fixtures are deleted through the API after.
+// item has gone. Assets takes any file type and finds what nothing uses.
+// Fixtures are deleted through the API after.
 async page => {
   const env = page.cmsAuditEnv;
   const ctx = await page.context().browser().newContext({ viewport: { width: 1440, height: 1000 } });
@@ -58,24 +58,8 @@ async page => {
 
     await page.request.delete(`${records('articles')}/${itemId}`, { headers });
     itemId = undefined;
-    let added = false;
-    await page.route('**/api/cms/media/unlisted', route => {
-      const post = route.request().method() === 'POST';
-      const data = post ? { added: 38, remaining: 0 } : added ? { total: 0, unused: 0 } : { total: 38, unused: 5 };
-      added ||= post;
-      return route.fulfill({ json: { ok: true, data } });
-    });
     await page.reload();
     await env.openSection(page, 'Assets');
-    const older = page.getByText('38 files uploaded inside items aren’t in Assets yet. Nothing uses 5 of them any more.', { exact: true });
-    await older.waitFor();
-    await page.screenshot({ path: `${env.out}/item-uploads-older.png` });
-    await page.getByRole('button', { name: 'Add to Assets', exact: true }).click();
-    await env.toast(page, '38 files added to Assets').first().waitFor();
-    await older.waitFor({ state: 'detached' });
-    check(true, 'files from before are offered, added and not offered again');
-    await page.unroute('**/api/cms/media/unlisted');
-
     await card(photo.name).click();
     await details(photo.name).getByText('Current file · 0 places', { exact: true }).waitFor();
     await details(photo.name).getByRole('button', { name: /^Delete/ }).click();

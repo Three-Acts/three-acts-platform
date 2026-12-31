@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { collectionRegistry } from "../../domains/cms-schema/registry.js";
@@ -6,7 +6,7 @@ import { CmsError, type CmsCollection, type CmsRecord, type ListRecordsOptions, 
 import type { SeedCollections } from "../../domains/cms-schema/seed/index.js";
 import { cloneRecord, RecordCollectionEngine } from "./collection-engine.js";
 import type { RecordVersion, VersionQuery } from "./versions.js";
-import { cmsBuckets, markPublished, selectFileDeletions, type CmsBlobStore, type CmsDataStore, type FileDeletionQuery, type NewRecordRow, type PublicationQueues, type QueuedFileDeletion, type StoredBlob, type BlobFile, type StoredFileInfo, type UpdateRecordOptions } from "./store.js";
+import { cmsBuckets, markPublished, selectFileDeletions, type CmsBlobStore, type CmsDataStore, type FileDeletionQuery, type NewRecordRow, type PublicationQueues, type QueuedFileDeletion, type StoredBlob, type UpdateRecordOptions } from "./store.js";
 
 /** Directory holding the API package.json, resolved from this module's own location (not `process.cwd()`). */
 function resolvePackageDir(): string {
@@ -389,32 +389,11 @@ export class FileBlobStore implements CmsBlobStore {
   }
 
   async exists(blob: StoredBlob): Promise<boolean> {
-    return Boolean(await this.stat(blob));
-  }
-
-  async stat(blob: StoredBlob): Promise<StoredFileInfo | null> {
     try {
-      const file = await stat(this.filePath(blob));
-      return file.isFile() ? { size: file.size, modifiedAt: file.mtime.toISOString() } : null;
+      return (await stat(this.filePath(blob))).isFile();
     } catch (error) {
-      if (isEnoent(error)) return null;
+      if (isEnoent(error)) return false;
       throw error;
     }
-  }
-
-  async list(): Promise<BlobFile[]> {
-    const files = await Promise.all([...cmsBuckets()].map(async (bucket) => {
-      const root = path.resolve(this.dir, "uploads", bucket);
-      const entries = await readdir(root, { recursive: true, withFileTypes: true }).catch((error: unknown) => {
-        if (isEnoent(error)) return [];
-        throw error;
-      });
-      return Promise.all(entries.filter((entry) => entry.isFile()).map(async (entry) => {
-        const blob = { bucket, path: path.relative(root, path.join(entry.parentPath, entry.name)).split(path.sep).join("/") };
-        const info = await this.stat(blob);
-        return info ? [{ ...blob, ...info, url: `${FILE_UPLOADS}${bucket}/${blob.path}` }] : [];
-      }));
-    }));
-    return files.flat(2);
   }
 }

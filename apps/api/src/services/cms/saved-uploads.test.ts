@@ -1,23 +1,16 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import test, { type TestContext } from "node:test";
-import handler from "../../../api/index.js";
-import { collectionRegistry, serializeFileValue, serializeImageGallery, serializeImageValue, serializeLinkValue, type CmsRecord } from "../../domains/cms-schema/index.js";
+import { collectionRegistry, serializeFileValue, serializeImageGallery, serializeImageValue, serializeLinkValue } from "../../domains/cms-schema/index.js";
 import { MemoryBlobStore, MemoryDataStore } from "./memory-store.js";
 import { setBlobStoreForTests, setDataStoreForTests } from "./resolve-store.js";
 import { collectDeletedFiles, createRecord, deleteRecord, importRecords, saveRecord, uploadAsset } from "./service.js";
 
 const collection = (id: string) => collectionRegistry.find((item) => item.id === id)!;
 const library = collection("media-library");
-const row = (id: string, values: CmsRecord["values"], liveValues?: CmsRecord["values"]): CmsRecord => ({
-  id, values, liveValues, createdAt: "2026-11-25T00:00:00Z", modifiedAt: "2026-11-25T00:00:00Z", publishStatus: "draft"
-});
 
-function setup(t: TestContext, content: Record<string, CmsRecord[]> = {}) {
+function setup(t: TestContext) {
   const blobs = new MemoryBlobStore();
-  const store = new MemoryDataStore(() => content);
+  const store = new MemoryDataStore(() => ({}));
   setDataStoreForTests(store);
   setBlobStoreForTests(blobs);
   t.after(() => {
@@ -43,7 +36,7 @@ test("a photo uploaded inside an item is in Assets once the item is saved, and c
   assert.equal(others.length, 0);
   const { assetName, altText, file, fileType, fileSize, width, height, license } = asset.values;
   assert.deepEqual({ assetName, altText, file, fileType, fileSize, width, height, license },
-    { assetName: "Sports Day.JPG", altText: "Pupils running", file: url, fileType: "image/jpeg", fileSize: 1, width: 1600, height: 900, license: "owned" });
+    { assetName: "Sports Day.JPG", altText: "Pupils running", file: url, fileType: "", fileSize: 1, width: 1600, height: 900, license: "owned" });
   assert.deepEqual(await store.listFileDeletions(), [], "the upload no longer waits to be reclaimed");
 
   await assert.rejects(deleteRecord("media-library", asset.id), /still in use/);
@@ -105,7 +98,7 @@ test("an upload nobody saved never reaches Assets and is reclaimed after a day",
   await assert.rejects(createRecord("articles", { title: "Too late", ...cover(late.url) }), /queued for deletion/);
 });
 
-test("a failure to file it never fails the save, keeps the photo, and the next save files it", async (t) => {
+test("a failure to file it never fails the save, keeps the photo, and the next save that day files it", async (t) => {
   const { assets, blobs, store } = setup(t);
   t.mock.method(console, "error", () => undefined);
   const { url } = await photo();
@@ -116,13 +109,20 @@ test("a failure to file it never fails the save, keeps the photo, and the next s
   });
   const item = await createRecord("articles", { title: "Sports day", ...cover(url) });
   assert.deepEqual(await assets(), []);
-  const later = new Date(Date.now() + 48 * 3_600_000).toISOString();
-  await store.markFileDeletionsPublished(later);
-  await collectDeletedFiles(later);
-  assert.ok(blobs.has(url), "a file in use is never reclaimed");
   broken.mock.restore();
   await Promise.all(["A", "B"].map((title) => saveRecord("articles", item.id, { ...item, values: { ...item.values, title } })));
   assert.deepEqual((await assets()).map(({ values }) => values.file), [url]);
+
+  const other = await photo("Other.png");
+  t.mock.method(store, "insertRecords", async (...args: Parameters<typeof insert>) => {
+    if (args[0].id === library.id) throw new Error("offline");
+    return insert(...args);
+  });
+  await createRecord("articles", { title: "Linked", body: `Look at ${other.url}.` });
+  const later = new Date(Date.now() + 48 * 3_600_000).toISOString();
+  await store.markFileDeletionsPublished(later);
+  await collectDeletedFiles(later);
+  assert.ok(blobs.has(other.url), "a file in use is never reclaimed");
 });
 
 test("Assets takes any type a file field takes", async (t) => {
@@ -134,53 +134,21 @@ test("Assets takes any type a file field takes", async (t) => {
   ]) assert.ok((await upload("media-library", "file", name, type)).url);
 });
 
-test("files from before are counted and added without moving or deleting any, and visitors' files stay out", async (t) => {
-  const old = (path: string) => `/dev-storage/${path}`;
-  const id = (digit: number) => `42b16320-8808-480b-8231-83302a784ba${digit}`;
-  const used = `cms-assets/articles/coverImage/${id(1)}-pupils.jpg`;
-  const orphan = `cms-assets/articles/coverImage/${id(2)}-withdrawn.jpg`;
-  const slip = `cms-documents/form_submissions/attachment/${id(3)}-slip.pdf`;
-  const pasted = `cms-documents/other/file/${id(4)}-visitor.pdf`;
-  const deleted = `cms-assets/media_library/file/${id(5)}/deleted.jpg`;
-  const listed = `cms-assets/media_library/file/${id(6)}/listed.jpg`;
-  const { assets, blobs, store } = setup(t, {
-    articles: [row("news", { title: "News" }, { title: "News", coverImage: serializeImageValue({ src: old(used), fileName: "Pupils.JPG", alt: "Pupils" }) })],
-    "form-submissions": [row("sent", { attachment: old(pasted) })],
-    "media-library": [row("listed", { assetName: "listed.jpg", file: old(listed) })]
-  });
-  for (const path of [used, orphan, slip, pasted, deleted, listed]) {
-    const [bucket, ...rest] = path.split("/");
-    await blobs.upload({ bucket, path: rest.join("/"), contentType: path.endsWith("pdf") ? "application/pdf" : "image/jpeg", data: Buffer.from("a") });
-  }
-  await store.queueFileDeletions([old(deleted)], new Date().toISOString());
-  await photo("Waiting.jpg");
-  const before = blobs.urls();
+test("a file whose name holds an ID of its own is filed, and so is one a sentence or a share link points to", async (t) => {
+  const { assets, blobs, store } = setup(t);
+  const name = "42b16320-8808-480b-8231-83302a784ba1.png";
+  const [one, two, linked, shared] = await Promise.all([photo(name), photo(name), photo("Map.png"), photo("Poster.png")]);
+  await createRecord("articles", { title: "News", ...cover(one.url, { fileName: name }), body: `See ${two.url}, or the map at ${linked.url}. [Share](https://wa.me/?text=${encodeURIComponent(shared.url)})` });
+  assert.deepEqual((await assets()).map(({ values }) => values.file).sort(), [one.url, two.url, linked.url, shared.url].sort());
+  assert.deepEqual(await store.listFileDeletions(), []);
+  for (const { id } of await assets()) await assert.rejects(deleteRecord("media-library", id), /still in use/);
+  assert.equal(blobs.urls().length, 4);
+});
 
-  const env = process.env;
-  process.env = { NODE_ENV: "test", PUBLISH_TOKEN: "demo", AUTH_SECRET: "library-files-fixture" };
-  const server = createServer(handler).listen(0, "127.0.0.1");
-  await once(server, "listening");
-  t.after(() => { process.env = env; server.close(); });
-  const request = async (method: string, token = "demo") => {
-    const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/cms/media/unlisted`, { method, headers: { authorization: `Bearer ${token}` } });
-    return { status: response.status, data: (await response.json()).data };
-  };
-  assert.equal((await request("GET", "wrong")).status, 401);
-  assert.deepEqual((await request("GET")).data, { total: 2, unused: 1 });
-  assert.equal((await assets()).length, 1, "counting changes nothing");
-  assert.deepEqual((await request("POST")).data, { added: 2, remaining: 0 });
-  assert.deepEqual((await request("GET")).data, { total: 0, unused: 0 });
-  assert.deepEqual((await request("POST")).data, { added: 0, remaining: 0 });
-
-  const added = (await assets()).filter((asset) => asset.id !== "listed").map(({ values }) => [values.assetName, values.altText, values.file, values.license]).sort();
-  assert.deepEqual(added, [["Pupils.JPG", "Pupils", old(used), "unknown"], ["withdrawn.jpg", "", old(orphan), "unknown"]]);
-  assert.deepEqual(blobs.urls(), before);
-
-  const withdrawn = (await assets()).find(({ values }) => values.file === old(orphan))!;
-  await deleteRecord("media-library", withdrawn.id);
-  const live = new Date(Date.now() + 60_000).toISOString();
-  await store.markFileDeletionsPublished(live);
-  await collectDeletedFiles(live);
-  assert.ok(!blobs.has(old(orphan)), "a file nobody could find can now be deleted");
-  assert.ok(blobs.has(old(slip)) && blobs.has(old(pasted)));
+test("saving never waits for file storage", async (t) => {
+  const { assets, blobs } = setup(t);
+  const { url } = await photo();
+  for (const method of ["upload", "delete"] as const) t.mock.method(blobs, method, () => new Promise(() => undefined));
+  await createRecord("articles", { title: "Sports day", ...cover(url) });
+  assert.equal((await assets()).length, 1);
 });

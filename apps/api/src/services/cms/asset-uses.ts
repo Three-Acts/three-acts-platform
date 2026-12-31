@@ -1,4 +1,4 @@
-import { siteBucket, siteObject } from "./site-buckets.js";
+import { siteBucket, siteObject, uploadId } from "./site-buckets.js";
 import { assetFileUrls, CmsError, hasPublishWorkflow, type CmsCollection, type CmsRecord } from "../../domains/cms-schema/index.js";
 import { isCollectionEnabled } from "../features.js";
 import { ApiError } from "../http.js";
@@ -23,8 +23,10 @@ type AssetUse = {
 export const fileUrl = (url: string) => url.replace(/[?#].*$/, "");
 
 // URLs occur as scalars, JSON inside JSON (composable fields), markdown links,
-// rich text and JSON-LD. Ignore cache parameters but never match a filename prefix.
+// rich text and JSON-LD. An upload's ID finds it however the address is written.
+// For any other file, ignore cache parameters but never match a filename prefix.
 function mentions(text: string, url: string) {
+  if (!url.includes("/")) return text.includes(url);
   let from = 0;
   for (;;) {
     const index = text.indexOf(url, from);
@@ -125,7 +127,7 @@ export async function assetUses(urls: string[]): Promise<AssetUse[]> {
   const files = new Map<string, string>();
   for (const url of urls) {
     const path = fileUrl(url);
-    if (path) files.set(path, url);
+    if (path) files.set(uploadId(path) ?? path, url);
   }
   if (!files.size) return [];
   const uses = await scanSite(files);
@@ -136,8 +138,8 @@ export async function assetUses(urls: string[]): Promise<AssetUse[]> {
     const { sharedReadersReady } = await import("./project-content.js");
     const origin = process.env.R2_PUBLIC_ORIGIN?.replace(/\/$/, "");
     const origins = [origin, siteBucket(siteKey())?.origin];
-    const shared = new Map([...files].filter(([url]) =>
-      origins.some(base => base && url.startsWith(base + "/")) && getBlobStore().locate(url)));
+    const shared = new Map([...files].filter(([, url]) =>
+      origins.some(base => base && url.startsWith(base + "/")) && getBlobStore().locate(fileUrl(url))));
     if (shared.size && !await sharedReadersReady(async () => !(await scanSite(shared)).length)) {
       throw new CmsError("validation", "A linked website may still use this file. Check the other sites in the project and publish their changes first.");
     }
@@ -151,7 +153,7 @@ export async function requireUnusedAsset(asset: CmsRecord) {
   if (use) throw new CmsError("validation", `This asset is still in use. The file is used in ${use.collectionLabel} · ${use.fieldLabel} (${use.snapshot}). Change the reference and publish any affected versions first.`);
 }
 
-export function fileLinks(rows: CmsRecord["values"][]) {
+function fileLinks(rows: CmsRecord["values"][]) {
   const urls = new Set<string>();
   for (const values of rows) {
     for (const value of Object.values(values)) {

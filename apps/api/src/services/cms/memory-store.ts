@@ -2,7 +2,7 @@ import type { CmsCollection, CmsRecord, ListRecordsOptions, ListRecordsResult, P
 import type { SeedCollections } from "../../domains/cms-schema/seed/index.js";
 import { cloneRecord, RecordCollectionEngine } from "./collection-engine.js";
 import type { VersionQuery } from "./versions.js";
-import { cmsBuckets, markPublished, selectFileDeletions, type CmsBlobStore, type CmsDataStore, type FileDeletionQuery, type NewRecordRow, type PublicationQueues, type QueuedFileDeletion, type StoredBlob, type BlobFile, type StoredFileInfo, type UpdateRecordOptions } from "./store.js";
+import { cmsBuckets, markPublished, selectFileDeletions, type CmsBlobStore, type CmsDataStore, type FileDeletionQuery, type NewRecordRow, type PublicationQueues, type QueuedFileDeletion, type StoredBlob, type UpdateRecordOptions } from "./store.js";
 
 /**
  * In-process `CmsDataStore`/`CmsBlobStore` for local dev without Supabase.
@@ -174,11 +174,13 @@ const DEV_STORAGE = "/dev-storage/";
  */
 export class MemoryBlobStore implements CmsBlobStore {
   readonly name = "memory";
-  private readonly stored = new Map<string, { contentType: string; size: number; modifiedAt: string }>();
+  private readonly stored = new Set<string>();
 
   async upload(input: { bucket: string; path: string; contentType: string; data: Buffer }): Promise<{ path: string; url: string }> {
+    void input.contentType;
+    void input.data.length;
     const url = `${DEV_STORAGE}${input.bucket}/${input.path}`;
-    this.stored.set(url, { contentType: input.contentType, size: input.data.length, modifiedAt: new Date().toISOString() });
+    this.stored.add(url);
     return { path: input.path, url };
   }
 
@@ -188,7 +190,7 @@ export class MemoryBlobStore implements CmsBlobStore {
 
   /** Every stored file's URL, for tests. */
   urls(): string[] {
-    return [...this.stored.keys()];
+    return [...this.stored];
   }
 
   locate(url: string): StoredBlob | null {
@@ -199,17 +201,6 @@ export class MemoryBlobStore implements CmsBlobStore {
 
   async exists(blob: StoredBlob): Promise<boolean> {
     return this.stored.has(`${DEV_STORAGE}${blob.bucket}/${blob.path}`);
-  }
-
-  async stat(blob: StoredBlob): Promise<StoredFileInfo | null> {
-    return this.stored.get(`${DEV_STORAGE}${blob.bucket}/${blob.path}`) ?? null;
-  }
-
-  async list(): Promise<BlobFile[]> {
-    return [...this.stored].flatMap(([url, { size, modifiedAt }]) => {
-      const blob = this.locate(url);
-      return blob ? [{ ...blob, url, size, modifiedAt }] : [];
-    });
   }
 
   async delete(blob: StoredBlob): Promise<void> {

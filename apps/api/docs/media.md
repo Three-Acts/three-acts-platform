@@ -8,16 +8,14 @@ On shared sites, replacing a file keeps every published link to it working. The 
 
 All uploads go through `POST /api/cms/collections/:collectionId/assets/:fieldKey`, for any field that takes a file: images, galleries, videos, files, file links, shop photos, page and site images, and the evidence on a redirect. Images that an import downloads are stored the same way.
 
-- An upload waits for 24 hours in the site's file deletion queue. When an item that uses it is saved, by anyone or any tool, the API adds it to the Media Library and takes it off the queue. This never fails the save. If it doesn't work, the file stays while the item uses it, and the next save tries again.
+- An upload waits for 24 hours in the site's file deletion queue. When an item that uses it is saved, by anyone or any tool, the API adds it to the Media Library and takes it off the queue. This never fails the save. If it doesn't work, the file stays while the item uses it, and the next save that day tries again.
 - An upload that is never saved doesn't show in Assets. It is deleted after the first publish that follows those 24 hours.
-- Removing a file from an item, or deleting the item, leaves the file in Assets. Delete it there, then publish, to take it offline. An asset that something still uses can't be deleted.
+- Removing a file from an item, or deleting the item, leaves the file in Assets, where **Filter & sort → Not used** finds it. Delete it there, then publish, to take it offline. An asset that something still uses can't be deleted.
 - Files that visitors send with a form stay with their submission and never enter the Media Library. A workspace's logo belongs to the agency, not to a website, so it isn't an asset either.
-
-Files uploaded inside items before this are added when their item is next saved. A site administrator can add all of them at once: open Assets and choose **Add to Assets**. It includes files that nothing uses any more, which **Filter & sort → Not used** then shows. The addresses stay the same and nothing is deleted. The button is gone once every stored file is in Assets.
 
 ### How soon a deleted file is gone
 
-Deleting an asset removes its file from storage after the next publish is live. Cloudflare keeps its own copies. Files uploaded since this change carry `s-maxage=3600`, so Cloudflare checks storage again after an hour and stops serving a deleted file. Files uploaded earlier don't have that limit, and Cloudflare can serve one for up to a year after its deletion. Purge its address in Cloudflare under **Caching → Configuration → Custom Purge**. A browser that already loaded a file can keep its own copy either way.
+Deleting an asset removes its file from storage after the next publish is live. Cloudflare keeps its own copies. Uploads carry `s-maxage=3600`, so Cloudflare checks storage again after an hour and stops serving a deleted file. To take one down sooner, purge its address in Cloudflare under **Caching → Configuration → Custom Purge**. A browser that already loaded a file can keep its own copy either way.
 
 ## Private files
 

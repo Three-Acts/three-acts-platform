@@ -8,7 +8,7 @@ import { useCmsConnection } from "../../cms/backend-context";
 import { canRetry, describeCmsError, describeUploadError } from "../../cms/errors";
 import { createPrivateMediaClient } from "../../cms/private-media-client";
 import { assetFileUrls } from "../../cms/types";
-import type { CmsCollectionSummary, CmsRecord, UnlistedFiles } from "../../cms/types";
+import type { CmsCollectionSummary, CmsRecord } from "../../cms/types";
 import { assetEdits, type AssetEdit } from "./asset-edits";
 import { prepareLibraryFile } from "./asset-uploads";
 import { onLibraryUpload, reportFromClosedSite, trackLibraryUpload, uploadScreen } from "./library-uploads";
@@ -36,7 +36,6 @@ import { copyText } from "../../lib/copy-text";
 import { AssetUsage, type OpenAssetUse } from "./asset-usage";
 import { describeUses } from "./asset-uses";
 import { PrivateAssetsView } from "./private-assets-view";
-import { addUnlistedFiles, countUnlistedFiles } from "./unlisted-files";
 import { useAssetUses } from "./use-asset-uses";
 
 const KINDS: Array<{ id: AssetKind | "all"; label: string; title: string }> = [
@@ -98,8 +97,6 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
   const [dragging, setDragging] = useState(false);
   const [deleting, setDeleting] = useState<Asset[] | null>(null);
   const [removing, setRemoving] = useState(false);
-  const [older, setOlder] = useState<UnlistedFiles | null>(null);
-  const [addingOlder, setAddingOlder] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
 
@@ -140,16 +137,6 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
     });
     return () => controller.abort();
   }, [privateClient]);
-
-  useEffect(() => {
-    if (backend.name !== "rest") return;
-    const controller = new AbortController();
-    // Only a site administrator gets an answer. For anyone else there is nothing to show.
-    void countUnlistedFiles(apiFetch, controller.signal).then((found) => {
-      if (!controller.signal.aborted) setOlder(found.total > 0 ? found : null);
-    }).catch(() => undefined);
-    return () => controller.abort();
-  }, [apiFetch, attempt, backend.name]);
 
   const assets = useMemo(() => (records ?? []).map((record) => toAsset(changes.get(record.id)?.record ?? record)), [records, changes]);
   const counts = useMemo(() => {
@@ -288,28 +275,6 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
       void upload([...event.dataTransfer.files].filter(({ name }) => !folders.has(name)));
     }
   };
-
-  async function addOlderFiles(total: number) {
-    if (addingOlder) return;
-    setAddingOlder(true);
-    const progress = (done: number) => ({ tone: "loading" as const, title: `Adding ${plural(total, "file")} to Assets…`, description: `${done} of ${total} done. Keep this page open.` });
-    const toastId = toast.push(progress(0));
-    try {
-      const added = await addUnlistedFiles(apiFetch, (done) => toast.update(toastId, progress(done)));
-      toast.update(toastId, {
-        tone: "success",
-        title: `${plural(added, "file")} added to Assets`,
-        description: "Their addresses stay the same. To find files that nothing uses, choose Not used under Filter & sort.",
-        duration: 8000
-      });
-      setOlder(null);
-    } catch (error) {
-      toast.update(toastId, { tone: "error", emphasis: "tinted", title: "Not every file was added", description: describeCmsError(error) });
-    } finally {
-      setAddingOlder(false);
-      setAttempt((value) => value + 1);
-    }
-  }
 
   // --- Details, selection, delete --------------------------------------------
 
@@ -515,15 +480,6 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
           <div className="flex items-center justify-between gap-2 border-b border-cms-line px-4 py-2 text-ui">
             <span className="truncate text-cms-danger" role="alert">Unsaved changes to {toAsset(unresolved.record).name}</span>
             <Button onClick={() => setOpenId(unresolved.record.id)}>Review changes</Button>
-          </div>
-        ) : null}
-        {older && !selected ? (
-          <div className="flex items-center justify-between gap-2 border-b border-cms-line px-4 py-2 text-ui">
-            <span className="min-w-0 text-cms-muted" role="status">
-              {older.total === 1 ? "1 file uploaded inside an item isn’t in Assets yet." : `${older.total} files uploaded inside items aren’t in Assets yet.`}
-              {older.unused === 0 ? null : older.total === 1 ? " Nothing uses it any more." : older.unused === 1 ? " Nothing uses 1 of them any more." : ` Nothing uses ${older.unused} of them any more.`}
-            </span>
-            <Button disabled={addingOlder || records === null} onClick={() => void addOlderFiles(older.total)}>Add to Assets</Button>
           </div>
         ) : null}
         <input

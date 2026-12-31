@@ -132,10 +132,6 @@ export type PreparedAssetUpload =
   | { mode: "bridge" }
   | { mode: "direct"; uploadUrl: string; headers: Record<string, string>; asset: AssetUploadResult };
 
-/** Stored files Assets doesn't show yet. No content uses the `unused` ones. */
-export type UnlistedFiles = { total: number; unused: number };
-export type AddedUnlistedFiles = { added: number; remaining: number };
-
 export const MAX_ASSET_UPLOAD_BYTES = 4 * 1024 * 1024;
 export const MAX_DIRECT_ASSET_UPLOAD_BYTES = 100 * 1024 * 1024;
 

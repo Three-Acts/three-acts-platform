@@ -45,7 +45,6 @@ import {
   serializeImageValue,
   withoutExistingUniqueValues,
   withTypedReferenceLock,
-  type AddedUnlistedFiles,
   type AssetUploadResult,
   type CmsCollection,
   type CmsCollectionSummary,
@@ -63,7 +62,6 @@ import {
   type PreparedAssetUpload,
   type PublishStatus,
   type ReviewedRecord,
-  type UnlistedFiles,
   type UploadAssetBody
 } from "../../domains/cms-schema/index.js";
 import { hasSiteFeatureConfiguration, isCollectionEnabled, requireCollectionFeature, siteFeatures } from "../features.js";
@@ -78,8 +76,7 @@ import { deployHookConfigured, vercelProject } from "../vercel.js";
 import { currentSite, sharedCms, workspacesEnabled } from "../workspaces.js";
 import { getBlobStore, getDataStore } from "./resolve-store.js";
 import { siteWrite } from "./shared-store.js";
-import { blobKey, filesToAdd, libraryCollection, libraryFileKeys, locateFile, MEDIA_LIBRARY, optionalBlobStore, unlistedFiles, type NewAsset } from "./library-files.js";
-import { confirmAsset, createLibraryAsset, replacementReceipt, stageAsset } from "./staged-assets.js";
+import { confirmAsset, createLibraryAsset, replacementReceipt, savedUploads, stageAsset } from "./staged-assets.js";
 import { assetUses, fileUrl, requireAvailableFiles, requireUnusedAsset } from "./asset-uses.js";
 import { validatePublicationProjection } from "./selected-publication.js";
 import { isShopCollection, siteCollectionRegistry } from "./site-registry.js";
@@ -87,7 +84,7 @@ import { journalCollections } from "./project-content.js";
 import { rebuildAfterWithdrawal, rebuildJournalReaders } from "./journal-rebuild.js";
 import { submissionRestore } from "./submission-restore.js";
 import { articleQuery } from "./article-page.js";
-import { isStagedUpload, type CmsDataStore, type NewRecordRow, type PublicationQueues } from "./store.js";
+import type { CmsBlobStore, CmsDataStore, NewRecordRow, PublicationQueues, StoredBlob } from "./store.js";
 import { isLinkedRedirect, linkedPaths } from "./redirect-policy.js";
 
 /** How long a CDN may serve a content API answer outside workspaces: s-maxage=60 plus stale-while-revalidate=300. */
@@ -483,52 +480,27 @@ export async function createRecord(collectionId: string, values?: Partial<Record
   return record;
 }
 
-function insertAssets(assets: NewAsset[]): Promise<CmsRecord[]> {
-  const library = getCollectionOrThrow(MEDIA_LIBRARY);
-  return Promise.all(assets.map(async ({ id, values }) => ({
-    id, publishStatus: "not_published" as const, values: await buildRecordValues(library, values, undefined)
-  }))).then(rows => insertRecords(library, rows));
-}
-
 /**
  * A file uploaded inside an item joins Assets when the item is saved, so
  * someone can find it later and delete it. It never fails the save, which is
- * done: the file stays stored while the item uses it, and the next save tries
- * again.
+ * done: the file stays stored while the item uses it, and the next save that
+ * day tries again.
  */
 async function addSavedFiles(collectionId: string, records: CmsRecord[]): Promise<void> {
+  if (collectionId === MEDIA_LIBRARY || collectionId === FORM_SUBMISSIONS) return;
   try {
-    const collection = getCollectionOrThrow(collectionId);
-    const rows = records.map(({ values }) => values);
-    const urls = await siteWrite(async () => {
-      const { urls, assets } = await filesToAdd(collection, rows);
-      if (assets.length) await insertAssets(assets);
-      return urls;
+    const uploads = await savedUploads(records);
+    if (!uploads.length) return;
+    const library = getCollectionOrThrow(MEDIA_LIBRARY);
+    await siteWrite(async () => {
+      const rows = await Promise.all(uploads.map(async ({ id, values }) =>
+        await getDataStore().getRecord(library, id) ? [] : [{ id, publishStatus: "not_published" as const, values: await buildRecordValues(library, values, undefined) }]));
+      if (rows.flat().length) await insertRecords(library, rows.flat());
     });
-    if (!urls.length) return;
-    const waiting = (await getDataStore().listFileDeletions({ urls })).filter(isStagedUpload);
-    if (waiting.length) await confirmAsset(...waiting);
+    await confirmAsset(...uploads.map(({ entry }) => entry));
   } catch (error) {
     console.error(`[cms] couldn’t add the files of ${collectionId} to Assets; the next save tries again`, error);
   }
-}
-
-const UNLISTED_BATCH = 40;
-
-/** Files stored before every upload joined Assets. */
-export async function countUnlistedFiles(): Promise<UnlistedFiles> {
-  const { files, unused } = await unlistedFiles();
-  return { total: files.length, unused };
-}
-
-/** Adds the oldest of them to Assets. Their addresses stay the same and nothing is deleted. */
-export function addUnlistedFiles(): Promise<AddedUnlistedFiles> {
-  return siteWrite(async () => {
-    const { files, describe } = await unlistedFiles();
-    const assets = await describe(files.slice(0, UNLISTED_BATCH));
-    if (assets.length) await insertAssets(assets);
-    return { added: assets.length, remaining: files.length - Math.min(files.length, UNLISTED_BATCH) };
-  });
 }
 
 async function createOnce(collectionId: string, values?: Partial<Record<string, CmsRecordValue>>): Promise<CmsRecord> {
@@ -830,6 +802,33 @@ async function deleteOnce(collectionId: string, recordId: string, { expectedModi
     throw new CmsError("not_found", `Unknown record: ${recordId}`);
   }
   return { liveJournal, asset };
+}
+
+/** The blob store, or null where none is configured: then there's no stored file of ours to delete. */
+function optionalBlobStore(): CmsBlobStore | null {
+  try {
+    return getBlobStore();
+  } catch {
+    return null;
+  }
+}
+
+/** A stored file's place. Null for outside links. */
+function locateFile(blobs: CmsBlobStore, url: string): StoredBlob | null {
+  return blobs.locate(fileUrl(url));
+}
+
+const blobKey = ({ bucket, path }: StoredBlob) => `${bucket}\n${path}`;
+
+/** The stored files the library uses, by place. One that an asset still uses is never deleted. */
+async function libraryFileKeys(blobs: CmsBlobStore): Promise<Set<string>> {
+  if (!siteCollectionRegistry().some(({ id }) => id === MEDIA_LIBRARY)) return new Set();
+  const { records, total } = await getDataStore().listRecords(getCollectionOrThrow(MEDIA_LIBRARY), {});
+  if (records.length < total) throw new CmsError("unavailable", "Some assets could not be checked. Try again.");
+  return new Set(records.flatMap(({ values }) => assetFileUrls(values).flatMap(url => {
+    const blob = locateFile(blobs, url);
+    return blob ? [blobKey(blob)] : [];
+  })));
 }
 
 /** Release each distinct owned object only after its last library row has gone. */
@@ -1148,6 +1147,7 @@ function withStoredImages(
   return next;
 }
 
+const MEDIA_LIBRARY = "media-library";
 const IMAGE_FETCH_TIMEOUT_MS = 15_000;
 const IMAGE_IMPORT_DEADLINE_MS = 120_000;
 const IMAGE_FETCH_CONCURRENCY = 6;
@@ -1551,7 +1551,7 @@ function assetLocation(
   const safeName = sanitizeFileName(body.fileName);
   const safeField = fieldKey.replace(/[^a-zA-Z0-9._-]/g, "_");
   // Every upload is an asset, whichever field it was dropped on. The issued UUID stays separate from the full filename.
-  const library = libraryCollection();
+  const library = siteCollectionRegistry().find(({ id }) => id === MEDIA_LIBRARY);
   const file = library?.fields.find(({ key }) => key === "file");
   if (library && file?.type === "asset") {
     return { bucket: file.bucket, path: `${library.tableName}/file/${randomUUID()}/${/^\.+$/.test(safeName) ? "file" : safeName}`, contentType, staged: true };
