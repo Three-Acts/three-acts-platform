@@ -72,9 +72,13 @@ export async function deletePersonDetails(request: DeletePersonDetails): Promise
     for (const record of records) await step(() => store.deleteRecord(collection, record.id, checked ? record.modifiedAt : undefined));
   };
   try {
+    // First, because a database without this function has to say so before anything goes.
+    if (person.details.checkouts) await step(async () => {
+      const { error } = await forgetCheckouts(person.details.email);
+      confirmDeleted({ data: { deleted: !error }, error });
+    });
     await remove("form-submissions", person.submissions);
     await remove("product-reviews", person.reviews);
-    if (person.details.checkouts) await step(() => forgetCheckouts(person.details.email));
     for (const { id } of person.accounts) await step(() => getIdentityStore().delete(id));
     await remove("customers", person.profiles, false);
   } catch (error) {

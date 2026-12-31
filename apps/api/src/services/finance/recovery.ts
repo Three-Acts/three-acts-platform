@@ -150,9 +150,8 @@ export async function checkoutsOf(email: string): Promise<{ ended: number; open:
 }
 
 /** Clears who the address's ended checkouts were for, before their 30 days are over. */
-export async function forgetCheckouts(email: string): Promise<void> {
-  const { error } = await getServiceClient()!.rpc("finance_forget_unpaid_orders", { p_site_key: siteKey(), p_email: email }).abortSignal(AbortSignal.timeout(5000));
-  if (error) unavailable();
+export async function forgetCheckouts(email: string): Promise<{ error: { code?: string } | null }> {
+  return getServiceClient()!.rpc("finance_forget_unpaid_orders", { p_site_key: siteKey(), p_email: email }).abortSignal(AbortSignal.timeout(5000));
 }
 
 /** One pass for the current site. `review` means a person has to look: an attempt is overdue, or money arrived after it ended. */

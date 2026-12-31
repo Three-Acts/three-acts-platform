@@ -1,11 +1,12 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArchiveIcon, CheckCircleIcon, TrashIcon, WarningIcon } from "@phosphor-icons/react";
 import { cn } from "../../lib/class-names";
+import { copyText } from "../../lib/copy-text";
 import { describeCmsError } from "../../cms/errors";
 import { isCmsError, type CmsPeopleAdapter, type PersonDetails } from "../../cms/types";
 import { buttonVariants, Button, DetailList, DetailRow, FormField, Input, Modal } from "../atoms";
 import { FORM_SUBMISSIONS_ID, itemHash } from "../site/site-areas";
-import { alreadyGone, cancels, doneTitle, goes, gone, hasDetails, left, stays, todo, type DeleteScope, type DetailRowCopy } from "./delete-details";
+import { alreadyCancelled, alreadyGone, cancels, doneTitle, goes, gone, hasDetails, left, removed, stays, todo, together, type DeleteScope, type DetailRowCopy, type TodoCopy } from "./delete-details";
 
 export type DeleteDetailsAdapter = Required<Pick<CmsPeopleAdapter, "personDetails" | "deletePersonDetails" | "deletePerson">>;
 
@@ -23,10 +24,10 @@ type Props = {
 
 type Step =
   | { kind: "search"; error?: string }
-  /** `trying` is a delete that didn't confirm: what's left says whether it went through. */
-  | { kind: "reading"; email: string; notice?: string; error?: string; trying?: { details: PersonDetails; scope: DeleteScope; before?: PersonDetails } }
-  /** `before` is what there was before a delete that stopped halfway, so that its result can name all of it. */
-  | { kind: "choose"; details: PersonDetails; before?: PersonDetails; notice?: string; busy?: boolean }
+  /** `trying` is a delete that didn't confirm: what's left says whether it went through. `refused` when it can't have. */
+  | { kind: "reading"; email: string; notice?: string; error?: string; trying?: { details: PersonDetails; scope: DeleteScope; refused: boolean; went?: PersonDetails } }
+  /** `went` is what a delete that stopped halfway removed, so that the result can name all of it. */
+  | { kind: "choose"; details: PersonDetails; went?: PersonDetails; notice?: string; busy?: boolean }
   | { kind: "done"; details: PersonDetails; scope: DeleteScope };
 
 /** The top edge stays put while the list below it changes. */
@@ -54,8 +55,14 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
       (details) => {
         if (cancelled) return;
         const { notice, trying } = reading;
-        if (trying && (trying.scope === "sign-in" ? !details.accountId : !hasDetails(details))) finish(trying.details, trying.scope);
-        else setStep({ kind: "choose", details, before: trying?.before, notice: notice && trying?.before ? notice + alreadyGone(trying.before, details) : notice });
+        if (trying?.scope === "sign-in" && !details.accountId) return finish(trying.details, trying.scope);
+        let went = trying?.went;
+        if (trying?.scope === "details" && (!trying.refused || !hasDetails(details))) {
+          const now = removed(trying.details, details);
+          if (hasDetails(now)) went = went ? together(went, now) : now;
+          if (!hasDetails(details)) return finish(went ?? trying.details, trying.scope);
+        }
+        setStep({ kind: "choose", details, went, notice: notice && went ? notice + alreadyGone(went) : notice });
       },
       (error: unknown) => {
         if (cancelled) return;
@@ -77,9 +84,8 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
     return () => cancelAnimationFrame(frame);
   }, [at]);
 
-  async function remove(details: PersonDetails, chosen: DeleteScope, before?: PersonDetails) {
-    setStep({ kind: "choose", details, before, busy: true });
-    const whole = chosen === "details" && before ? before : details;
+  async function remove(details: PersonDetails, chosen: DeleteScope, went?: PersonDetails) {
+    setStep({ kind: "choose", details, went, busy: true });
     try {
       if (chosen === "sign-in") await adapter.deletePerson(details.accountId!);
       else await adapter.deletePersonDetails({ email: details.email, revision: details.revision });
@@ -88,10 +94,10 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
       // Look again whatever went wrong, so the list shows what is really left.
       const changed = isCmsError(error) && (error.code === "conflict" || error.code === "not_found");
       const notice = changed ? "Something changed while this was open. Check the list, then delete again." : describeCmsError(error);
-      setStep({ kind: "reading", email: details.email, notice, trying: { details: whole, scope: chosen, before: changed || chosen === "sign-in" ? before : whole } });
+      setStep({ kind: "reading", email: details.email, notice, trying: { details, scope: chosen, refused: changed, went } });
       return;
     }
-    finishDelete(whole, chosen);
+    finishDelete(went ? together(went, details) : details, chosen);
   }
 
   const lookupTitle = "Delete someone’s details";
@@ -127,7 +133,7 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
   const intro = (text: ReactNode) => <h3 className="m-0 min-w-0 break-words text-ui font-normal text-cms-muted outline-none" ref={heading} tabIndex={-1}>{text}</h3>;
 
   if (step.kind === "done") {
-    const next = step.scope === "details" ? todo(details, (recordId) => itemHash("forms", { collectionId: FORM_SUBMISSIONS_ID, recordId })) : [];
+    const next = todo(details, step.scope, (recordId) => itemHash("forms", { collectionId: FORM_SUBMISSIONS_ID, recordId }));
     return (
       <Modal className={place} bodyClassName={body} finalFocus={finalFocus} footer={<>{known ? null : <Button onClick={another}>Look up someone else</Button>}<Button onClick={onClose}>Close</Button></>} onClose={onClose} open title={doneTitle(details, step.scope)}>
         {intro(
@@ -136,19 +142,17 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
             {gone(details, step.scope, site)}
           </span>
         )}
-        {next.length ? (
-          <Group icon={<WarningIcon aria-hidden="true" className="text-cms-draft" size={14} />} title="Still to do">
-            <ul className="m-0 grid list-none gap-3 p-0">
-              {next.map(({ action, text }) => (
-                <li className="flex items-start justify-between gap-4" key={text}>
-                  <span className="min-w-0 whitespace-pre-line break-words text-cms-text">{text}</span>
-                  {action ? <Action {...action} /> : null}
-                </li>
-              ))}
-            </ul>
-            <p className="m-0 mt-3 text-cms-muted">Do this before you close. The list isn’t shown again.</p>
-          </Group>
-        ) : null}
+        <Group icon={<WarningIcon aria-hidden="true" className="text-cms-draft" size={14} />} title="Still to do">
+          {next.length > 1 ? <CopyList next={next} /> : null}
+          <ul className="m-0 grid list-none gap-3 p-0">
+            {next.map(({ action, text }, index) => (
+              <li className="flex items-start justify-between gap-4" key={index}>
+                <span className="min-w-0 whitespace-pre-line break-words text-cms-text">{text}</span>
+                {action ? <Action {...action} /> : null}
+              </li>
+            ))}
+          </ul>
+        </Group>
         <Rows icon={<ArchiveIcon aria-hidden="true" size={14} />} rows={left(details, step.scope)} title="Stays" />
       </Modal>
     );
@@ -166,7 +170,12 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
     );
   }
 
-  const chosen = details.signInOnly ? scope : "details";
+  // Once some of it has gone, the rest has to follow.
+  const { went } = step;
+  const choice = details.signInOnly && !went;
+  const chosen = choice ? scope : "details";
+  const untold = went && alreadyCancelled(went);
+  const name = details.name || went?.name;
   const warning = chosen === "details" && cancels(details);
   return (
     <Modal
@@ -175,9 +184,9 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
       footer={
         <>
           <span className="mr-1.5 text-ui text-cms-text">You can’t undo this.</span>
-          <Button disabled={step.busy} onClick={onClose}>Cancel</Button>
-          <Button disabled={step.busy} focusableWhenDisabled onClick={() => void remove(details, chosen, step.before)} variant="danger">
-            {step.busy ? "Deleting…" : chosen === "sign-in" ? "Delete sign-in" : "Delete details"}
+          <Button disabled={step.busy} onClick={onClose}>{went ? "Close" : "Cancel"}</Button>
+          <Button disabled={step.busy} focusableWhenDisabled onClick={() => void remove(details, chosen, went)} variant="danger">
+            {step.busy ? "Deleting…" : chosen === "sign-in" ? "Delete sign-in" : went ? "Delete the rest" : "Delete details"}
           </Button>
         </>
       }
@@ -185,11 +194,12 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
       // A delete that has started finishes, so its result has to stay on screen.
       onClose={step.busy ? () => {} : onClose}
       open
-      title={details.name ? `Delete ${details.name}’s details` : lookupTitle}
+      title={name ? `Delete ${name}’s details` : lookupTitle}
     >
       {intro(<><span className="text-cms-text">{details.email}</span> on {site}{details.accountId || details.orders || details.accountsAt ? "" : ". They have no account or orders."}</>)}
       {step.notice ? <Notice tone="problem">{step.notice}</Notice> : null}
-      {details.signInOnly ? (
+      {untold ? <Notice action={untold.action} tone="warning">{untold.text}</Notice> : null}
+      {choice ? (
         <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0" disabled={step.busy}>
           <legend className="sr-only">What to delete</legend>
           <Choice
@@ -201,7 +211,7 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
           />
           <Choice
             checked={chosen === "sign-in"}
-            description="They can’t sign in, or sign up again with this email address. Use this only if a law makes you keep their profile, messages and reviews too."
+            description="They can’t sign in, or sign up again with this email address. Use this only if a law makes you keep their other details."
             label="Delete only their sign-in"
             name={`${id}-scope`}
             onSelect={() => setScope("sign-in")}
@@ -238,17 +248,31 @@ function Rows({ rows, ...group }: { danger?: boolean; icon: ReactNode; rows: Det
   );
 }
 
-function Notice({ children, tone }: { children: string; tone: "warning" | "problem" }) {
+function Notice({ action, children, tone }: { action?: TodoCopy["action"]; children: string; tone: "warning" | "problem" }) {
   return (
     <p className={cn("m-0 flex items-start gap-2 rounded-cms-sm border p-3", tone === "problem" ? "border-cms-danger-line bg-cms-danger-surface text-cms-danger" : "border-cms-draft-line bg-cms-draft-surface text-cms-draft")} role={tone === "problem" ? "alert" : undefined}>
       <WarningIcon aria-hidden="true" className="mt-px shrink-0" size={14} />
-      <span className="min-w-0">{children}</span>
+      <span className="min-w-0 flex-1 whitespace-pre-line">{children}</span>
+      {action ? <Action {...action} /> : null}
     </p>
   );
 }
 
 /** Opens beside this dialog, so that the list stays. */
 const Action = ({ href, label }: { href: string; label: string }) => <a className={cn(buttonVariants({ size: "sm", variant: "normal" }), "shrink-0")} href={href} rel="noreferrer" target="_blank">{label}</a>;
+
+/** The list goes with the dialog, and some of it takes longer than that. */
+function CopyList({ next }: { next: TodoCopy[] }) {
+  const [copied, setCopied] = useState<boolean>();
+  return (
+    <div className="mb-3 flex items-start justify-between gap-4">
+      <p className="m-0 text-cms-text">Finish this or copy it before you close. It isn’t shown again.</p>
+      <Button className="shrink-0" onClick={() => void copyText(next.map(({ text }) => `- ${text}`).join("\n")).then(setCopied)} size="sm">
+        <span aria-live="polite">{copied === undefined ? "Copy list" : copied ? "Copied" : "Couldn’t copy"}</span>
+      </Button>
+    </div>
+  );
+}
 
 /** One answer: a native radio, drawn as the import screen draws its own, with what it means underneath. */
 function Choice({ checked, description, label, name, onSelect }: { checked: boolean; description: string; label: string; name: string; onSelect: () => void }) {

@@ -3,7 +3,7 @@ import test from "node:test";
 import type { CmsRecord, PersonDetails } from "../src/cms/types.ts";
 import { createMockPeople } from "../src/cms/mock-people.ts";
 import { createRestCmsBackend } from "../src/cms/rest-backend.ts";
-import { alreadyGone, cancels, doneTitle, goes, gone, hasDetails, left, stays, todo } from "../src/components/people/delete-details.ts";
+import { alreadyCancelled, alreadyGone, cancels, doneTitle, goes, gone, hasDetails, left, removed, stays, todo, together } from "../src/components/people/delete-details.ts";
 
 const person: PersonDetails = {
   email: "nia@example.com", revision: "v1", name: "Nia Roast", accountId: "login", profile: ["Name", "Email", "Postal code"],
@@ -30,18 +30,36 @@ test("the result names what is left, and what somebody still has to do", () => {
   assert.equal(doneTitle({ ...person, name: "" }, "sign-in"), "Sign-in deleted");
   assert.deepEqual(labels(left(person, "details")), ["2 orders"]);
   assert.equal(gone(person, "details", "Main"), "Sign-in, customer profile, 1 form submission, 1 booking, 1 review and 1 unpaid checkout deleted from Main, for nia@example.com.");
-  const [booking, message, payment, account, copies] = todo({ ...person, payments: 1, accountsAt: "Shop" }, (id) => `#forms/${id}`);
-  assert.match(booking.text, /^Tell them their booking is cancelled:\nTasting, /);
-  assert.match(booking.action!.href, /^mailto:nia%40example\.com\?subject=Your%20booking%20is%20cancelled&body=Tasting/);
+  const [booking, message, payment, account, copies] = todo({ ...person, payments: 1, accountsAt: "Shop" }, "details", (id) => `#forms/${id}`);
+  assert.match(booking.text, /^Tell them their details are deleted, their orders stay and their booking is cancelled:\nTasting, /);
+  assert.match(booking.action!.href, /^mailto:nia%40example\.com\?subject=Your%20details%20are%20deleted%20and%20your%20booking%20is%20cancelled&body=We%20deleted%20your%20details\.%0AWe%20kept%20your%20orders\.%0ACancelled%3A%20Tasting/);
   assert.match(message.text, /Contact, .*2026, from Sam$/);
   assert.deepEqual(message.action, { label: "Open message", href: "#forms/message" });
   assert.match(payment.text, /once their open payment is settled/);
   assert.match(copies.text, /exported files/);
   assert.equal(account.text, "Delete their account on Shop as well.");
-  assert.equal(alreadyGone(person, { ...person, submissions: [] }), " Already deleted: 1 form submission and 1 booking.");
-  assert.equal(alreadyGone(person, person), "");
+  assert.equal(todo({ ...person, orders: 0, submissions: [] }, "details", String)[0].text, "Tell them their details are deleted.");
+  assert.deepEqual(todo(person, "sign-in", String).map(({ text }) => text), ["Tell them you deleted their sign-in and kept their other details."]);
   assert.match(gone(person, "sign-in", "Main"), /can’t sign in to Main any more, or sign up again/);
   assert.equal(hasDetails({ ...person, accountId: null, profile: null, submissions: [], reviews: 0, checkouts: 0 }), false);
+});
+
+test("a delete that stopped halfway counts only what went", () => {
+  const [message, booking] = person.submissions;
+  const later = { form: "Contact", submittedAt: "2026-10-05T10:00:00.000Z" };
+  // Three messages: two went, and one arrived meanwhile.
+  const three = { ...person, submissions: [message, message, { ...message, submittedAt: "2026-10-04T10:00:00.000Z" }, booking] };
+  const now = { ...person, submissions: [message, later], orders: 3 };
+  const went = removed(three, now);
+  assert.equal(alreadyGone(went), " Already deleted: 2 form submissions and 1 booking.");
+  assert.match(alreadyCancelled(went)!.text, /^Their booking is already cancelled, and they haven’t been told:\nTasting, /);
+  // The result has both goes, and what stays as it is by then.
+  const all = together(went, now);
+  assert.deepEqual([all.submissions.length, all.reviews, all.accountId, all.orders], [5, 1, "login", 3]);
+  assert.match(todo(all, "details", String)[0].text, /booking is cancelled/);
+  // Nothing went, and something arrived.
+  assert.equal(hasDetails(removed(person, { ...person, submissions: [...person.submissions, later], reviews: 2 })), false);
+  assert.equal(alreadyCancelled(removed(person, person)), undefined);
 });
 
 test("the address travels in the body, never in a URL", async () => {

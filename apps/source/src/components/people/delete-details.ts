@@ -79,36 +79,83 @@ export function cancels(details: PersonDetails): string {
   return length ? `This cancels ${length === 1 ? "an upcoming booking" : `${length} upcoming bookings`}. No email goes out, so tell them in the next step.` : "";
 }
 
-/** What a full delete leaves for somebody to do, while there is still a way to reach the person. `open` is where a message is. */
-export function todo(details: PersonDetails, open: (submissionId: string) => string): TodoCopy[] {
+/** An email in the administrator's own mail app, for them to finish. */
+const email = (details: PersonDetails, subject: string, lines: string[]) => ({
+  label: "Write email",
+  href: `mailto:${encodeURIComponent(details.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join("\n"))}`
+});
+
+/** What a delete leaves for somebody to do, while there is still a way to reach the person. `open` is where a message is. */
+export function todo(details: PersonDetails, scope: DeleteScope, open: (submissionId: string) => string): TodoCopy[] {
+  if (scope === "sign-in") return [{
+    text: "Tell them you deleted their sign-in and kept their other details.",
+    action: email(details, "Your sign-in is deleted", ["We deleted your sign-in and kept your other details."])
+  }];
   const bookings = upcoming(details);
-  const one = bookings.length === 1;
+  const cancelled = bookings.length === 1 ? "booking is cancelled" : "bookings are cancelled";
+  const news = ["their details are deleted", ...(details.orders ? ["their orders stay"] : []), ...(bookings.length ? [`their ${cancelled}`] : [])];
   return [
-    ...(bookings.length ? [{
-      text: `Tell them their ${one ? "booking is" : "bookings are"} cancelled:\n${bookings.join("\n")}`,
-      action: {
-        label: "Write email",
-        href: `mailto:${encodeURIComponent(details.email)}?subject=${encodeURIComponent(one ? "Your booking is cancelled" : "Your bookings are cancelled")}&body=${encodeURIComponent(bookings.join("\n"))}`
-      }
-    }] : []),
-    ...details.mentions.map((mention) => ({ text: `Decide whether to delete a message that has their email address in it:\n${submission(mention)}`, action: { label: "Open message", href: open(mention.id) } })),
+    {
+      text: `Tell them ${news.length > 1 ? `${news.slice(0, -1).join(", ")} and ${news.at(-1)}` : news[0]}${bookings.length ? `:\n${bookings.join("\n")}` : "."}`,
+      action: email(details, `Your details are deleted${bookings.length ? ` and your ${cancelled}` : ""}`, [
+        "We deleted your details.", ...(details.orders ? ["We kept your orders."] : []), ...bookings.map((booking) => `Cancelled: ${booking}`)
+      ])
+    },
+    ...details.mentions.map((mention) => ({ text: `Delete this message if you no longer need it. It has their email address in the text:\n${submission(mention)}`, action: { label: "Open message", href: open(mention.id) } })),
     ...(details.payments ? [{ text: `Look them up again once their open ${details.payments === 1 ? "payment is" : "payments are"} settled.` }] : []),
     ...(details.accountsAt ? [{ text: `Delete their account on ${details.accountsAt} as well.` }] : []),
     { text: "Delete the copies this can’t reach: emails in your inbox, exported files and other tools." }
   ];
 }
 
-/** After a delete that stopped halfway: what had gone by then. */
-export function alreadyGone(before: PersonDetails, now: PersonDetails): string {
-  const still = new Set(goes(now, "details").map(({ label }) => label));
-  const labels = goes(before, "details").map(({ label }) => label).filter((label) => !still.has(label));
-  return labels.length ? ` Already deleted: ${listing(labels)}.` : "";
+/** What went in two goes, with what stays as `latest` has it. */
+export const together = (earlier: PersonDetails, latest: PersonDetails): PersonDetails => ({
+  ...latest,
+  name: latest.name || earlier.name,
+  accountId: latest.accountId ?? earlier.accountId,
+  profile: latest.profile ?? earlier.profile,
+  submissions: [...earlier.submissions, ...latest.submissions],
+  reviews: earlier.reviews + latest.reviews,
+  checkouts: earlier.checkouts + latest.checkouts
+});
+
+/** What a delete that stopped halfway had removed. Something may have arrived since, so each kind is compared by itself. */
+export function removed(before: PersonDetails, now: PersonDetails): PersonDetails {
+  const same = ({ booking, form, submittedAt }: PersonDetails["submissions"][number]) => [form, submittedAt, booking?.start].join();
+  const still = now.submissions.map(same);
+  return {
+    ...now,
+    name: now.name || before.name,
+    accountId: now.accountId ? null : before.accountId,
+    profile: now.profile ? null : before.profile,
+    submissions: before.submissions.filter((entry) => {
+      const at = still.indexOf(same(entry));
+      if (at >= 0) still.splice(at, 1);
+      return at < 0;
+    }),
+    reviews: Math.max(0, before.reviews - now.reviews),
+    checkouts: Math.max(0, before.checkouts - now.checkouts)
+  };
+}
+
+const wentLabels = (details: PersonDetails) => listing(goes(details, "details").map(({ label }) => label));
+
+/** After a delete that stopped halfway: what is gone, and who still has to hear about it. */
+export const alreadyGone = (went: PersonDetails) => ` Already deleted: ${wentLabels(went)}.`;
+export function alreadyCancelled(went: PersonDetails): TodoCopy | undefined {
+  const bookings = upcoming(went);
+  if (!bookings.length) return undefined;
+  const one = bookings.length === 1;
+  return {
+    text: `Their ${one ? "booking is" : "bookings are"} already cancelled, and they haven’t been told:\n${bookings.join("\n")}`,
+    action: email(went, `Your ${one ? "booking is" : "bookings are"} cancelled`, bookings.map((booking) => `Cancelled: ${booking}`))
+  };
 }
 
 /** What went, in one sentence. */
 export function gone(details: PersonDetails, scope: DeleteScope, site: string): string {
-  if (scope === "sign-in") return `${details.email} can’t sign in to ${site} any more, or sign up again. The rest of their details are still there.`;
-  return `${listing(goes(details, scope).map(({ label }) => label))} deleted from ${site}, for ${details.email}.`;
+  if (scope === "sign-in") return `${details.email} can’t sign in to ${site} any more, or sign up again. The rest of their details are still there. To delete those too, look them up again.`;
+  return `${wentLabels(details)} deleted from ${site}, for ${details.email}.`;
 }
 
 export const doneTitle = ({ name, orders }: PersonDetails, scope: DeleteScope) => {

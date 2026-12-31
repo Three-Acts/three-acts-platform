@@ -232,6 +232,7 @@ website database. Deploy the matching API, Web and Source revisions together.
 | [20261222093000](migrations/20261222093000_late_payments.sql) | Keep late payments for review and let an administrator close a payment |
 | [20261222100000](migrations/20261222100000_payment_review.sql) | Show who a payment to review is from, and what the provider reported. Clear a customer's details 30 days after an unpaid checkout ended |
 | [20261227053956](migrations/20261227053956_languages.sql) | Add translations, languages and the visitor consent choice. Move the FAQ pilot into them |
+| [20261231090000](migrations/20261231090000_forget_unpaid_checkouts.sql) | Clear who unpaid checkouts were for when someone's details are deleted |
 
 Follow the [worker setup](../docs/cms/scheduled-publishing.md) to enable
 scheduling. Check the first heartbeat before offering scheduled publishing.
