@@ -394,7 +394,6 @@ export type SaveRecordOptions = {
    * `conflict` error if the stored record's `modifiedAt` no longer matches.
    */
   expectedModifiedAt?: string;
-  onJournalRebuildFailure?: ReportJournalFailures;
 };
 
 /**

@@ -3,7 +3,7 @@ import { requireTagManagerAccess } from "../auth/operations.js";
 import { referencedAssetUrls } from "./asset-references.js";
 import { randomUUID } from "node:crypto";
 import { validateRedirectPaths, validateRouteChanges } from "../../domains/cms-schema/redirects.js";
-import { awayRules, retiredRules, validateReleaseRedirects, type RuleChange } from "./redirects.js";
+import { awayRules, localTarget, ownRules, retiredRules, validateReleaseRedirects, type RuleChange } from "./redirects.js";
 import { ApiError } from "../http.js";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request as httpsRequest } from "node:https";
@@ -308,8 +308,9 @@ function insertRecords(collection: CmsCollection, rows: NewRecordRow[]) {
   return commitRows(store, collection, rows, () => store.insertRecords(collection, rows));
 }
 
+/** What a client may ask for. An item only waits to come off after setPublishStatus. */
 function isPublishStatus(value: unknown): value is PublishStatus {
-  return value === "published" || value === "draft" || value === "not_published" || value === "queued_to_publish" || value === "queued_to_unpublish";
+  return value === "published" || value === "draft" || value === "not_published" || value === "queued_to_publish";
 }
 
 function sanitizeFileName(fileName: string): string {
@@ -655,10 +656,12 @@ export async function saveRecord(
 ): Promise<CmsRecord> {
   // Unpublishing also settles where visitors go, and a page from the website's
   // code comes off in its own way. So the words are saved first, as a draft.
-  const unpublish = record.publishStatus === "not_published" && hasPublishWorkflow(getCollectionOrThrow(collectionId)) &&
-    (await getRecord(collectionId, recordId)).publishStatus !== "not_published";
+  const before = record.publishStatus === "not_published" && hasPublishWorkflow(getCollectionOrThrow(collectionId))
+    ? shownStatus(collectionId, await getRecord(collectionId, recordId)) : null;
+  const unpublish = before !== null && before !== "not_published" && before !== "queued_to_unpublish";
+  const asDraft = before !== null && (before !== "not_published" || isSitePage(collectionId));
   const { result, receipt } = await siteWrite(() =>
-    saveOnce(collectionId, recordId, unpublish ? { ...record, publishStatus: "draft" } : record, expectedModifiedAt));
+    saveOnce(collectionId, recordId, asDraft ? { ...record, publishStatus: "draft" } : record, expectedModifiedAt));
   if (receipt) await confirmAsset(receipt);
   return unpublish ? (await setPublishStatus(collectionId, [recordId], "not_published"))[0] : result;
 }
@@ -1669,7 +1672,7 @@ export async function validatedQueue(collectionId?: string, reviewed?: ReviewedR
       if (remaining && !remaining.delete(key(row))) throw stale();
       return { id: row.id, modifiedAt: row.modifiedAt };
     });
-    const arriving = records.filter((row) => !isLeaving(row));
+    const arriving = records.filter((row) => shownStatus(collection.id, row) !== "queued_to_unpublish");
     await validatePublishRecords(collection, arriving, "published");
     if (arriving.length) {
       if (selection) validateUniqueFieldValues(collection, arriving, rows);
@@ -1715,7 +1718,7 @@ export async function previewQueue(reviewed: ReviewedRecord[]) {
       if (record.publishStatus !== "published" && !records.some(({ id }) => id === record.id)) included.push(record);
     }
     queued.set(collection.id, included);
-    const arriving = included.filter((row) => !isLeaving(row));
+    const arriving = included.filter((row) => shownStatus(collection.id, row) !== "queued_to_unpublish");
     await validatePublishRecords(collection, arriving, "previewed");
     if (arriving.length) await assertUniqueValues(collection, arriving);
   }
@@ -1739,7 +1742,6 @@ async function validateRelease(collections: CmsCollection[], queued: Map<string,
     if (isLeaving(row)) articles.delete(row.id);
     else articles.set(row.id, row);
   }
-  validateReleaseRedirects([...articles.values()], rules.records);
   const published = async (id: string) => {
     const collection = getCollectionOrThrow(id);
     // Operational product reviews point at live slugs but have no snapshots.
@@ -1748,7 +1750,9 @@ async function validateRelease(collections: CmsCollection[], queued: Map<string,
       : (await store.listRecords(collection, {})).records;
   };
   await validatePublicationProjection(collections, queued, published, (id, recordId) => store.getRecord(getCollectionOrThrow(id), recordId));
-  return retiredRules(rules.records, queued, async (id) => isCollectionEnabled(id) ? published(id) : []);
+  const retired = await retiredRules(rules.records, queued, async (id) => isCollectionEnabled(id) ? published(id) : []);
+  validateReleaseRedirects([...articles.values()], rules.records.filter(({ id }) => !retired.includes(id)));
+  return retired;
 }
 
 export async function publishQueued(collectionId?: string, reviewed?: ReviewedRecord[], scope?: "selected"): Promise<{ published: number; revision?: string; journalRebuildFailures?: JournalRebuildFailure[] }> {
@@ -1777,9 +1781,17 @@ async function publishOnce(collectionId?: string, reviewed?: ReviewedRecord[], s
     for (const collection of collections) published += await store.publishQueued(collection);
     result = { published };
   }
-  // A database of its own keeps them. They aren't served while their page is
-  // live, and removing them now would change what this publish is verified by.
-  if (store.name === "memory" || store.name === "file") await changeRules(store, { remove: retired, insert: [] });
+  // The shared store did this in the same transaction. Elsewhere it comes after:
+  // these rules aren't served any more, so a failure can wait for the next publish.
+  if (retired.length && !sharedCms()) {
+    try {
+      await changeRules(store, { remove: retired, insert: [] });
+      // Rules count towards the revision that the website is verified by.
+      if (result.revision) result.revision = await (await import("../publishing/revision.js")).readRevision() ?? result.revision;
+    } catch (error) {
+      console.error("[cms] couldn’t remove redirects of pages that are back; the next publish will", error);
+    }
+  }
 
   const changed = result.published ? collections.filter(({ id }) => queued.get(id)?.length).map(({ id }) => id) : [];
   return { result, changed };
@@ -1884,6 +1896,8 @@ async function setStatusOnce(collectionId: string, recordIds: string[], status: 
     rules = awayRules(collection, selectedRecords, redirect, (await store.listRecords(redirects, {})).records, prefix);
     rules.insert = await Promise.all(rules.insert.map((values) =>
       buildRecordValues(redirects, values, undefined, { enforceRequired: true, allowReadOnlyInput: true })));
+  } else if (redirects && selectedRecords.some((record) => shownStatus(collection.id, record) === "queued_to_unpublish")) {
+    rules.remove = ownRules(collection, selectedRecords, (await store.listRecords(redirects, {})).records);
   }
 
   if (store.changeWithRules && !isShopCollection(collection)) {
@@ -1912,15 +1926,6 @@ export function statusAfterEdit(collectionId: string, record: CmsRecord): Publis
   return shownStatus(collectionId, record) === "queued_to_unpublish" ? record.publishStatus : "draft";
 }
 
-/** The path a target has on this website, without its language. Null for another website. */
-function localTarget(targetUrl: string): string | null {
-  const site = currentSite()?.siteUrl ?? "https://site.invalid";
-  const url = URL.parse(targetUrl, site);
-  if (url?.host !== new URL(site).host) return null;
-  const path = url.pathname.replace(/(.)\/+$/, "$1");
-  return path.replace(/^\/[a-z]{2}(?:-[a-z]{2,4})?(?=\/|$)/i, "") || "/";
-}
-
 /** The closest page above an address, such as /blog for /blog/category/news. */
 function nearestPage(path = "/", pages: ReadonlySet<string>): string {
   const parts = path.split("/").slice(1, -1);
@@ -1928,12 +1933,12 @@ function nearestPage(path = "/", pages: ReadonlySet<string>): string {
   return "/";
 }
 
-/** Whether an address is the page of an item that is on the website. */
+/** Whether an address is the page of an item that is on the website and stays there. */
 async function isLiveItem(path: string, live: PageLinks | null): Promise<boolean> {
   const slash = path.lastIndexOf("/") + 1;
   const collection = siteCollectionRegistry().find((candidate) => isCollectionEnabled(candidate.id) &&
     (pagePrefix(candidate) ?? live?.prefixes.get(candidate.id)) === path.slice(0, slash));
-  return Boolean(collection) && (await listPublishedRecords(collection!.id, {})).records.some(({ values }) => values.slug === path.slice(slash));
+  return Boolean(collection) && (await getDataStore().listRecords(collection!, {})).records.some((row) => !isLeaving(row) && row.liveValues?.slug === path.slice(slash));
 }
 
 /**

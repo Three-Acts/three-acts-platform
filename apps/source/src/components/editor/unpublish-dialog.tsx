@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { AwayRedirect, LinkUse, UnpublishReview } from "@three-acts/authoring/cms";
 import { useCmsBackend } from "../../cms/backend-context";
 import { describeCmsError } from "../../cms/errors";
@@ -37,6 +37,12 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
   const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState<{ target: string; message: string; allowed: boolean }>();
   const key = JSON.stringify(ids);
+  // Closing it while the redirect is checked calls the whole thing off.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -56,9 +62,11 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
     setChecking(true);
     try {
       const { targetFound } = await data.reviewUnpublish(collectionId, ids, { targetUrl: target, statusCode: choice });
+      if (!open.current) return;
       if (targetFound !== false) return finish();
       setProblem({ target, message: "No page was found at this address.", allowed: true });
     } catch (error) {
+      if (!open.current) return;
       setProblem({ target, message: describeCmsError(error), allowed: false });
     }
     setChecking(false);
@@ -76,7 +84,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button disabled={review === undefined || checking} onClick={() => void confirm()} variant="primary">
+          <Button disabled={!review || checking} onClick={() => void confirm()} variant="primary">
             {shown?.allowed ? "Unpublish anyway" : "Unpublish"}
           </Button>
         </>

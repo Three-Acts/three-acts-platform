@@ -129,8 +129,11 @@ export function PublishedVersions({ loadMembers, onRestored }: Props) {
 
   const loadPlan = useCallback(async () => {
     const history = await client;
-    return history.planRestore(asked!.revision, await liveRevision(history, versions ?? [], PAGE));
-  }, [asked, client, versions]);
+    return history.planRestore(asked!.revision, await liveRevision(history, versions ?? [], PAGE)).catch((error: unknown) => {
+      if ((error as { code?: unknown } | null)?.code === "conflict") load(0);
+      throw error;
+    });
+  }, [asked, client, load, versions]);
 
   function askToRestore(version: PublishedVersion) {
     if (running) return void toast.push({ tone: "info", title: "Publishing is still running", description: "Restore this version when it’s done.", duration: 5000 });

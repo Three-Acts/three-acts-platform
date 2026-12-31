@@ -207,8 +207,7 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
 
       saveRecord(collectionId: string, record: CmsRecord, saveOptions?: SaveRecordOptions) {
         const body: SaveRecordBody = { record, expectedModifiedAt: saveOptions?.expectedModifiedAt };
-        return journalWrite<CmsRecord>(collectionId, cmsApiPaths.record(collectionId, record.id), jsonInit(body, "PUT"),
-          record.publishStatus === "not_published" ? saveOptions?.onJournalRebuildFailure : undefined);
+        return cmsRequest<CmsRecord>(cmsApiPaths.record(collectionId, record.id), jsonInit(body, "PUT"));
       },
 
       async deleteRecord(collectionId: string, recordId: string, report?: ReportJournalFailures) {

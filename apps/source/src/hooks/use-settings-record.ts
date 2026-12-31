@@ -254,8 +254,10 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
       // Only this call takes a page off the site or keeps one that was coming off, so edits are saved before it.
       const leaves = nextStatus && !valuesOverride && (nextStatus === "not_published" || isLeaving(draft) || (isSitePage(collection.id) && draft.values.offline === true));
       if (leaves && !created && isDirty) {
-        created = await ownSaves.send(collection, draft, lastSaved?.modifiedAt, {
-          save: (expectedModifiedAt) => data.saveRecord(collection.id, draft, { expectedModifiedAt }),
+        // As a draft, because a page that comes off may be unfinished.
+        const words: CmsRecord = { ...draft, publishStatus: "draft" };
+        created = await ownSaves.send(collection, words, lastSaved?.modifiedAt, {
+          save: (expectedModifiedAt) => data.saveRecord(collection.id, words, { expectedModifiedAt }),
           isOpen: () => isCurrent(request)
         });
         const stored = created;

@@ -648,10 +648,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         // Only this call takes an item off the site or keeps one that was coming off. Saves leave both alone.
         save: (expectedModifiedAt) => options.asStatusAction && (options.asStatusAction === "not_published" || isLeaving(draftRecord))
           ? data.setPublishStatus(collectionId, [recordToSave.id], options.asStatusAction, options.redirect).then(([changed]) => changed)
-          : data.saveRecord(collectionId, recordToSave, {
-            expectedModifiedAt,
-            onJournalRebuildFailure: (journalRebuildFailures) => deps.setNotice({ journalRebuildFailures })
-          }),
+          : data.saveRecord(collectionId, recordToSave, { expectedModifiedAt }),
         isOpen: () => isCurrentTarget(target)
       });
       trackSave(target, request);

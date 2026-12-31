@@ -154,9 +154,8 @@ test("an unpublish that got no answer isn’t a conflict for the next save", asy
   assert.equal(await session.changeStatus("not_published"), false);
   control.loseAnswer = false;
   session.updateValue("title", "Edited");
-  assert.equal(await session.save(), false, "it asks first, because the save doesn’t know that the item is leaving");
-  await session.reload();
-  assert.equal(stored.publishStatus, "queued_to_unpublish");
+  assert.equal(await session.save(), true);
+  assert.equal(stored.values.title, "Edited");
 });
 
 test("a pending 401 keeps the draft dirty until the editor retries after authentication", async (t) => {

@@ -512,23 +512,29 @@ export class SupabaseDataStore implements CmsDataStore {
     const check = status === "queued_to_publish" ? await this.checkedRoutes(collection, new Set(recordIds)) : {};
     // A live item asked to come off waits for the next publish, and one kept after all goes back to what it was.
     const groups = new Map<PublishStatus, string[]>();
+    const read = new Map<string, CmsRecord>();
     if (hasPublishWorkflow(collection) && status !== "queued_to_publish") {
       for (const record of await this.recordsByIds(collection, recordIds)) {
         const next = status === "not_published" || isLeaving(record)
           ? resolveSavedStatus(collection, record, status, record.values).publishStatus : status;
         groups.set(next, [...groups.get(next) ?? [], record.id]);
+        read.set(record.id, record);
       }
     } else groups.set(status, recordIds);
 
     const records: CmsRecord[] = [];
     for (const [next, ids] of groups) {
-      const { data, error } = await client
+      let update = client
         .from(collection.tableName)
         .update({ ...check, [sys.publishStatus]: next, [sys.modifiedAt]: now })
-        .in(sys.id, ids)
+        .in(sys.id, ids);
+      // A publish in between could have changed what is live, which decided the status.
+      if (read.size) update = update.in(sys.publishStatus, [...new Set(ids.map((id) => read.get(id)!.publishStatus))]);
+      const { data, error } = await update
         .select<string, Record<string, unknown>>(recordColumns(collection));
       if (error?.code === "PT409") throw new CmsError("conflict", error.message);
       if (error) throw error;
+      if (read.size && data?.length !== ids.length) throw new CmsError("conflict", "Some of these items just changed. Reload and try again.");
       records.push(...(data ?? []).map((row: Record<string, unknown>) => mapRowToRecord(collection, row)));
     }
     const byId = new Map(records.map((record) => [record.id, record]));

@@ -92,40 +92,55 @@ async function slugRedirectOnce(collectionId: string, recordId: string, request:
 /** Changes to the redirect rules that go with taking items off the website or putting them back. */
 export type RuleChange = { remove: string[]; insert: CmsRecord["values"][] };
 
+/** The path a target has on this website, without its language. Null for another website. */
+export function localTarget(targetUrl: string): string | null {
+  const site = currentSite()?.siteUrl ?? "https://site.invalid";
+  const url = URL.parse(targetUrl, site);
+  if (url?.host !== new URL(site).host) return null;
+  const path = url.pathname.replace(/(.)\/+$/, "$1");
+  return path.replace(/^\/[a-z]{2}(?:-[a-z]{2,4})?(?=\/|$)/i, "") || "/";
+}
+
+/** The rules of items that stay on the website after all. They were never served, so they can go at once. */
+export function ownRules(collection: CmsCollection, records: CmsRecord[], rules: CmsRecord[]): string[] {
+  const ids = new Set(records.filter((record) => isOnSite(collection.id, record)).map(({ id }) => id));
+  return rules.flatMap((rule) => {
+    const owner = awayOwner(rule.values.ruleId);
+    return owner?.collectionId === collection.id && ids.has(owner.recordId) ? [rule.id] : [];
+  });
+}
+
 /**
  * The rules for a choice made while unpublishing: where visitors of each
  * page go once it is off the website. It replaces an earlier choice for the
- * same items, and `null` leaves their addresses without a redirect.
+ * same items, and `null` leaves their addresses without a redirect. Items
+ * that are off already keep what was chosen for them.
  */
 export function awayRules(collection: CmsCollection, records: CmsRecord[], redirect: AwayRedirect | null | undefined, rules: CmsRecord[], prefix?: string): RuleChange {
-  const ids = new Set(records.map(({ id }) => id));
-  const ownRule = (rule: CmsRecord) => {
-    const owner = awayOwner(rule.values.ruleId);
-    return owner?.collectionId === collection.id && ids.has(owner.recordId);
-  };
-  const remove = new Set(rules.filter(ownRule).map(({ id }) => id));
+  const pages = new Map(records.flatMap((record) => liveAddresses(collection, record, prefix).map((path) => [path, record.id] as const)));
+  const remove = new Set(ownRules(collection, records, rules));
+  // Left behind by an item that had one of these addresses before.
+  for (const rule of rules) if (awayOwner(rule.values.ruleId) && pages.has("/" + sourceOf(rule))) remove.add(rule.id);
   if (!redirect) return { remove: [...remove], insert: [] };
 
   const targetUrl = String(redirect.targetUrl ?? "").trim();
   const invalid = (message: string): never => { throw new CmsError("validation", message, { details: { field: "targetUrl" } }); };
   if (redirect.statusCode !== "301" && redirect.statusCode !== "302") invalid("Choose a permanent or a temporary redirect.");
   if (!/^(?:\/(?!\/)|https?:\/\/)/i.test(targetUrl)) invalid("Choose where visitors go: a path such as /blog, or an https:// address.");
-  if (!isSitePage(collection.id) && !isCollectionEnabled(collection.id)) return { remove: [...remove], insert: [] };
+  if (!pages.size) invalid("The address of this page isn’t known right now, so nobody can be sent on from it. Try again, or unpublish without a redirect.");
 
-  const pages = new Map(records.flatMap((record) => liveAddresses(collection, record, prefix).map((path) => [path, record.id] as const)));
-  const site = currentSite()?.siteUrl;
-  const target = new URL(targetUrl, site ?? "https://site.invalid");
-  const targetPath = target.pathname.replace(/\/+$/, "") || "/";
-  if ((targetUrl.startsWith("/") || (site && target.host === new URL(site).host)) && pages.has(targetPath)) {
-    invalid(`${targetPath} comes off the website too. Send visitors to another page.`);
+  // Another redirect may lead back here.
+  const others = new Map(rules.filter(({ id }) => !remove.has(id)).map(({ values }) => ["/" + String(values.sourcePath ?? "").trim().replace(/^\/+|\/+$/g, ""), String(values.targetUrl)]));
+  const first = localTarget(targetUrl);
+  for (let path = first, seen = new Set<string>(); path && !seen.has(path); path = others.has(path) ? localTarget(others.get(path)!) : null) {
+    seen.add(path);
+    if (pages.has(path)) invalid(path === first ? `${path} comes off the website too. Send visitors to another page.` : `${first} redirects back to ${path}, which comes off the website. Send visitors to another page.`);
   }
   const insert: CmsRecord["values"][] = [];
   for (const [path, id] of pages) {
     for (const rule of rules) {
       if (remove.has(rule.id) || "/" + sourceOf(rule) !== path) continue;
-      // Left behind by an item that had this address before.
-      if (awayOwner(rule.values.ruleId)) remove.add(rule.id);
-      else throw new CmsError("validation", `${path} already has a redirect in Settings → Redirects. Remove it first, or unpublish without a redirect.`, { details: { field: "targetUrl" } });
+      invalid(`${path} already has a redirect in Settings → Redirects. Remove it first, or unpublish without a redirect.`);
     }
     const values = { ruleId: awayRuleId(collection.id, id, path), sourcePath: path, targetUrl, statusCode: redirect.statusCode };
     validateRedirectPaths(values);

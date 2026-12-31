@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import type { CmsCollection, CmsRecord } from "../../domains/cms-schema/index.js";
+import type { CmsCollection, CmsRecord, PublishStatus } from "../../domains/cms-schema/index.js";
 import { collectionRegistry, linkUses, liveAddresses, shownStatus } from "../../domains/cms-schema/index.js";
 import { MemoryDataStore } from "./memory-store.js";
 import { parsePageLinks } from "./page-routes.js";
@@ -103,7 +103,7 @@ test("a new choice replaces the last one, and a cancelled one is never served", 
   assert.deepEqual(await rules(), []);
 });
 
-test("a redirect to a page that leaves too, over another rule, or without a page is refused or left out", async t => {
+test("a redirect to a page that leaves too, over another rule, or for an item without a page is refused", async t => {
   fixture(t);
   const ids = [await category("one"), await category("two")];
   const go = (targetUrl: string) => setPublishStatus("article-categories", ids, "not_published", { targetUrl, statusCode: "301" });
@@ -113,7 +113,7 @@ test("a redirect to a page that leaves too, over another rule, or without a page
   await assert.rejects(go("/blog"), /already has a redirect/);
   assert.deepEqual(await Promise.all(ids.map((id) => status("article-categories", id))), ["published", "published"], "nothing was half done");
   const faq = await live("faqs", { question: "Why?", answer: "Because.", topic: "general" });
-  await setPublishStatus("faqs", [faq], "not_published", { targetUrl: "/faq", statusCode: "301" });
+  await assert.rejects(setPublishStatus("faqs", [faq], "not_published", { targetUrl: "/faq", statusCode: "301" }), /address of this page isn’t known/);
   assert.equal((await rules()).length, 1);
 });
 
@@ -240,4 +240,56 @@ test("the review suggests where visitors go and says when nothing is known there
   await publishQueued();
   assert.equal(await found("/faq"), false);
   assert.ok(tips);
+});
+
+test("a redirect lasts as long as its page is off, and no longer", async t => {
+  fixture(t);
+  const [a, b] = [await category("a"), await category("b")];
+  const go = (ids: string[], status: PublishStatus, targetUrl?: string) => setPublishStatus("article-categories", ids, status, targetUrl ? { targetUrl, statusCode: "302" } : null);
+  const served = async () => (await liveRedirects()).map(({ sourcePath, targetUrl }) => `${sourcePath} > ${targetUrl}`);
+  await go([a], "not_published", "/faq");
+  await go([a], "draft");
+  assert.equal((await rules()).length, 0, "called off, so its address is free again");
+
+  await go([a], "not_published", "/faq");
+  await saveRecord("article-categories", a, { ...await getRecord("article-categories", a), publishStatus: "not_published" });
+  await publishQueued();
+  assert.deepEqual(await served(), ["/blog/category/a > /faq"], "saving it once more keeps the choice");
+  await go([a, b], "not_published", "/blog");
+  assert.deepEqual(await served(), ["/blog/category/a > /faq"], "one that is off already isn’t changed by the rest of a selection");
+  await publishQueued();
+  assert.deepEqual((await served()).sort(), ["/blog/category/a > /faq", "/blog/category/b > /blog"]);
+
+  // Another item takes the address over, and leaves without a redirect.
+  await deleteRecord("article-categories", a);
+  const next = await category("a");
+  await go([next], "not_published");
+  await publishQueued();
+  assert.deepEqual(await served(), ["/blog/category/b > /blog"]);
+});
+
+test("visitors are never sent in a circle, in any language", async t => {
+  fixture(t);
+  const [a, b] = [await category("a"), await category("b")];
+  const go = (id: string, targetUrl: string) => setPublishStatus("article-categories", [id], "not_published", { targetUrl, statusCode: "302" });
+  await go(a, "/blog/category/b");
+  await assert.rejects(go(b, "/fr/blog/category/b"), /comes off the website too/);
+  await assert.rejects(go(b, "/blog/category/a"), /redirects back to/);
+  await assert.rejects(reviewUnpublish("article-categories", [b], () => true, { targetUrl: "/blog/category/a", statusCode: "302" }), /redirects back to/);
+  assert.equal((await reviewUnpublish("article-categories", [b], () => true, { targetUrl: "/", statusCode: "302" })).targetFound, false);
+  const c = await category("c");
+  assert.equal((await reviewUnpublish("article-categories", [c], () => true, { targetUrl: "/blog/category/a", statusCode: "302" })).targetFound, false, "it is about to go");
+  await publishQueued();
+});
+
+test("an unfinished page can come off, and only the unpublish call may queue that", async t => {
+  fixture(t);
+  const page = await createSystemRecord("page-settings", { pageName: "About", pagePath: "/about" });
+  await saveRecord("page-settings", page.id, { ...page, publishStatus: "draft", values: { ...page.values, pageName: "" } });
+  await setPublishStatus("page-settings", [page.id], "not_published");
+  assert.equal((await publishQueued()).published, 1);
+  assert.equal(shownStatus("page-settings", await getRecord("page-settings", page.id)), "not_published");
+  const home = await createSystemRecord("page-settings", { pageName: "Home", pagePath: "/" });
+  const echoed = await saveRecord("page-settings", home.id, { ...home, publishStatus: "queued_to_unpublish" });
+  assert.notEqual(echoed.publishStatus, "queued_to_unpublish");
 });

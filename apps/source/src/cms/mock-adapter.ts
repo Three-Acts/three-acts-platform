@@ -702,7 +702,9 @@ const backend = {
       if (isSitePage(collectionId) && unpublished.some(({ values }) => values.pagePath === "/")) {
         throw new CmsError("validation", "The home page can’t be unpublished. Every website needs one.");
       }
-      const rules = awayRules(collection, unpublished, redirect);
+      // An item kept after all needs its redirect no more.
+      const kept = (records[collectionId] ?? []).filter((record) => idSet.has(record.id) && shownStatus(collectionId, record) === "queued_to_unpublish");
+      const rules = awayRules(collection, status === "not_published" ? unpublished : kept, redirect);
       const now = new Date().toISOString();
       const updatedById = new Map<string, CmsRecord>();
       const normalizedById = new Map<string, Record<string, CmsRecordValue>>();
@@ -736,7 +738,7 @@ const backend = {
         return nextRecord;
       });
 
-      if (status === "not_published") records["redirect-rules"] = rules;
+      records["redirect-rules"] = rules;
       const updated = recordIds.filter((id) => updatedById.has(id)).map((id) => cloneRecord(updatedById.get(id) as CmsRecord));
 
       return delay(updated, 200);
@@ -815,7 +817,7 @@ const backend = {
 
 /** The saved redirects once these items' visitors go to `redirect`. An earlier choice for the same items is replaced. */
 function awayRules(collection: CmsCollection, selected: CmsRecord[], redirect?: AwayRedirect | null): CmsRecord[] {
-  const ids = new Set(selected.map(({ id }) => id));
+  const ids = new Set(selected.filter((record) => isOnSite(collection.id, record)).map(({ id }) => id));
   const kept = (records["redirect-rules"] ?? []).filter(({ values }) => {
     const owner = awayOwner(values.ruleId);
     return !(owner?.collectionId === collection.id && ids.has(owner.recordId));
@@ -911,8 +913,8 @@ function restoreContent(items: PublishedItem[], bringBack: readonly string[] | n
       }
       const { publishStatus } = resolveSavedStatus(collection, row, "draft", values);
       const next: CmsRecord = { ...row, values, publishStatus: publishStatus === "published" ? publishStatus : "queued_to_publish" };
-      if (next.publishStatus === row.publishStatus && sameRecordValues(row.values, values)) return row;
       if (next.publishStatus !== "published") plan[shownStatus(collection.id, next) === "queued_to_unpublish" ? "leaving" : "changing"].push(entry(row.id, row.values));
+      if (next.publishStatus === row.publishStatus && sameRecordValues(row.values, values)) return row;
       if (bringBack) history.capture(collection, row, next);
       return { ...next, modifiedAt };
     });

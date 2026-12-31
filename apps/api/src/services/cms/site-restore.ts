@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { validateRouteChanges } from "../../domains/cms-schema/redirects.js";
 import {
-  CmsError, defaultValueForField, hasPublishWorkflow, isLeaving, isSitePage, resolveSavedStatus, sameRecordValues, validateUniqueFieldValues,
+  CmsError, defaultValueForField, hasPublishWorkflow, isLeaving, isSitePage, resolveSavedStatus, sameRecordValues, shownStatus, validateUniqueFieldValues,
   type CmsCollection, type CmsRecord, type RestoreEntry, type RestorePlan
 } from "../../domains/cms-schema/index.js";
 import { ApiError } from "../http.js";
@@ -93,13 +93,9 @@ export function restoreContent(content: Content, restored: RestoredCollection[],
         const off = row.values.offline === true;
         values.offline = values.offline === true;
         if (off && !values.offline && !comesBack(item, "unpublished")) values.offline = true;
-        else if (!off && values.offline === true) {
-          plan.leaving.push(item);
-          return restoreItem(collection, row, values);
-        }
       } else if ((!row.liveValues || isLeaving(row)) && !comesBack(item, "unpublished")) return row;
       const result = restoreItem(collection, row, values);
-      if (result.publishStatus === "queued_to_publish") plan.changing.push(item);
+      if (result.publishStatus === "queued_to_publish") plan[shownStatus(collection.id, result) === "queued_to_unpublish" ? "leaving" : "changing"].push(item);
       return result;
     });
     for (const [id, values] of items) {
