@@ -81,10 +81,14 @@ async page => {
     await openLanguages();
     check(await chosen() === 'Français · French, isiZulu · Zulu, isiXhosa · Xhosa, Deutsch · German, Tshivenḓa · Venda', `they are still there after a reload (${await chosen()})`);
 
-    await p.getByRole('button', { name: /^Language: / }).click();
-    const offered = await p.getByRole('menuitemradio').allInnerTexts();
-    check(['isiZulu', 'isiXhosa', 'Tshivenḓa'].every(name => offered.some(text => text.trim() === name)), `content can be written in each (${offered.map(text => text.replace(/\s+/g, ' ').trim()).join(', ')})`);
-    await p.keyboard.press('Escape');
+    const pick = async name => {
+      await p.getByRole('button', { name: /^Language: / }).click();
+      await p.getByRole('menuitemradio', { name }).click();
+      await p.getByRole('menu').waitFor({ state: 'detached' });
+      return p.getByRole('button', { name: /^Language: / }).getAttribute('aria-label');
+    };
+    for (const name of ['isiXhosa', 'Tshivenḓa', 'isiZulu']) check(await pick(name) === `Language: ${name}`, `content can be written in ${name}`);
+    await pick(/Original$/);
 
     await p.getByRole('button', { name: 'Queue to publish', exact: true }).click();
     await p.getByRole('main').getByText(/Queued — /).waitFor();
