@@ -71,7 +71,7 @@ test("a camera's own block in a film goes, wherever it is", () => {
 test("documents and audio come back exactly as they were", () => {
   const audio = read("phone.mov");
   audio.set(Buffer.from("M4A "), 8);
-  for (const file of [new Uint8Array(), new Uint8Array(Buffer.from("%PDF-1.7")), new Uint8Array(Buffer.from("<svg/>")), audio]) {
+  for (const file of [new Uint8Array(), new Uint8Array(Buffer.from("%PDF-1.7")), new Uint8Array(Buffer.from("<svg/>")), new Uint8Array(Buffer.from("Tax,free,price")), audio]) {
     assert.equal(removePhotoDetails(file), file);
   }
 });
