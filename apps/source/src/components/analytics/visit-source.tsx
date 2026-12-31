@@ -56,7 +56,7 @@ export function VisitPages({ pages, skipped = 0 }: { pages: string[]; skipped?: 
             <span className={cn("w-7 shrink-0 tabular-nums", quiet)}>{index ? index + skipped + 1 : 1}</span>
             <span className="min-w-0 wrap-anywhere" title={path}>{pageName(path)}</span>
           </li>
-          {skipped && !index ? <li className={cn("flex gap-2", quiet)}><span className="w-7 shrink-0 tabular-nums">{skipped === 1 ? 2 : `2–${skipped + 1}`}</span>Not kept. A long visit keeps the first page and the latest {pages.length - 1}.</li> : null}
+          {skipped && !index ? <li className={cn("flex gap-2", quiet)}><span className="w-7 shrink-0 tabular-nums">{skipped === 1 ? 2 : `2–${skipped + 1}`}</span>Not kept. A long visit keeps the first page and the latest ones.</li> : null}
         </Fragment>))}
       </ol>
     ) : null}

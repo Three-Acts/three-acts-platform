@@ -38,7 +38,7 @@ function line(value: unknown, longest: number): string {
   if (typeof value !== "string") return "";
   // Half a character can't be stored, and marks that turn the reading direction would disguise the rest.
   const text = value.slice(0, longest * 2).replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, " ").replace(/[\p{Cs}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, "").trim();
-  return /@|%40|:\/\/|[?&#][^=]*=|%3f/i.test(text) ? "" : [...text].slice(0, longest).join("");
+  return /@|:\/\/|[?&#][^=]*=|%(?:25)*(?:40|3f)/i.test(text) ? "" : [...text].slice(0, longest).join("");
 }
 
 const list = (value: unknown, longest: number): unknown[] => Array.isArray(value) ? value.slice(0, longest) : [];
@@ -60,7 +60,7 @@ function campaign(value: unknown): VisitCampaign | undefined {
 
 function page(value: unknown): string {
   const path = line(value, 200);
-  return /^\/(?!\/)(?!.*%23)[^?#\\]*$/.test(path) ? path : "";
+  return /^\/(?!\/)(?!.*%(?:25)*(?:40|3f|23))[^?#\\]*$/.test(path) ? path : "";
 }
 
 /** Reads what a website sent or what is stored. Null when nothing in it can be used, and never an error. */
@@ -103,14 +103,15 @@ export function campaignName(campaign: VisitCampaign): string {
   return isPaidCampaign(campaign) ? `${name} ad` : name;
 }
 
-/** One line for a table, with the first and the last: "Facebook ad → Google ad", or "Facebook ad → Google ad (+1)" with others between. */
+/** One line for a table, with the first and the last: "Facebook ad → Google ad", or "Facebook ad → 1 more → Google ad" with others between. */
 export function visitSourceText(input: unknown): string {
   const visit = readVisitSource(input);
   if (!visit) return "";
   const { ads, referrer } = visit;
   if (!ads.length) return referrer ?? "Not known";
-  const names = [...new Set([ads[0], ads.at(-1)!].map(campaignName))].join(" → ");
-  return ads.length > 2 ? `${names} (+${ads.length - 2})` : names;
+  const [first, last] = [ads[0], ads.at(-1)!].map(campaignName);
+  if (ads.length > 2) return `${first} → ${ads.length - 2} more → ${last}`;
+  return first === last ? first : `${first} → ${last}`;
 }
 
 /** One line for a spreadsheet, with every ad and its campaign as it is written in the ad account. */
