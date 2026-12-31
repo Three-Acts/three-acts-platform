@@ -661,7 +661,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         invalidateReferenceUses(collectionId);
       }
 
-      if (stockFrom !== undefined && recordToSave.values.inventory !== lastSavedRecord?.values.inventory && savedRecord.values.inventory !== recordToSave.values.inventory) {
+      if (stockFrom !== undefined && recordToSave.values.inventory !== lastSavedRecord?.values.inventory && Number(savedRecord.values.inventory) !== Number(recordToSave.values.inventory)) {
         deps.setNotice(stockChanged(Number(recordToSave.values.inventory), Number(savedRecord.values.inventory)));
       }
       // Merged only into the session that sent it: after a switch (even back to
