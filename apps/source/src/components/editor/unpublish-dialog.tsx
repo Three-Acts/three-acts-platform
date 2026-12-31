@@ -21,16 +21,16 @@ type Props = {
 
 type Choice = "302" | "301" | "none";
 const choices: Record<Choice, { label: string; means: string }> = {
-  302: { label: "Another page for now", means: "It’s only hidden. This ends when you publish it again." },
-  301: { label: "Another page for good", means: "It’s gone. Search engines replace the old address too." },
-  none: { label: "Page not found", means: "Nobody is sent on, and the old address shows an error." }
+  302: { label: "Another page for now", means: "Choose this if it’s coming back. The redirect ends when you publish it again." },
+  301: { label: "Another page for good", means: "Choose this if it isn’t coming back. Search engines switch to the new page." },
+  none: { label: "Page not found", means: "Nobody is sent on. The old address shows an error." }
 };
 
 /** For several pages. */
 const means: Record<Choice, string> = {
-  302: "They’re only hidden. This ends when you publish them again.",
-  301: "They’re gone. Search engines replace the old addresses too.",
-  none: "Nobody is sent on, and the old addresses show an error."
+  302: "Choose this if they’re coming back. The redirects end when you publish them again.",
+  301: "Choose this if they aren’t coming back. Search engines switch to the new page.",
+  none: "Nobody is sent on. The old addresses show an error."
 };
 
 /**
@@ -112,7 +112,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
         <div className="flex items-center justify-between gap-2">
           <p className="m-0 flex gap-2 text-cms-danger" role="alert">
             <WarningCircleIcon aria-hidden="true" className="mt-0.5 shrink-0" size={14} />
-            <span>Couldn’t check what links here. Try again to send visitors to another page, or queue it without that.</span>
+            <span>Couldn’t check what links here. If you continue, links to {ids.length === 1 ? "it" : "them"} may end at “page not found”.</span>
           </p>
           <Button className="shrink-0" onClick={() => { setReview(undefined); setAttempt((count) => count + 1); }}>Try again</Button>
         </div>
@@ -151,6 +151,8 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
   const headingId = useId();
   const several = items.length > 1;
   const them = several ? "them" : "it";
+  const end = sentOn ? "the page you choose below" : "“page not found”";
+  const free = items.filter(({ links, pageCount, menu }) => !links.length && !pageCount && !menu).map(({ title }) => title);
   const uses = new Map<string, { use: LinkUse; to: string[] }>();
   const pages = new Map<string, string>();
   for (const item of items) {
@@ -172,8 +174,8 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
   return (
     <section aria-labelledby={headingId} className="grid gap-2">
       <div className="grid gap-0.5">
-        <SectionTitle id={headingId}>Still linked from</SectionTitle>
-        <p className="m-0 text-cms-muted">{[...(uses.size ? [`These stop showing ${them}`] : []), ...(sentOn === undefined ? [] : [`links to ${them} lead to ${sentOn ? "the page you choose below" : "“page not found”"}`])].join(", and ").replace(/^l/, "L")}.</p>
+        <SectionTitle id={headingId}>Still linked from{uses.size ? ` ${uses.size} ${uses.size === 1 ? "item" : "items"}` : ""}</SectionTitle>
+        {uses.size ? <p className="m-0 text-cms-muted">These stop showing {them}{sentOn === undefined ? "" : `, and links to ${them} lead to ${end}`}.</p> : null}
       </div>
       {uses.size ? <ul className="m-0 grid max-h-48 list-none gap-2 overflow-y-auto p-0">
         {[...uses.values()].map(({ use, to }) => (
@@ -188,9 +190,10 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
       {pages.size || more ? (
         <div className="grid">
           <span className="wrap-anywhere">{new Intl.ListFormat("en-GB").format([...[...pages].map(([path, title]) => title || path), ...(more ? [`${more} more`] : [])])}</span>
-          <span className="text-cms-muted">Website pages · Only your developer can change these links</span>
+          <span className="text-cms-muted">Website pages · These links stay and lead to {end}. Only a developer can remove them.</span>
         </div>
       ) : null}
+      {several && !unsure && free.length && free.length <= 5 ? <p className="m-0 text-cms-muted">Nothing links to {new Intl.ListFormat("en-GB", { type: "disjunction" }).format(free)}.</p> : null}
       {inMenu.length ? <p className="m-0 text-cms-muted">The menu drops {inMenu.length === 1 ? "it" : "them"} automatically.</p> : null}
       {unsure ? <p className="m-0 text-cms-muted">The website’s own pages couldn’t be checked.</p> : null}
     </section>

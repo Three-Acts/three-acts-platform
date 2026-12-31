@@ -37,14 +37,14 @@ export function RestoreVersionDialog({ loadPlan, onClose, onRestore, version }: 
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button disabled={!changes} onClick={() => { onRestore(plan!.missing.filter((item) => back.has(keyOf(item)))); onClose(); }} variant="primary">Restore</Button>
+          <Button disabled={!changes} onClick={() => { onRestore(plan!.missing.filter((item) => back.has(keyOf(item)))); onClose(); }} variant="primary">Queue to restore</Button>
         </>
       }
       onClose={onClose}
       open
       title={`Restore the version of ${versionDay(version.publishedAt)}`}
     >
-      <p className="m-0 text-cms-muted">The live website changes when you publish to Production. Anything not listed stays as it is.</p>
+      <p className="m-0 text-cms-text">The live website changes when you publish to Production. Anything not listed stays as it is.</p>
       {failure ? (
         <div className="flex items-center justify-between gap-2">
           <p className="m-0 text-cms-text" role="alert">{failure}</p>
@@ -52,7 +52,7 @@ export function RestoreVersionDialog({ loadPlan, onClose, onRestore, version }: 
         </div>
       ) : !plan ? <p className="m-0 text-cms-muted" role="status">Checking what changes…</p> : (
         <>
-          <Entries entries={plan.changing} title={`${items(plan.changing.length)} ${plan.changing.length === 1 ? "goes" : "go"} back to this version`} note={plan.changing.length === 1 ? "Later edits to it are replaced." : "Later edits to them are replaced."} />
+          <Entries entries={plan.changing} title={`${items(plan.changing.length)} ${plan.changing.length === 1 ? "goes" : "go"} back to this version`} note={plan.changing.length === 1 ? "Later edits to it are replaced. Its version history keeps them." : "Later edits to them are replaced. Their version histories keep them."} />
           <Entries entries={plan.leaving} title={`${items(plan.leaving.length)} ${plan.leaving.length === 1 ? "comes" : "come"} off the website`} />
           {plan.missing.length ? (
             <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">

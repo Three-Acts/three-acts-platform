@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Autocomplete } from "@base-ui/react/autocomplete";
+import { CaretDownIcon } from "@phosphor-icons/react";
 import { cn } from "../../lib/class-names";
 import { inputVariants, menuItemClass, popupClass } from "../atoms";
 
@@ -15,7 +16,10 @@ export function PagePathInput({ onChange, pages, value }: { onChange: (path: str
     : pages.filter(({ path, title }) => `${title} ${path}`.toLowerCase().includes(typed));
   return (
     <Autocomplete.Root filter={null} itemToStringValue={({ path }: Page) => path} items={found} onOpenChange={(next) => { setOpen(next); if (!next) setTyping(false); }} onValueChange={(next) => { setTyping(true); onChange(next); }} open={open && found.length > 0} openOnInputClick value={value}>
-      <Autocomplete.Input className={cn(inputVariants(), "h-control-sm")} placeholder="Choose a page, or type an address" />
+      <div className="relative">
+        <Autocomplete.Input className={cn(inputVariants(), "h-control-sm", pages.length > 0 && "pr-7")} placeholder="Choose a page, or type an address" />
+        {pages.length ? <CaretDownIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-cms-subtle" size={12} /> : null}
+      </div>
       <Autocomplete.Portal>
         <Autocomplete.Positioner className="z-60 outline-none" sideOffset={4}>
           <Autocomplete.Popup className={cn(popupClass, "max-h-[min(var(--available-height),14rem)] w-(--anchor-width) overflow-y-auto p-1 text-ui")}>
