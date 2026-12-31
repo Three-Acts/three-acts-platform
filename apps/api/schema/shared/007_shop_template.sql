@@ -5644,6 +5644,19 @@ update {{shop}}.site_settings set
 where faq_languages <> '' or analytics_paused
   or published_data->>'faqLanguages' <> '' or published_data->>'analyticsPaused' = 'true';
 $shop_step$);
+select source_private.add_shop_step(51, '20261231090000_sign_out', $shop_step$
+-- Signing out gives the account a new session version, which ends its logins on
+-- every device. The API could only read that column before.
+
+
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant update (session_version) on {{shop}}.shop_identities to service_role;
+  end if;
+end;
+$$;
+$shop_step$);
 select source_private.upgrade_shops();
 
 -- Reads and writes one table, or calls one function, in the website's own shop.

@@ -1,14 +1,14 @@
 import { ok, withApi } from "../../services/http.js";
+import { endLogins } from "../../services/auth/service.js";
 
 /**
  * POST /api/auth/sign-out -> { ok: true }
  *
- * Sessions are stateless signed tokens (no server-side session store), so
- * there's nothing to invalidate here: the client just drops its stored
- * token. This route exists for a stable client-facing contract and so a
- * future revocation mechanism (e.g. a token denylist) has somewhere to land
- * without changing the API shape.
+ * Ends every login this person has here, so a copy of this one, or one left
+ * open on another device, stops working too. A login that already ended, or no
+ * login at all, is still signed out.
  */
-export default withApi(["POST"], async (_request, response) => {
+export default withApi(["POST"], async (request, response) => {
+  await endLogins(request);
   ok(response, { ok: true });
 }, "optional");
