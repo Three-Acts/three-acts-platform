@@ -4,6 +4,7 @@ import {
   PaperclipIcon, PhoneIcon, SparkleIcon, SquaresFourIcon, TextAlignLeftIcon, TextTIcon, TrayIcon, UserIcon, UsersIcon, type Icon
 } from "@phosphor-icons/react";
 import { formatClock, formatDay } from "@three-acts/sdk/forms";
+import { useSiteTimeZone } from "../../cms/backend-context";
 import type { CmsCollectionSummary, CmsRecord } from "../../cms/types";
 import { bookingHours, bookingOf } from "../../lib/bookings";
 import { cn } from "../../lib/class-names";
@@ -46,6 +47,7 @@ type SubmissionDetailsProps = {
 /** Everything a submission or a booking holds, as one list. */
 export function SubmissionDetails({ collection, onDenied, record, stacked }: SubmissionDetailsProps) {
   const { values } = record;
+  const timeZone = useSiteTimeZone();
   const booking = bookingOf(record);
   const sender = senderOf(collection, record);
   const email = String(values.email ?? "");
@@ -88,7 +90,7 @@ export function SubmissionDetails({ collection, onDenied, record, stacked }: Sub
       {!booking && values.score !== undefined && values.score !== null && values.score !== "" ? line("score", GaugeIcon, "Lead score", <span className="tabular-nums">{String(values.score)}</span>) : null}
       {values.originalForm ? line("original", HashIcon, "Original form ID", String(values.originalForm)) : null}
       {booking ? null : line("id", HashIcon, "Submission ID", String(values.submissionId || record.id))}
-      {line("received", TrayIcon, "Received", <span className="tabular-nums">{formatDateTime(String(values.submittedAt || record.createdAt))}</span>)}
+      {line("received", TrayIcon, "Received", <span className="tabular-nums">{formatDateTime(String(values.submittedAt || record.createdAt), { timeZone })}</span>)}
       {answers.filter(goesLast).map(answerLine)}
       {message ? line("message", TextAlignLeftIcon, "Message", message) : null}
     </dl>

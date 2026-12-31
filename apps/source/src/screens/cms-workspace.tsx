@@ -20,7 +20,7 @@ import { useUnpublishImpact } from "../components/editor/use-unpublish-impact";
 import type { ReferenceUse } from "@three-acts/authoring/cms";
 import { DeleteRecordsDialog } from "../components/editor/delete-records-dialog";
 import { onOpenSite } from "../components/assets/library-uploads";
-import { useCmsBackend, useCmsConnection, useSiteAdministration } from "../cms/backend-context";
+import { useCmsBackend, useCmsConnection, useSiteAdministration, useSiteTimeZone } from "../cms/backend-context";
 import { journalWarning } from "../lib/journal-warning";
 import { BareIconButton, Button, ConfirmDialog, CONTEXT_MENU_HINT, ContextMenu, focusRing, NavItem, TextLanguage, ToastProvider, Tooltip, useToast, ViewportBarrier, type MenuItemOption } from "../components/atoms";
 import { CollectionSidebar, RecordListPane, Toolbar, RecordTable, type LeadingRow, type RowGroup } from "../components/workspace";
@@ -738,6 +738,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
                 onSaved={handleSettingsSaved}
                 onSectionChange={setSettingsSection}
                 onSelectionChange={setOpened}
+                onTimeZoneChanged={() => void actions.collections.refresh()}
                 redirectCollection={redirectRulesCollection}
                 sells={features.includes("commerce")}
               />
@@ -1180,9 +1181,9 @@ function usePaymentRows({ attempts }: OrderPaymentsProps["payments"]): LeadingRo
 }
 
 /** What a submission's row adds in the narrow list: who came with it or, for a message, when it arrived. */
-function submissionNote(record: CmsRecord): string {
+function submissionNote(record: CmsRecord, timeZone: string): string {
   const booking = bookingOf(record);
-  return booking ? bookingNote(booking) : formatDayMonth(String(record.values.submittedAt || record.createdAt));
+  return booking ? bookingNote(booking) : formatDayMonth(String(record.values.submittedAt || record.createdAt), timeZone);
 }
 
 /** The headings over a booking form's rows. Another order than the booking date mixes sessions up, so it has none. */
@@ -1213,6 +1214,7 @@ function ListPane({ collection, payments }: { collection: CmsCollectionSummary }
   const selectedId = useRecordSession(selectSelectedId);
   const paymentId = useWorkspaceState(selectOpenPayment);
   const leading = usePaymentRows(payments);
+  const timeZone = useSiteTimeZone();
   const selectedRecordId = selectedId ?? paymentId;
   const groups = useBookingGroups(collection, true);
   if (!selectedRecordId) return null;
@@ -1221,7 +1223,7 @@ function ListPane({ collection, payments }: { collection: CmsCollectionSummary }
       collection={collection}
       groups={groups}
       leading={leading}
-      noteFor={collection.id === FORM_SUBMISSIONS_ID ? submissionNote : undefined}
+      noteFor={collection.id === FORM_SUBMISSIONS_ID ? (record) => submissionNote(record, timeZone) : undefined}
       title={listTitle(collection, fieldFilter)}
       loadError={articlePage?.error ?? loadError}
       onRetry={() => (articlePage ? list.loadPage(articlePage.offset) : list.retryLoad())}

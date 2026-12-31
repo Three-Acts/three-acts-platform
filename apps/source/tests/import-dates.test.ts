@@ -34,7 +34,7 @@ describe("dates in an import", () => {
     const dayFirst = open(csv, { starts: "day-first" }).preview;
     assert.deepEqual(dayFirst.issues, []);
     assert.equal(dayFirst.rows[0].starts, "2027-02-01T00:00:00.000Z");
-    assert.equal(dayFirst.rows[1].starts, new Date(2027, 2, 5, 19, 30).toISOString());
+    assert.equal(dayFirst.rows[1].starts, "2027-03-05T19:30:00.000Z");
     assert.equal(open(csv, { starts: "month-first" }).preview.rows[0].starts, "2027-01-02T00:00:00.000Z");
   });
 
@@ -107,7 +107,21 @@ describe("dates in an import", () => {
     assert.equal(dateInOrder("01/02/2027", "day-first"), "Mon, 1 February 2027");
     assert.equal(dateInOrder("01/02/2027", "month-first"), "Sat, 2 January 2027");
     assert.equal(dateInOrder("13/02/2027", "month-first"), null);
-    assert.equal(importedDateText(new Date(2027, 2, 5, 19, 30).toISOString(), "05/03/2027 19:30"), "Fri, 5 March 2027 at 19:30");
-    assert.equal(importedDateText("not a date", "not a date"), "not a date");
+    assert.equal(importedDateText("not a date", "not a date", "UTC"), "not a date");
+  });
+
+  it("stores and shows days and times on the site's clock", () => {
+    for (const [timeZone, day, evening] of [
+      ["Africa/Johannesburg", "2027-01-31T22:00:00.000Z", "2027-02-01T17:30:00.000Z"],
+      ["America/New_York", "2027-02-01T05:00:00.000Z", "2027-02-02T00:30:00.000Z"]
+    ]) {
+      const table = parseCsv("title,starts\nA,01/02/2027\nB,01/02/2027 19:30\n");
+      const { rows, issues } = previewImport(table, collection, autoMapColumns(table.headers, collection), [], undefined, { dateOrders: { starts: "day-first" }, timeZone });
+      assert.deepEqual(issues, []);
+      assert.deepEqual(rows.map(({ starts }) => starts), [day, evening]);
+      assert.equal(importedDateText(day, "01/02/2027", timeZone), "Mon, 1 February 2027");
+      assert.equal(importedDateText(evening, "01/02/2027 19:30", timeZone), "Mon, 1 February 2027 at 19:30");
+      assert.equal(dateInOrder("01/02/2027 19:30", "day-first", timeZone), "Mon, 1 February 2027 at 19:30");
+    }
   });
 });

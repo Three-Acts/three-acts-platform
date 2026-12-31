@@ -46,7 +46,7 @@ async page => {
     for (let attempt = 0; attempt < 50 && saved.length < 2; attempt++) { await page.waitForTimeout(200); saved = await made(); }
     const at = (slug) => saved.find((record) => record.values.slug === `${slug}-${stamp}`)?.values.publishedAt;
     check(at('derby') === '2027-02-01T00:00:00.000Z', `1 February is saved as 1 February (${at('derby')})`);
-    check(at('final') === '2027-03-05T17:30:00.000Z', `a time is the reader’s own (${at('final')})`);
+    check(at('final') === '2027-03-05T19:30:00.000Z', `a time is on the site’s clock, which is UTC here and not the reader’s (${at('final')})`);
 
     await page.getByRole('button', { name: 'Import', exact: true }).click();
     await choose([`A,a-${stamp},01/02/2027`, `B,b-${stamp},13/02/2027`, `C,c-${stamp},31/02/2027`]);

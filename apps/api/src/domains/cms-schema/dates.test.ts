@@ -3,7 +3,7 @@ import test from "node:test";
 import { possibleDateOrders, readDateTime, writesTime, type DateOrder } from "./dates.js";
 
 /** The stored value, or why there is none. */
-const read = (text: string, order?: DateOrder) => Object.values(readDateTime(text, order))[0];
+const read = (text: string, order?: DateOrder, timeZone?: string) => Object.values(readDateTime(text, { order, timeZone }))[0];
 
 test("a date like 01/02/2027 is read in the order given, and in none without one", () => {
   for (const text of ["01/02/2027", "1/2/2027", "01.02.2027", "01-02-2027", "01 02 2027", "01 / 02 / 2027", "01/02-2027", "01/02 2027", "1/2, 2027", "01/02/'27", "Mon 01/02/2027", "1/2/27", "1/2/2027 0:00", "01/02/2027 12:00:00 AM"]) {
@@ -65,14 +65,30 @@ test("a very long text is refused at once", () => {
   assert.ok(performance.now() - started < 200);
 });
 
-test("a day stays that day wherever the reader is, and a time is the reader's own", (t) => {
-  const zone = process.env.TZ;
-  t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
-  for (const [name, evening] of [["Africa/Johannesburg", "2027-03-05T17:30:00.000Z"], ["America/New_York", "2027-03-06T00:30:00.000Z"], ["UTC", "2027-03-05T19:30:00.000Z"]]) {
+test("a day and a time are on the site's clock, whatever the clock of the device or server", (t) => {
+  const device = process.env.TZ;
+  t.after(() => { if (device === undefined) delete process.env.TZ; else process.env.TZ = device; });
+  for (const name of ["UTC", "Asia/Tokyo", "America/Los_Angeles"]) {
     process.env.TZ = name;
-    for (const text of ["01/02/2027", "01/02/2027 0:00", "2027-02-01", "2027-02-01T00:00", "2027/02/01", "1 Feb 2027"]) assert.equal(read(text, "day-first"), "2027-02-01T00:00:00.000Z", `${text} ${name}`);
-    for (const text of ["05/03/2027 19:30", "05/03/2027 7:30 PM", "05/03/2027 7:30pm", "05/03/2027, 19:30:00", "19:30 05/03/2027", "5 March 2027 at 19:30", "19:30 Mar 5 2027"]) assert.equal(read(text, "day-first"), evening, `${text} ${name}`);
+    for (const [site, midnight, evening] of [
+      [undefined, "2027-02-01T00:00:00.000Z", "2027-03-05T19:30:00.000Z"],
+      ["Africa/Johannesburg", "2027-01-31T22:00:00.000Z", "2027-03-05T17:30:00.000Z"],
+      ["America/New_York", "2027-02-01T05:00:00.000Z", "2027-03-06T00:30:00.000Z"],
+      ["Asia/Kathmandu", "2027-01-31T18:15:00.000Z", "2027-03-05T13:45:00.000Z"]
+    ] as const) {
+      for (const text of ["01/02/2027", "01/02/2027 0:00", "2027-02-01", "2027-02-01T00:00", "2027/02/01", "1 Feb 2027"]) assert.equal(read(text, "day-first", site), midnight, `${text} ${site}`);
+      for (const text of ["05/03/2027 19:30", "05/03/2027 7:30 PM", "05/03/2027 7:30pm", "05/03/2027, 19:30:00", "19:30 05/03/2027", "5 March 2027 at 19:30", "19:30 Mar 5 2027"]) assert.equal(read(text, "day-first", site), evening, `${text} ${site}`);
+      // Its own zone wins.
+      for (const text of ["2027-03-05T19:30:00Z", "2027-03-05T14:30-05:00", "5 Mar 2027 21:30 GMT+0200", "2027-03-05 14:30 EST"]) assert.equal(read(text, undefined, site), "2027-03-05T19:30:00.000Z", `${text} ${site}`);
+    }
   }
+});
+
+test("a time no clock shows is refused", () => {
+  for (const time of ["24:01", "19:60", "19:30:75", "13:00 pm", "0:30 am", "19:30 XYZ"]) assert.equal(read(`2027-02-01 ${time}`), "invalid", time);
+  assert.equal(read("2027-02-01 12:30 am"), "2027-02-01T00:30:00.000Z");
+  assert.equal(read("2027-02-01 12:30 pm"), "2027-02-01T12:30:00.000Z");
+  assert.equal(read("2027-02-01T10:00:00.289"), "2027-02-01T10:00:00.289Z");
 });
 
 test("the orders a date allows", () => {

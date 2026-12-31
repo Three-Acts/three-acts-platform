@@ -1,9 +1,18 @@
-const day = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" });
-const dayAndTime = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
+const formats = new Map<string, Intl.DateTimeFormat>();
+function formatIn(timeZone: string | undefined, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = JSON.stringify([timeZone, options]);
+  const format = formats.get(key) ?? new Intl.DateTimeFormat("en-GB", { timeZone, ...options });
+  formats.set(key, format);
+  return format;
+}
 
 // All stored datetime values are ISO 8601 UTC strings (with a trailing "Z") or "".
 
-export function formatDateTime(value: string, { dateOnly = false }: { dateOnly?: boolean } = {}): string {
+/**
+ * On the reader's own clock, for when something happened here. A date that is
+ * content, or that the website shows, takes the site's `timeZone`.
+ */
+export function formatDateTime(value: string, { dateOnly = false, timeZone }: { dateOnly?: boolean; timeZone?: string } = {}): string {
   if (!value) {
     return "";
   }
@@ -16,17 +25,16 @@ export function formatDateTime(value: string, { dateOnly = false }: { dateOnly?:
     return value;
   }
 
-  return (dateOnly ? day : dayAndTime).format(date);
+  return formatIn(timeZone, { dateStyle: "medium", ...(dateOnly ? {} : { timeStyle: "short" }) }).format(date);
 }
 
-const shortDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
 /** "31 Aug", where there's no room for more. */
-export function formatDayMonth(value: string): string {
+export function formatDayMonth(value: string, timeZone?: string): string {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : shortDay.format(date);
+  return Number.isNaN(date.getTime()) ? "" : formatIn(timeZone, { day: "numeric", month: "short" }).format(date);
 }
 
-/** Local wall-clock "YYYY-MM-DDTHH:mm" for the date picker. */
+/** Local wall-clock "YYYY-MM-DDTHH:mm" for the date picker. Content uses `toSiteTime`. */
 export function toDateTimeLocal(iso: string): string {
   if (!iso) {
     return "";

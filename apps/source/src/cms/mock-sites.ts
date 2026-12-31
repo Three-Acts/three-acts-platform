@@ -18,6 +18,7 @@ import {
 import { SITE_FEATURES, type SiteFeature } from "@three-acts/sdk";
 import { SHARED_SITE_FEATURES, type EditorAccess, type SiteFeatureUse } from "./agency-client";
 import type { SavedConfig } from "./mock-site-config";
+import { mockSiteContent } from "./mock-site-store";
 import { mockSetting } from "./mock-faults";
 import type { ClientSite, ClientWorkspace } from "./resolve-backend";
 
@@ -186,7 +187,9 @@ export function withSites(doc: AgencyDocument, personId: string, view: Workspace
     ...(hostingStates() ? { setup: { allowed: agencyAdmin, org: "three-acts-sample", visibility: "private" as const } } : {}),
     sites: sites.map((site) => {
       const hosting = hostingFor(workspace, site);
-      const shown = view.sites.find(({ slug }) => slug === site.slug)!;
+      // Every mock site shares one set of form settings, and so its time zone once somebody saves it.
+      const timeZone = mockSiteContent().forms.timeZone;
+      const shown = { ...view.sites.find(({ slug }) => slug === site.slug)!, ...(timeZone ? { timeZone } : {}) };
       return hosting && agencyAdmin ? { ...shown, hosting } : shown;
     }),
     capabilities: { ...view.capabilities, ...(manage && { editorAccess: true as const }) },

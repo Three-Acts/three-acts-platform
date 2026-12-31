@@ -32,7 +32,7 @@ export type MeView = {
   unreadNotifications: number;
 };
 
-export type SiteView = Pick<Site, "slug" | "name" | "siteUrl" | "previewImageUrl"> & { projectKey: string };
+export type SiteView = Pick<Site, "slug" | "name" | "siteUrl" | "previewImageUrl"> & { projectKey: string; timeZone?: string };
 
 export type WorkspaceView = {
   key: string;
@@ -159,7 +159,7 @@ function siteView(site: Site, hosting?: SiteHosting): SiteView {
   const origin = hosting?.state === "ready" ? hosting.productionUrl : undefined;
   const previewImageUrl = origin && /^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(origin)
     ? origin + "/three-acts-thumbnail.jpg" : site.previewImageUrl;
-  return { slug, name, projectKey: projectKeyForSite(site), ...(siteUrl ? { siteUrl } : {}), ...(previewImageUrl ? { previewImageUrl } : {}) };
+  return { slug, name, projectKey: projectKeyForSite(site), ...(site.forms?.timeZone ? { timeZone: site.forms.timeZone } : {}), ...(siteUrl ? { siteUrl } : {}), ...(previewImageUrl ? { previewImageUrl } : {}) };
 }
 
 function archivedSiteView(doc: AgencyDocument, { site, archivedAt, archivedBy }: ArchivedSite): ArchivedSiteView {

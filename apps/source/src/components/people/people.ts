@@ -57,7 +57,7 @@ export const PEOPLE_COLLECTION: CmsCollectionSummary = {
 };
 
 /** A person as a table row. */
-export function toPersonRecord(person: SitePerson): CmsRecord {
+export function toPersonRecord(person: SitePerson, timeZone?: string): CmsRecord {
   return {
     id: person.id,
     publishStatus: "published",
@@ -70,7 +70,7 @@ export function toPersonRecord(person: SitePerson): CmsRecord {
       status: personStatusLabels[person.status],
       signIn: person.signInMethod ? signInShortLabels[person.signInMethod] : "—",
       lastSignedIn: person.lastSignedInAt ? formatDateTime(person.lastSignedInAt) : "Never",
-      joined: formatDateTime(person.createdAt),
+      joined: formatDateTime(person.createdAt, { timeZone }),
       source: sourceLabels[person.source]
     }
   };

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ClockCounterClockwiseIcon } from "@phosphor-icons/react";
-import { useCmsConnection } from "../../cms/backend-context";
+import { useCmsConnection, useSiteTimeZone } from "../../cms/backend-context";
 import { describeCmsError } from "../../cms/errors";
 import { hasPublishWorkflow, type CmsCollection, type CmsField, type CmsRecord, type CmsRecordValue } from "../../cms/types";
 import { restVersionHistory, versionChanges, type RecordVersion, type VersionChange, type VersionHistory } from "../../cms/version-history";
 import { cn } from "../../lib/class-names";
+import { formatDateTime } from "../../lib/format";
 import { selectOptionLabel } from "../../lib/table-values";
 import { useLanguages } from "../../workspace";
 import { Button, ConfirmDialog, insetFocusRing, Modal, ScrollArea, useToast } from "../atoms";
@@ -30,8 +31,10 @@ function useChangeLabel() {
 }
 
 function FieldValue({ field, value }: { field: CmsField; value: CmsRecordValue | undefined }) {
+  const timeZone = useSiteTimeZone();
   if (value == null || value === "") return <span className="text-cms-subtle">Empty</span>;
-  const content = typeof value === "boolean" ? value ? "Yes" : "No" : selectOptionLabel(field, value);
+  const content = typeof value === "boolean" ? value ? "Yes" : "No"
+    : field.type === "datetime" && field.cardinality !== "multiple" ? formatDateTime(String(value), { timeZone }) : selectOptionLabel(field, value);
   // Render stored text as text, including markup, so formatting-only changes remain visible.
   return <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{content}</span>;
 }

@@ -23,7 +23,7 @@ export type SiteAvailability = {
   checks: { source: boolean; github: boolean; vercel: boolean; domain: boolean; storage?: boolean };
 };
 export type SiteInput = {
-  name: string; slug: string; siteUrl?: string; projectKey?: string;
+  name: string; slug: string; siteUrl?: string; projectKey?: string; timeZone?: string;
   confirm?: boolean; visibility?: SiteAvailability["visibility"];
 };
 export type DuplicateSiteInput = Pick<SiteInput, "name" | "slug" | "confirm" | "visibility">;
