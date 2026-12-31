@@ -106,7 +106,7 @@ Mark a payment as handled with `{ "attemptId": "…", "action": "late_payment_ha
 
 A late payment is always left to staff, and can't become an order, when the provider had reported it as failed or expired by the time the checkout ended, because the address was deleted then. So is a payment that doesn't match the ended checkout, with the issue `mismatch` or `credentials`.
 
-A refund of a payment without an order isn't recorded. A site can't be archived until someone has handled its late payments. See [archiving a site](finance.md#archive-or-delete-a-site).
+When a refund is the first the API hears of a late payment, it takes no stock and makes no order. A refund of a payment without an order isn't recorded. A site can't be archived until someone has handled its late payments. See [archiving a site](finance.md#archive-or-delete-a-site).
 
 When a checkout ends unpaid, the API keeps the name, email and items in case money still arrives. It keeps the address and the rest of the checkout too, unless the provider had ruled out a payment by then. The scheduled check deletes all of it 30 days after the checkout ended, unless a late payment still has to be handled.
 
