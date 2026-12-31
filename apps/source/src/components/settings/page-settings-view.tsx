@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowSquareOutIcon, PlusIcon, UploadIcon } from "@phosphor-icons/react";
 import { useClientSiteOrigin } from "../../cms/backend-context";
 import type { AwayRedirect, CmsField, CmsRecord, CmsRecordValue, ImageField, RequestedStatus } from "../../cms/types";
-import { isOnSite, parseSchemaMarkup } from "../../cms/types";
+import { isOnSite, parseSchemaMarkup, shownStatus } from "../../cms/types";
 import { canCreate, isEditable } from "../../lib/records";
 import { cn } from "../../lib/class-names";
 import { languagePath } from "../../lib/languages";
@@ -13,6 +13,7 @@ import { Toggle } from "../atoms/editor";
 import { EditorSection, FieldControl } from "../editor";
 import { LanguageField } from "../editor/language-field";
 import { SettingsHeader } from "../editor/settings-header";
+import { LeavingNote } from "../editor/leaving-note";
 import { UnpublishDialog } from "../editor/unpublish-dialog";
 import { SchemaMarkupField, SeoTextField } from "./page-settings/fields";
 import { PageList } from "./page-settings/page-list";
@@ -199,6 +200,14 @@ export function PageSettingsView({
             more={editable ? [{ label: "Import page settings", icon: <UploadIcon aria-hidden="true" className="size-4" />, onSelect: () => guard(() => { if (isDirty) void settings.discard(); setIsImportOpen(true); }) }] : undefined}
             title={pageName || "Untitled page"}
           />
+          {settings.lastSaved && shownStatus(collection.id, settings.lastSaved) === "queued_to_unpublish" ? (
+            <LeavingNote
+              collectionId={collection.id}
+              id={draft.id}
+              key={`${draft.id}/${settings.lastSaved.modifiedAt}`}
+              onChange={editable ? () => setUnpublishing(draft.id) : undefined}
+            />
+          ) : null}
 
           <div className="flex min-h-0 flex-1">
             <ScrollArea className="min-h-0 min-w-0 flex-1" viewportClassName="[overflow-anchor:none]">

@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { ArrowCounterClockwiseIcon, ArrowLeftIcon, CopyIcon, LockIcon, TrashIcon } from "@phosphor-icons/react";
 import { CardMenu, type CardMenuItem } from "../dashboard/card-menu";
 import { cn } from "../../lib/class-names";
-import { useClientSiteOrigin, useOptionalCmsBackend } from "../../cms/backend-context";
+import { useClientSiteOrigin } from "../../cms/backend-context";
 import type { AwayRedirect, CmsField, CmsRecord, CmsRecordValue, ImageGalleryField, RequestedStatus } from "../../cms/types";
 import { isOnSite, isSitePage, shownStatus } from "../../cms/types";
 import { comparableFieldValue, isLocalizable, isReadOnlyField } from "../../cms/types";
@@ -25,6 +25,7 @@ import { useNavigationGuard, useOptionalNavigationGuard } from "../../workspace/
 import type { EditorFocusIntent, FieldReset, RecordSessionActions, UploadableField } from "../../workspace/record-session";
 import { fieldDiffersFromLive, type FieldError } from "../../workspace/state";
 import { DeleteRecordsDialog } from "./delete-records-dialog";
+import { LeavingNote } from "./leaving-note";
 import { useStoreSelector, type Store } from "../../workspace/store";
 import { useRecordSession, useWorkspaceActions } from "../../workspace/hooks";
 import { useSitePublishing } from "../../hooks/use-site-publishing";
@@ -514,6 +515,18 @@ export function Header(props: ComponentPropsWithRef<typeof Layout.Header>) {
   return <Layout.Header {...props} />;
 }
 
+/** Under the header of an item that waits to come off the website. */
+export function Leaving() {
+  const collection = useEditor(selectCollection);
+  const id = useEditor(selectRecordId);
+  const modifiedAt = useEditor(selectModifiedAt);
+  const editable = useEditor(selectEditable);
+  const leaving = useEditor(selectPublishStatus) === "queued_to_unpublish";
+  const { confirm } = useEditorUi();
+  if (!leaving || !collection || !id) return null;
+  return <LeavingNote collectionId={collection.id} id={id} key={`${id}/${modifiedAt}`} onChange={editable ? () => confirm("unpublish") : undefined} />;
+}
+
 /** Duplicate/Delete row at the foot of the editor. */
 export function Footer(props: ComponentPropsWithRef<typeof Layout.Footer>) {
   return <Layout.Footer {...props} />;
@@ -604,8 +617,6 @@ export function Status() {
   // Wide headers drop the live-site line. Screen readers get it beside the badge; sighted
   // users get it as the badge's tooltip, unless the live marker already explains (its own tooltip).
   if (!live) return <StatusPill live={hasLive} status={status} />;
-  // Nothing else on the item says that visitors still see it.
-  if (status === "queued_to_unpublish") return <><StatusPill live={hasLive} status={status} /><LeavingNote text={live.text} /></>;
   const badge = (
     <span className="inline-flex shrink-0 items-center">
       <StatusPill live={hasLive} status={status} />
@@ -613,38 +624,6 @@ export function Status() {
     </span>
   );
   return showsLiveMarker(status, hasLive) ? badge : <Tooltip content={live.text}>{badge}</Tooltip>;
-}
-
-/** Until when visitors see the item, and where they go after that. */
-function LeavingNote({ text }: { text: string }) {
-  const data = useOptionalCmsBackend()?.data;
-  const collection = useEditor(selectCollection);
-  const id = useEditor(selectRecordId);
-  const modifiedAt = useEditor(selectModifiedAt);
-  const { confirm } = useEditorUi();
-  const [page, setPage] = useState<{ name: string; hint: string }>();
-  useEffect(() => {
-    if (!data || !collection || !id) return;
-    let active = true;
-    void data.reviewUnpublish(collection.id, [id]).then(({ chosen, targets }) => {
-      if (!active) return;
-      setPage(chosen && {
-        name: targets.find(({ path }) => path === chosen.targetUrl)?.title ?? chosen.targetUrl,
-        hint: `${chosen.targetUrl}, ${chosen.statusCode === "301" ? "for good" : "for now"}`
-      });
-    }, () => {}); // It only adds to what the status says.
-    return () => { active = false; };
-  }, [collection, data, id, modifiedAt]);
-  return (
-    <span className="min-w-0 truncate text-cms-muted">
-      {text}
-      {page ? (
-        <>, then visitors go to <Tooltip content={page.hint}>
-          <button className={cn("rounded-cms-sm text-cms-text underline decoration-cms-muted underline-offset-2 hover:decoration-cms-text", focusRing)} onClick={() => confirm("unpublish")} type="button">{page.name}</button>
-        </Tooltip></>
-      ) : null}
-    </span>
-  );
 }
 
 const actionLabels: Record<PublishActionKind, string> = {

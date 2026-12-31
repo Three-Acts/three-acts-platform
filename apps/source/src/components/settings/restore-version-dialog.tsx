@@ -44,7 +44,7 @@ export function RestoreVersionDialog({ loadPlan, onClose, onRestore, version }: 
       open
       title={`Restore the version of ${versionDay(version.publishedAt)}`}
     >
-      <p className="m-0 text-cms-text">The live website changes when you publish to Production. Anything not listed stays as it is.</p>
+      <p className="m-0 text-cms-text">Only what is listed here changes. The live website follows when you publish to Production.</p>
       {failure ? (
         <div className="flex items-center justify-between gap-2">
           <p className="m-0 text-cms-text" role="alert">{failure}</p>
@@ -52,11 +52,11 @@ export function RestoreVersionDialog({ loadPlan, onClose, onRestore, version }: 
         </div>
       ) : !plan ? <p className="m-0 text-cms-muted" role="status">Checking what changes…</p> : (
         <>
-          <Entries entries={plan.changing} title={`${items(plan.changing.length)} ${plan.changing.length === 1 ? "goes" : "go"} back to this version`} note={plan.changing.length === 1 ? "Later edits to it are replaced. Its version history keeps them." : "Later edits to them are replaced. Their version histories keep them."} />
+          <Entries entries={plan.changing} title={`${items(plan.changing.length)} ${plan.changing.length === 1 ? "goes" : "go"} back to this version`} note={plan.changing.length === 1 ? "Later edits to it are replaced now. Its version history keeps them." : "Later edits to them are replaced now. Their version histories keep them."} />
           <Entries entries={plan.leaving} title={`${items(plan.leaving.length)} ${plan.leaving.length === 1 ? "comes" : "come"} off the website`} />
           {plan.missing.length ? (
             <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
-              <legend className="mb-2 p-0 text-ui font-medium text-cms-text">Bring these back too?</legend>
+              <legend className="mb-2 p-0 text-ui font-medium text-cms-text">{plan.missing.length === 1 ? "Bring this back too?" : "Bring these back too?"}</legend>
               <ul className="m-0 grid max-h-40 list-none gap-2 overflow-y-auto p-0">
                 {plan.missing.map((item) => (
                   <li key={keyOf(item)}>
@@ -73,7 +73,7 @@ export function RestoreVersionDialog({ loadPlan, onClose, onRestore, version }: 
                       />
                       <span className="grid min-w-0">
                         <span className="wrap-anywhere">{item.title}</span>
-                        <span className="text-cms-muted">{item.collectionLabel} · {item.was === "deleted" ? "Deleted since" : "Unpublished since"}</span>
+                        <span className="text-cms-muted">{item.collectionLabel} · {item.was === "deleted" ? "Deleted after this version" : "Unpublished after this version"}</span>
                       </span>
                     </label>
                   </li>

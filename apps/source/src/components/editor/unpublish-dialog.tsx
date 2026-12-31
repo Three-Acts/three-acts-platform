@@ -81,7 +81,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
       const { targetFound } = await data.reviewUnpublish(collectionId, ids, { targetUrl: target, statusCode: choice });
       if (!open.current) return;
       if (targetFound !== false) return finish();
-      setProblem({ target, message: "No page was found at this address. Visitors may see an error. Choose another, or continue if you’re sure.", allowed: true });
+      setProblem({ target, message: "No page was found at this address, so visitors may see an error. Check the spelling or choose a page from the list.", allowed: true });
     } catch (error) {
       if (!open.current) return;
       setProblem({ target, message: describeCmsError(error), allowed: false });
@@ -115,7 +115,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
         <div className="flex items-center justify-between gap-2">
           <p className="m-0 flex gap-2 text-cms-danger" role="alert">
             <WarningCircleIcon aria-hidden="true" className="mt-0.5 shrink-0" size={14} />
-            <span>Couldn’t check what links to {ids.length === 1 ? "it" : "them"}.</span>
+            <span>Couldn’t check what links to {ids.length === 1 ? "it" : "them"}. Other pages may still do.</span>
           </p>
           <Button className="shrink-0" variant="primary" onClick={() => { setReview(undefined); setAttempt((count) => count + 1); }}>Try again</Button>
         </div>
@@ -124,7 +124,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
       )}
       {pageCount ? (
         <section className="grid gap-3">
-          <SectionTitle>{pageCount > 1 ? `Where visitors of these ${pageCount} pages go` : <>Where visitors of <span className={cn("break-all", paths[0] && "font-mono")}>{paths[0] ?? "its page"}</span> go</>}</SectionTitle>
+          <SectionTitle>{pageCount > 1 ? `Where visitors to these ${pageCount} pages go` : <>Where visitors to <span className={cn("break-all", paths[0] && "font-mono")}>{paths[0] ?? "its page"}</span> go</>}</SectionTitle>
           <div className="grid justify-items-start gap-1.5">
             <SegmentedControl<Choice> aria-label="What happens to visitors" onValueChange={setChoice} value={choice}>
               {(["302", "301", "none"] as const).map((value) => <SegmentedControlText key={value} value={value}>{choices[value].label}</SegmentedControlText>)}
@@ -182,8 +182,8 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
         <SectionTitle id={headingId}>Still linked from {sources.join(" and ")}</SectionTitle>
         <p className="m-0 text-cms-muted">
           {[
-            collectionId !== "page-settings" && uses.size && `${uses.size === 1 ? "It stays" : "They stay"} live without ${them}.`,
-            sentOn !== undefined && `Links to ${them} go to ${end}.`,
+            collectionId !== "page-settings" && uses.size && `${uses.size === 1 ? "This stays" : "These stay"} live but no longer ${uses.size === 1 ? "shows" : "show"} ${them}.`,
+            sentOn !== undefined && `Links to ${several ? "their pages" : collectionId === "page-settings" ? "it" : "its page"} go to ${end}.`,
             inMenu.length && `The menu drops ${them} automatically.`
           ].filter(Boolean).join(" ")}
         </p>
@@ -204,7 +204,7 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
       {pages.size || more ? (
         <div className="grid">
           <span className="wrap-anywhere">{new Intl.ListFormat("en-GB").format([...[...pages].map(([path, title]) => title || path), ...(more ? [`${more} more`] : [])])}</span>
-          <span className="text-cms-muted">Website pages · Only a developer can change these links</span>
+          <span className="text-cms-muted">Website pages · To remove these links, ask a developer</span>
         </div>
       ) : null}
       {unsure ? <p className="m-0 text-cms-muted">The website’s own pages couldn’t be checked.</p> : null}
