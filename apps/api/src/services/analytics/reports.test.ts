@@ -103,7 +103,7 @@ test("the overview fills quiet days and compares each with the same day of the p
   const calls = google(t, () => [
     rows([["20260301"], [5, 6, 9, 0.5, 30]], [["20260303"], [2, 2, 3, 1, 12.5]], [["20260226"], [1, 4, 5, 0.25, 10]]),
     rows([["20260301", "form_submit"], [3]], [["20260301", "form_start"], [4]], [["20260303", "click"], [7]], [["20260226", "form_submit"], [1]]),
-    rows([[], [6, 8, 12, 0.6, 25]]), {}
+    rows([[], [6, 8, 12, 0.6, 25]]), {}, rows([["contact"], [3]])
   ]);
   const result = await report({ report: "overview" });
   assert.equal(result.headers["cache-control"], "private, no-store");
@@ -125,7 +125,7 @@ test("the overview fills quiet days and compares each with the same day of the p
   assert.equal(calls[1].url, `https://analyticsdata.googleapis.com/v1beta/properties/${property}:batchRunReports`);
   assert.deepEqual(calls[1].requests!.map(({ dateRanges }) => dateRanges), [
     [{ startDate: "2026-02-26", endDate: "2026-03-03" }], [{ startDate: "2026-02-26", endDate: "2026-03-03" }],
-    [{ startDate: "2026-03-01", endDate: "2026-03-03" }], [{ startDate: "2026-02-26", endDate: "2026-02-28" }]
+    [{ startDate: "2026-03-01", endDate: "2026-03-03" }], [{ startDate: "2026-02-26", endDate: "2026-02-28" }], [{ startDate: "2026-03-01", endDate: "2026-03-03" }]
   ]);
   data(await report({ report: "overview" }));
   assert.equal(calls.length, 2, "the same report is reused for a few minutes");
@@ -189,10 +189,105 @@ test("every report returns the columns it lists and fits one request", async (t)
       (dimensions as Array<{ name: string }>).map(({ name }) => ({ date: "20260301", eventName: id === "scroll" ? "page_view" : "form_submit" })[name] ?? "one"), (metrics as object[]).map(() => 1)
     ])));
     const [row] = data(await report({ report: id, ...(of && { filter: `${of}:contact` }) })).rows;
-    assert.deepEqual(Object.keys(row).sort(), columns.map(({ key }) => key).sort(), id);
+    // The other two come from the platform's own count, which this website without forms doesn't have.
+    assert.deepEqual(Object.keys(row).sort(), columns.map(({ key }) => key).filter((key) => key !== "provider" && key !== "spam").sort(), id);
     assert.ok(calls.at(-1)!.requests!.length <= 5, id);
     t.mock.restoreAll();
   }
+});
+
+/** The same website on the shared database, whose count the test gives. */
+function shared(t: TestContext, counts: object[] | Response, answer: Parameters<typeof google>[1]) {
+  const doc = sampleAgency();
+  const site = doc.workspaces.find(({ key }) => key === "cedar-house")!.sites.find(({ slug }) => slug === "shop")!;
+  site.features = ["analytics", "forms"];
+  site.config = { version: 1, analytics: { propertyId: String(property) } };
+  setAgencyStoreForTests(new MemoryAgencyStore(doc));
+  Object.assign(process.env, { SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://shared.invalid", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture" });
+  google(t, answer);
+  const outside = globalThis.fetch;
+  const asked: Array<Record<string, unknown>> = [];
+  t.mock.method(globalThis, "fetch", async (input: string, init: RequestInit) => {
+    if (!String(input).startsWith("https://shared.invalid")) return outside(input, init);
+    if (!String(input).endsWith("source_submission_counts")) return Response.json(true);
+    asked.push(JSON.parse(String(init.body)));
+    return counts instanceof Response ? counts.clone() : Response.json(counts);
+  });
+  return asked;
+}
+const count = (form: string, analytics: string, n: number, spam = false, day = "2026-03-02") => ({ day, form, spam, analytics, count: n });
+/** 19 kept, of which 3 robots, while Google counted 12. One message was spam that Google saw. */
+const kept = [
+  count("contact", "recorded", 9), count("contact", "refused", 1), count("contact", "unanswered", 1), count("contact", "blocked", 1), count("contact", "", 3, true),
+  count("newsletter", "recorded", 1), count("newsletter", "unrecorded", 1), count("custom-quote", "recorded", 2), count("contact", "", 4, false, "2026-02-27")
+];
+const sentForms = rows([["contact"], [9]], [["custom-quote"], [2]], [["newsletter"], [1]]);
+
+test("the overview counts what the platform kept, without spam, and says why Google has fewer", async (t) => {
+  const asked = shared(t, kept, () => [{ ...rows([["20260302"], [5, 24, 9, 0.5, 30]]), metadata: { timeZone: "Pacific/Auckland" } }, rows([["20260302", "form_submit"], [12]]), rows([[], [5, 24, 9, 0.5, 30]]), {}, sentForms]);
+  const result = data(await report({ report: "overview", zone: "Africa/Johannesburg" }));
+  assert.deepEqual(result.forms!.total, { submissions: 16, spam: 3, provider: 12, missed: { refused: 1, unanswered: 1, blocked: 1, unrecorded: 1 }, spamCounted: 0, extra: 0 });
+  assert.equal(result.totals!.submissions, 16);
+  assert.equal(result.totals!.submissionRate, 0.5, "the rate compares Google's submissions with Google's visits");
+  assert.deepEqual(result.rows.map(({ submissions }) => submissions), [0, 16, 0]);
+  assert.equal(result.previous!.submissions, 4);
+  assert.equal(result.unavailable, undefined);
+  assert.deepEqual([asked[0].first_day, asked[0].last_day, asked[0].zone, asked[0].actor_id], ["2026-02-26", "2026-03-03", "Pacific/Auckland", editor.id], "days are the property's own");
+  await report({ report: "overview" });
+  assert.equal(asked.length, 2, "marking spam shows at once, although Google's part is reused");
+});
+
+test("each form is checked by itself, and what can't be explained isn't given a reason", async (t) => {
+  shared(t, [
+    count("contact", "recorded", 5), count("contact", "", 2), count("contact", "recorded", 1, true),
+    count("newsletter", "recorded", 4), count("newsletter", "recorded", 2, true), count("custom-visit", "", 3)
+  ], () => [rows([["contact", "form_submit"], [4]], [["newsletter", "form_submit"], [7]], [["gone", "form_submit"], [2]]), rows([["contact", "form_submit"], [6]]), rows([["contact", "/contact"], [4]]), {}, {}]);
+  const { forms, rows: found, before } = data(await report({ report: "submissions" }));
+  assert.deepEqual(forms!.byForm.contact, { submissions: 7, spam: 1, provider: 4, missed: { unknown: 3 }, spamCounted: 0, extra: 0 });
+  assert.deepEqual(forms!.byForm.newsletter, { submissions: 4, spam: 2, provider: 7, missed: {}, spamCounted: 2, extra: 1 });
+  assert.deepEqual(forms!.byForm.gone, { submissions: 0, spam: 0, provider: 2, missed: {}, spamCounted: 0, extra: 2 });
+  assert.deepEqual(forms!.byForm["custom-visit"].missed, { unknown: 3 });
+  const { extra, missed, provider, spamCounted, submissions } = forms!.total;
+  assert.deepEqual([submissions, provider, missed, spamCounted, extra], [14, 13, { unknown: 6 }, 2, 3], "one form's extra never hides another's gap");
+  assert.equal(submissions - missed.unknown! + spamCounted + extra, provider, "the numbers on screen add up");
+  assert.deepEqual(found.map(({ form, provider: google, spam, submissions: own }) => [form, own, google, spam]), [["contact", 7, 4, 1], ["newsletter", 4, 7, 2], ["custom-visit", 3, 0, 0], ["gone", 0, 2, 0]]);
+  assert.equal(found[0].topPage, "/contact");
+  assert.deepEqual([before![0].provider, before![0].submissions], [6, 0]);
+});
+
+test("the platform's count stays when Google can't be read, and Google's when the platform can't count", async (t) => {
+  shared(t, kept, () => Response.json({}, { status: 403 }));
+  const alone = data(await report({ report: "overview" }));
+  assert.equal(alone.unavailable, "analytics_no_access");
+  assert.deepEqual(alone.forms!.total, { submissions: 16, spam: 3, missed: {}, spamCounted: 0, extra: 0 }, "without Google nothing is missed");
+  assert.deepEqual(alone.rows, [{ date: "2026-03-01", submissions: 0 }, { date: "2026-03-02", submissions: 16 }, { date: "2026-03-03", submissions: 0 }]);
+  delete process.env.GA4_SERVICE_ACCOUNT;
+  const form = data(await report({ report: "submissions" }));
+  assert.deepEqual([form.unavailable, form.rows[0]], ["analytics_not_connected", { form: "contact", submissions: 12, spam: 3 }]);
+  refused(await report({ report: "pages" }), 503, "analytics_not_connected");
+  refused(await report({ report: "overview", filter: "country:France" }), 503, "analytics_not_connected");
+});
+
+test("a report without the platform's count says so by leaving it out", async (t) => {
+  const answer = () => [rows([["contact", "form_submit"], [4]]), {}, {}, {}, {}];
+  const asked = shared(t, Response.json({ code: "PGRST202", message: "no such function" }, { status: 404 }), answer);
+  const missing = data(await report({ report: "submissions" }));
+  assert.deepEqual([missing.forms, missing.rows[0].submissions], [undefined, 4], "the database update hasn't run yet");
+  const filtered = data(await report({ report: "submissions", filter: "country:France" }));
+  assert.deepEqual([filtered.forms, filtered.rows[0].submissions, asked.length], [undefined, 4, 1], "a submission doesn't say which country it came from");
+  for (const zone of ["Nowhere/Here", "+02:00", ""]) refused(await report({ report: "submissions", zone }), 400, "invalid_query");
+});
+
+test("a website with its own database counts its submissions too", async (t) => {
+  const doc = sampleAgency();
+  const site = doc.workspaces.find(({ key }) => key === "cedar-house")!.sites.find(({ slug }) => slug === "shop")!;
+  site.features = ["analytics", "forms"];
+  setAgencyStoreForTests(new MemoryAgencyStore(doc));
+  google(t, () => []);
+  const all = cloneSeedCollections()["form-submissions"].map(({ values }) => String(values.submittedAt).slice(0, 10)).sort();
+  const result = data(await report({ report: "submissions", from: all[0], to: all.at(-1) }));
+  assert.equal(result.unavailable, "analytics_not_connected");
+  assert.equal(result.forms!.total.submissions, all.length);
 });
 
 test("visits are told apart by where they came from", () => {

@@ -142,7 +142,7 @@ export async function addBooking(input: unknown): Promise<CmsRecord> {
     id, receipt, placement, staff: true,
     values: {
       form, formRevision: definition.revision, submittedBy: checked.value.name ?? "", email: email ? checked.value.email : "",
-      customFields: JSON.stringify(snapshot), unread: ""
+      customFields: JSON.stringify(snapshot), unread: "", analytics: "desk"
     }
   });
   if (result === "conflict") throw new ApiError(409, "booking_exists", "This booking was already added with other details. Check the calendar.");

@@ -36,6 +36,7 @@ for _ in first second; do run_query -f schema/shared/015_languages.sql; done
 for _ in first second; do run_query -f schema/shared/016_bookings.sql; done
 for _ in first second; do run_query -f schema/shared/017_directory_changes.sql; done
 for _ in first second; do run_query -f schema/shared/018_possible_spam.sql; done
+for _ in first second; do run_query -f schema/shared/019_submission_counts.sql; done
 run_query -f integration/directory-changes.sql
 run_query -f integration/content-capacity.sql
 run_query -f integration/member-access.sql

@@ -9,7 +9,7 @@ import type { AssetUploadResult, CmsRecord, CmsRecordValue, ListRecordsOptions, 
  *   GET    /api/cms/collections/:collectionId/records?search&sortKey&sortDirection&limit&offset -> ListRecordsResult
  *   POST   /api/cms/collections/:collectionId/records             body CreateRecordBody   -> CmsRecord
  *   GET    /api/cms/collections/:collectionId/records/:recordId   -> CmsRecord
- *   POST   /api/cms/collections/form-submissions/records/:recordId  body { action: "mark-read" | "not-spam" } -> CmsRecord
+ *   POST   /api/cms/collections/form-submissions/records/:recordId  body { action: "mark-read" | "spam" | "not-spam" } -> CmsRecord
  *   PUT    /api/cms/collections/:collectionId/records/:recordId   body SaveRecordBody     -> CmsRecord (409 on conflict)
  *   DELETE /api/cms/collections/:collectionId/records/:recordId   -> { deleted: true }
  *   GET    /api/cms/collections/:collectionId/records/:recordId/history?offset -> VersionPage

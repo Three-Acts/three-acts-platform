@@ -8,6 +8,7 @@ import { ApiError } from "../http.js";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
+import { isFormRecording } from "../../contracts/analytics/index.js";
 import { isCustomFormId, OTHER_FORMS_ID, parseBooking } from "../../contracts/forms/index.js";
 import {
   CmsError,
@@ -422,6 +423,15 @@ export async function markSubmissionNotSpam(recordId: string): Promise<CmsRecord
   if (!sharedCms()) throw new CmsError("validation", "This website doesn't mark possible spam.");
   const record = await sharedSubmissions.markNotSpam(recordId);
   if (!record) throw new CmsError("not_found", "This submission no longer exists.");
+  return record;
+}
+
+/** A robot's message leaves its form's others, and every count of real ones. */
+export async function markSubmissionSpam(recordId: string): Promise<CmsRecord> {
+  if (!sharedCms()) throw new CmsError("validation", "This website doesn't mark spam.");
+  const record = await sharedSubmissions.markSpam(recordId);
+  if (!record) throw new CmsError("not_found", "This submission no longer exists.");
+  if (record.values.spam !== "yes") throw new CmsError("validation", "Cancel this booking first, so its time is free again.");
   return record;
 }
 
@@ -951,14 +961,16 @@ function withFormOption(collection: CmsCollection, form: unknown): CmsCollection
 
 async function restoreFormSubmission(collection: CmsCollection, row: Record<string, CmsRecordValue>): Promise<Record<string, CmsRecordValue>> {
   row = { ...row, ...restoredPermissions(row), unread: "" };
-  const spam = sharedCms() && row.spam === "yes" && { spam: "yes" };
+  const marks = sharedCms() && {
+    ...(row.spam === "yes" && { spam: "yes" }), ...((isFormRecording(row.analytics) || row.analytics === "desk") && { analytics: row.analytics })
+  };
   const form = row.form;
   const providedSnapshot = row.customFields;
   if (!isCustomFormId(form)) {
     if (providedSnapshot !== "" && providedSnapshot !== null && providedSnapshot !== undefined) {
       throw new CmsError("validation", "Only a custom form can have configured answers.");
     }
-    return { ...await buildRecordValues(collection, row, undefined, { enforceRequired: true }), ...spam };
+    return { ...await buildRecordValues(collection, row, undefined, { enforceRequired: true }), ...marks };
   }
 
   const customFields = normalizeAnswerSnapshot(providedSnapshot);
@@ -968,7 +980,7 @@ async function restoreFormSubmission(collection: CmsCollection, row: Record<stri
   const booking = row.booking === "" || row.booking == null ? undefined : parseBooking(row.booking);
   if (booking === null) throw new CmsError("validation", "A booking must be the one from the backup.");
   const originalForm = form === OTHER_FORMS_ID && isCustomFormId(row.originalForm) ? row.originalForm : undefined;
-  return { ...values, customFields, ...(booking && sharedCms() && { booking: JSON.stringify(booking) }), ...(originalForm && { originalForm }), ...spam };
+  return { ...values, customFields, ...(booking && sharedCms() && { booking: JSON.stringify(booking) }), ...(originalForm && { originalForm }), ...marks };
 }
 
 export async function importRecords(

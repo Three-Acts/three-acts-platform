@@ -81,6 +81,8 @@ function accessToken(account: Account, scope: string): Promise<string> {
 
 export type GoogleReport = {
   rowCount?: number;
+  /** The property's own, such as Europe/Paris. Its days start and end there. */
+  metadata?: { timeZone?: string };
   rows?: Array<{ dimensionValues?: Array<{ value?: string }>; metricValues?: Array<{ value?: string }> }>;
 };
 

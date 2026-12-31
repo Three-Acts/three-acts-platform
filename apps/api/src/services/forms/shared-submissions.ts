@@ -10,6 +10,8 @@ import { definedFormIds } from "./definitions.js";
 const PAGE = 200;
 
 type Receipt = "created" | "duplicate" | "conflict" | "missing";
+/** `analytics` is what the website said about its own recording, or empty. */
+export type SubmissionCount = { day: string; form: string; spam: boolean; analytics: string; count: number };
 export type SeenForm = { id: string; count: number; lastAt: string };
 
 /** The database is reachable but schema/shared/005_forms.sql has not been applied. */
@@ -21,7 +23,7 @@ function unavailable(): never {
   throw new ApiError(503, "forms_unavailable", "Form submissions are temporarily unavailable. Try again in a few minutes.");
 }
 
-async function rpc<T>(name: "source_form_submit" | "source_form_submit_notify" | "source_forms" | "source_form_not_spam" | "source_bookings", args: object): Promise<T> {
+async function rpc<T>(name: "source_form_submit" | "source_form_submit_notify" | "source_forms" | "source_form_not_spam" | "source_form_spam" | "source_submission_counts" | "source_bookings", args: object): Promise<T> {
   const url = process.env.AGENCY_SUPABASE_URL;
   const key = process.env.AGENCY_SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) unavailable();
@@ -122,6 +124,13 @@ export const sharedSubmissions = {
   },
   async markNotSpam(id: string) {
     return (await rpc<{ records: CmsRecord[] }>("source_form_not_spam", { ...reader(), submission: id })).records[0] ?? null;
+  },
+  async markSpam(id: string) {
+    return (await rpc<{ records: CmsRecord[] }>("source_form_spam", { ...reader(), submission: id })).records[0] ?? null;
+  },
+  /** Numbers only, so anyone who may open the website's reports can have them. */
+  tally(from: string, to: string, zone: string) {
+    return rpc<SubmissionCount[]>("source_submission_counts", { ...reader(), first_day: from, last_day: to, zone });
   },
   delete(id: string, expected?: string) {
     return inbox<boolean>("delete", { id, expected });

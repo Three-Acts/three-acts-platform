@@ -40,7 +40,7 @@ globalThis.fetch = async (url, init) => {
       where id='agency' and version=${version - 1} returning jsonb_build_array(jsonb_build_object('version',version));`) || "[]");
   }
   const method = target.pathname.split("/").at(-1);
-  assert.ok(["source_cms", "source_forms", "source_form_not_spam", "source_form_submit", "source_form_submit_notify", "source_bookings", "source_automation", "source_site_services"].includes(method), method);
+  assert.ok(["source_cms", "source_forms", "source_form_not_spam", "source_form_spam", "source_submission_counts", "source_form_submit", "source_form_submit_notify", "source_bookings", "source_automation", "source_site_services"].includes(method), method);
   const args = Object.entries(JSON.parse(init.body)).map(([name, value]) =>
     `${name}=>${literal(value && typeof value === "object" ? JSON.stringify(value) : value)}`);
   try {
@@ -125,6 +125,8 @@ try {
   await call("POST", `${inbox}/${kept}`, { token: editor, body: { action: "not-spam" }, status: 403 });
   await call("POST", `${inbox}/${kept}`, { token: admin, site: "shop", body: { action: "not-spam" }, status: 404 });
   assert.equal((await call("POST", `${inbox}/${kept}`, { token: admin, body: { action: "not-spam" } })).values.spam, "");
+  await call("POST", `${inbox}/${kept}`, { token: editor, body: { action: "spam" }, status: 403 });
+  assert.equal((await call("POST", `${inbox}/${kept}`, { token: admin, body: { action: "spam" } })).values.spam, "yes");
   await call("DELETE", `${inbox}/${kept}`, { token: admin });
 
   const { records: [record], total } = await call("GET", inbox + "?search=respondent&sortKey=createdAt", { token: admin });
