@@ -127,8 +127,23 @@ test("a visitor can send to one shared website but never read it or its sibling"
   assert.equal((await call(records, site, { ...inbox, actor: P.daniel })).status, 403);
   assert.equal((await call<{ total: number }>(records, sibling, { ...inbox, actor: P.hannah })).data?.total, 0);
   assert.equal((await call<{ total: number }>(records, site, { ...inbox, actor: P.hannah })).data?.total, 1);
-  assert.equal((await call(submit, site, { body: { ...open({ note: "x" }), website: "spam" } })).status, 200);
-  assert.equal(rows.get(site)?.length, 1);
+});
+
+test("a message with the hidden field filled in is kept as possible spam, without email or a visitor's allowance", async (t) => {
+  const { site, rows, emails } = fixture(t, { forms: { version: 1, recipients: { default: [P.hannah.email], forms: {} } } });
+  const body = { ...open({ note: "Hello" }, { email: "ann@visitor.example" }), website: "https://ann.example" };
+  const key = randomUUID();
+  const kept = await call(submit, site, { body, key });
+  assert.equal(kept.status, 201);
+  assert.deepEqual(await call(submit, site, { body, key }), kept);
+  const { values } = rows.get(site)![0].record;
+  assert.deepEqual([rows.get(site)!.length, values.form, values.spam, values.unread, emails.length], [1, "custom-visit", "yes", "", 0]);
+  assert.equal((await call(submit, site, { body: { ...body, fields: {}, email: "nope" } })).status, 400, "a person sees what to correct");
+
+  for (let i = 0; i < 10; i++) assert.equal((await call(submit, site, { body, address: "192.0.2.77" })).status, 201);
+  assert.equal((await call(submit, site, { body, address: "192.0.2.77" })).status, 429);
+  assert.equal((await call(submit, site, { body: { ...body, website: "" }, address: "192.0.2.77" })).status, 201);
+  assert.deepEqual([rows.get(site)!.at(-1)!.record.values.spam, emails.length], ["", 1]);
 });
 
 test("answers without a definition or an email are kept as sent, within their limits", async (t) => {

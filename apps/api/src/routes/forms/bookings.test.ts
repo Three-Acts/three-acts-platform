@@ -44,7 +44,8 @@ function fixture(t: TestContext, options: { installed?: boolean; emailFails?: bo
   const site = `booking-${randomUUID().slice(0, 8)}`;
   cedar.sites.push({ slug: site, name: "Form site", createdAt: cedar.createdAt, features: ["forms"],
     forms: { version: 1, definitions: [tasting], timeZone: "UTC" } as unknown as (typeof cedar.sites)[number]["forms"] });
-  setAgencyStoreForTests(new MemoryAgencyStore(doc));
+  const store = new MemoryAgencyStore(doc);
+  setAgencyStoreForTests(store);
 
   const rows = new Map<string, { receipt: string; record: CmsRecord }>();
   const emails: { to: string[]; subject: string; text: string }[] = [];
@@ -94,12 +95,12 @@ function fixture(t: TestContext, options: { installed?: boolean; emailFails?: bo
     return Response.json(next ? { result: "saved", record: save(next) } : { result: "full" });
   });
   t.mock.method(console, "warn", () => undefined);
-  return { site, rows, emails, actors };
+  return { site, rows, emails, actors, store };
 }
 
 type Reply<T> = { status: number; data?: T; error?: { code: string; message: string; details?: Record<string, string> } };
 type Person = { id: string; email: string; name: string };
-async function call<T = CmsRecord>(handler: typeof submit, site: string, input: { body?: unknown; method?: string; key?: string; actor?: Person; query?: VercelRequest["query"] } = {}) {
+async function call<T = CmsRecord>(handler: typeof submit, site: string, input: { body?: unknown; method?: string; key?: string; url?: string; actor?: Person; query?: VercelRequest["query"] } = {}) {
   const reply: Reply<T> = { status: 200 };
   const response = {
     setHeader() { return response; },
@@ -107,7 +108,7 @@ async function call<T = CmsRecord>(handler: typeof submit, site: string, input: 
     json(value: object) { Object.assign(reply, value); return response; }
   };
   await handler({
-    method: input.method ?? (input.body ? "POST" : "GET"), query: input.query ?? {}, body: input.body, socket: { remoteAddress: randomUUID() },
+    method: input.method ?? (input.body ? "POST" : "GET"), url: input.url, query: input.query ?? {}, body: input.body, socket: { remoteAddress: randomUUID() },
     headers: { "x-workspace": "cedar-house", "x-site": site, "content-type": "application/json",
       ...(input.actor && { authorization: "Bearer " + issueSession({ ...input.actor, scope: "cms" }).token }), ...(input.key && { "idempotency-key": input.key }) }
   } as unknown as VercelRequest, response as unknown as VercelResponse);
@@ -153,6 +154,17 @@ test("a booking needs a time the form offers and a name", async (t) => {
   assert.equal(rows.size, 0);
 });
 
+test("a day another API process has just closed can't be booked", async (t) => {
+  const { site, store } = fixture(t);
+  const body = await request(site, 1);
+  const { doc, version } = (await store.read())!;
+  const next = structuredClone(doc);
+  const forms = next.workspaces.find(({ key }) => key === "cedar-house")!.sites.find(({ slug }) => slug === site)!.forms!;
+  forms.definitions = [{ ...tasting, availability: { ...tasting.availability, closed: [{ date: at(1).slice(0, 10) }] } }] as typeof forms.definitions;
+  assert.ok(await store.write(next, version));
+  assert.equal((await call(submit, site, { body, url: "/api/forms/submit" })).status, 400);
+});
+
 test("administrators add, move and cancel bookings, and the visitor hears about each", async (t) => {
   const { actors, emails, rows, site } = fixture(t);
   const desk = { form: tasting.id, name: "Thabo", email: "thabo@example.test", booking: { start: at(1), people: 6 } };
@@ -174,6 +186,20 @@ test("administrators add, move and cancel bookings, and the visitor hears about 
   assert.ok(actors.every(Boolean), "the database checks each administrator again");
   assert.equal((await change({ action: "cancel" }, P.hannah, randomUUID())).status, 404);
   assert.equal((await change({ action: "other" })).status, 400);
+});
+
+test("adding the same booking again after a lost answer books it once", async (t) => {
+  const { emails, rows, site } = fixture(t);
+  const desk = { id: randomUUID(), form: tasting.id, name: "Thabo", email: "thabo@example.test", booking: { start: at(1), people: 2 } };
+  const add = (body: object) => call(bookings, site, { body, actor: P.hannah });
+  const first = await add(desk);
+  const again = await add(desk);
+  assert.equal(first.status, 201, JSON.stringify(first.error));
+  assert.deepEqual([again.status, again.data?.id], [201, first.data!.id]);
+  assert.equal((await add({ ...desk, name: "Someone else" })).error?.code, "booking_exists");
+  assert.equal((await add({ ...desk, id: "1" })).error?.code, "invalid_key");
+  assert.equal(rows.size, 1);
+  assert.equal(emails.length, 1);
 });
 
 test("a booking stands when its email can't be sent", async (t) => {

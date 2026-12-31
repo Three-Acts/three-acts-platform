@@ -8,7 +8,7 @@ import { useMenuFailure } from "./use-failure-toast";
 type FormMenuDialogProps = {
   action: "rename" | "delete";
   content: SiteAdministration["content"];
-  form: { id: string; label: string; messages: number };
+  form: { id: string; label: string; messages: number; spam: number };
   onChanged: () => void;
   onClose: () => void;
 };
@@ -16,7 +16,7 @@ type FormMenuDialogProps = {
 const DELETED = "This form has been deleted.";
 
 /** What a form's menu asks before it renames or deletes one. */
-export default function FormMenuDialog({ action, content, form: { id, label, messages }, onChanged, onClose }: FormMenuDialogProps) {
+export default function FormMenuDialog({ action, content, form: { id, label, messages, spam }, onChanged, onClose }: FormMenuDialogProps) {
   const toast = useToast();
   const fail = useMenuFailure("Someone else changed the forms just now. Try again.");
 
@@ -53,7 +53,7 @@ export default function FormMenuDialog({ action, content, form: { id, label, mes
     <ConfirmDialog
       confirmDisabled={messages > 0}
       description={messages
-        ? `It still has ${plural(messages, "message")}. Delete ${messages === 1 ? "it" : "them"} first. To stop new ones, edit the form and switch off “Accept new messages”.`
+        ? `It still has ${plural(messages, "message")}${spam ? `, ${spam === messages ? "" : `${spam} of them `}in Possible spam` : ""}. Delete ${messages === 1 ? "it" : "them"} first. To stop new ones, edit the form and switch off “Accept new messages”.`
         : "This can’t be undone."}
       onConfirm={() => void remove()}
       onOpenChange={(open) => { if (!open) onClose(); }}

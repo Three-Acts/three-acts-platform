@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeftIcon, CalendarBlankIcon, CopyIcon, DownloadIcon, EnvelopeSimpleIcon, ProhibitIcon, TrashIcon } from "@phosphor-icons/react";
 import { bookingForm, bookingOf } from "../../lib/bookings";
 import { parseSubmissionSnapshot } from "../../lib/form-submission";
@@ -105,7 +105,8 @@ export function SubmissionPane() {
       />
 
       <ScrollArea className="min-h-0 flex-1">
-        {values.unread === "yes" ? <UnreadNotice key={record.id} recordId={record.id} /> : null}
+        {values.unread === "yes" ? <SubmissionNotice action="Mark as read" failure="Couldn’t mark as read." key={`${record.id}:unread`} onAction={() => list.markSubmissionRead(record.id)}>Unread for everyone</SubmissionNotice> : null}
+        {values.spam === "yes" ? <SubmissionNotice action="Not spam" failure="Couldn’t move the message." key={`${record.id}:spam`} onAction={() => list.markSubmissionNotSpam(record.id)}>Possible spam · {formName}</SubmissionNotice> : null}
         <SubmissionDetails collection={collection} onDenied={() => void collections.refresh()} record={record} />
       </ScrollArea>
       {manager ? (
@@ -135,16 +136,18 @@ export function SubmissionPane() {
   );
 }
 
-function UnreadNotice({ recordId }: { recordId: string }) {
-  const { list } = useWorkspaceActions();
+type SubmissionNoticeProps = { action: string; children: ReactNode; failure: string; onAction: () => Promise<void> };
+
+/** What marks a submission out from the others, and the button that clears it. */
+function SubmissionNotice({ action, children, failure, onAction }: SubmissionNoticeProps) {
   const [status, setStatus] = useState<"idle" | "saving" | "failed">("idle");
   const button = useRef<HTMLButtonElement>(null);
-  async function markRead() {
+  async function clear() {
     if (status === "saving") return;
     const heading = button.current?.closest("#record-editor")?.querySelector<HTMLElement>("[data-record-heading]");
     setStatus("saving");
     try {
-      await list.markSubmissionRead(recordId);
+      await onAction();
       if (heading?.isConnected && (document.activeElement === button.current || document.activeElement === document.body)) {
         heading.focus({ preventScroll: true });
       }
@@ -154,10 +157,10 @@ function UnreadNotice({ recordId }: { recordId: string }) {
   }
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cms-line px-4 py-2 text-ui text-cms-muted">
-      <span>Unread for everyone</span>
-      {status === "failed" ? <span role="alert">Couldn’t mark as read.</span> : null}
-      <Button ref={button} aria-disabled={status === "saving"} onClick={() => void markRead()}>
-        {status === "saving" ? "Saving…" : status === "failed" ? "Retry" : "Mark as read"}
+      <span>{children}</span>
+      {status === "failed" ? <span role="alert">{failure}</span> : null}
+      <Button ref={button} aria-disabled={status === "saving"} onClick={() => void clear()}>
+        {status === "saving" ? "Saving…" : status === "failed" ? "Retry" : action}
       </Button>
     </div>
   );

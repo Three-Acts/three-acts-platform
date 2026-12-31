@@ -117,6 +117,9 @@ for (const [index, [name, email, answers]] of ([
   });
 }
 
+// Their hidden field was filled in.
+for (const { id, values } of records["form-submissions"]) if (id.startsWith("form-spam-")) values.spam = "yes";
+
 const bookable = new Set(mockSiteContent().forms.definitions.flatMap(({ availability, id }) => availability ? [id] : []));
 (records["form-submissions"] ??= []).push(...sampleBookings().filter(({ values }) => bookable.has(String(values.form))).map((sample) => {
   const empty = createEmptyRecord(getCollection("form-submissions"));
@@ -288,6 +291,12 @@ const backend = {
   name: "mock",
 
   data: {
+    async markSubmissionNotSpam(recordId: string) {
+      const row = records["form-submissions"]?.find(({ id }) => id === recordId);
+      if (!row) throw new CmsError("not_found", "This submission no longer exists.");
+      row.values.spam = "";
+      return delay(cloneRecord(row), 160);
+    },
     addBooking: async (booking: AddBookingRequest) => delay(cloneRecord(bookings.add(booking)), 160),
     changeBooking: async (recordId: string, change: ChangeBookingRequest) => delay(cloneRecord(bookings.change(recordId, change)), 160),
 

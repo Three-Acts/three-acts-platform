@@ -39,6 +39,7 @@ export type RecordListActions = {
   checkRestore: (id: string, count: number) => Promise<{ found: number; refreshError?: string }>;
   exportRecords: (records: CmsRecord[], format?: "backup") => void;
   markSubmissionRead: (recordId: string) => Promise<void>;
+  markSubmissionNotSpam: (recordId: string) => Promise<void>;
   /** Each says what went wrong by throwing, for the form that asked. */
   addBooking: (booking: AddBookingRequest) => Promise<CmsRecord>;
   moveBooking: (recordId: string, booking: BookingRequest) => Promise<CmsRecord>;
@@ -145,6 +146,20 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
       if (inboxRefused(INBOX, error)) store.set(removeInbox);
       // Someone else got there first, so what's on the screen is out of date.
       else if (isCmsError(error) && (error.code === "conflict" || error.code === "not_found") && session.meta.isCurrentCollection(INBOX)) void reload(INBOX).catch(() => undefined);
+      throw error;
+    }
+  };
+
+  const markSubmission = async (recordId: string, send: () => Promise<CmsRecord> | undefined, notice: string) => {
+    if (!session.meta.isCurrentRecord(INBOX, recordId)) throw new Error("Submission unavailable");
+    try {
+      const saved = await send();
+      if (!saved) throw new Error("Submission unavailable");
+      showChanged(saved);
+      void refreshCollections();
+      if (session.meta.isCurrentRecord(INBOX, recordId)) setNotice(notice);
+    } catch (error) {
+      if (inboxRefused(INBOX, error)) store.set(removeInbox);
       throw error;
     }
   };
@@ -350,21 +365,8 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
       }
     },
 
-    async markSubmissionRead(recordId) {
-      const id = "form-submissions";
-      if (!data.markSubmissionRead || !session.meta.isCurrentRecord(id, recordId)) throw new Error("Submission unavailable");
-      try {
-        const saved = await data.markSubmissionRead(recordId);
-        writer.replaceRecord(id, saved);
-        void refreshCollections();
-        if (!session.meta.isCurrentRecord(id, recordId)) return;
-        store.set((state) => ({ ...state, session: { ...state.session, draft: saved, lastSaved: saved } }));
-        setNotice("Marked as read for everyone");
-      } catch (error) {
-        if (inboxRefused(id, error)) store.set(removeInbox);
-        throw error;
-      }
-    },
+    markSubmissionRead: (recordId) => markSubmission(recordId, () => data.markSubmissionRead?.(recordId), "Marked as read for everyone"),
+    markSubmissionNotSpam: (recordId) => markSubmission(recordId, () => data.markSubmissionNotSpam?.(recordId), "Moved out of possible spam"),
 
     async addBooking(booking) {
       const saved = await bookingCall(() => data.addBooking?.(booking));

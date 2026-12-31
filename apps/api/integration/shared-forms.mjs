@@ -40,7 +40,7 @@ globalThis.fetch = async (url, init) => {
       where id='agency' and version=${version - 1} returning jsonb_build_array(jsonb_build_object('version',version));`) || "[]");
   }
   const method = target.pathname.split("/").at(-1);
-  assert.ok(["source_cms", "source_forms", "source_form_submit", "source_form_submit_notify", "source_bookings", "source_automation", "source_site_services"].includes(method), method);
+  assert.ok(["source_cms", "source_forms", "source_form_not_spam", "source_form_submit", "source_form_submit_notify", "source_bookings", "source_automation", "source_site_services"].includes(method), method);
   const args = Object.entries(JSON.parse(init.body)).map(([name, value]) =>
     `${name}=>${literal(value && typeof value === "object" ? JSON.stringify(value) : value)}`);
   try {
@@ -111,12 +111,22 @@ try {
   ]) {
     assert.equal((await call("POST", "/forms/submit", { body: { ...open, ...change }, status })).code, code, JSON.stringify(change).slice(0, 80));
   }
-  assert.equal((await call("POST", "/forms/submit", { body: { ...open, website: "bot" } })).submissionId, "");
+  const kept = randomUUID();
+  const suspect = { body: { ...open, website: "https://filled-by-a-browser.example" }, key: kept, status: 201 };
+  assert.match((await call("POST", "/forms/submit", suspect)).submissionId, /^sub_/);
+  await call("POST", "/forms/submit", suspect);
   assert.equal(emails.length, 2, "nothing refused sends a notification");
 
   await call("GET", inbox, { status: 401 });
   await call("GET", inbox, { token: editor, status: 403 });
   assert.equal((await call("GET", inbox, { token: admin, site: "shop" })).total, 0);
+  const marked = await call("GET", `${inbox}/${kept}`, { token: admin });
+  assert.deepEqual([marked.values.spam, marked.values.unread], ["yes", ""]);
+  await call("POST", `${inbox}/${kept}`, { token: editor, body: { action: "not-spam" }, status: 403 });
+  await call("POST", `${inbox}/${kept}`, { token: admin, site: "shop", body: { action: "not-spam" }, status: 404 });
+  assert.equal((await call("POST", `${inbox}/${kept}`, { token: admin, body: { action: "not-spam" } })).values.spam, "");
+  await call("DELETE", `${inbox}/${kept}`, { token: admin });
+
   const { records: [record], total } = await call("GET", inbox + "?search=respondent&sortKey=createdAt", { token: admin });
   assert.equal(total, 1);
   assert.equal(record.id, key);

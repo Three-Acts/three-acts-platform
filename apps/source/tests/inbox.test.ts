@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CmsError, collectionRegistry, type CmsCollectionSummary, type CmsDataAdapter, type CmsRecord, type CmsStorageAdapter } from "../src/cms/types";
-import { canExportRecords, consentText } from "../src/components/forms/submissions";
+import { canExportRecords, consentText, countByForm, formFilter, listedForms } from "../src/components/forms/submissions";
 import { createWorkspaceController } from "../src/workspace/controller";
 import { lockInbox } from "../src/workspace/collections";
 import { setEditorLocked } from "../src/auth/editor-lock";
+import { defaultRecordQuery, queryRecords } from "../src/lib/record-query";
 import { recordsToCsv } from "../src/lib/export-records";
 import { submissionBackup } from "../src/lib/submission-backup";
 
@@ -29,6 +30,44 @@ test("ambiguous flags remain unconfirmed on screen, in spreadsheet exports and i
   assert.equal(canExportRecords(inbox), true);
   assert.equal(canExportRecords({ ...inbox, submissionAccess: "read" }), false);
   assert.equal(canExportRecords({ ...inbox, submissionAccess: undefined }), false);
+});
+
+const suspect: CmsRecord = { ...row, id: "suspect", values: { ...row.values, spam: "yes" } };
+
+test("possible spam has a list of its own and stays out of its form's", () => {
+  const all = [row, suspect];
+  const counts = countByForm(all);
+  assert.deepEqual([counts.get("contact"), counts.get("possible-spam")], [1, 1]);
+  assert.equal(listedForms(inbox, counts).at(-1)?.label, "Possible spam");
+  assert.ok(!listedForms(inbox, countByForm([row])).some(({ value }) => value === "possible-spam"), "without any there is no list");
+  const listed = (form: string) => queryRecords(inbox, all, { ...defaultRecordQuery, field: formFilter(form) }).map(({ id }) => id);
+  assert.deepEqual([listed("contact"), listed("possible-spam")], [["request"], ["suspect"]]);
+  const spamField = { key: "spam", label: "Possible spam", type: "readonly" as const };
+  assert.match(submissionBackup({ ...inbox, fields: [...inbox.fields, spamField] }, [suspect]), /spam[\s\S]*v:""yes""/);
+});
+
+test("\"Not spam\" moves the open message to its form, and a failure leaves it", async () => {
+  let fails = true;
+  const data = {
+    async listCollections() { return [inbox]; },
+    async markSubmissionNotSpam() {
+      if (fails) throw new CmsError("unavailable", "Offline");
+      return { ...suspect, values: { ...suspect.values, spam: "" } };
+    }
+  } as Partial<CmsDataAdapter> as CmsDataAdapter;
+  const { store, actions } = createWorkspaceController({ data, storage: {} as CmsStorageAdapter });
+  store.set((state) => ({
+    ...state,
+    collections: { activeId: inbox.id, items: [inbox], isLoading: false },
+    list: { ...state.list, records: [suspect] },
+    session: { ...state.session, selectedId: suspect.id, draft: suspect, lastSaved: suspect }
+  }));
+  await assert.rejects(actions.list.markSubmissionNotSpam(suspect.id), /Offline/);
+  assert.equal(store.get().list.records[0].values.spam, "yes");
+  fails = false;
+  await actions.list.markSubmissionNotSpam(suspect.id);
+  assert.equal(store.get().list.records[0].values.spam, "");
+  assert.equal(store.get().session.draft?.values.spam, "");
 });
 
 test("a stale export uses the server gate and a revoked role clears the pane and selection", async () => {

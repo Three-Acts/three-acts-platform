@@ -73,6 +73,7 @@ import { hasSharedInbox } from "../forms/inbox-rules.js";
 import { formsNotInstalled } from "../forms/shared-submissions.js";
 import { requirePageRoute } from "./page-routes.js";
 import { deployHookConfigured, vercelProject } from "../vercel.js";
+import { sharedSubmissions } from "../forms/shared-submissions.js";
 import { currentSite, sharedCms, workspacesEnabled } from "../workspaces.js";
 import { getBlobStore, getDataStore } from "./resolve-store.js";
 import { siteWrite } from "./shared-store.js";
@@ -412,6 +413,14 @@ export async function findRecords(collectionId: string, predicate: (record: CmsR
 export async function markSubmissionRead(recordId: string): Promise<CmsRecord> {
   const collection = getCollectionOrThrow(FORM_SUBMISSIONS);
   const record = await getDataStore().markSubmissionRead(collection, recordId);
+  if (!record) throw new CmsError("not_found", "This submission no longer exists.");
+  return record;
+}
+
+/** The message joins its form's others. Only shared sites mark possible spam. */
+export async function markSubmissionNotSpam(recordId: string): Promise<CmsRecord> {
+  if (!sharedCms()) throw new CmsError("validation", "This website doesn't mark possible spam.");
+  const record = await sharedSubmissions.markNotSpam(recordId);
   if (!record) throw new CmsError("not_found", "This submission no longer exists.");
   return record;
 }
@@ -942,13 +951,14 @@ function withFormOption(collection: CmsCollection, form: unknown): CmsCollection
 
 async function restoreFormSubmission(collection: CmsCollection, row: Record<string, CmsRecordValue>): Promise<Record<string, CmsRecordValue>> {
   row = { ...row, ...restoredPermissions(row), unread: "" };
+  const spam = sharedCms() && row.spam === "yes" && { spam: "yes" };
   const form = row.form;
   const providedSnapshot = row.customFields;
   if (!isCustomFormId(form)) {
     if (providedSnapshot !== "" && providedSnapshot !== null && providedSnapshot !== undefined) {
       throw new CmsError("validation", "Only a custom form can have configured answers.");
     }
-    return buildRecordValues(collection, row, undefined, { enforceRequired: true });
+    return { ...await buildRecordValues(collection, row, undefined, { enforceRequired: true }), ...spam };
   }
 
   const customFields = normalizeAnswerSnapshot(providedSnapshot);
@@ -958,7 +968,7 @@ async function restoreFormSubmission(collection: CmsCollection, row: Record<stri
   const booking = row.booking === "" || row.booking == null ? undefined : parseBooking(row.booking);
   if (booking === null) throw new CmsError("validation", "A booking must be the one from the backup.");
   const originalForm = form === OTHER_FORMS_ID && isCustomFormId(row.originalForm) ? row.originalForm : undefined;
-  return { ...values, customFields, ...(booking && sharedCms() && { booking: JSON.stringify(booking) }), ...(originalForm && { originalForm }) };
+  return { ...values, customFields, ...(booking && sharedCms() && { booking: JSON.stringify(booking) }), ...(originalForm && { originalForm }), ...spam };
 }
 
 export async function importRecords(

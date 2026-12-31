@@ -21,7 +21,7 @@ function unavailable(): never {
   throw new ApiError(503, "forms_unavailable", "Form submissions are temporarily unavailable. Try again in a few minutes.");
 }
 
-async function rpc<T>(name: "source_form_submit" | "source_form_submit_notify" | "source_forms" | "source_bookings", args: object): Promise<T> {
+async function rpc<T>(name: "source_form_submit" | "source_form_submit_notify" | "source_forms" | "source_form_not_spam" | "source_bookings", args: object): Promise<T> {
   const url = process.env.AGENCY_SUPABASE_URL;
   const key = process.env.AGENCY_SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) unavailable();
@@ -47,10 +47,13 @@ async function rpc<T>(name: "source_form_submit" | "source_form_submit_notify" |
 }
 
 /** Only requireAgencySiteAuth or an authorised agency route can attach the editor. */
-function inbox<T>(operation: string, input: object = {}): Promise<T> {
+function reader() {
   const { editor } = requestScope();
   if (!editor) throw new ApiError(403, "forbidden", "Sign in to read submissions.");
-  return rpc<T>("source_forms", { actor_id: editor.id, session_nonce: editor.sessionVersion ?? null, operation, input });
+  return { actor_id: editor.id, session_nonce: editor.sessionVersion ?? null };
+}
+function inbox<T>(operation: string, input: object = {}): Promise<T> {
+  return rpc<T>("source_forms", { ...reader(), operation, input });
 }
 
 /** Visitors read taken time and book. The database refuses anything else without an administrator. */
@@ -117,6 +120,9 @@ export const sharedSubmissions = {
   async markRead(id: string) {
     return (await inbox<{ records: CmsRecord[] }>("mark_read", { id })).records[0] ?? null;
   },
+  async markNotSpam(id: string) {
+    return (await rpc<{ records: CmsRecord[] }>("source_form_not_spam", { ...reader(), submission: id })).records[0] ?? null;
+  },
   delete(id: string, expected?: string) {
     return inbox<boolean>("delete", { id, expected });
   },
@@ -129,9 +135,9 @@ export const sharedSubmissions = {
     }
     if (rows.length !== 1) throw new CmsError("validation", "Send one submission at a time.");
     const [record] = records;
-    const { form, submissionId } = record.values;
+    const { form, spam, submissionId } = record.values;
     const defined = definedFormIds();
-    const routes = capturePlan(requestScope(), "form.submitted", form);
+    const routes = spam ? undefined : capturePlan(requestScope(), "form.submitted", form);
     const result = await rpc<Receipt>(routes ? "source_form_submit_notify" : "source_form_submit", {
       ...(routes && { routes }), input: {
         id: record.id, receipt: submissionId, record, brief: rows[0].briefData, defined,
