@@ -31,13 +31,13 @@ test("the result names what is left, and what somebody still has to do", () => {
   assert.deepEqual(labels(left(person, "details")), ["2 orders"]);
   assert.equal(gone(person, "details", "Main"), "Sign-in, customer profile, 1 form submission, 1 booking, 1 review and 1 unpaid checkout deleted from Main, for nia@example.com.");
   const [booking, message, payment, account, copies] = todo({ ...person, payments: 1, accountsAt: "Shop" }, "details", (id) => `#forms/${id}`);
-  assert.match(booking.text, /^Tell them their details are deleted, their orders stay, their open payment stays until it’s settled, their account on Shop is separate and their booking is cancelled:\nTasting, /);
-  assert.match(booking.action!.href, /^mailto:nia%40example\.com\?subject=Your%20details%20are%20deleted%20and%20your%20booking%20is%20cancelled&body=We%20deleted%20your%20details%20from%20our%20website\.%0AWe%20kept%20your%20orders\.%0AYour%20open%20payment.*%0AYour%20account%20and%20orders%20on%20Shop.*%0ACancelled%3A%20Tasting/);
+  assert.match(booking.text, /^Tell them their details are deleted, their orders stay, any open payment stays until it’s settled, any account on Shop is separate and their booking is cancelled:\nTasting, /);
+  assert.match(booking.action!.href, /^mailto:nia%40example\.com\?subject=Your%20details%20are%20deleted%20and%20your%20booking%20is%20cancelled&body=We%20deleted%20your%20details%20from%20our%20website\.%0AWe%20kept%20your%20orders\.%0AAny%20open%20payment.*%0AAny%20account%20or%20orders%20you%20have%20on%20Shop.*%0ACancelled%3A%20Tasting/);
   assert.match(message.text, /Contact, .*2026, from Sam$/);
   assert.deepEqual(message.action, { label: "Open message", href: "#forms/message" });
   assert.match(payment.text, /once their open payment is settled/);
   assert.match(copies.text, /exported files/);
-  assert.equal(account.text, "Delete their account on Shop as well.");
+  assert.equal(account.text, "Delete any account they have on Shop as well.");
   assert.equal(todo({ ...person, orders: 0, submissions: [] }, "details", String)[0].text, "Tell them their details are deleted.");
   assert.deepEqual(todo(person, "sign-in", String).map(({ text }) => text), ["Tell them you deleted their sign-in and kept their other details."]);
   assert.match(gone(person, "sign-in", "Main"), /can’t sign in to Main any more, or sign up again/);

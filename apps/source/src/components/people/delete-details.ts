@@ -95,8 +95,8 @@ export function todo(details: PersonDetails, scope: DeleteScope, open: (submissi
   const cancelled = bookings.length === 1 ? "booking is cancelled" : "bookings are cancelled";
   const kept = [
     ...(details.orders ? [["their orders stay", "We kept your orders."]] : []),
-    ...(details.payments ? [["their open payment stays until it’s settled", "Your open payment stays until it’s settled."]] : []),
-    ...(details.accountsAt ? [[`their account on ${details.accountsAt} is separate`, `Your account and orders on ${details.accountsAt} are separate.`]] : [])
+    ...(details.payments ? [["any open payment stays until it’s settled", "Any open payment stays until it’s settled."]] : []),
+    ...(details.accountsAt ? [[`any account on ${details.accountsAt} is separate`, `Any account or orders you have on ${details.accountsAt} are separate.`]] : [])
   ];
   const news = ["their details are deleted", ...kept.map(([news]) => news), ...(bookings.length ? [`their ${cancelled}`] : [])];
   return [
@@ -108,7 +108,7 @@ export function todo(details: PersonDetails, scope: DeleteScope, open: (submissi
     },
     ...details.mentions.map((mention) => ({ text: `Delete this message if you no longer need it. It has their email address in the text:\n${submission(mention)}`, action: { label: "Open message", href: open(mention.id) } })),
     ...(details.payments ? [{ text: `Look them up again once their open ${details.payments === 1 ? "payment is" : "payments are"} settled.` }] : []),
-    ...(details.accountsAt ? [{ text: `Delete their account on ${details.accountsAt} as well.` }] : []),
+    ...(details.accountsAt ? [{ text: `Delete any account they have on ${details.accountsAt} as well.` }] : []),
     { text: "Delete the copies this can’t reach: emails in your inbox, exported files and other tools." }
   ];
 }

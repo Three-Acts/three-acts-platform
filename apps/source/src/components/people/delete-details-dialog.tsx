@@ -47,6 +47,8 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
   };
   const finish = useEffectEvent(finishDelete);
   const denied = useEffectEvent(onDenied);
+  // The lists behind this follow at once, however it is closed.
+  const report = useEffectEvent(({ accountId, email }: PersonDetails) => onDeleted({ email, accountId, scope: "details" }));
   const reading = step.kind === "reading" && !step.error ? step : null;
   useEffect(() => {
     if (!reading) return;
@@ -61,6 +63,7 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
           const now = removed(trying.details, details);
           if (hasDetails(now)) went = went ? together(went, now) : now;
           if (!hasDetails(details)) return finish(went ?? trying.details, trying.scope);
+          if (hasDetails(now)) report(now);
         }
         setStep({ kind: "choose", details, went, notice: notice && went ? notice + alreadyGone(went) : notice });
       },
@@ -175,10 +178,6 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
   const choice = details.signInOnly && !went;
   const chosen = choice ? scope : "details";
   const name = details.name || went?.name;
-  const leave = () => {
-    if (went) onDeleted({ email: details.email, accountId: went.accountId, scope: "details" });
-    onClose();
-  };
   const warning = chosen === "details" && cancels(details);
   return (
     <Modal
@@ -187,7 +186,7 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
       footer={
         <>
           <span className="mr-1.5 text-ui text-cms-text">You can’t undo this.</span>
-          <Button disabled={step.busy} onClick={leave}>{went ? "Close" : "Cancel"}</Button>
+          <Button disabled={step.busy} onClick={onClose}>{went ? "Close" : "Cancel"}</Button>
           <Button disabled={step.busy} focusableWhenDisabled onClick={() => void remove(details, chosen, went)} variant="danger">
             {step.busy ? "Deleting…" : chosen === "sign-in" ? "Delete sign-in" : went ? "Delete the rest" : "Delete details"}
           </Button>
@@ -195,7 +194,7 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
       }
       footerStart={known ? undefined : <Button disabled={step.busy} onClick={another}>Back</Button>}
       // A delete that has started finishes, so its result has to stay on screen.
-      onClose={step.busy ? () => {} : leave}
+      onClose={step.busy ? () => {} : onClose}
       open
       title={name ? `Delete ${name}’s details` : lookupTitle}
     >
