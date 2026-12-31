@@ -620,8 +620,9 @@ export function ImportScreen({
     const index = Number(mapping[key] ?? -1);
     return index >= 0 ? table.headers[index] : undefined;
   };
-  /** A date in words. A skipped row can still hold one that its transform refuses, which stays as the file has it. */
+  /** A date in words. One that couldn’t be read, or that a skipped row’s transform refuses, stays as the file has it. */
   const dateText = (key: string, value: string, cell: string) => {
+    if (!/T.*Z$/.test(value)) return cell;
     try {
       return importedDateText(value, transforms?.[key]?.(cell) ?? cell, timeZone);
     } catch {
@@ -817,7 +818,7 @@ export function ImportScreen({
                 const invalidPrice = field.type === "number" && field.commerce === "selling-price" && typeof shownRow?.[field.key] === "string";
                 const value = transfer && field.type === "reference" && !issue
                   ? transferLabel(field, raw, referenceIndexes?.get(field.key))
-                  : field.type === "datetime" && mapped && raw && !issue ? dateText(field.key, raw, table.rows[current]?.[columnOf(field.key) ?? ""] ?? "")
+                  : field.type === "datetime" && mapped && raw ? dateText(field.key, raw, table.rows[current]?.[columnOf(field.key) ?? ""] ?? "")
                   : display && raw && !invalidPrice ? display(raw) : issue ? raw : importedText(field, raw);
                 const isMatchField = match?.field === field.key;
                 const matchedRecord = isMatchField ? matchedRecords?.[current] : undefined;
