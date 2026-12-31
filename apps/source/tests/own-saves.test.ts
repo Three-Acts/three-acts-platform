@@ -43,23 +43,33 @@ test("our own save is recognised when the API stores the value its own way", asy
   }
 });
 
-test("a stock change that was stored isn't added again", async () => {
+/** Every save after the first ones, which get no answer, finds `current` stored. Returns the counts it started from. */
+async function stockAfterLostAnswers(lost: number[], stockFrom: number, current: number) {
   const collection = collectionOf("products");
-  const stored = { ...record({ title: "Mug", inventory: 14, availability: "in_stock" }), modifiedAt: "v2" };
+  const stored = { ...record({ title: "Mug", inventory: current, availability: "in_stock" }), modifiedAt: "v2" };
   const ownSaves = createOwnSaves({ getRecord: async () => stored });
   const counts: unknown[] = [];
-  let lost = true;
-  const options = { isOpen: () => true, save: async (expected?: string, earlier?: CmsRecord) => {
-    if (lost) { lost = false; throw new CmsError("unavailable", "No answer"); }
+  let answers = false;
+  const options = { isOpen: () => true, stockFrom, save: async (expected?: string, earlier?: CmsRecord) => {
+    if (!answers) throw new CmsError("unavailable", "No answer");
     if (expected !== "v2") throw new CmsError("conflict", "Changed");
     counts.push(earlier?.values.inventory);
     return stored;
   } };
-  const sent = record({ title: "Mug", inventory: 15, availability: "low_stock" });
-  await assert.rejects(ownSaves.send(collection, sent, "v1", options), { code: "unavailable" });
-  // One sold since. The next save starts from the 15 that was stored.
-  await ownSaves.send(collection, sent, "v1", options);
-  assert.deepEqual(counts, [15]);
+  const typed = (inventory: number) => record({ title: "Mug", inventory, availability: "low_stock" });
+  for (const count of lost) await assert.rejects(ownSaves.send(collection, typed(count), "v1", options), { code: "unavailable" });
+  answers = true;
+  await ownSaves.send(collection, typed(lost.at(-1)!), "v1", options);
+  return counts;
+}
+
+test("a stock change whose answer was lost is neither added twice nor dropped", async () => {
+  assert.deepEqual(await stockAfterLostAnswers([15], 5, 15), [15], "15 was stored, so nothing is added");
+  assert.deepEqual(await stockAfterLostAnswers([15, 20], 5, 15), [15], "15 was stored and 20 wasn't, so 5 is added");
+  assert.deepEqual(await stockAfterLostAnswers([5], 5, 4), [5], "the text was saved and one sold since");
+  // One sold after 15 was stored, or a colleague set 14. Nobody can tell, so nobody guesses.
+  await assert.rejects(stockAfterLostAnswers([15], 5, 14), { code: "conflict" });
+  await assert.rejects(stockAfterLostAnswers([15, 5], 5, 14), { code: "conflict" });
 });
 
 test("someone else's save is still a conflict", async () => {

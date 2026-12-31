@@ -639,13 +639,15 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
     }));
 
     try {
+      const stockOf = (record: CmsRecord | null) => collectionId === "products" ? Number(record?.values.inventory) : undefined;
       const request = ownSaves.send(collection, recordToSave, lastSavedRecord?.modifiedAt, {
         save: (expectedModifiedAt, earlier) => data.saveRecord(collectionId, recordToSave, {
           expectedModifiedAt,
-          ...(collectionId === "products" && { stockFrom: Number((earlier ?? lastSavedRecord)?.values.inventory) }),
+          stockFrom: stockOf(earlier ?? lastSavedRecord),
           onJournalRebuildFailure: (journalRebuildFailures) => deps.setNotice({ journalRebuildFailures })
         }),
-        isOpen: () => isCurrentTarget(target)
+        isOpen: () => isCurrentTarget(target),
+        stockFrom: stockOf(lastSavedRecord)
       });
       trackSave(target, request);
       const stored = await request;

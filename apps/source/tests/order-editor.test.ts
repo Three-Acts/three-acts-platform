@@ -51,7 +51,7 @@ test("delivery orders separate fulfilment from billing while digital orders reta
   assert.equal(payer.editorSection, "Billing address");
 });
 
-test("a collected order tells staff not to ship it instead of showing an empty delivery address", () => {
+test("a collected order has no delivery address or tracking number to fill in", () => {
   assert.equal(orderFulfilment(order({ shippingAddress: "1 Main Road" })), null, "digital");
   assert.equal(orderFulfilment(order({ billingName: "Buyer", shippingAddress: "1 Main Road" })), "delivery");
   assert.equal(orderFulfilment(order({ billingName: "Buyer", shippingName: "Collection", shippingAddress: "" })), "collection");
@@ -63,9 +63,7 @@ test("a collected order tells staff not to ship it instead of showing an empty d
     { key: "billingName", type: "text", label: "Billing name", readOnly: true }
   ];
   const shown = orderEditorFields("orders", addresses, "paid", undefined, "collection");
-  assert.deepEqual(shown.map(({ key, editorSection }) => [key, editorSection]), [["shippingName", "Collection"], ["total", undefined], ["billingName", "Billing address"]]);
-  assert.equal(shown[0].readOnly, true);
-  assert.match(shown[0].helpText ?? "", /Don’t ship/);
+  assert.deepEqual(shown.map(({ key, editorSection }) => [key, editorSection]), [["total", undefined], ["billingName", "Billing address"]]);
 });
 
 test("provider-backed order editors lock payment while retaining tracking and allowed fulfilment", () => {

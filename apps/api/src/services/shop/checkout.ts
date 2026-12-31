@@ -301,6 +301,8 @@ async function resolvePricedCart(
     }
     if (!discountApplies(breakdown.subtotal, code)) throw new DiscountRejected("The minimum subtotal for this code has not been reached.");
     if (breakdown.total >= priceCart(resolvedLines, destination).total) {
+      // Collection has no fee to reduce. The code can still count once the buyer chooses delivery.
+      if (collects(pricing, shippingMethod)) throw new DiscountRejected("This code does not reduce the current order total.", { destinationDependent: true });
       const alternate = shippingMethod === "domestic" ? "international" : "domestic";
       if (code.kind === "free_shipping" && priceCart(resolvedLines, { ...destination, shippingMethod: alternate }).shippingTotal > 0) {
         throw new DiscountRejected("Shipping is already free for this destination.", { destinationDependent: true });
@@ -328,10 +330,12 @@ export async function previewDiscount(
     return { valid: true, discount: discount?.discount, breakdown };
   } catch (error) {
     if (error instanceof PaymentBelowMinimum) {
+      // With a delivery fee there may be enough to pay.
+      const destinationDependent = collects(pricing, destination.shippingMethod);
       const reason = error.amounts
         ? `This code leaves ${error.amounts.total} to pay. The minimum payment is ${error.amounts.minimum}.`
         : "This code leaves nothing to pay. Try another code or continue without one.";
-      return { valid: false, reason };
+      return { valid: false, reason, ...(destinationDependent ? { destinationDependent } : {}) };
     }
     if (error instanceof ApiError && error.code === "invalid_payment_amount") {
       return { valid: false, reason: error.message };

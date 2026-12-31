@@ -262,6 +262,15 @@ try {
   assert.deepEqual(await reviewed2("tea-pot"), ["Pours well"]);
   await move(made.id, "teapot");
   await publishBoth();
+  // Taken down while a live product's address waits on it. Their reviews never mix.
+  await move(made.id, "between");
+  await move(cup.id, "teapot");
+  await call("POST", records("products").replace(/records$/, "status"), { token: admin, body: { recordIds: [cup.id], publishStatus: "not_published" } });
+  assert.deepEqual(await reviewed2("teapot"), ["Pours well"]);
+  await move(cup.id, "cup");
+  await move(made.id, "teapot");
+  await publishBoth();
+  assert.deepEqual([await reviewed2("teapot"), await reviewed2("cup")], [["Pours well"], ["Holds tea"]]);
   // Two products swap addresses in one publish.
   await move(made.id, "between");
   await move(cup.id, "teapot");

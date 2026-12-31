@@ -5666,9 +5666,13 @@ begin
           coalesce(new_row.published_data->>'slug', new_row.slug) as address
         from before_change old_row join after_change new_row using (id)
         -- An item that was never live leaves the reviews of a product that goes by the same address.
-        where old_row.published_data is not null or not exists (
+        where (old_row.published_data is not null or not exists (
           select from {{shop}}.products other where other.id <> old_row.id
-            and coalesce(other.published_data->>'slug', other.slug) = coalesce(old_row.published_data->>'slug', old_row.slug))
+            and coalesce(other.published_data->>'slug', other.slug) = coalesce(old_row.published_data->>'slug', old_row.slug)))
+          -- Taken down with another product's address waiting to go live: its reviews stay apart from that product's.
+          and not exists (
+            select from {{shop}}.products other where other.id <> new_row.id
+              and coalesce(other.published_data->>'slug', other.slug) = coalesce(new_row.published_data->>'slug', new_row.slug))
     ) moved
     where review.product = moved.previous and moved.previous <> '' and moved.address <> '' and moved.address <> moved.previous;
   return null;

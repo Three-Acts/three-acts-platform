@@ -909,6 +909,11 @@ export function Fields() {
   return (
     <>
       {testPayment ? <TestPayment fields={collection.fields} /> : null}
+      {fulfilment === "collection" ? (
+        <EditorSection level={3} title="Collection">
+          <p className="m-0 text-ui-lg font-medium text-cms-text">Don’t ship this order. The buyer collects it.</p>
+        </EditorSection>
+      ) : null}
       {groupEditorFields(editorFields, editable).map((group) => (
         <EditorSection key={group.title} level={3} title={group.title}>
           {group.fields.map((field) => (

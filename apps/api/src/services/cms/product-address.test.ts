@@ -17,6 +17,7 @@ test("reviews follow the address the website shows", () => {
   assert.deepEqual(moves([row("a", "x", "x"), row("b", "y", "y")], [row("a", "y", "y"), row("b", "x", "x")]), [["x", "y"], ["y", "x"]], "two products swap");
   assert.deepEqual(moves([row("a", "y", "x"), row("b", "x")], [row("a", "y", "x"), row("b", "z")]), [], "a draft leaves the live product's reviews");
   assert.deepEqual(moves([row("a", "y", "x")], [row("a", "y")]), [["x", "y"]], "taken down under its new name");
+  assert.deepEqual(moves([row("a", "z", "x"), row("b", "x", "y")], [row("a", "z", "x"), row("b", "x")]), [], "taken down with a live product's address waiting: their reviews never mix");
 });
 
 test("a live product with a review gets another address, and the review goes with it", async (t) => {

@@ -58,18 +58,18 @@ export function ShopSettings({ config, ...page }: ConfigPageProps) {
         </FormField>
         {draft.delivery ? (
           <>
-            {amount("domestic", "Local fee", true, "What the buyer pays, VAT included.")}
-            {amount("international", "Other countries fee", true)}
-            {amount("freeOver", "Free delivery from")}
             <FormField description="Buyers choose delivery or collection at checkout. Collection has no fee." label="Offer collection">
               <Toggle checked={draft.collection} onChange={(collection) => edit({ collection }, "collection")} />
             </FormField>
+            {amount("domestic", "Local fee", true, "What the buyer pays, VAT included.")}
+            {amount("international", "Other countries fee", true)}
+            {amount("freeOver", "Free delivery from")}
           </>
         ) : null}
       </EditorSection>
       <ConfirmDialog
-        confirmLabel="Change currency"
-        description={currencyChange ? `${currencyChange.products === 1 ? "1 live product has" : `${currencyChange.products} live products have`} another currency and can’t be bought once you save. To sell ${currencyChange.products === 1 ? "it" : "them"} again, change the currency and price of ${currencyChange.products === 1 ? "the product" : "each product"}, then publish.` : ""}
+        confirmLabel="Change and save"
+        description={currencyChange ? `${currencyChange.products === 1 ? "1 live product is" : `${currencyChange.products} live products are`} priced in another currency. Buyers can’t buy ${currencyChange.products === 1 ? "it" : "them"} from now on, until you change the currency and price of ${currencyChange.products === 1 ? "the product" : "each one"} and publish.${draft.delivery ? " Delivery fees keep the same numbers, so check them too." : ""}` : ""}
         onConfirm={() => currencyChange?.answer(true)}
         onOpenChange={(open) => { if (!open) { currencyChange?.answer(false); setCurrencyChange((change) => change && { ...change, open: false }); } }}
         open={currencyChange?.open ?? false}

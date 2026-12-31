@@ -51,13 +51,9 @@ export function orderEditorFields(
   // The editor opens a test payment with a Payment section that says so and holds its reference.
   const shownAbove = testPayment ? ["testPayment", "paymentAttemptId"] : ["testPayment"];
   const visible = fields.filter(({ key }) => !shownAbove.includes(key) && !key.startsWith("billing") && (!fulfilment || !deliveryKeys.includes(key)) &&
+    // The editor opens a collected order with a section that says so.
     (fulfilment !== "collection" || key !== "trackingNumber"))
     .map((field) => testPayment ? { ...field, editorSection: "Order" } : field);
-  if (fulfilment === "collection") {
-    // First, so nobody packs the order for a courier before reading it.
-    const field = fields.find(({ key }) => key === "shippingName");
-    if (field) visible.unshift({ ...field, label: "Delivery", editorSection: "Collection", readOnly: true, helpText: "The buyer collects this order. Don’t ship it." });
-  }
   if (fulfilment) {
     for (const key of fulfilment === "delivery" ? deliveryKeys : []) {
       const field = fields.find((item) => item.key === key);

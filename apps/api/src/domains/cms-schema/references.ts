@@ -161,13 +161,13 @@ export async function assertReferencesKept(
 }
 
 /** What names a record on the website: its live value or, before its first publish and after it was taken down, the saved one. */
-const namedBy = ({ values, liveValues }: CmsRecord, key: string) => String((liveValues ?? values)[key] ?? "");
+export const namedBy = ({ values, liveValues }: CmsRecord, key: string) => String((liveValues ?? values)[key] ?? "");
 
 /**
  * Where values that follow a record have to move after its collection changed
  * from `before` to `after`: old value to new. All moves apply at once, so two
  * records can swap. An item that was never live leaves a value alone that
- * another one goes by. `cms_move_product_reviews` does the same in Postgres.
+another one goes by, and nothing moves to a name that another one goes by. `cms_move_product_reviews` does the same in Postgres.
  */
 export function followedMoves(before: CmsRecord[], after: CmsRecord[], key: string): Map<string, string> {
   const now = new Map(after.map((record) => [record.id, record]));
@@ -176,7 +176,8 @@ export function followedMoves(before: CmsRecord[], after: CmsRecord[], key: stri
     const from = namedBy(old, key);
     const to = record ? namedBy(record, key) : "";
     if (!from || !to || from === to) return [];
-    return old.liveValues || !after.some((other) => other.id !== old.id && namedBy(other, key) === from) ? [[from, to]] : [];
+    const taken = (name: string) => after.some((other) => other.id !== old.id && namedBy(other, key) === name);
+    return !taken(to) && (old.liveValues || !taken(from)) ? [[from, to]] : [];
   }));
 }
 

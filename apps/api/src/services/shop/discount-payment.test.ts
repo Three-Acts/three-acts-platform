@@ -158,3 +158,13 @@ test("payment setup failures do not invalidate promotions, local mock and simula
   assert.equal((await store.listLiveRecords(products, {})).records[0].values.inventory, 1);
   assert.equal((await preview(website, "GIVEAWAY")).valid, false);
 });
+
+test("a code that leaves too little for a collected order is kept for delivery", async t => {
+  const { website, set } = await shop(t);
+  set("SHOP_PRICING", { currency: "USD", vatRate: 0, pricesIncludeVat: false,
+    shipping: { domesticCountry: "US", delivery: true, offerCollection: true, domestic: 5, international: 5, freeOverInclVat: null } });
+  const check = (method: "domestic" | "collection") => website.onSite(() => previewDiscount("GIVEAWAY", lines, "US", method));
+  assert.equal((await check("domestic")).breakdown?.total, 5);
+  const collected = await check("collection");
+  assert.deepEqual([collected.valid, collected.destinationDependent], [false, true]);
+});
