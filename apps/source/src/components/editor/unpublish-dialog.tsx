@@ -84,7 +84,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
       const { targetFound } = await data.reviewUnpublish(collectionId, ids, { targetUrl: target, statusCode: choice });
       if (!open.current) return;
       if (targetFound !== false) return finish();
-      setProblem({ target, message: "No page was found at this address, so visitors may see an error. Check the spelling or choose a page from the list.", allowed: true });
+      setProblem({ target, message: "No page was found at this address. Visitors may see “page not found”. Check the spelling or choose a page from the list.", allowed: true });
     } catch (error) {
       if (!open.current) return;
       setProblem({ target, message: describeCmsError(error), allowed: false });
@@ -113,7 +113,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
       open
       title={title}
     >
-      <p className="m-0 text-cms-text">{note ? `${note} ` : ""}{names ? `${names} stay` : ids.length === 1 ? "It stays" : "They stay"} live until the next publish to Production.</p>
+      <p className="m-0 text-cms-text">{note ? `${note} ` : ""}{names ? `${names} come` : ids.length === 1 ? "It comes" : "They come"} off the website at the next publish to Production. Until then {ids.length === 1 ? "it stays" : "they stay"} live.</p>
       {review === undefined ? <p className="m-0 text-cms-muted" role="status">Checking what links here…</p> : review === null ? (
         <div className="flex items-center justify-between gap-2">
           <p className="m-0 flex gap-2 text-cms-danger" role="alert">
@@ -172,10 +172,19 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
   const more = items.reduce((total, item) => total + item.pageCount - item.pages.length, 0);
   const onPages = pages.size + more;
   const sources = [uses.size && `${uses.size} ${uses.size === 1 ? "item" : "items"}`, onPages && `${several && more ? "up to " : ""}${onPages} website ${onPages === 1 ? "page" : "pages"}`, !uses.size && !onPages && "the menu"].filter(Boolean);
-  const inMenu = items.filter(({ menu }) => menu);
-  const linksTo = (to: string[]) => several ? ` → ${to.join(", ")}` : "";
   // Only the live website knows what its own code links to, and only pages of its code are asked about.
   const unsure = !pagesChecked && collectionId === "page-settings";
+  const free = several && !unsure ? items.filter(({ links, pageCount, menu }) => !links.length && !pageCount && !menu) : [];
+  // The first ones shown cover each of the items, not only the one with the most links.
+  const seen = new Map<string, number>();
+  const rank = new Map([...uses.values()].map((entry) => {
+    const place = seen.get(entry.to[0]) ?? 0;
+    seen.set(entry.to[0], place + 1);
+    return [entry, place] as const;
+  }));
+  const listed = [...rank.keys()].sort((a, b) => rank.get(a)! - rank.get(b)!);
+  const inMenu = items.filter(({ menu }) => menu);
+  const linksTo = (to: string[]) => several ? ` → ${to.join(", ")}` : "";
   if (!uses.size && !pages.size && !more && !inMenu.length) {
     return <p className="m-0 text-cms-muted">{unsure ? "No item links here. The website’s own pages couldn’t be checked." : "Nothing else links here."}</p>;
   }
@@ -187,14 +196,13 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
           {[
             collectionId !== "page-settings" && uses.size && `${uses.size === 1 ? "This stays" : "These stay"} live but no longer ${uses.size === 1 ? "shows" : "show"} ${several ? them : `“${items[0].title}”`}.`,
             sentOn !== undefined && `Links to ${several ? "their pages" : collectionId === "page-settings" ? "it" : "its page"} go to ${end}.`,
-            inMenu.length && `The menu drops ${them} automatically.`
+            inMenu.length && `${inMenu.length === items.length ? (several ? "They also leave" : "It also leaves") : `${inMenu.map(({ title }) => title).join(", ")} also ${inMenu.length === 1 ? "leaves" : "leave"}`} the menu.`
           ].filter(Boolean).join(" ")}
         </p>
-        {/* Says which of them need a look, and which nothing links to. */}
-        {several && items.length <= 5 ? <p className="m-0 text-cms-muted">Links to each: {items.map((item) => `${item.title} ${item.links.length + item.pageCount}`).join(", ")}</p> : null}
+        {free.length && free.length <= 5 ? <p className="m-0 text-cms-muted">Nothing links to {free.map(({ title }) => title).join(", ")}.</p> : null}
       </div>
       {uses.size ? <ul className={cn("m-0 grid list-none gap-2 p-0", all && "max-h-64 overflow-y-auto")}>
-        {[...uses.values()].slice(0, all ? undefined : 5).map(({ use, to }) => (
+        {(all ? [...uses.values()] : listed.slice(0, 5)).map(({ use, to }) => (
           <li className="grid" key={`${use.collectionId}/${use.id}`}>
             {onOpen && !settings.has(use.collectionId) ? (
               <button className={cn("justify-self-start rounded-cms-sm text-left text-cms-text underline decoration-cms-muted underline-offset-2 wrap-anywhere hover:decoration-cms-text", focusRing)} onClick={() => onOpen(use)} type="button">{use.title}</button>
@@ -207,7 +215,7 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
       {pages.size || more ? (
         <div className="grid">
           <span className="wrap-anywhere">{new Intl.ListFormat("en-GB").format([...[...pages].map(([path, title]) => title || path), ...(more ? [`${more} more`] : [])])}</span>
-          <span className="text-cms-muted">Website pages · Only a developer can remove these links, if you want that</span>
+          <span className="text-cms-muted">Website pages · To remove these links, ask a developer</span>
         </div>
       ) : null}
       {unsure ? <p className="m-0 text-cms-muted">The website’s own pages couldn’t be checked.</p> : null}

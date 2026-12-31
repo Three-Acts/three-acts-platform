@@ -44,7 +44,7 @@ export function RestoreVersionDialog({ loadPlan, onClose, onRestore, version }: 
       open
       title={`Restore the version of ${versionDay(version.publishedAt)}`}
     >
-      <p className="m-0 text-cms-text">Only what is listed here changes: in the CMS now, and on the live website at the next publish to Production.</p>
+      <p className="m-0 text-cms-text">This changes the CMS now. The live website changes at the next publish to Production.</p>
       {failure ? (
         <div className="flex items-center justify-between gap-2">
           <p className="m-0 text-cms-text" role="alert">{failure}</p>
