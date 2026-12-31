@@ -113,6 +113,8 @@ export type UnpublishReview = {
   pagesChecked: boolean;
   /** Where to send visitors, unless staff choose better: the closest page above the first of these. */
   redirectTo: string;
+  /** The pages from the website's code that stay, to choose from. An item's page or another website can be typed. */
+  targets: { path: string; title: string }[];
   /** Only for a review that names a redirect. False when no page of this website is known at its target. */
   targetFound?: boolean;
 };

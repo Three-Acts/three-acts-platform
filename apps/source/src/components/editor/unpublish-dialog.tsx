@@ -2,8 +2,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { AwayRedirect, LinkUse, UnpublishReview } from "@three-acts/authoring/cms";
 import { useCmsBackend } from "../../cms/backend-context";
 import { describeCmsError } from "../../cms/errors";
+import { WarningCircleIcon } from "@phosphor-icons/react";
 import { cn } from "../../lib/class-names";
-import { Button, focusRing, FormField, Input, Modal, SegmentedControl, SegmentedControlText } from "../atoms";
+import { Button, focusRing, FormField, Modal, SegmentedControl, SegmentedControlText } from "../atoms";
+import { PagePathInput } from "./page-path-input";
 
 type Props = {
   collectionId: string;
@@ -63,7 +65,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
   const paths = review?.items.flatMap(({ path }) => path ?? []) ?? [];
   const target = typed ?? review?.redirectTo ?? "";
   // Few enough to name. A single one is in the title.
-  const names = review && ids.length > 1 && ids.length <= 5 ? new Intl.ListFormat("en").format(review.items.map(({ title: name }) => name)) : null;
+  const names = review && ids.length > 1 && ids.length <= 5 ? new Intl.ListFormat("en-GB").format(review.items.map(({ title: name }) => name)) : null;
   const shown = problem?.target === target && choice !== "none" ? problem : undefined;
 
   async function confirm() {
@@ -73,7 +75,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
       const { targetFound } = await data.reviewUnpublish(collectionId, ids, { targetUrl: target, statusCode: choice });
       if (!open.current) return;
       if (targetFound !== false) return finish();
-      setProblem({ target, message: "No page was found at this address. Visitors may see an error.", allowed: true });
+      setProblem({ target, message: "No page was found at this address. Visitors may see an error. Choose another, or continue if you’re sure.", allowed: true });
     } catch (error) {
       if (!open.current) return;
       setProblem({ target, message: describeCmsError(error), allowed: false });
@@ -94,9 +96,9 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
         <>
           <Button onClick={onClose}>Cancel</Button>
           {/* Without the check there is no address to send anyone on from. */}
-          {review === null ? <Button onClick={finish}>Unpublish anyway</Button> : (
+          {review === null ? <Button onClick={finish}>Queue without checking</Button> : (
             <Button disabled={!review || checking} onClick={() => void confirm()} variant={shown?.allowed ? "normal" : "primary"}>
-              {shown?.allowed ? "Unpublish anyway" : "Unpublish"}
+              {shown?.allowed ? "Queue anyway" : "Queue to unpublish"}
             </Button>
           )}
         </>
@@ -105,10 +107,13 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
       open
       title={title}
     >
-      <p className="m-0 text-cms-muted">{note ? `${note} ` : ""}{names ? `${names} stay` : ids.length === 1 ? "It stays" : "They stay"} live until you publish to Production.</p>
+      <p className="m-0 text-cms-text">{note ? `${note} ` : ""}{names ? `${names} stay` : ids.length === 1 ? "It stays" : "They stay"} live until you publish to Production.</p>
       {review === undefined ? <p className="m-0 text-cms-muted" role="status">Checking what links here…</p> : review === null ? (
         <div className="flex items-center justify-between gap-2">
-          <p className="m-0 text-cms-text" role="alert">Couldn’t check what links here. If you continue, visitors aren’t sent to another page and see “page not found”.</p>
+          <p className="m-0 flex gap-2 text-cms-danger" role="alert">
+            <WarningCircleIcon aria-hidden="true" className="mt-0.5 shrink-0" size={14} />
+            <span>Couldn’t check what links here. Try again to send visitors to another page, or queue it without that.</span>
+          </p>
           <Button className="shrink-0" onClick={() => { setReview(undefined); setAttempt((count) => count + 1); }}>Try again</Button>
         </div>
       ) : (
@@ -124,8 +129,8 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
             <p className="m-0 text-cms-muted" role="status">{paths.length === 1 ? choices[choice].means : means[choice]}</p>
           </div>
           {choice === "none" ? null : (
-            <FormField description={target.trim() === "/" ? "The home page" : target === review?.redirectTo ? "The closest page that stays" : undefined} descriptionBelow error={shown?.message} label="Send them to">
-              <Input onValueChange={setTyped} placeholder="/ or https://…" value={target} />
+            <FormField description={review?.targets.find(({ path }) => path === target.trim())?.title} descriptionBelow error={shown?.message} label="Send them to">
+              <PagePathInput onChange={setTyped} pages={review?.targets ?? []} value={target} />
             </FormField>
           )}
         </section>
@@ -145,15 +150,16 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
 }) {
   const headingId = useId();
   const several = items.length > 1;
+  const them = several ? "them" : "it";
   const uses = new Map<string, { use: LinkUse; to: string[] }>();
-  const pages = new Map<string, { title: string; to: string[] }>();
+  const pages = new Map<string, string>();
   for (const item of items) {
     for (const use of item.links) {
       const key = `${use.collectionId}/${use.id}`;
       const entry = uses.get(key) ?? { use, to: [] };
       uses.set(key, { use: { ...use, fields: [...new Set([...entry.use.fields, ...use.fields])] }, to: [...entry.to, item.title] });
     }
-    for (const { path, title } of item.pages) pages.set(path, { title, to: [...pages.get(path)?.to ?? [], item.title] });
+    for (const { path, title } of item.pages) pages.set(path, title);
   }
   const more = items.reduce((total, item) => total + item.pageCount - item.pages.length, 0);
   const inMenu = items.filter(({ menu }) => menu);
@@ -167,9 +173,9 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
     <section aria-labelledby={headingId} className="grid gap-2">
       <div className="grid gap-0.5">
         <SectionTitle id={headingId}>Still linked from</SectionTitle>
-        <p className="m-0 text-cms-muted">{sentOn === undefined ? "" : `Links there will lead to ${sentOn ? "the page you choose below" : "“page not found”"}. `}Edit any that shouldn’t mention {several ? "them" : "it"}.</p>
+        <p className="m-0 text-cms-muted">{[...(uses.size ? [`These stop showing ${them}`] : []), ...(sentOn === undefined ? [] : [`links to ${them} lead to ${sentOn ? "the page you choose below" : "“page not found”"}`])].join(", and ").replace(/^l/, "L")}.</p>
       </div>
-      <ul className="m-0 grid max-h-48 list-none gap-2 overflow-y-auto p-0">
+      {uses.size ? <ul className="m-0 grid max-h-48 list-none gap-2 overflow-y-auto p-0">
         {[...uses.values()].map(({ use, to }) => (
           <li className="grid" key={`${use.collectionId}/${use.id}`}>
             {onOpen && !settings.has(use.collectionId) ? (
@@ -178,16 +184,14 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
             <span className="text-cms-muted wrap-anywhere">{use.collectionLabel} · {use.fields.join(", ")}{linksTo(to)}</span>
           </li>
         ))}
-        {[...pages].map(([path, { title, to }]) => (
-          <li className="grid" key={path}>
-            <span className="wrap-anywhere">{title || path}</span>
-            <span className="text-cms-muted wrap-anywhere">Website page · {path}{linksTo(to)}</span>
-          </li>
-        ))}
-        {more ? <li className="text-cms-muted">{more} more website {more === 1 ? "page" : "pages"}</li> : null}
-      </ul>
-      {pages.size || more ? <p className="m-0 text-cms-muted">Links on website pages are part of the website’s code.</p> : null}
-      {inMenu.length ? <p className="m-0 text-cms-muted">The website’s menu drops {inMenu.length === 1 ? "it" : "them"} automatically.</p> : null}
+      </ul> : null}
+      {pages.size || more ? (
+        <div className="grid">
+          <span className="wrap-anywhere">{new Intl.ListFormat("en-GB").format([...[...pages].map(([path, title]) => title || path), ...(more ? [`${more} more`] : [])])}</span>
+          <span className="text-cms-muted">Website pages · Only your developer can change these links</span>
+        </div>
+      ) : null}
+      {inMenu.length ? <p className="m-0 text-cms-muted">The menu drops {inMenu.length === 1 ? "it" : "them"} automatically.</p> : null}
       {unsure ? <p className="m-0 text-cms-muted">The website’s own pages couldn’t be checked.</p> : null}
     </section>
   );

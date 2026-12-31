@@ -231,7 +231,8 @@ test("the review suggests where visitors go and says when nothing is known there
   const [news, tips] = [await category("news"), await category("tips")];
   const review = (redirect?: string) => reviewUnpublish("article-categories", [news], () => true, redirect === undefined ? null : { targetUrl: redirect, statusCode: "302" });
   assert.deepEqual([(await review()).redirectTo, (await review()).targetFound], ["/blog", undefined]);
-  assert.equal((await reviewUnpublish("page-settings", [pages[1].id], () => true)).redirectTo, "/");
+  const journal = await reviewUnpublish("page-settings", [pages[1].id], () => true);
+  assert.deepEqual([journal.redirectTo, journal.targets], ["/", [{ path: "/", title: "Home" }, { path: "/faq", title: "FAQ" }]]);
   const found = async (target: string) => (await review(target)).targetFound;
   for (const known of ["/", "/faq/", "/fr/faq?x=1", "/blog/category/tips", "https://elsewhere.example/x"]) assert.equal(await found(known), true, known);
   for (const unknown of ["/authors", "/blog/category/gone"]) assert.equal(await found(unknown), false, unknown);

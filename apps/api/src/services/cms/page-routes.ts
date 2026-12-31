@@ -31,7 +31,7 @@ export function parsePageRoutes(value: unknown, site: string, canonicalOrigin: s
   return { routes, titleTemplate: value.titleTemplate, builtAt: value.builtAt, canonicalOrigin };
 }
 
-type PageLink = { pages: { path: string; title: string }[]; pageCount: number; menu: boolean };
+type PageLink = { title: string; pages: { path: string; title: string }[]; pageCount: number; menu: boolean };
 /** `links`: what leads to each page from the website's code. `prefixes`: where it puts each collection's own pages, such as /blog/. */
 export type PageLinks = { links: Map<string, PageLink>; prefixes: Map<string, string> };
 
@@ -46,7 +46,7 @@ export function parsePageLinks(value: unknown, site: string): PageLinks {
     const pages = from.flatMap((page) => record(page) && typeof page.path === "string" && /^\/(?!\/)/.test(page.path) && typeof page.title === "string"
       ? [{ path: page.path, title: page.title }] : []);
     const count = Number.isSafeInteger(route.linkCount) ? route.linkCount as number : 0;
-    return [route.path, { pages, pageCount: Math.max(count, pages.length), menu: route.inMenu === true }] as const;
+    return [route.path, { title: typeof route.title === "string" ? route.title : "", pages, pageCount: Math.max(count, pages.length), menu: route.inMenu === true }] as const;
   }));
   return { links, prefixes };
 }

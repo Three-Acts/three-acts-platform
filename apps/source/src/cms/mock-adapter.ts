@@ -762,6 +762,8 @@ const backend = {
         // The sample site has no website to ask.
         pagesChecked: false,
         redirectTo: parents.reverse().find((path) => pages.has(path)) ?? "/",
+        targets: (records["page-settings"] ?? []).filter(({ values }) => pages.has(String(values.pagePath)))
+          .map(({ values }) => ({ path: String(values.pagePath), title: String(values.pageName) })).sort((a, b) => a.path.localeCompare(b.path)),
         ...(target && { targetFound: target.host !== seedBrand.domain || pages.has(target.pathname.replace(/(.)\/+$/, "$1")) }),
         items: selected.map((record) => {
           const [path] = liveAddresses(collection, record);

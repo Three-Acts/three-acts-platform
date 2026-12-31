@@ -1928,7 +1928,7 @@ export function statusAfterEdit(collectionId: string, record: CmsRecord): Publis
 }
 
 /** The closest page above an address, such as /blog for /blog/category/news. */
-function nearestPage(path = "/", pages: ReadonlySet<string>): string {
+function nearestPage(path = "/", pages: ReadonlyMap<string, string>): string {
   const parts = path.split("/").slice(1, -1);
   for (; parts.length; parts.pop()) if (pages.has("/" + parts.join("/"))) return "/" + parts.join("/");
   return "/";
@@ -1976,7 +1976,10 @@ export async function reviewUnpublish(
   const settings = (await store.listRecords(getCollectionOrThrow("page-settings"), {})).records;
   const leaving = new Set(records.flatMap((record) => liveAddresses(collection, record, prefix)));
   const offline = new Set(settings.filter((page) => ["not_published", "queued_to_unpublish"].includes(shownStatus("page-settings", page))).map(({ values }) => values.pagePath));
-  const pages = new Set([...settings.map(({ values }) => String(values.pagePath)), ...live?.links.keys() ?? []].filter((path) => !offline.has(path) && !leaving.has(path)));
+  const pages = new Map([
+    ...[...live?.links ?? []].map(([path, { title }]) => [path, title] as const),
+    ...settings.map(({ values }) => [String(values.pagePath), String(values.pageName ?? "")] as const)
+  ].filter(([path]) => !offline.has(path) && !leaving.has(path)));
   const target = redirect ? localTarget(redirect.targetUrl) : null;
   const isFound = async (path: string) => pages.has(path) || await isLiveItem(path, live);
   if (redirect) {
@@ -1986,6 +1989,7 @@ export async function reviewUnpublish(
   return {
     pagesChecked: Boolean(live),
     redirectTo: nearestPage([...leaving][0], pages),
+    targets: [...pages].map(([path, title]) => ({ path, title: title || path })).sort((a, b) => a.path.localeCompare(b.path)),
     ...(redirect && { targetFound: target === null || await isFound(target) || (!offline.has(target) && await isFound(withoutLanguage(target))) }),
     items: records.map((record) => {
       const [path] = isOnSite(collection.id, record) ? liveAddresses(collection, record, prefix) : [];

@@ -44,7 +44,7 @@ export function RestoreVersionDialog({ loadPlan, onClose, onRestore, version }: 
       open
       title={`Restore the version of ${versionDay(version.publishedAt)}`}
     >
-      <p className="m-0 text-cms-muted">The live website changes when you publish to Production.</p>
+      <p className="m-0 text-cms-muted">The live website changes when you publish to Production. Anything not listed stays as it is.</p>
       {failure ? (
         <div className="flex items-center justify-between gap-2">
           <p className="m-0 text-cms-text" role="alert">{failure}</p>

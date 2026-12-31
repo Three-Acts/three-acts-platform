@@ -585,7 +585,7 @@ const selectLiveState = (view: RecordSessionView) => {
   const onSite = isOnSite(view.collection.id, view.record);
   const plan = planPublishActions(shownStatus(view.collection.id, view.record), onSite, view.differsFromLive);
   const canRevert = Boolean(view.record.liveValues) && view.differsFromLive;
-  if (plan.effectiveStatus === "queued_to_unpublish") return { text: "On the live site until you publish to Production", canRevert: false };
+  if (plan.effectiveStatus === "queued_to_unpublish") return { text: "Live until you publish to Production", canRevert: false };
   if (plan.effectiveStatus === "queued_to_publish") return { text: onSite ? "Queued — the live site updates at the next publish" : "Queued — goes live at the next publish", canRevert };
   if (plan.effectiveStatus === "published") return { text: "Live site is up to date", canRevert: false };
   if (onSite) return { text: "Draft changes — live site unchanged", canRevert };
@@ -604,6 +604,8 @@ export function Status() {
   // Wide headers drop the live-site line. Screen readers get it beside the badge; sighted
   // users get it as the badge's tooltip, unless the live marker already explains (its own tooltip).
   if (!live) return <StatusPill live={hasLive} status={status} />;
+  // Nothing else on the item says that visitors still see it.
+  if (status === "queued_to_unpublish") return <><StatusPill live={hasLive} status={status} /><span className="shrink-0 text-cms-muted">{live.text}</span></>;
   const badge = (
     <span className="inline-flex shrink-0 items-center">
       <StatusPill live={hasLive} status={status} />
