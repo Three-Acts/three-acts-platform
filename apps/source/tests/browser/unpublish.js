@@ -55,7 +55,7 @@ async page => {
     await menu('Unpublish');
     await dialog.getByRole('button', { name: `Links here ${stamp}`, exact: true }).waitFor();
     check(/Articles · Category/.test(await dialog.innerText()), 'the item that links here is named with its field');
-    check(await dialog.getByRole('button', { name: 'Hidden for now', exact: true }).getAttribute('aria-pressed') === 'true', 'a temporary redirect is the choice to start from');
+    check(await dialog.getByRole('button', { name: 'Another page for now', exact: true }).getAttribute('aria-pressed') === 'true', 'a temporary redirect is the choice to start from');
     await shot('dialog');
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     check((await call('get', url('article-categories', `records/${one.id}`))).publishStatus === 'published', 'cancelling changes nothing');
@@ -99,7 +99,7 @@ async page => {
     await page.getByRole('button', { name: 'Cancel unpublish', exact: true }).click();
     await header('Published').waitFor();
     await menu('Unpublish');
-    await dialog.getByRole('button', { name: 'Gone for good', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Another page for good', exact: true }).click();
     await dialog.getByRole('button', { name: 'Unpublish', exact: true }).click();
     await header('To unpublish').waitFor();
     await page.waitForTimeout(200);
@@ -122,9 +122,9 @@ async page => {
     for (const { id } of categories) await page.locator(`[role="row"][data-record-id="${id}"]`).click();
     await page.getByRole('button', { name: 'Update items', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Unpublish', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Unpublish 2 article categories?', exact: true }).waitFor();
+    await page.getByRole('dialog', { name: 'Unpublish 2 article categories', exact: true }).waitFor();
     check(true, 'only the items that are not on their way off yet are counted');
-    await dialog.getByRole('button', { name: 'No redirect', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Page not found', exact: true }).click();
     await page.waitForTimeout(300);
     await shot('bulk');
     await dialog.getByRole('button', { name: 'Unpublish', exact: true }).click();

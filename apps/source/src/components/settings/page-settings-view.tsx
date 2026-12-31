@@ -44,7 +44,7 @@ const noop = () => {};
  * previews beside the fields that supply the published head.
  */
 export function PageSettingsView({
-  collection, initialRecordId, onDirtyChange, onSaved, onSelectionChange
+  collection, initialRecordId, onDirtyChange, onOpenRecord, onSaved, onSelectionChange
 }: SettingsViewProps) {
   const settings = usePageSettings(collection, { initialRecordId, onDirtyChange, onSaved });
   const { draft, isDirty, isSaving, pages, selectedId } = settings;
@@ -195,7 +195,7 @@ export function PageSettingsView({
               Save keeps a draft; Queue to publish / Move to draft / Unpublish / Revert to live are explicit.
               The URL is a read-only field in the form, not a chip here. */}
           <SettingsHeader
-            editor={{ collection, onSave: handleSave, settings }}
+            editor={{ collection, onOpenRecord, onSave: handleSave, settings }}
             more={editable ? [{ label: "Import page settings", icon: <UploadIcon aria-hidden="true" className="size-4" />, onSelect: () => guard(() => { if (isDirty) void settings.discard(); setIsImportOpen(true); }) }] : undefined}
             title={pageName || "Untitled page"}
           />
@@ -252,6 +252,7 @@ export function PageSettingsView({
           collectionId={collection.id}
           ids={[unpublishing]}
           onClose={() => setUnpublishing(undefined)}
+          onOpen={onOpenRecord && (({ collectionId, id }) => onOpenRecord(collectionId, id))}
           onUnpublish={(redirect) => void handleSave("not_published", redirect)}
           title={`Unpublish “${pageName}”`}
         />

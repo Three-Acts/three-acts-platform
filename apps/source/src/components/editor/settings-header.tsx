@@ -37,6 +37,8 @@ export type SettingsHeaderEditor = {
    * with no status for Save, or with the target status for a publish action.
    */
   onSave: (status?: RequestedStatus, redirect?: AwayRedirect | null) => Promise<unknown> | void;
+  /** Opens an item that links to this one. */
+  onOpenRecord?: (collectionId: string, id: string) => void;
   settings: SettingsRecordState;
 };
 
@@ -111,7 +113,7 @@ export function SettingsHeader({ action, editor, leading, meta, more, publishAct
 function EditorHeader({
   action,
   more,
-  editor: { blocked = null, collection, onSave, settings },
+  editor: { blocked = null, collection, onOpenRecord, onSave, settings },
   heading,
   publishAction,
   saveButton,
@@ -195,6 +197,7 @@ function EditorHeader({
       revertToLive: () => void settings.revertToLive(),
       reload: () => void settings.discard(),
       onRestored: settings.onRestored,
+      openReference: onOpenRecord && (({ collectionId, id }) => onOpenRecord(collectionId, id)),
       duplicate: noop,
       delete: noop
     }

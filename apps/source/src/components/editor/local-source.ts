@@ -67,6 +67,7 @@ export function useLocalSource(state: LocalEditorState, actions: EditorActions):
   const hasDiscard = Boolean(actions.discard);
   const hasRevert = Boolean(actions.revertToLive);
   const hasHistory = Boolean(actions.onRestored);
+  const opens = Boolean(actions.openReference);
   const hasSaveAsNew = Boolean(actions.saveAsNew);
   return useMemo<EditorSource>(
     () => ({
@@ -83,6 +84,7 @@ export function useLocalSource(state: LocalEditorState, actions: EditorActions):
         changeStatus: (status, redirect) => latest.current.changeStatus(status, redirect),
         reload: hasReload ? () => latest.current.reload?.() : undefined,
         onRestored: hasHistory ? record => latest.current.onRestored?.(record) : undefined,
+        openReference: opens ? use => latest.current.openReference?.(use) : undefined,
         discard: hasDiscard ? () => latest.current.discard?.() : undefined,
         revertToLive: hasRevert ? () => latest.current.revertToLive?.() : undefined,
         duplicate: () => latest.current.duplicate(),
@@ -92,6 +94,6 @@ export function useLocalSource(state: LocalEditorState, actions: EditorActions):
         consumeFocusIntent: () => latest.current.consumeFocusIntent?.()
       }
     }),
-    [hasDiscard, hasHistory, hasReload, hasRevert, hasSaveAsNew, store]
+    [hasDiscard, hasHistory, hasReload, hasRevert, hasSaveAsNew, opens, store]
   );
 }

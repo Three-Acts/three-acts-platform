@@ -19,9 +19,16 @@ type Props = {
 
 type Choice = "302" | "301" | "none";
 const choices: Record<Choice, { label: string; means: string }> = {
-  302: { label: "Hidden for now", means: "Visitors go to another page until you publish this again." },
-  301: { label: "Gone for good", means: "Visitors and search engines go to another page from now on." },
-  none: { label: "No redirect", means: "Visitors see “page not found”." }
+  302: { label: "Another page for now", means: "It’s only hidden. This ends when you publish it again." },
+  301: { label: "Another page for good", means: "It’s gone. Search engines replace the old address too." },
+  none: { label: "Page not found", means: "Nobody is sent on, and the old address shows an error." }
+};
+
+/** For several pages. */
+const means: Record<Choice, string> = {
+  302: "They’re only hidden. This ends when you publish them again.",
+  301: "They’re gone. Search engines replace the old addresses too.",
+  none: "Nobody is sent on, and the old addresses show an error."
 };
 
 /**
@@ -87,7 +94,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
         <>
           <Button onClick={onClose}>Cancel</Button>
           {/* Without the check there is no address to send anyone on from. */}
-          {review === null ? <Button onClick={finish}>Unpublish without redirect</Button> : (
+          {review === null ? <Button onClick={finish}>Unpublish anyway</Button> : (
             <Button disabled={!review || checking} onClick={() => void confirm()} variant={shown?.allowed ? "normal" : "primary"}>
               {shown?.allowed ? "Unpublish anyway" : "Unpublish"}
             </Button>
@@ -101,11 +108,11 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
       <p className="m-0 text-cms-muted">{note ? `${note} ` : ""}{names ? `${names} stay` : ids.length === 1 ? "It stays" : "They stay"} live until you publish to Production.</p>
       {review === undefined ? <p className="m-0 text-cms-muted" role="status">Checking what links here…</p> : review === null ? (
         <div className="flex items-center justify-between gap-2">
-          <p className="m-0 text-cms-text" role="alert">Couldn’t check what links here.</p>
-          <Button onClick={() => { setReview(undefined); setAttempt((count) => count + 1); }}>Try again</Button>
+          <p className="m-0 text-cms-text" role="alert">Couldn’t check what links here. If you continue, visitors aren’t sent to another page and see “page not found”.</p>
+          <Button className="shrink-0" onClick={() => { setReview(undefined); setAttempt((count) => count + 1); }}>Try again</Button>
         </div>
       ) : (
-        <Links collectionId={collectionId} onOpen={onOpen && ((use) => { onClose(); onOpen(use); })} review={review} />
+        <Links collectionId={collectionId} onOpen={onOpen && ((use) => { onClose(); onOpen(use); })} review={review} sentOn={paths.length ? choice !== "none" : undefined} />
       )}
       {paths.length ? (
         <section className="grid gap-3">
@@ -114,10 +121,10 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
             <SegmentedControl<Choice> aria-label="What happens to visitors" onValueChange={setChoice} value={choice}>
               {(["302", "301", "none"] as const).map((value) => <SegmentedControlText key={value} value={value}>{choices[value].label}</SegmentedControlText>)}
             </SegmentedControl>
-            <p className="m-0 text-cms-muted" role="status">{choices[choice].means}</p>
+            <p className="m-0 text-cms-muted" role="status">{paths.length === 1 ? choices[choice].means : means[choice]}</p>
           </div>
           {choice === "none" ? null : (
-            <FormField description={target.trim() === "/" ? "The home page" : undefined} descriptionBelow error={shown?.message} label="Send them to">
+            <FormField description={target.trim() === "/" ? "The home page" : target === review?.redirectTo ? "The closest page that stays" : undefined} descriptionBelow error={shown?.message} label="Send them to">
               <Input onValueChange={setTyped} placeholder="/ or https://…" value={target} />
             </FormField>
           )}
@@ -129,7 +136,13 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
 
 const SectionTitle = ({ children, id }: { children: React.ReactNode; id?: string }) => <h3 className="m-0 text-ui font-medium text-cms-text" id={id}>{children}</h3>;
 
-function Links({ collectionId, onOpen, review: { items, pagesChecked } }: { collectionId: string; onOpen?: (use: LinkUse) => void; review: UnpublishReview }) {
+function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }: {
+  collectionId: string;
+  onOpen?: (use: LinkUse) => void;
+  review: UnpublishReview;
+  /** Whether visitors go to another page. Undefined when these items have no page. */
+  sentOn?: boolean;
+}) {
   const headingId = useId();
   const several = items.length > 1;
   const uses = new Map<string, { use: LinkUse; to: string[] }>();
@@ -154,7 +167,7 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked } }: { coll
     <section aria-labelledby={headingId} className="grid gap-2">
       <div className="grid gap-0.5">
         <SectionTitle id={headingId}>Still linked from</SectionTitle>
-        <p className="m-0 text-cms-muted">These don’t change by themselves. Edit any that shouldn’t link to {several ? "them" : "it"}.</p>
+        <p className="m-0 text-cms-muted">{sentOn === undefined ? "" : `Links there will lead to ${sentOn ? "the page you choose below" : "“page not found”"}. `}Edit any that shouldn’t mention {several ? "them" : "it"}.</p>
       </div>
       <ul className="m-0 grid max-h-48 list-none gap-2 overflow-y-auto p-0">
         {[...uses.values()].map(({ use, to }) => (
@@ -173,6 +186,7 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked } }: { coll
         ))}
         {more ? <li className="text-cms-muted">{more} more website {more === 1 ? "page" : "pages"}</li> : null}
       </ul>
+      {pages.size || more ? <p className="m-0 text-cms-muted">Links on website pages are part of the website’s code.</p> : null}
       {inMenu.length ? <p className="m-0 text-cms-muted">The website’s menu drops {inMenu.length === 1 ? "it" : "them"} automatically.</p> : null}
       {unsure ? <p className="m-0 text-cms-muted">The website’s own pages couldn’t be checked.</p> : null}
     </section>

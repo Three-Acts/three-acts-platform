@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CaretRightIcon } from "@phosphor-icons/react";
 import type { RestoreEntry, RestorePlan } from "../../cms/types";
 import type { PublishedVersion } from "../../cms/site-history";
 import { refusalMessage } from "../dashboard/action-toasts";
@@ -41,9 +42,9 @@ export function RestoreVersionDialog({ loadPlan, onClose, onRestore, version }: 
       }
       onClose={onClose}
       open
-      title={`Restore the version of ${versionDay(version.publishedAt)}?`}
+      title={`Restore the version of ${versionDay(version.publishedAt)}`}
     >
-      <p className="m-0 text-cms-muted">Later edits to these items are replaced. The live website changes when you publish to Production, and redirects stay as they are.</p>
+      <p className="m-0 text-cms-muted">The live website changes when you publish to Production.</p>
       {failure ? (
         <div className="flex items-center justify-between gap-2">
           <p className="m-0 text-cms-text" role="alert">{failure}</p>
@@ -51,7 +52,7 @@ export function RestoreVersionDialog({ loadPlan, onClose, onRestore, version }: 
         </div>
       ) : !plan ? <p className="m-0 text-cms-muted" role="status">Checking what changes…</p> : (
         <>
-          <Entries entries={plan.changing} title={`${items(plan.changing.length)} ${plan.changing.length === 1 ? "goes" : "go"} back to this version`} />
+          <Entries entries={plan.changing} title={`${items(plan.changing.length)} ${plan.changing.length === 1 ? "goes" : "go"} back to this version`} note={plan.changing.length === 1 ? "Later edits to it are replaced." : "Later edits to them are replaced."} />
           <Entries entries={plan.leaving} title={`${items(plan.leaving.length)} ${plan.leaving.length === 1 ? "comes" : "come"} off the website`} />
           {plan.missing.length ? (
             <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
@@ -87,12 +88,16 @@ export function RestoreVersionDialog({ loadPlan, onClose, onRestore, version }: 
   );
 }
 
-function Entries({ entries, title }: { entries: RestoreEntry[]; title: string }) {
+function Entries({ entries, note, title }: { entries: RestoreEntry[]; note?: string; title: string }) {
   if (!entries.length) return null;
   return (
-    <details open={entries.length <= 5}>
-      <summary className="cursor-pointer text-ui font-medium text-cms-text">{title}</summary>
-      <ul className="m-0 mt-2 grid max-h-40 list-none gap-1 overflow-y-auto p-0 pl-4">
+    <details className="group" open={entries.length <= 5}>
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-ui font-medium text-cms-text [&::-webkit-details-marker]:hidden">
+        <CaretRightIcon aria-hidden="true" className="shrink-0 text-cms-subtle group-open:rotate-90" size={12} />
+        {title}
+      </summary>
+      {note ? <p className="m-0 mt-0.5 pl-4.5 text-cms-muted">{note}</p> : null}
+      <ul className="m-0 mt-2 grid max-h-40 list-none gap-1 overflow-y-auto p-0 pl-4.5">
         {entries.map((entry) => (
           <li className="wrap-anywhere" key={keyOf(entry)}>{entry.title} <span className="text-cms-muted">· {entry.collectionLabel}</span></li>
         ))}

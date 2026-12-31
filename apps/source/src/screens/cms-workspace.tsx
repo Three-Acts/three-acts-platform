@@ -712,6 +712,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
                 initialRecordId={settingsEntry.recordId}
                 key={`${settingsCollection.id}-${settingsEntry.revision}`}
                 onDirtyChange={setSettingsDirty}
+                onOpenRecord={openWorkspaceRecord}
                 onSaved={actions.collections.refresh}
                 onSelectionChange={setOpened}
               />
@@ -1419,7 +1420,7 @@ function RecordsView({ collection, onLayout, payments }: CollectionViewProps) {
           session.select(use.id);
         })}
         onUnpublish={(redirect) => void list.updateStatus("not_published", pendingUnpublish.ids, redirect)}
-        title={`Unpublish ${pendingUnpublish.ids.length} ${recordNoun(collection, pendingUnpublish.ids.length)}?`}
+        title={`Unpublish ${pendingUnpublish.ids.length} ${recordNoun(collection, pendingUnpublish.ids.length)}`}
       /> : null}
       {canExport && pendingDelete && pendingDelete.reviewed === reviewed ? <DeleteRecordsDialog
         collectionId={collection.id}
