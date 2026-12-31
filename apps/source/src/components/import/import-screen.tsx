@@ -79,6 +79,8 @@ type ImportScreenProps = {
   fixedFields?: readonly ImportFixedField[];
   /** The records already there, when the caller has them (or `[]` to check none); otherwise they're loaded. */
   existing?: CmsRecord[];
+  /** With `existing`: whether a row still adds something to the record it matches, so it isn't skipped. */
+  addsToExisting?: (row: Record<string, CmsRecordValue>) => boolean;
   /** `false`: a unique value already in use isn't a problem (the server skips those rows). */
   checkExisting?: boolean;
   /**
@@ -194,6 +196,7 @@ export function ImportScreen({
   fieldCopy,
   fixedFields,
   existing: givenExisting,
+  addsToExisting,
   checkExisting = true,
   match,
   transforms,
@@ -306,8 +309,8 @@ export function ImportScreen({
     const unique = collection.fields.filter(isUniqueField);
     if (unique.length === 0) return null;
     const used = new Map(unique.map((field) => [field.key, new Set(existing.map((record) => record.values[field.key]).filter((value) => value !== "" && value !== null && value !== undefined))]));
-    return shown.rows.map((row) => unique.find((field) => used.get(field.key)?.has(row[field.key]))?.key ?? null);
-  }, [checkExisting, collection.fields, existing, shown]);
+    return shown.rows.map((row) => addsToExisting?.(row) ? null : unique.find((field) => used.get(field.key)?.has(row[field.key]))?.key ?? null);
+  }, [addsToExisting, checkExisting, collection.fields, existing, shown]);
   const takenCount = takenRows ? takenRows.filter((key, index) => key && !skipped.has(index)).length : 0;
   // Update mode counts pages, not rows: two URLs for the same page update it once.
   const importCount = matchedRecords
@@ -733,7 +736,7 @@ export function ImportScreen({
                 const issue = fieldLabel ? rowIssues.find((item) => item.field === fieldLabel) : undefined;
                 const dateField = fields.find((field) => field.key === fieldKey && field.type === "datetime");
                 const clash = dateField && dateColumns.some((item) => item.clash && item.header === name);
-                const date = dateField && !issue ? importedDateText(displayValue(shownRow?.[dateField.key]), sample, timeZone) : "";
+                const date = dateField && !issue ? importedDateText(displayValue(shownRow?.[dateField.key]), transforms?.[dateField.key]?.(sample) ?? sample, timeZone) : "";
                 if (backup) return (
                   <li className="flex items-center gap-2 border-b border-cms-line px-3 py-2" key={name}>
                     <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", issue ? "bg-cms-danger" : "bg-cms-success")} />
@@ -806,7 +809,7 @@ export function ImportScreen({
                 const invalidPrice = field.type === "number" && field.commerce === "selling-price" && typeof shownRow?.[field.key] === "string";
                 const value = transfer && field.type === "reference" && !issue
                   ? transferLabel(field, raw, referenceIndexes?.get(field.key))
-                  : field.type === "datetime" && mapped && raw && !issue ? importedDateText(raw, table.rows[current]?.[columnOf(field.key) ?? ""] ?? "", timeZone)
+                  : field.type === "datetime" && mapped && raw && !issue ? importedDateText(raw, (transforms?.[field.key] ?? String)(table.rows[current]?.[columnOf(field.key) ?? ""] ?? ""), timeZone)
                   : display && raw && !invalidPrice ? display(raw) : issue ? raw : importedText(field, raw);
                 const isMatchField = match?.field === field.key;
                 const matchedRecord = isMatchField ? matchedRecords?.[current] : undefined;

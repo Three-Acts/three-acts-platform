@@ -1,6 +1,6 @@
-import type { CmsCollection, CmsRecord, CmsRecordValue, PublishStatus } from "./types.js";
+import type { CmsCollection, CmsRecord, CmsRecordValue, MemberRole, PublishStatus } from "./types.js";
 import { isUniqueField, uniqueFieldValue } from "./columns.js";
-import { readDateTime } from "./dates.js";
+import { namesNoDay, readDateTime } from "./dates.js";
 import { redirectSource } from "./redirects.js";
 
 /**
@@ -90,11 +90,39 @@ export function personImportProblem(person: { name?: unknown; email?: unknown })
   return null;
 }
 
+/** A last day counts in full, so a time some systems write after it says nothing, and must not move it to another day. */
+export const withoutTime = (text: string) => text.length > 100 ? text : text.replace(/[T\s,]+(?:at\s+)?(?:\d{1,2}:\d{2}.*|\d{1,2}\s*[ap]\.?m\.?)$/i, "");
+/** The text of an optional cell. */
+const cellText = (value: unknown) => (value === undefined || value === null ? "" : String(value).trim());
+const unreadDate = (problem: "unclear" | "invalid") => (problem === "unclear" ? "must be written year first, such as 2027-02-01" : "must be a date");
+
+/**
+ * The website role an imported person gets, by the name or ID it has on this
+ * site, and its last day. Null when the row has neither.
+ */
+export function importedRole(
+  person: { role?: unknown; roleEndsOn?: unknown }, roles: readonly MemberRole[]
+): { role: string; endsOn?: string } | { problem: { field: "role" | "roleEndsOn"; message: string } } | null {
+  const name = cellText(person.role);
+  const ends = cellText(person.roleEndsOn);
+  if (!name) return ends ? { problem: { field: "roleEndsOn", message: "Role ends needs a role in the same row." } } : null;
+  const role = roles.find(({ label }) => label.trim().toLowerCase() === name.toLowerCase()) ?? roles.find(({ id }) => id === name);
+  if (!role) {
+    const known = roles.length ? `Use ${roles.map(({ label }) => `“${label}”`).join(" or ")} in the file instead, or skip this row.` : "It has none yet.";
+    return { problem: { field: "role", message: `This website has no role called “${name}” that you can give people. ${known}` } };
+  }
+  if (!ends) return { role: role.id };
+  const day = withoutTime(ends);
+  if (namesNoDay(day)) return { problem: { field: "roleEndsOn", message: "Role ends needs a day, such as 2027-12-31." } };
+  const read = readDateTime(day);
+  return "iso" in read ? { role: role.id, endsOn: read.iso.slice(0, 10) } : { problem: { field: "roleEndsOn", message: `Role ends ${unreadDate(read.problem)}.` } };
+}
+
 /** A date an import keeps (when someone joined, when a form was sent): readable, since 1900 and not in the future. */
 export function importedPastDate(value: unknown, timeZone = "UTC", now = Date.now()): { iso: string } | { problem: string } | null {
   if (value === undefined || value === null || (typeof value === "string" && !value.trim())) return null;
   const read = typeof value === "string" ? readDateTime(value, { timeZone }) : { problem: "invalid" as const };
-  if (!("iso" in read)) return { problem: read.problem === "unclear" ? "must be written year first, such as 2027-02-01" : "must be a date" };
+  if (!("iso" in read)) return { problem: unreadDate(read.problem) };
   const time = Date.parse(read.iso);
   // Today may have begun already where the person is, but not on the site's clock.
   if (time > now + 14 * 60 * 60_000) return { problem: "can’t be in the future" };

@@ -4,7 +4,7 @@ import { currentRoles, saveMembership, searchMembers, type MemberDirectory, type
 
 const member: WebsiteMember = {
   id: "sam", name: "Sam Jacobs", email: "sj@example.org", status: "active", suspended: false, version: 4,
-  roles: ["intermediate"], effectiveRoles: ["beginner", "intermediate", "paid"]
+  endsOn: "2027-03-31", roles: ["intermediate"], effectiveRoles: ["beginner", "intermediate", "paid"]
 };
 const directory: MemberDirectory = {
   configured: true, policyVersion: 3,
@@ -41,6 +41,6 @@ test("suspending someone preserves direct roles without copying paid access or s
     return { saved: true } as T;
   }, directory, member, member.roles, true);
   assert.deepEqual(sent, {
-    id: "sam", roles: ["intermediate"], suspended: true, version: 4, policyVersion: 3
+    id: "sam", roles: ["intermediate"], suspended: true, endsOn: "2027-03-31", version: 4, policyVersion: 3
   });
 });

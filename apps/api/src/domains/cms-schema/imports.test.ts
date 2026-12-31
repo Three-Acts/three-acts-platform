@@ -7,6 +7,7 @@ import {
   isEmailAddress,
   matchImportRows,
   normalizePagePath,
+  importedRole,
   personImportProblem,
   redirectSourcePath,
   redirectStatusCode,
@@ -112,6 +113,26 @@ describe("people and product imports", () => {
     assert.deepEqual(importedPastDate("0000-01-01", "UTC", now), { problem: "must be a date" });
     assert.deepEqual(importedPastDate("2024-02-30", "UTC", now), { problem: "must be a date" });
     assert.deepEqual(importedPastDate("01/02/2024", "UTC", now), { problem: "must be written year first, such as 2027-02-01" });
+  });
+
+  it("reads a person's role by its name or ID, with its last day, and says which one this website doesn't have", () => {
+    const roles = [{ id: "gold-member", label: "Gold" }, { id: "basic", label: "Basic" }];
+    assert.equal(importedRole({ role: " ", roleEndsOn: "" }, roles), null);
+    assert.deepEqual(importedRole({ role: " GOLD " }, roles), { role: "gold-member" });
+    for (const day of ["2027-03-31", "31 March 2027", "2027-03-31T00:00:00.000Z", "2027-03-31T00:00:00+02:00", "2027-03-31 23:59:59", "31 March 2027 at 00:30"]) assert.deepEqual(importedRole({ role: "basic", roleEndsOn: day }, roles), { role: "basic", endsOn: "2027-03-31" });
+    const problem = (role: unknown, roleEndsOn?: unknown, known = roles) => {
+      const read = importedRole({ role, roleEndsOn }, known);
+      return read && "problem" in read ? read.problem.message : read;
+    };
+    assert.equal(problem("Silver"), "This website has no role called “Silver” that you can give people. Use “Gold” or “Basic” in the file instead, or skip this row.");
+    assert.equal(problem("Silver", "", []), "This website has no role called “Silver” that you can give people. It has none yet.");
+    assert.equal(problem("", "2027-03-31"), "Role ends needs a role in the same row.");
+    assert.equal(problem("Gold", "2027-02-31"), "Role ends must be a date.");
+    for (const month of ["December 2027", "Dec-2027", "2027-12", "2028", "2028 00:00"]) assert.equal(problem("Gold", month), "Role ends needs a day, such as 2027-12-31.", month);
+    assert.equal(problem("Gold", " ".repeat(100_000) + "x"), "Role ends must be a date.");
+    // A role's name wins over another role's hidden ID.
+    assert.deepEqual(importedRole({ role: "basic" }, [{ id: "basic", label: "Old" }, { id: "b2", label: "Basic" }]), { role: "b2" });
+    assert.equal(problem("Gold", "01/02/2027"), "Role ends must be written year first, such as 2027-02-01.");
   });
 
   it("slugs a new category's name", () => {

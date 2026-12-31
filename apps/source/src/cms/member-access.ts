@@ -10,6 +10,8 @@ export type WebsiteMember = {
   effectiveRoles: string[];
   suspended: boolean;
   version: number;
+  /** The last day of the roles given by hand, as YYYY-MM-DD. */
+  endsOn?: string | null;
 };
 
 export type MemberDirectory = {
@@ -36,11 +38,11 @@ export function searchMembers(directory: MemberDirectory, query: string, status:
 }
 
 /** Only explicit assignments are editable. Never turn paid or inherited access into a permanent grant. */
-export function saveMembership(apiFetch: ApiFetch, directory: MemberDirectory, member: WebsiteMember, roles: string[], suspended: boolean) {
+export function saveMembership(apiFetch: ApiFetch, directory: MemberDirectory, member: WebsiteMember, roles: string[], suspended: boolean, endsOn = member.endsOn ?? null) {
   const { id, version } = member;
   return apiFetch<{ saved: true }>("/cms/members", {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id, roles, suspended, version, policyVersion: directory.policyVersion })
+    body: JSON.stringify({ id, roles, suspended, endsOn, version, policyVersion: directory.policyVersion })
   });
 }

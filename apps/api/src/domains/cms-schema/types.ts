@@ -499,9 +499,11 @@ export type SitePersonDelivery = "email" | "none";
 export type SitePersonActionResult = { person: SitePerson; delivery?: SitePersonDelivery };
 
 /** One person to import: no password, ever. `joinedAt` keeps the date from the old system. */
-export type SitePersonImport = { name: string; email: string; phone?: string; joinedAt?: string };
-/** `skipped`: rows whose email already has an account on the site. */
-export type ImportPeopleResult = { people: SitePerson[]; skipped: number };
+export type SitePersonImport = { name: string; email: string; phone?: string; joinedAt?: string; /** A website role, by name or ID. */ role?: string; /** The role's last day. */ roleEndsOn?: string };
+/** `skipped`: rows whose email already has an account on the site. `roles`: how many people were given the role in their row; whoever already had roles keeps those. */
+export type ImportPeopleResult = { people: SitePerson[]; skipped: number; roles?: number };
+/** A role this website lets staff give its members. */
+export type MemberRole = { id: string; label: string };
 export type InvitePeopleResult = { sent: number; delivery: SitePersonDelivery };
 
 /** Exact match on this site, optionally pinned to a previously reviewed customer. */
@@ -566,6 +568,8 @@ export type CmsPeopleAdapter = {
   personAction: (personId: string, action: SitePersonAction) => Promise<SitePersonActionResult>;
   /** Pre-creates Invited accounts; nothing is emailed. Emails already on the site are skipped. */
   importPeople: (people: SitePersonImport[]) => Promise<ImportPeopleResult>;
+  /** The roles an import can give. */
+  listMemberRoles: () => Promise<MemberRole[]>;
   /** Emails each invited person a link to claim their account. */
   invitePeople: (ids: string[]) => Promise<InvitePeopleResult>;
 };

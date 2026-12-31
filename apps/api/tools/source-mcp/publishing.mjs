@@ -67,7 +67,8 @@ export function publishing({ request, read, change }) {
     a => request(a, people + "/" + a.personId, "DELETE"));
   change("import_site_users", "Import website accounts without passwords on an auth-enabled site.",
     { ...site, people: z.array(z.strictObject({ email: z.email(), name: z.string().min(1), phone: z.string().optional(),
-      joinedAt: z.string().max(100).optional() })).min(1).max(1000), ...confirm }, a => request(a, people + "/import", "POST", { people: a.people }));
+      joinedAt: z.string().max(100).optional(),
+      role: z.string().optional().describe("A website role, by name or ID"), roleEndsOn: z.iso.date().optional().describe("The role's last day") })).min(1).max(1000), ...confirm }, a => request(a, people + "/import", "POST", { people: a.people }));
   change("invite_site_users", "Send invitations to selected accounts on an auth-enabled site.",
     { ...site, ids: z.array(z.uuid()).min(1).max(1000), ...confirm }, a => request(a, people + "/invite", "POST", { ids: a.ids }));
 }

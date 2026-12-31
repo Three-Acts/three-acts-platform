@@ -45,6 +45,7 @@ import type {
   SitePersonAction,
   SitePersonActionResult,
   SitePersonImport,
+  MemberRole,
   SitePublishing,
   UploadAssetBody
 } from "./types";
@@ -309,6 +310,9 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
       importPeople(people: SitePersonImport[]) {
         const body: ImportPeopleBody = { people };
         return cmsRequest<ImportPeopleResult>(cmsApiPaths.importPeople(), jsonInit(body));
+      },
+      async listMemberRoles() {
+        return (await cmsRequest<{ roles: MemberRole[] }>("/cms/members")).roles;
       },
       invitePeople(ids: string[]) {
         const body: InvitePeopleBody = { ids };
