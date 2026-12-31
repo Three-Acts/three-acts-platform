@@ -561,6 +561,18 @@ test("a late payment without stock waits for a person, who can make it one order
   assert.equal(f.counts.refunds, 1);
 });
 
+test("a late payment whose refund is the first news of it takes no stock and makes no order", async (t) => {
+  for (const [amountMinor, issue] of [[1200, null], [500, "late_payment"]] as const) {
+    const f = await fixture(t);
+    await f.start();
+    await f.close();
+    Object.assign(f.website.payments[0], { status: "paid", redirectUrl: undefined });
+    f.website.refunds.push({ reference: "re_1", amountMinor, status: "succeeded" });
+    await f.notice({ attemptId: f.current().id, reference: "pay_1", refundReference: "re_1" });
+    assert.deepEqual([f.current().status, f.counts.reopened, f.counts.settled, f.issue()], ["expired", 0, 0, issue]);
+  }
+});
+
 test("a late payment that was reopened but not settled is settled by the next check", async (t) => {
   const f = await fixture(t);
   await f.start();

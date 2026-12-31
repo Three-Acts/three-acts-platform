@@ -217,7 +217,7 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
    * database checks that, because another request may have just ended it.
    */
   async function apply(
-    attempt: CheckoutAttempt, { account, payment }: PaymentReply, reference = attempt.provider_reference
+    attempt: CheckoutAttempt, { account, payment }: PaymentReply, reference = attempt.provider_reference, refunding = false
   ): Promise<CheckoutAttempt> {
     const issue = refusal(attempt, account, payment, reference);
     if (issue) {
@@ -230,8 +230,8 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
     const session = { ...payment, siteKey: scope };
     if (status === "pending") return store.recordSession(session, attempt.provider);
     // Late money becomes a normal order when the items can be held again. Otherwise settling leaves it to a person.
-    // The attempt may have ended since it was read. The database checks that.
-    if (status === "paid" && attempt.status !== "paid") await store.reopen(session);
+    // The attempt may have ended since it was read. The database checks that. Money on its way back never takes stock.
+    if (status === "paid" && attempt.status !== "paid" && !refunding) await store.reopen(session);
     return store.settle({ ...session, status }, attempt.provider).catch(async (error: unknown) => {
       if (status !== "paid" || !(error instanceof ApiError) || error.code !== "payment_conflict") throw error;
       // The provider already used this reference for another attempt.
@@ -393,7 +393,7 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
       if (!attempt) missingAttempt();
       if (attempt.provider_reference && attempt.provider_reference !== reference) throw mismatch();
       const reply = await provider.retrieve({ attemptId, reference, ...(refundReference === undefined ? {} : { refundReference }) });
-      const settled = await apply(attempt, reply, reference);
+      const settled = await apply(attempt, reply, reference, refundReference !== undefined);
       // A late payment without an order has nothing to record a refund on.
       const { payment, refund } = reply;
       if (settled.late_payment_at) {
