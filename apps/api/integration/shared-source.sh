@@ -34,6 +34,7 @@ run_query -f schema/shared/013_live_data.sql
 run_query -f schema/shared/014_site_services.sql
 for _ in first second; do run_query -f schema/shared/015_languages.sql; done
 for _ in first second; do run_query -f schema/shared/016_bookings.sql; done
+for _ in first second; do run_query -f schema/shared/023_member_end_dates.sql; done
 run_query -f integration/content-capacity.sql
 run_query -f integration/member-access.sql
 run_query -f integration/member-events.sql

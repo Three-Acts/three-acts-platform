@@ -3,7 +3,7 @@ import { ArrowLeftIcon, CheckCircleIcon, ClipboardTextIcon, EnvelopeIcon, KeyIco
 import { cn } from "../../lib/class-names";
 import { useCmsConnection } from "../../cms/backend-context";
 import { describeCmsError } from "../../cms/errors";
-import { isCmsError, type CmsPeopleAdapter, type CmsRecordValue, type CustomerReviewQuery, type SitePerson, type SitePersonAction, type SitePersonImport } from "../../cms/types";
+import { isCmsError, type CmsPeopleAdapter, type CmsRecordValue, type CustomerReviewQuery, type MemberRole, type SitePerson, type SitePersonAction, type SitePersonImport } from "../../cms/types";
 import { CustomerReviewDialog } from "./customer-review-dialog";
 import { exportRecords } from "../../lib/export-records";
 import { formatDateTime } from "../../lib/format";
@@ -98,6 +98,14 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
   const [focusId, setFocusId] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [roles, setRoles] = useState<MemberRole[] | null>(null);
+  const checkImportRow = useMemo(() => peopleImport.checkRow(roles), [roles]);
+  useEffect(() => {
+    if (!isImportOpen) return;
+    let cancelled = false;
+    adapter.listMemberRoles().catch(() => null).then((next) => { if (!cancelled) setRoles(next); });
+    return () => { cancelled = true; };
+  }, [adapter, isImportOpen]);
 
   useLayoutEffect(() => {
     const ids = notices.current;
@@ -200,7 +208,9 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
       name: cell(row.name),
       email: cell(row.email),
       ...(cell(row.phone) ? { phone: cell(row.phone) } : {}),
-      ...(cell(row.joinedAt) ? { joinedAt: cell(row.joinedAt) } : {})
+      ...(cell(row.joinedAt) ? { joinedAt: cell(row.joinedAt) } : {}),
+      ...(cell(row.role) ? { role: cell(row.role) } : {}),
+      ...(cell(row.roleEndsOn) ? { roleEndsOn: cell(row.roleEndsOn) } : {})
     }))).catch((error: unknown) => {
       if (active.current) refused(error);
       throw error;
@@ -209,7 +219,7 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
     setPeople((current) => [...result.people, ...(current ?? [])]);
     setIsImportOpen(false);
     const ids = result.people.map(({ id }) => id);
-    const notice = peopleImport.notice(ids.length, result.skipped);
+    const notice = peopleImport.notice(ids.length, result.skipped, result.roles === undefined ? undefined : { given: result.roles, asked: rows.filter((row) => cell(row.role)).length });
     const toastId = notify({
       tone: "success",
       ...notice,
@@ -380,7 +390,7 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
         <LazyArea fallback={<div className="flex-1" />} onClose={() => setIsImportOpen(false)}>
           <ImportScreen
             checkExisting={peopleImport.checkExisting}
-            checkRow={peopleImport.checkRow}
+            checkRow={checkImportRow}
             collection={peopleImportCollection}
             existing={importExisting}
             fieldCopy={peopleImport.fieldCopy}

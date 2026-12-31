@@ -1,5 +1,5 @@
-import { applyPersonAction, CmsError, customerDataReview, importedPastDate, personImportProblem, reviewCustomer } from "./types";
-import type { CmsPeopleAdapter, CmsRecord, CmsRecordValue, SitePerson, SitePersonSignInMethod, SitePersonSource } from "./types";
+import { applyPersonAction, CmsError, customerDataReview, importedPastDate, importedRole, personImportProblem, reviewCustomer } from "./types";
+import type { CmsPeopleAdapter, CmsRecord, CmsRecordValue, MemberRole, SitePerson, SitePersonSignInMethod, SitePersonSource } from "./types";
 
 /**
  * The mock's people are the seeded shop customers with accounts: mostly
@@ -8,6 +8,7 @@ import type { CmsPeopleAdapter, CmsRecord, CmsRecordValue, SitePerson, SitePerso
  * list (and resets it).
  */
 const INVITED_EVERY = 9;
+const SAMPLE_ROLES: MemberRole[] = [{ id: "member", label: "Member" }, { id: "premium", label: "Premium" }];
 const DISABLED_AT = new Set([7, 38, 71, 104, 132]);
 
 function seededRandom(seed: number) {
@@ -104,6 +105,8 @@ export function createMockPeople(records: Record<string, CmsRecord[]>): CmsPeopl
         if (problem) throw new CmsError("validation", `Import row ${index + 1}: ${problem.message}`);
         const joined = importedPastDate(row.joinedAt);
         if (joined && "problem" in joined) throw new CmsError("validation", `Import row ${index + 1}: Joined ${joined.problem}.`);
+        const given = importedRole(row, SAMPLE_ROLES);
+        if (given && "problem" in given) throw new CmsError("validation", `Import row ${index + 1}: ${given.problem.message}`);
         return joined?.iso;
       });
       const taken = new Set(all().map(({ email }) => email.toLowerCase()));
@@ -143,6 +146,7 @@ export function createMockPeople(records: Record<string, CmsRecord[]>): CmsPeopl
       people = [...added, ...all()];
       return delay({ people: added.map(clone), skipped }, 480);
     },
+    listMemberRoles: () => delay(SAMPLE_ROLES, 120),
     async invitePeople(ids) {
       const wanted = new Set(ids);
       const sent = all().filter((person) => wanted.has(person.id) && person.status === "invited").length;

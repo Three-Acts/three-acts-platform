@@ -38,6 +38,8 @@ const FIELD_ALIASES: Readonly<Record<string, readonly string[]>> = {
   statusCode: ["status code", "status", "code", "type"],
   pagePath: ["url", "path", "page url"],
   joinedAt: ["joined", "created", "signed up", "date joined"],
+  role: ["level", "member level", "membership", "membership level", "membership plan", "membership tier", "tier", "plan"],
+  roleEndsOn: ["end date", "ends", "expires", "expiry", "expiry date", "expiration date", "membership end date", "membership expires", "valid until"],
   ogTitle: ["og title", "social title"],
   ogDescription: ["og description", "social description"],
   ogImage: ["og image", "share image", "social image"],

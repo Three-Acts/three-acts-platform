@@ -1,6 +1,6 @@
-import { imageSrc, importedPastDate, isEmailAddress, normalizePagePath, redirectSourcePath, redirectStatusCode, slugify } from "@three-acts/authoring/cms";
+import { imageSrc, importedPastDate, importedRole, isEmailAddress, normalizePagePath, redirectSourcePath, redirectStatusCode, slugify } from "@three-acts/authoring/cms";
 import { isCustomFormId } from "@three-acts/sdk/forms";
-import type { CmsCollectionSummary, CmsRecord, CmsRecordValue, SitePerson } from "../../cms/types";
+import type { CmsCollectionSummary, CmsRecord, CmsRecordValue, MemberRole, SitePerson } from "../../cms/types";
 import { formatCellMoney } from "../../lib/table-values";
 import type { ImportFieldCopy, ImportFixedField } from "./import-screen";
 import { plural } from "../../lib/plural";
@@ -181,7 +181,9 @@ export const peopleImportCollection: CmsCollectionSummary = {
     { key: "name", label: "Name", type: "text", required: true },
     { key: "email", label: "Email", type: "text", required: true, unique: true },
     { key: "phone", label: "Phone", type: "text", helpText: "Optional." },
-    { key: "joinedAt", label: "Joined", type: "datetime", helpText: "Kept from the old system. Empty uses the import date." }
+    { key: "joinedAt", label: "Joined", type: "datetime", helpText: "Kept from the old system. Empty uses the import date." },
+    { key: "role", label: "Role", type: "text", helpText: "The website role each person gets, by its name on this site." },
+    { key: "roleEndsOn", label: "Role ends", type: "datetime", helpText: "The role’s last day. Empty means it doesn’t end." }
   ],
   listColumns: []
 } as unknown as CmsCollectionSummary;
@@ -193,7 +195,8 @@ export const peopleImport = {
   fieldCopy: {
     email: { type: "Email" },
     phone: { type: "Phone" },
-    joinedAt: { type: "Date" }
+    joinedAt: { type: "Date" },
+    roleEndsOn: { type: "Date" }
   } satisfies Record<string, ImportFieldCopy>,
   fixedFields: [{ label: "Status", type: "Set by the import", help: "Imported people stay Invited until they claim their account.", value: "Invited" }] satisfies ImportFixedField[],
   // Emails are compared without case, as the API does, so a repeat or an existing person shows before importing.
@@ -207,17 +210,20 @@ export const peopleImport = {
     modifiedAt: person.createdAt,
     values: { name: person.name, email: person.email.toLowerCase() }
   })),
-  checkRow: (row: Record<string, CmsRecordValue>) => {
+  /** `roles` is null while they load, or when they couldn’t: the import itself still checks them. */
+  checkRow: (roles: readonly MemberRole[] | null) => (row: Record<string, CmsRecordValue>) => {
     const problems: Array<{ field: string; message: string }> = [];
+    const given = roles && importedRole(row, roles);
+    if (given && "problem" in given) problems.push({ field: given.problem.field === "role" ? "Role" : "Role ends", message: given.problem.message });
     const email = typeof row.email === "string" ? row.email.trim() : "";
     if (email && !isEmailAddress(email)) problems.push({ field: "Email", message: `“${email}” isn’t an email address.` });
     const joined = importedPastDate(row.joinedAt);
     if (joined && "problem" in joined) problems.push({ field: "Joined", message: `Joined ${joined.problem}.` });
     return problems;
   },
-  notice: (imported: number, skipped: number) => ({
+  notice: (imported: number, skipped: number, roles?: { given: number; asked: number }) => ({
     title: `Imported ${plural(imported, "person", "people")}`,
-    description: `They’re Invited until they claim their account. No emails were sent yet.${skipped ? ` ${plural(skipped, "was", "were")} skipped because ${skipped === 1 ? "that email is" : "those emails are"} already on the site.` : ""}`
+    description: `They’re Invited until they claim their account. No emails were sent yet.${roles?.asked ? ` ${plural(roles.given, "person was", "people were")} given their role.${roles.given < roles.asked ? " Whoever had a role already keeps it." : ""}` : ""}${skipped ? ` ${plural(skipped, "was", "were")} skipped because ${skipped === 1 ? "that email is" : "those emails are"} already on the site.` : ""}`
   })
 };
 

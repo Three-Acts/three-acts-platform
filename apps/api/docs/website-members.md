@@ -4,7 +4,7 @@ Three Acts defines roles and protected resources for a site. The client uses Sou
 
 ## Enable a website
 
-Use a shared Source site with the **auth** feature and an installed local shop. This also works for an accounts-only site. Apply the [shared database updates](cms/database-updates.md), including [010](../schema/shared/010_member_access.sql) for membership, [011](../schema/shared/011_member_events.sql) for paid grants and [014](../schema/shared/014_site_services.sql) for discovering the enabled settings sections. Install the migrations in sequence. A site using another site's shared project shop cannot manage or read the owning site's memberships here.
+Use a shared Source site with the **auth** feature and an installed local shop. This also works for an accounts-only site. Apply the [shared database updates](cms/database-updates.md), including [010](../schema/shared/010_member_access.sql) for membership, [011](../schema/shared/011_member_events.sql) for paid grants, [014](../schema/shared/014_site_services.sql) for discovering the enabled settings sections and [023](../schema/shared/023_member_end_dates.sql) for end dates. Install the migrations in sequence. A site using another site's shared project shop cannot manage or read the owning site's memberships here.
 
 Use the existing site-scoped API client with the agency administrator's session and the workspace and site headers. Only agency owners and agency administrators can access `GET /api/cms/member-policy` and `PUT /api/cms/member-policy`. Both return the policy, including private content, so keep this path out of public builds, logs and browser caches. Before first configuration, GET returns version zero and a null policy.
 
@@ -42,9 +42,15 @@ PUT replaces the whole policy. Read the current version before saving, preserve 
 
 Site administrators use `GET /api/cms/members`. The response contains the current policy version, manual roles available to select, labels for role names and the site's account roster. Each row has a version, manually assigned roles, all currently effective roles and the suspension state. A disabled or invited account can be prepared in advance. It has no effective access until active.
 
-To update one person, submit `PATCH /api/cms/members` with only `id`, `roles`, `suspended`, `version` and `policyVersion`. Use the identity ID and versions returned by the roster. Always send the desired manual roles, including unchanged ones. An empty list removes manual grants. Paid, inherited and signup roles are calculated on the server. If a concurrent change produces HTTP 409, refresh before saving. The database records the editor, membership changes and policy versions privately.
+To update one person, submit `PATCH /api/cms/members` with only `id`, `roles`, `suspended`, `version` and `policyVersion`. Use the identity ID and versions returned by the roster. Always send the desired manual roles, including unchanged ones. An empty list removes manual grants. Paid, inherited and signup roles are calculated on the server. `endsOn`, a date such as `2027-03-31` or `null`, is the last day of the manual roles. Leave it out to keep the one that is stored. That day counts in full wherever the member is, and paid and signup roles don't end with it. If a concurrent change produces HTTP 409, refresh before saving. The database records the editor, membership changes and policy versions privately.
 
 Suspension overrides all membership grants, including new renewals, on the next protected request. It leaves the account and its billing state intact. Restoring access re-evaluates current grants. Revocation cannot recall a saved copy. Deleting an identity and registering again produces a new identity without the old manual or paid grants.
+
+## Bring members over from another system
+
+The People import takes a role and its last day for each person. In Source, a **Level** or **Membership** column feeds Role, and **Expires** or **End date** feeds Role ends. Agents send `role` and `roleEndsOn` to `POST /api/cms/people/import`. Set up the roles first, with the same names as the levels in the file. A role this website doesn't have, or that can't be assigned by hand, is named with its row and nothing is imported.
+
+Each person gets one role. It starts working when they claim their account. Someone who already has roles assigned by hand, or a suspension, keeps them unchanged. `roles` in the response counts the people who were given theirs. If an import stops part-way, import the same file again to finish it.
 
 ## Deliver protected content
 

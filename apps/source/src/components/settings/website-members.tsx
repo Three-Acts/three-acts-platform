@@ -2,8 +2,10 @@ import { useRef, useState } from "react";
 import { ApiRequestError } from "@three-acts/sdk";
 import { useCmsConnection } from "../../cms/backend-context";
 import { currentRoles, memberStatus, saveMembership, searchMembers, type MemberDirectory, type WebsiteMember } from "../../cms/member-access";
+import { localNow, showDate } from "../../lib/calendar";
 import { cn } from "../../lib/class-names";
-import { Avatar, Button, Checkbox, columnHeaderClass, Modal, ScrollArea, Section, StatusBadge, useToast } from "../atoms";
+import { Avatar, Button, Checkbox, columnHeaderClass, FormField, Modal, ScrollArea, Section, StatusBadge, useToast } from "../atoms";
+import { DatePicker } from "../atoms/date-picker";
 import { Toggle } from "../atoms/editor";
 import { SiteList, SiteListTools } from "./site-list";
 
@@ -24,6 +26,12 @@ function MemberIdentity({ member }: { member: WebsiteMember }) {
       {member.name && member.name !== member.email ? <p className="m-0 text-cms-muted">{member.email}</p> : null}
     </div>
   );
+}
+
+/** The last day of the roles given by hand; roles from a sign-up or subscription don't end with them. */
+function roleEnd(member: WebsiteMember) {
+  if (!member.endsOn || !member.roles.length) return null;
+  return <span className="block text-cms-subtle">Assigned {member.roles.length === 1 ? "role" : "roles"} {member.endsOn < localNow(false) ? "ended" : "until"} {showDate(member.endsOn)}</span>;
 }
 
 export function WebsiteMembers() {
@@ -67,6 +75,7 @@ export function WebsiteMembers() {
                       <span className="min-w-0 wrap-anywhere @max-lg:row-start-2" role="cell">
                         <span aria-hidden="true" className="@lg:hidden">Current roles · </span>
                         {currentRoles(member, directory).join(", ") || "None"}
+                        {roleEnd(member)}
                       </span>
                       <span className="@max-lg:justify-self-end" role="cell"><StatusBadge {...statuses[memberStatus(member)]} /></span>
                       <span className="flex justify-end" role="cell">
@@ -110,17 +119,18 @@ function AccessDialog({ directory, member, onClose, onDenied, onRefresh }: Acces
   const { apiFetch } = useCmsConnection();
   const [roles, setRoles] = useState(member.roles);
   const [suspended, setSuspended] = useState(member.suspended);
+  const [endsOn, setEndsOn] = useState(member.endsOn ?? null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const submitting = useRef(false);
-  const changed = suspended !== member.suspended || roles.length !== member.roles.length || roles.some(id => !member.roles.includes(id));
+  const changed = suspended !== member.suspended || endsOn !== (member.endsOn ?? null) || roles.length !== member.roles.length || roles.some(id => !member.roles.includes(id));
   const action = suspended === member.suspended ? "Save changes" : suspended ? "Suspend access" : "Restore access";
   async function save() {
     if (!changed || saving || error || submitting.current) return;
     submitting.current = true;
     setSaving(true);
     try {
-      await saveMembership(apiFetch, directory, member, roles, suspended);
+      await saveMembership(apiFetch, directory, member, roles, suspended, endsOn);
       onRefresh(true);
     } catch (cause) {
       const status = cause instanceof ApiRequestError ? cause.status : undefined;
@@ -179,6 +189,9 @@ function AccessDialog({ directory, member, onClose, onDenied, onRefresh }: Acces
               </label>
             ))}
           </div>
+          <FormField className="mb-0 mt-3" description="The last day of the roles ticked above. Leave it empty if they don’t end." label="Until">
+            <DatePicker clearable disabled={saving} endDate="none" onChange={next => setEndsOn(next?.from ?? null)} placeholder="No end date" time="none" value={endsOn ? { from: endsOn } : undefined} />
+          </FormField>
         </Section>
       ) : null}
       <div className="grid gap-1">

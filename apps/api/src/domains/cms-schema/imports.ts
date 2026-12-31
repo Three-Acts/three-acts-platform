@@ -1,4 +1,4 @@
-import type { CmsCollection, CmsRecord, CmsRecordValue, PublishStatus } from "./types.js";
+import type { CmsCollection, CmsRecord, CmsRecordValue, MemberRole, PublishStatus } from "./types.js";
 import { isUniqueField, uniqueFieldValue } from "./columns.js";
 import { readDateTime } from "./dates.js";
 
@@ -88,11 +88,35 @@ export function personImportProblem(person: { name?: unknown; email?: unknown })
   return null;
 }
 
+/** The text of an optional cell. */
+const cellText = (value: unknown) => (value === undefined || value === null ? "" : String(value).trim());
+const unreadDate = (problem: "unclear" | "invalid") => (problem === "unclear" ? "must be written year first, such as 2027-02-01" : "must be a date");
+
+/**
+ * The website role an imported person gets, by the name or ID it has on this
+ * site, and its last day. Null when the row has neither.
+ */
+export function importedRole(
+  person: { role?: unknown; roleEndsOn?: unknown }, roles: readonly MemberRole[]
+): { role: string; endsOn?: string } | { problem: { field: "role" | "roleEndsOn"; message: string } } | null {
+  const name = cellText(person.role);
+  const ends = cellText(person.roleEndsOn);
+  if (!name) return ends ? { problem: { field: "roleEndsOn", message: "Role ends needs a role in the same row." } } : null;
+  const role = roles.find(({ id, label }) => id === name || label.trim().toLowerCase() === name.toLowerCase());
+  if (!role) {
+    const known = roles.length ? `The roles you can give are ${roles.map(({ label }) => `“${label}”`).join(", ")}.` : "It has no roles to give people yet.";
+    return { problem: { field: "role", message: `This website has no role called “${name}”. ${known}` } };
+  }
+  if (!ends) return { role: role.id };
+  const read = readDateTime(ends);
+  return "iso" in read ? { role: role.id, endsOn: read.iso.slice(0, 10) } : { problem: { field: "roleEndsOn", message: `Role ends ${unreadDate(read.problem)}.` } };
+}
+
 /** A date an import keeps (when someone joined, when a form was sent): readable, since 1900 and not in the future. */
 export function importedPastDate(value: unknown, now = Date.now()): { iso: string } | { problem: string } | null {
   if (value === undefined || value === null || (typeof value === "string" && !value.trim())) return null;
   const read = typeof value === "string" ? readDateTime(value) : { problem: "invalid" as const };
-  if (!("iso" in read)) return { problem: read.problem === "unclear" ? "must be written year first, such as 2027-02-01" : "must be a date" };
+  if (!("iso" in read)) return { problem: unreadDate(read.problem) };
   const time = Date.parse(read.iso);
   // A day without a time starts at midnight UTC, and east of there today has begun before that.
   const latest = read.iso.endsWith("T00:00:00.000Z") ? now + 14 * 60 * 60_000 : now;

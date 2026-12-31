@@ -3,6 +3,7 @@ begin;
 insert into source_private.people(id,email,name,session_version) values ('client','client@members.test','Client','client-nonce');
 insert into source_private.members(workspace,person,role,restricted) values ('one','client','admin',false);
 do $$
+<<member_access_test>>
 declare
   invited_customer uuid; invited_identity uuid; invited_nonce text; invited_row jsonb;
   shop text; identity_id uuid; customer uuid; nonce text; cfg jsonb; input jsonb; roster jsonb; attempt jsonb;
@@ -64,6 +65,27 @@ begin
   if public.source_members('one','main',null,null,'access',input)
       is distinct from '{"roles":[],"permissions":[],"suspended":true}'::jsonb then raise exception 'Suspended'; end if;
   perform public.source_members('one','main','client','client-nonce','assign',attempt||'{"version":2}');
+  -- The last day of a role counts in full, and then only the signup role is left.
+  update source_private.member_assignments a set ends_on=(now() at time zone 'Etc/GMT+12')::date where a.identity_id=member_access_test.identity_id;
+  if public.source_members('one','main',null,null,'access',input)->'roles'<>'["advanced","beginner"]' then
+    raise exception 'Role ended early'; end if;
+  update source_private.member_assignments a set ends_on=ends_on-1 where a.identity_id=member_access_test.identity_id;
+  if public.source_members('one','main',null,null,'access',input)->'roles'<>'["beginner"]' or
+     public.source_members('one','main','client','client-nonce','list','{}')#>'{members,0,effectiveRoles}'<>'["beginner"]' then
+    raise exception 'Role outlived its last day'; end if;
+  begin
+    perform public.source_members('one','main','editor','ok','import','{"policyVersion":1,"members":[]}');
+    raise exception 'Editor imported roles';
+  exception when sqlstate 'PT403' then null; end;
+  begin
+    perform public.source_members('one','main','client','client-nonce','import',jsonb_build_object('policyVersion',1,
+      'members',jsonb_build_array(jsonb_build_object('id',identity_id,'role','paid'))));
+    raise exception 'Locked role imported';
+  exception when sqlstate 'PT400' then null; end;
+  if public.source_members('one','main','client','client-nonce','import',jsonb_build_object('policyVersion',1,
+      'members',jsonb_build_array(jsonb_build_object('id',identity_id,'role','beginner'))))<>'{"given":0}' then
+    raise exception 'Import replaced an assignment'; end if;
+  update source_private.member_assignments a set ends_on=null where a.identity_id=member_access_test.identity_id;
   begin
     perform public.source_members('one','main',null,null,'access',input||'{"nonce":"bad"}');
     raise exception 'Expired session';
