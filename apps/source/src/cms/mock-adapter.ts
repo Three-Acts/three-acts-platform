@@ -358,15 +358,15 @@ const backend = {
       }
 
       // Only setPublishStatus calls off a waiting unpublish.
-      const requested = shownStatus(collectionId, stored) === "queued_to_unpublish" && record.publishStatus !== "queued_to_publish"
-        ? stored.publishStatus : record.publishStatus;
+      const waits = shownStatus(collectionId, stored) === "queued_to_unpublish" && (isSitePage(collectionId) || record.publishStatus !== "queued_to_publish");
+      const requested = waits ? stored.publishStatus : record.publishStatus;
       const values = { ...record.values };
       assertManagedPathsKept(collectionId, stored, values);
       // `format: "json"` fields must be "" or valid JSON on every save — check
       // the incoming values before a read-only field's are overwritten below,
       // so a malformed submission is rejected rather than silently discarded.
       for (const field of collection.fields) values[field.key] = preserveReadOnlyChildren(field, values[field.key], stored.values[field.key]);
-      await assertValidFormats(collection, values, !hasPublishWorkflow(collection) || requested === "published" || requested === "queued_to_publish", stored.values);
+      await assertValidFormats(collection, values, !hasPublishWorkflow(collection) || requested === "published" || (requested === "queued_to_publish" && !waits), stored.values);
 
       // The site's system write path is the only one allowed to set a
       // read-only field's value; an editor save keeps whatever is already stored.

@@ -21,7 +21,7 @@ describe("publish status display", () => {
       published: "Published",
       draft: "Draft",
       queued_to_publish: "Queued to publish",
-      queued_to_unpublish: "Unpublishing",
+      queued_to_unpublish: "To unpublish",
       not_published: "Unpublished"
     });
   });

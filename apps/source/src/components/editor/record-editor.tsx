@@ -377,7 +377,7 @@ function useEditorUiController(rootRef: RefObject<HTMLElement | null>) {
       }}
       onOpen={actions.openReference}
       onUnpublish={(redirect) => void actions.changeStatus("not_published", redirect)}
-      title={`Unpublish ${title}?`}
+      title={`Unpublish “${title}”`}
     />
   ) : null : confirmation.open && confirmation.kind === "delete" && actions.openReference && collectionId && recordId ? (
     <DeleteRecordsDialog
@@ -585,7 +585,7 @@ const selectLiveState = (view: RecordSessionView) => {
   const onSite = isOnSite(view.collection.id, view.record);
   const plan = planPublishActions(shownStatus(view.collection.id, view.record), onSite, view.differsFromLive);
   const canRevert = Boolean(view.record.liveValues) && view.differsFromLive;
-  if (plan.effectiveStatus === "queued_to_unpublish") return { text: "Comes off the live site at the next publish", canRevert: false };
+  if (plan.effectiveStatus === "queued_to_unpublish") return { text: "On the live site until you publish to Production", canRevert: false };
   if (plan.effectiveStatus === "queued_to_publish") return { text: onSite ? "Queued — the live site updates at the next publish" : "Queued — goes live at the next publish", canRevert };
   if (plan.effectiveStatus === "published") return { text: "Live site is up to date", canRevert: false };
   if (onSite) return { text: "Draft changes — live site unchanged", canRevert };
@@ -648,7 +648,7 @@ function History({ onClose }: { onClose: () => void }) {
 
 /**
  * Publishing in one split button (see `planPublishActions`): Queue to publish,
- * available when there is something to publish, with the other ways to publish
+ * available when there is something to publish, or Cancel unpublish, with the other ways to publish
  * or unpublish behind its arrow. Anything else is in the "…" menu after `children`.
  * Status changes are serialised behind any in-flight autosave.
  */
@@ -707,15 +707,16 @@ export function PublishActions({ children, more = [], enabled = true }: { childr
   if (actions.onRestored && stored && editable && collection && hasVersionHistory(collection)) {
     others.unshift({ label: "Version history", onSelect: () => setHistoryOpen(true) });
   }
-  const queue = { children: actionLabels.queue, focusableWhenDisabled: true, onClick: () => run("queue") };
-  const canQueue = Boolean(plan?.primary) && !hasConflict;
+  const main = plan?.primary ?? "queue";
+  const button = { children: actionLabels[main], focusableWhenDisabled: true, onClick: () => run(main) };
+  const canUse = Boolean(plan?.primary) && !hasConflict;
   return (
     <>
       {plan && (plan.primary || options.length) ? (
         <div className="contents" data-publish-actions="">
           {options.length ? (
-            <SplitButton {...queue} menu={<MenuItems items={options} />} menuLabel="More publish options" primaryDisabled={!canQueue} />
-          ) : <Button {...queue} disabled={!canQueue} />}
+            <SplitButton {...button} menu={<MenuItems items={options} />} menuLabel="More publish options" primaryDisabled={!canUse} />
+          ) : <Button {...button} disabled={!canUse} />}
         </div>
       ) : null}
       {children}

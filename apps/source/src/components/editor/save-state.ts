@@ -37,7 +37,7 @@ export type PublishActionKind = "queue" | "unqueue" | "unpublish" | "keep";
 export type PublishActionsPlan = {
   /** The status the record will have once pending edits are saved. */
   effectiveStatus: PublishStatus;
-  /** The one prominent action, or null when there is nothing to publish. */
+  /** The one prominent action, or null when there is nothing to do. */
   primary: PublishActionKind | null;
   /** Menu actions; never includes the primary and never a no-op. */
   secondary: PublishActionKind[];
@@ -47,7 +47,7 @@ export type PublishActionsPlan = {
  * Contextual publish actions — never one that does nothing:
  * - not published / draft → Queue to publish (+ Unpublish when a live version exists)
  * - queued → no primary (it is queued); Move back to draft (+ Unpublish when live)
- * - waiting to come off → no primary; Cancel unpublish in the menu
+ * - waiting to come off → Cancel unpublish
  * - published and unchanged → no primary; Unpublish in the menu
  * A published record whose working values already differ from the live
  * snapshot is a draft in waiting: the next save makes it one.
@@ -60,7 +60,7 @@ export function planPublishActions(status: PublishStatus, hasLiveVersion: boolea
     case "queued_to_publish":
       return { effectiveStatus, primary: null, secondary: ["unqueue", ...unpublish] };
     case "queued_to_unpublish":
-      return { effectiveStatus, primary: null, secondary: ["keep"] };
+      return { effectiveStatus, primary: "keep", secondary: [] };
     case "published":
       return { effectiveStatus, primary: null, secondary: unpublish };
     case "draft":

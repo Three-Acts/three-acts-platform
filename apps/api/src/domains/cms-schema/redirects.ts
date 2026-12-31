@@ -127,7 +127,7 @@ export function validateRouteChanges(
   const effective = proposed.flatMap((article) => article.publishStatus === "queued_to_publish" ? [article]
     : isLeaving(article) ? [] : live(article));
   validateArticleRoutes(effective, rules, site, rulesChanged ? "targetUrl" : "slug");
-  if (rulesChanged && articles.some((row) => row.publishStatus === "queued_to_publish")) {
+  if (rulesChanged && articles.some((row) => row.publishStatus === "queued_to_publish" || isLeaving(row))) {
     validateArticleRoutes(articles.flatMap(live), rules, site, "targetUrl");
   }
 }

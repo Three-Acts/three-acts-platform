@@ -253,7 +253,7 @@ export function PageSettingsView({
           ids={[unpublishing]}
           onClose={() => setUnpublishing(undefined)}
           onUnpublish={(redirect) => void handleSave("not_published", redirect)}
-          title={`Unpublish ${pageName}?`}
+          title={`Unpublish “${pageName}”`}
         />
       ) : null}
       <ConfirmDialog

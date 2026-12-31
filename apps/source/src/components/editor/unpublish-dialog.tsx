@@ -19,8 +19,8 @@ type Props = {
 
 type Choice = "302" | "301" | "none";
 const choices: Record<Choice, { label: string; means: string }> = {
-  302: { label: "Hidden for now", means: "A temporary redirect. It ends when the page is published again." },
-  301: { label: "Gone for good", means: "A permanent redirect. Search engines replace the old address." },
+  302: { label: "Hidden for now", means: "Visitors go to another page until you publish this again." },
+  301: { label: "Gone for good", means: "Visitors and search engines go to another page from now on." },
   none: { label: "No redirect", means: "Visitors see “page not found”." }
 };
 
@@ -55,6 +55,8 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
 
   const paths = review?.items.flatMap(({ path }) => path ?? []) ?? [];
   const target = typed ?? review?.redirectTo ?? "";
+  // Few enough to name. A single one is in the title.
+  const names = review && ids.length > 1 && ids.length <= 5 ? new Intl.ListFormat("en").format(review.items.map(({ title: name }) => name)) : null;
   const shown = problem?.target === target && choice !== "none" ? problem : undefined;
 
   async function confirm() {
@@ -64,7 +66,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
       const { targetFound } = await data.reviewUnpublish(collectionId, ids, { targetUrl: target, statusCode: choice });
       if (!open.current) return;
       if (targetFound !== false) return finish();
-      setProblem({ target, message: "No page was found at this address.", allowed: true });
+      setProblem({ target, message: "No page was found at this address. Visitors may see an error.", allowed: true });
     } catch (error) {
       if (!open.current) return;
       setProblem({ target, message: describeCmsError(error), allowed: false });
@@ -84,16 +86,19 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button disabled={!review || checking} onClick={() => void confirm()} variant="primary">
-            {shown?.allowed ? "Unpublish anyway" : "Unpublish"}
-          </Button>
+          {/* Without the check there is no address to send anyone on from. */}
+          {review === null ? <Button onClick={finish}>Unpublish without redirect</Button> : (
+            <Button disabled={!review || checking} onClick={() => void confirm()} variant={shown?.allowed ? "normal" : "primary"}>
+              {shown?.allowed ? "Unpublish anyway" : "Unpublish"}
+            </Button>
+          )}
         </>
       }
       onClose={onClose}
       open
       title={title}
     >
-      <p className="m-0 text-cms-muted">{note ? `${note} ` : ""}{ids.length === 1 ? "It stays" : "They stay"} on the website until the next publish.</p>
+      <p className="m-0 text-cms-muted">{note ? `${note} ` : ""}{names ? `${names} stay` : ids.length === 1 ? "It stays" : "They stay"} live until you publish to Production.</p>
       {review === undefined ? <p className="m-0 text-cms-muted" role="status">Checking what links here…</p> : review === null ? (
         <div className="flex items-center justify-between gap-2">
           <p className="m-0 text-cms-text" role="alert">Couldn’t check what links here.</p>
@@ -104,7 +109,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
       )}
       {paths.length ? (
         <section className="grid gap-3">
-          <SectionTitle>{paths.length === 1 ? <>Visitors of <span className="break-all font-mono">{paths[0]}</span></> : `Visitors of these ${paths.length} pages`}</SectionTitle>
+          <SectionTitle>{paths.length === 1 ? <>Where visitors of <span className="break-all font-mono">{paths[0]}</span> go</> : `Where visitors of these ${paths.length} pages go`}</SectionTitle>
           <div className="grid justify-items-start gap-1.5">
             <SegmentedControl<Choice> aria-label="What happens to visitors" onValueChange={setChoice} value={choice}>
               {(["302", "301", "none"] as const).map((value) => <SegmentedControlText key={value} value={value}>{choices[value].label}</SegmentedControlText>)}
@@ -112,7 +117,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
             <p className="m-0 text-cms-muted" role="status">{choices[choice].means}</p>
           </div>
           {choice === "none" ? null : (
-            <FormField error={shown?.message} label="Send them to">
+            <FormField description={target.trim() === "/" ? "The home page" : undefined} descriptionBelow error={shown?.message} label="Send them to">
               <Input onValueChange={setTyped} placeholder="/ or https://…" value={target} />
             </FormField>
           )}
@@ -147,7 +152,10 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked } }: { coll
   }
   return (
     <section aria-labelledby={headingId} className="grid gap-2">
-      <SectionTitle id={headingId}>Still linked from</SectionTitle>
+      <div className="grid gap-0.5">
+        <SectionTitle id={headingId}>Still linked from</SectionTitle>
+        <p className="m-0 text-cms-muted">These don’t change by themselves. Edit any that shouldn’t link to {several ? "them" : "it"}.</p>
+      </div>
       <ul className="m-0 grid max-h-48 list-none gap-2 overflow-y-auto p-0">
         {[...uses.values()].map(({ use, to }) => (
           <li className="grid" key={`${use.collectionId}/${use.id}`}>
@@ -165,7 +173,7 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked } }: { coll
         ))}
         {more ? <li className="text-cms-muted">{more} more website {more === 1 ? "page" : "pages"}</li> : null}
       </ul>
-      {inMenu.length ? <p className="m-0 text-cms-muted">The website’s menu leaves {inMenu.length === 1 ? "it" : "them"} out by itself.</p> : null}
+      {inMenu.length ? <p className="m-0 text-cms-muted">The website’s menu drops {inMenu.length === 1 ? "it" : "them"} automatically.</p> : null}
       {unsure ? <p className="m-0 text-cms-muted">The website’s own pages couldn’t be checked.</p> : null}
     </section>
   );

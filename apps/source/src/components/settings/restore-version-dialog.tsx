@@ -41,9 +41,9 @@ export function RestoreVersionDialog({ loadPlan, onClose, onRestore, version }: 
       }
       onClose={onClose}
       open
-      title={`Restore ${versionDay(version.publishedAt)}?`}
+      title={`Restore the version of ${versionDay(version.publishedAt)}?`}
     >
-      <p className="m-0 text-cms-muted">The website changes when you publish. Redirects stay as they are.</p>
+      <p className="m-0 text-cms-muted">Later edits to these items are replaced. The live website changes when you publish to Production, and redirects stay as they are.</p>
       {failure ? (
         <div className="flex items-center justify-between gap-2">
           <p className="m-0 text-cms-text" role="alert">{failure}</p>
@@ -90,7 +90,7 @@ export function RestoreVersionDialog({ loadPlan, onClose, onRestore, version }: 
 function Entries({ entries, title }: { entries: RestoreEntry[]; title: string }) {
   if (!entries.length) return null;
   return (
-    <details>
+    <details open={entries.length <= 5}>
       <summary className="cursor-pointer text-ui font-medium text-cms-text">{title}</summary>
       <ul className="m-0 mt-2 grid max-h-40 list-none gap-1 overflow-y-auto p-0 pl-4">
         {entries.map((entry) => (

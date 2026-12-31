@@ -11,7 +11,7 @@ export const statusLabels: Record<PublishStatus, string> = {
   draft: "Draft",
   queued_to_publish: "Queued to publish",
   // The one place for this word. It is what staff read everywhere.
-  queued_to_unpublish: "Unpublishing",
+  queued_to_unpublish: "To unpublish",
   not_published: "Unpublished"
 };
 
@@ -25,7 +25,7 @@ export const statusDescriptions: Record<PublishStatus, string> = {
   published: "On the site and up to date",
   draft: "Edited, not yet queued; any live version stays on the site",
   queued_to_publish: "Goes live at the next site publish",
-  queued_to_unpublish: "Comes off the site at the next site publish",
+  queued_to_unpublish: "On the site until the next site publish",
   not_published: "Not on the site"
 };
 

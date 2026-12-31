@@ -72,8 +72,8 @@ async page => {
     await target.fill('/');
     await dialog.getByRole('button', { name: 'Unpublish', exact: true }).click();
     await dialog.waitFor({ state: 'hidden' });
-    await header('Unpublishing').waitFor();
-    await menu('Cancel unpublish');
+    await header('To unpublish').waitFor();
+    await page.getByRole('button', { name: 'Cancel unpublish', exact: true }).click();
     await header('Published').waitFor();
     check(!(await redirects()).length, 'calling it off takes its redirect away');
     let answer;
@@ -92,16 +92,16 @@ async page => {
     await menu('Unpublish');
     await dialog.getByRole('textbox', { name: 'Send them to', exact: true }).fill('/');
     await dialog.getByRole('button', { name: 'Unpublish', exact: true }).click();
-    await header('Unpublishing').waitFor();
+    await header('To unpublish').waitFor();
     check(await isPublic('article-categories', one.id), 'the item stays public until the next publish');
     check((await redirects()).some(({ values }) => values.sourcePath === `/blog/category/${one.values.slug}` && values.targetUrl === '/' && values.statusCode === '302'), 'its redirect is ready');
     await shot('waiting');
-    await menu('Cancel unpublish');
+    await page.getByRole('button', { name: 'Cancel unpublish', exact: true }).click();
     await header('Published').waitFor();
     await menu('Unpublish');
     await dialog.getByRole('button', { name: 'Gone for good', exact: true }).click();
     await dialog.getByRole('button', { name: 'Unpublish', exact: true }).click();
-    await header('Unpublishing').waitFor();
+    await header('To unpublish').waitFor();
     await page.waitForTimeout(200);
     check(await page.evaluate(() => document.activeElement !== document.body), 'focus stays in the editor');
 
@@ -111,7 +111,7 @@ async page => {
     const row = review.getByRole('listitem').filter({ hasText: names[0] });
     await review.getByRole('button', { name: /^Queued changes/ }).waitFor();
     if (!(await row.count())) await review.getByRole('button', { name: /^Queued changes/ }).click();
-    await row.getByText('Unpublishing', { exact: true }).waitFor();
+    await row.getByText('To unpublish', { exact: true }).waitFor();
     check(true, 'the publish window says that it comes off');
     await shot('review');
     await page.keyboard.press('Escape');
@@ -129,7 +129,7 @@ async page => {
     await shot('bulk');
     await dialog.getByRole('button', { name: 'Unpublish', exact: true }).click();
     await dialog.waitFor({ state: 'hidden' });
-    await page.getByRole('row').filter({ hasText: names[2] }).getByText('Unpublishing', { exact: true }).waitFor();
+    await page.getByRole('row').filter({ hasText: names[2] }).getByText('To unpublish', { exact: true }).waitFor();
     await shot('list');
     check(await isPublic('article-categories', two.id) && await isPublic('article-categories', three.id), 'a selection stays public too');
     const { published } = await publish('article-categories');
@@ -153,7 +153,7 @@ async page => {
     await dialog.getByText('Send them to', { exact: true }).waitFor();
     await shot('page');
     await dialog.getByRole('button', { name: 'Unpublish', exact: true }).click();
-    await header('Unpublishing').waitFor();
+    await header('To unpublish').waitFor();
     await shot('page-waiting');
     check(!(await env.toast(page, /./).count()), 'an unfinished page can come off');
     await publish('page-settings');

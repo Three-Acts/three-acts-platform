@@ -1788,7 +1788,7 @@ async function publishOnce(collectionId?: string, reviewed?: ReviewedRecord[], s
     await changeRules(store, { remove: retired, insert: [] })
       .catch((error: unknown) => console.error("[cms] couldn’t remove redirects of pages that are back; the next publish will", error));
     // Each one that went counts towards the revision that the website is verified by.
-    if (result.revision) result.revision = await (await import("../publishing/revision.js")).readRevision() ?? result.revision;
+    if (result.revision) result.revision = await (await import("../publishing/revision.js")).readRevision().catch(() => undefined) ?? result.revision;
   }
 
   const changed = result.published ? collections.filter(({ id }) => queued.get(id)?.length).map(({ id }) => id) : [];

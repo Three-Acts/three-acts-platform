@@ -29,7 +29,7 @@ test("publish actions are contextual and never offer a no-op", () => {
   assert.deepEqual(planPublishActions("queued_to_publish", true, true), { effectiveStatus: "queued_to_publish", primary: null, secondary: ["unqueue", "unpublish"] });
   assert.deepEqual(planPublishActions("queued_to_publish", false, false), { effectiveStatus: "queued_to_publish", primary: null, secondary: ["unqueue"] });
   assert.deepEqual(planPublishActions("published", true, false), { effectiveStatus: "published", primary: null, secondary: ["unpublish"] });
-  assert.deepEqual(planPublishActions("queued_to_unpublish", true, true), { effectiveStatus: "queued_to_unpublish", primary: null, secondary: ["keep"] });
+  assert.deepEqual(planPublishActions("queued_to_unpublish", true, true), { effectiveStatus: "queued_to_unpublish", primary: "keep", secondary: [] });
   // Edited but not yet saved: already a draft in waiting, so Queue is offered.
   assert.deepEqual(planPublishActions("published", true, true), { effectiveStatus: "draft", primary: "queue", secondary: ["unpublish"] });
 });

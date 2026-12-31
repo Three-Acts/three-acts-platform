@@ -341,3 +341,15 @@ test("a page that waits to come off can still be edited, and one that stays off 
   await setPublishStatus("page-settings", [id], "not_published");
   assert.equal(await shown(), "not_published");
 });
+
+test("a redirect of staff's own can't hide an article that still waits to come off", async t => {
+  fixture(t);
+  await live("authors", { name: "Ada", slug: "ada", role: "Writer", bio: "Writes." });
+  await category("news");
+  const id = await live("articles", { title: "First", slug: "first", author: "ada", category: "news", body: "Words", excerpt: "Words", coverImage: cover, publishedAt: "2026-12-01T00:00:00.000Z" });
+  await setPublishStatus("articles", [id], "not_published");
+  const add = () => createRecord("redirect-rules", { sourcePath: "/blog/first", targetUrl: "/faq" });
+  await assert.rejects(add(), /would hide article/);
+  await publishQueued();
+  await add();
+});
