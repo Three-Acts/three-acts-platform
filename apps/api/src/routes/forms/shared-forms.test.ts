@@ -92,7 +92,7 @@ function fixture(t: TestContext, options: Options = {}) {
 
 type Reply<T> = { status: number; data?: T; error?: { code: string; message: string; details?: Record<string, string> } };
 async function call<T = unknown>(handler: typeof submit, site: string, input: {
-  body?: unknown; method?: string; key?: string; actor?: { id: string; email: string; name: string }; query?: VercelRequest["query"]; address?: string;
+  body?: unknown; method?: string; key?: string; actor?: { id: string; email: string; name: string }; query?: VercelRequest["query"]; address?: string; headers?: object;
 } = {}): Promise<Reply<T>> {
   const token = input.actor && issueSession({ ...input.actor, scope: "cms" }).token;
   const reply: Reply<T> = { status: 200 };
@@ -104,7 +104,7 @@ async function call<T = unknown>(handler: typeof submit, site: string, input: {
   await handler({
     method: input.method ?? (input.body ? "POST" : "GET"), query: input.query ?? {}, body: input.body, socket: { remoteAddress: input.address },
     headers: { "x-workspace": "cedar-house", "x-site": site, "content-type": "application/json",
-      ...(token && { authorization: "Bearer " + token }), ...(input.key && { "idempotency-key": input.key }) }
+      ...(token && { authorization: "Bearer " + token }), ...(input.key && { "idempotency-key": input.key }), ...input.headers }
   } as unknown as VercelRequest, response as unknown as VercelResponse);
   return reply;
 }
@@ -158,6 +158,28 @@ test("what the website says about its recording is kept beside the answers, and 
   }
   assert.equal((await call(submit, site, { body: { ...body, website: "https://bot.example" }, query: { analytics: "recorded" } })).status, 201);
   assert.deepEqual(rows.get(site)!.map(({ record }) => record.values.analytics), ["unanswered", "recorded", "", "", "", ""]);
+});
+
+test("where a visitor came from is kept beside the answers, and never stops them", async (t) => {
+  const { site, rows } = fixture(t);
+  const body = open({ note: "Hello" });
+  const key = randomUUID();
+  const visit = { ads: [{ source: "facebook", medium: "paid", campaign: "summer-sale", day: "2026-12-01" }], pages: ["/summer-sale", "/zu/contact"] };
+  const send = (source: unknown, options: object = {}) =>
+    call(submit, site, { body, headers: { "x-visit-source": source }, ...options });
+  const first = await send(JSON.stringify(visit), { key });
+  assert.equal(first.status, 201);
+  assert.deepEqual(await send(JSON.stringify({ pages: ["/another"] }), { key }), first, "a retry from another page is the same message");
+  for (const source of [undefined, "", "{", "null", "[]", ["{}"], '{"pages":[7]}', `{"pages":["/${"a".repeat(9_000)}"]}`]) {
+    assert.equal((await send(source)).status, 201);
+  }
+  const [kept, ...others] = rows.get(site)!.map(({ record }) => record.values);
+  assert.deepEqual(JSON.parse(String(kept.visitSource)), visit);
+  assert.doesNotMatch(String(kept.customFields), /summer-sale/);
+  assert.equal(others.length, 8);
+  assert.ok(others.every(({ visitSource }) => !visitSource));
+  assert.equal((await send(JSON.stringify(visit), { body: { ...body, website: "https://bot.example" } })).status, 201);
+  assert.equal(rows.get(site)!.at(-1)!.record.values.visitSource || "", "");
 });
 
 test("answers without a definition or an email are kept as sent, within their limits", async (t) => {

@@ -16,6 +16,7 @@ import { canCreate, getRecordTitle, hasPublishWorkflow, isEditable } from "../..
 import { formatCellMoney, selectOptionLabel } from "../../lib/table-values";
 import { UNSAVED_ID } from "../../lib/unsaved-record";
 import { canDeleteEditorRecord, isTestPayment, orderEditorFields, orderLines, orderRefundSummary } from "../../lib/order-editor";
+import { visitSourceRows, VISIT_SOURCE_TITLE } from "../analytics/visit-source-rows";
 import { OrderLines } from "../finance/order-lines";
 import { BareIconButton, Button, ConfirmDialog, DetailList, DetailRow, focusRing, MenuItems, showsLiveMarker, SplitButton, StatusBadge, StatusPill, Tooltip, useToast, type ToastOptions } from "../atoms";
 import { WorkspaceContext } from "../../workspace/controller";
@@ -225,6 +226,7 @@ const selectRefundSummary = (view: RecordSessionView) => view.collection?.id ===
 const selectDelivery = (view: RecordSessionView) =>
   view.collection?.id === "orders" && Boolean((view.lastSaved ?? view.record)?.values.billingName);
 const selectTestPayment = (view: RecordSessionView) => isTestPayment(view.collection?.id ?? "", view.lastSaved ?? view.record);
+const selectVisitSource = (view: RecordSessionView) => view.collection?.id === "orders" ? view.record?.values.visitSource : undefined;
 const selectSavedValues = (view: RecordSessionView) => (view.lastSaved ?? view.record)?.values;
 /** A title emptied in another language goes by the original's, as on the website. */
 const selectTitle = ({ collection, record, stored }: RecordSessionView) =>
@@ -1044,6 +1046,17 @@ function ArticleRedirectSlot() {
   return <ArticleRedirect current={current} next={next} history={history} onChange={(value) => actions.updateValue("previousSlugs", value)} />;
 }
 
+/** What brought the buyer of an order to the website, when the website said. */
+export function VisitSource() {
+  const rows = visitSourceRows(useEditor(selectVisitSource));
+  if (!rows.length) return null;
+  return (
+    <EditorSection level={3} title={VISIT_SOURCE_TITLE}>
+      <DetailList className="gap-4">{rows.map(({ key, label, value }) => <DetailRow key={key} label={label}>{value}</DetailRow>)}</DetailList>
+    </EditorSection>
+  );
+}
+
 /** System metadata: publish status, timestamps, id. */
 export function Details() {
   const publishable = useEditor(selectPublishable);
@@ -1078,6 +1091,7 @@ export function Content({ children }: { children?: ReactNode }) {
   const body = children ?? (
     <>
       <Fields />
+      <VisitSource />
       <Relations />
       <Details />
       <Footer className="empty:hidden" edge="none">

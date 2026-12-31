@@ -13,7 +13,7 @@ export type ImportIssue = { row: number; field: string; message: string };
 
 export function importableFields(collection: CmsCollection): CmsField[] {
   return collection.fields.filter((field) => !isReadOnlyField(field) ||
-    (collection.id === "form-submissions" && (field.key === "customFields" || field.key === "spam" || field.key === "analytics")));
+    (collection.id === "form-submissions" && (field.key === "customFields" || field.key === "spam" || field.key === "analytics" || field.key === "visitSource")));
 }
 
 /** "Published at", "published_at" and "publishedAt" all compare as "publishedat". */

@@ -8,6 +8,7 @@ import { notifyVisitor, storeBooking } from "../../services/forms/bookings.js";
 import { sharedReceipt } from "../../services/forms/shared-submissions.js";
 import { limitRequest } from "../../services/request-limit.js";
 import { typedTextProblem } from "../../services/typed-text.js";
+import { visitSourceOf } from "../../services/visit-source.js";
 import { isHosted, sharedCms } from "../../services/workspaces.js";
 import { createHmac, randomUUID } from "node:crypto";
 import { isCustomFormId, type BookingPlacement } from "../../contracts/forms/index.js";
@@ -123,6 +124,8 @@ async function hasReceipt(id: string, submissionId: string): Promise<boolean> {
  * - `?analytics=` is what the website's own recording did with the form (see
  *   `FORM_RECORDINGS`). It isn't part of the answers, so a repeat after the
  *   visitor changed their mind about tracking is still the same submission.
+ * - `X-Visit-Source` is what brought the visitor, stored beside the answers
+ *   for the same reason. Anything unusable in it is left out.
  * - A client-generated UUID identifies one submission. The database primary
  *   key arbitrates concurrent retries. The receipt binds the original body.
  */
@@ -144,6 +147,8 @@ export default withApi(["POST"], async (request, response) => {
   // The website reports nothing itself when the hidden field is filled in.
   const { analytics } = request.query ?? {};
   const recording = sharedCms() && !tripped && isFormRecording(analytics) && { analytics };
+  const visitSource = sharedCms() && !tripped ? visitSourceOf(request) : undefined;
+  const beside = { ...recording, ...(visitSource && { visitSource }) };
 
   const received = () => json(response, 201, { ok: true, data: { received: true, submissionId } });
 
@@ -177,14 +182,14 @@ export default withApi(["POST"], async (request, response) => {
       if (options.placement) {
         const stored = await storeBooking({
           id, receipt: submissionId, placement: options.placement,
-          values: { ...values, unread: rule ? "yes" : "", ...recording } as CmsRecord["values"]
+          values: { ...values, unread: rule ? "yes" : "", ...beside } as CmsRecord["values"]
         });
         if (stored.result === "conflict") throw new ApiError(409, "submission_conflict", "Use a new submission key for changed answers.");
         booked = stored.record;
         return stored.result === "created";
       }
       try {
-        await createSystemRecord("form-submissions", { ...values, submissionId, unread: rule ? "yes" : "", ...(spam && { spam: "yes" }), ...recording }, "not_published", id, options.briefData);
+        await createSystemRecord("form-submissions", { ...values, submissionId, unread: rule ? "yes" : "", ...(spam && { spam: "yes" }), ...beside }, "not_published", id, options.briefData);
         return true;
       } catch (error) {
         if (!supplied || !(await hasReceipt(id, submissionId))) throw error;

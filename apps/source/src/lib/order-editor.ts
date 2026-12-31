@@ -43,8 +43,9 @@ export function orderEditorFields(
   }
   if (collectionId !== "orders") return fields;
   // The editor opens a test payment with a Payment section that says so and holds its reference.
-  const shownAbove = testPayment ? ["testPayment", "paymentAttemptId"] : ["testPayment"];
-  const visible = fields.filter(({ key }) => !shownAbove.includes(key) && !key.startsWith("billing") && (!delivery || !deliveryKeys.includes(key)))
+  // What brought the buyer has a section of its own.
+  const shownElsewhere = testPayment ? ["testPayment", "visitSource", "paymentAttemptId"] : ["testPayment", "visitSource"];
+  const visible = fields.filter(({ key }) => !shownElsewhere.includes(key) && !key.startsWith("billing") && (!delivery || !deliveryKeys.includes(key)))
     .map((field) => testPayment ? { ...field, editorSection: "Order" } : field);
   if (delivery) {
     for (const key of deliveryKeys) {

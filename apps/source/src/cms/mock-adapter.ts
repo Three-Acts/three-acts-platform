@@ -1,6 +1,7 @@
 import { assetAddress, assetFileUrls, trackAssetReplacement } from "./types";
 import { markSampleTestPayment } from "./mock-test-payment";
 import { createMockBookings, sampleBookings } from "./mock-bookings";
+import { addSampleVisitSources } from "./mock-visit-sources";
 import { mockRegistry, mockSiteContent } from "./mock-site-store";
 import { validateArticleRoutes, validateRouteChanges } from "./types";
 import { assertTypedDeleteAllowed, withTypedReferenceLock } from "@three-acts/authoring/cms";
@@ -125,6 +126,9 @@ const bookable = new Set(mockSiteContent().forms.definitions.flatMap(({ availabi
   const empty = createEmptyRecord(getCollection("form-submissions"));
   return { ...empty, ...sample, values: { ...empty.values, ...sample.values } };
 }));
+// The hidden field marks a machine, which nothing brought.
+addSampleVisitSources(records["form-submissions"].filter(({ values }) => values.spam !== "yes"), "/contact");
+addSampleVisitSources(records.orders ?? [], "/shop/studio-theme");
 
 /** Only the system action can assign a linked rule ID, just like the API. */
 export async function createMockSlugRedirect(change: SlugChange) {

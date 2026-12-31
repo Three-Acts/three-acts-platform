@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readVisitSource, visitSourceDetails, visitSourceText } from "./visit-source.js";
+
+const read = (value: unknown) => readVisitSource(JSON.stringify(value));
+
+test("what a website sends is reduced to short plain text", () => {
+  assert.deepEqual(read({
+    ads: [{ source: " face\u0000book\n", medium: "paid", campaign: "s".repeat(300), content: "ada@example.com", term: 4, day: "2026-13-45", after: -1, gclid: "click" }, { medium: "cpc" }, 7,
+      { source: "google\u202Egpj", day: "2026-12-31", after: 1 }], referrer: "https://evil.example/path", pages: ["/a", "//evil.example", "https://evil.example", "/b?email=x", "/c#d", "/u/ada%40example.com", 3, "/zu/ukuxhumana"],
+    skipped: -2, note: "extra"
+  }), {
+    ads: [{ source: "face book", medium: "paid", campaign: "s".repeat(100) }, { source: "googlegpj", day: "2026-12-31", after: 1 }], pages: ["/a", "/zu/ukuxhumana"]
+  });
+});
+
+test("half a character never reaches the database, and whole ones survive the cut", () => {
+  const { ads: [first] } = read({ ads: [{ source: "\ud83d", campaign: "x" }, { source: "😀".repeat(120), medium: "a\ud83db" }], pages: [] })!;
+  assert.equal([...first!.source].length, 100);
+  assert.equal(first!.medium, "ab");
+  assert.doesNotMatch(JSON.stringify(first), /\\ud/);
+});
+
+test("anything unusable is null and never an error", () => {
+  for (const input of [undefined, null, 7, "", "{", "null", "[]", "{}", '{"pages":{}}', '{"ads":[{"medium":"cpc"}]}', ["{}"], `{"pages":["/${"a".repeat(8_000)}"]}`]) {
+    assert.equal(readVisitSource(input), null, String(input).slice(0, 40));
+  }
+});
+
+test("a referrer only counts without an ad", () => {
+  const facebook = { source: "facebook" };
+  assert.deepEqual(read({ ads: [facebook], referrer: "news.example", pages: [] }), { ads: [facebook], pages: [] });
+  assert.deepEqual(read({ referrer: "news.example", pages: ["/"], skipped: 12 }), { ads: [], referrer: "news.example", pages: ["/"], skipped: 12 });
+});
+
+test("a table names the first and the last, and a spreadsheet every ad with its campaign", () => {
+  const both = (value: unknown) => [visitSourceText(JSON.stringify(value)), visitSourceDetails(JSON.stringify(value))];
+  const google = { source: "google", medium: "cpc" };
+  assert.deepEqual(both({ ads: [{ source: "ig", medium: "paid_social", campaign: "summer-sale" }, { source: "constructor", medium: "email" }, google] }),
+    ["Instagram ad … Google ad", "Instagram ad (summer-sale), then Constructor, then Google ad"]);
+  assert.deepEqual(both({ ads: [{ ...google, campaign: "spring" }, { ...google, campaign: "autumn" }] }), ["Google ad", "Google ad (spring), then Google ad (autumn)"]);
+  assert.deepEqual(both({ referrer: "news.example" }), ["news.example", "news.example"]);
+  assert.deepEqual(both({ pages: ["/"] }), ["Not known", "Not known"]);
+  assert.deepEqual([visitSourceText(""), visitSourceDetails("")], ["", ""]);
+});

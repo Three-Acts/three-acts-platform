@@ -3,6 +3,7 @@ import { toCsv } from "./csv";
 import { answerText, parseSubmissionSnapshot } from "./form-submission";
 import { submissionBackup, submissionCell } from "./submission-backup";
 import { hasPublishWorkflow } from "./records";
+import { visitSourceDetails } from "@three-acts/sdk/analytics";
 
 function answersByQuestion({ values }: CmsRecord): Map<string, string> {
   const answers = new Map<string, string>();
@@ -21,9 +22,11 @@ export function recordsToCsv(collection: CmsCollection, records: CmsRecord[]): s
   // prefix keeps a question called "Email" from being imported as the sender's.
   const answers = forms ? records.map(answersByQuestion) : [];
   const questions = [...new Set(answers.flatMap((row) => [...row.keys()]))];
+  // What brought them, to read beside the full record of it.
+  const sourced = records.some(({ values }) => values.visitSource);
   const headers = ["id", ...(publishable ? ["publishStatus"] : []), "createdAt", "modifiedAt",
     ...fieldKeys.map((key) => forms && key === "consent" ? "legacyConsent" : key),
-    ...questions.map((question) => `Answer: ${question}`)];
+    ...(sourced ? ["cameFrom"] : []), ...questions.map((question) => `Answer: ${question}`)];
   // Pass raw values (not pre-stringified) so escapeCsvCell can tell a
   // genuinely numeric cell apart from a string that merely looks like one.
   const rows: CmsRecordValue[][] = records.map((record, index) => [
@@ -32,6 +35,7 @@ export function recordsToCsv(collection: CmsCollection, records: CmsRecord[]): s
     record.createdAt,
     record.modifiedAt,
     ...fieldKeys.map((key) => forms ? submissionCell(key, record.values[key]) : record.values[key]),
+    ...(sourced ? [visitSourceDetails(record.values.visitSource)] : []),
     ...questions.map((question) => answers[index].get(question) ?? "")
   ]);
 

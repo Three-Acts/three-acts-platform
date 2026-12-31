@@ -91,7 +91,9 @@ test("quote, hosted plan, staff order and receipt use the recipient destination 
   const priced = await quote({ lines: input.lines, shippingMethod: "domestic", country: input.shipping.country });
   assert.equal(priced.breakdown.shippingTotal, 25);
   input.acceptedQuote = { revision: priced.revision, currency: priced.currency, totalMinor: 12500 };
-  const plan = await prepareHostedCheckout(input, null, "9b39222d-9414-44a6-ab59-74c5ad1d71c0");
+  const visitSource = '{"ads":[],"pages":["/shop"]}';
+  const plan = await prepareHostedCheckout(input, null, "9b39222d-9414-44a6-ab59-74c5ad1d71c0", visitSource);
+  assert.equal(plan.snapshot.order.visit_source, visitSource);
   assert.equal(plan.amountMinor, 12500);
   assert.equal(plan.snapshot.order.shipping_city, shipping.city);
   assert.equal(plan.snapshot.order.billing_city, billing.city);

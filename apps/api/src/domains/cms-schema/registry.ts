@@ -386,7 +386,8 @@ const definitions: CmsCollection[] = [
       { key: "billingAddress", label: "Billing address", type: "textarea", readOnly: true },
       { key: "billingCity", label: "Billing city", type: "text", readOnly: true },
       { key: "billingPostalCode", label: "Billing postal code", type: "text", readOnly: true },
-      { key: "billingCountry", label: "Billing country", type: "text", readOnly: true }
+      { key: "billingCountry", label: "Billing country", type: "text", readOnly: true },
+      { key: "visitSource", label: "Came from", type: "readonly" }
     ],
     listColumns: [
       { key: "orderNumber", label: "Order", width: "120px" },

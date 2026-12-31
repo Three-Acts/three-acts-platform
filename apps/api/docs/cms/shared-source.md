@@ -96,6 +96,8 @@ Site administrators set up to five default addresses and up to five per form. A 
 
 A message whose hidden `website` field was filled in is kept with `spam: "yes"`. Robots fill that field, and so do some browsers and password managers. Source lists these messages together under Possible spam, outside their forms' tables and counts. They are never unread, send no email and start no automation. Anyone who reads the inbox can choose Not spam, which moves the message to its form and does nothing else. That needs [018](../../schema/shared/018_possible_spam.sql). A booking is taken as a booking either way.
 
+What brought the visitor is kept beside the answers as `visitSource`, when the website sends [`X-Visit-Source`](../http-contract.md#scopes-and-responses). It is not kept for possible spam. Source shows it under **Where they came from** on messages, bookings and orders, and offers it as a column.
+
 A form that still has messages can't be deleted (`409 form_in_use`). Delete its messages first.
 
 The [HTTP contract](../http-contract.md) lists the `/forms` and `/usage` routes.
