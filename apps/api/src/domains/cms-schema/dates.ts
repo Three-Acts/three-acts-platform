@@ -6,7 +6,7 @@ export type DateOrder = "day-first" | "month-first" | "year-first";
 
 type Day = [year: number, month: number, day: number];
 /** A date found in a text: its day, or its three numbers when their order is unknown, and what is left of the text. */
-type Found = { day: Day; rest: string } | { parts: [string, string, string]; rest: string };
+type Found = ({ day: Day } | { parts: [string, string, string] }) & { rest: string; yearFirst?: true };
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])\\.?";
@@ -22,7 +22,7 @@ const UNORDERED = new RegExp(`(?<![\\d:])(\\d{1,2})${BETWEEN}(\\d{1,2})${BETWEEN
 /** March 2027, or only a year. They start on their first day. */
 const PERIOD = new RegExp(`^(?:${MONTH}${BETWEEN}(\\d{4})|(\\d{4})(?:-(\\d{2}))?)$`, "i");
 const WEEKDAY = /(?<![a-z])(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?(?![a-z])/i;
-const TIME = /^(T|at )?\s*(\d{1,2}(?::\d{2}(?::\d{2}(?:\.\d+)?)?)?(?:\s*[ap]\.?m\.?)?)\s*((?:Z|UTC|GMT|[ECMP][SD]T)?)\s*((?:[+-]\d{2}:?\d{2})?)$/i;
+const TIME = /^(T|at )?\s*(\d{1,2}(?::\d{2}(?::\d{2}(?:\.\d+)?)?)?(?:\s*[ap]\.?m\.?)?)\s*((?:Z|UTC|GMT|[ECMP][SD]T)?)\s*(?:([+-])(\d{1,2})(?::?(\d{2}))?)?$/i;
 const MIDNIGHT = /^(?:0?0:00(?::00(?:\.0+)?)?|12(?::00(?::00)?)?\s*a\.?m\.?)$/i;
 
 /** Two digits as browsers read them: 27 is 2027 and 98 is 1998. */
@@ -42,7 +42,7 @@ function findDate(text: string): Found | null {
   if (text.length > LONGEST) return null;
   const without = (match: RegExpExecArray) => text.slice(0, match.index) + " " + text.slice(match.index + match[0].length);
   let match = YEAR_FIRST.exec(text);
-  if (match) return { day: [Number(match[1]), Number(match[2]), Number(match[3])], rest: without(match) };
+  if (match) return { day: [Number(match[1]), Number(match[2]), Number(match[3])], rest: without(match), yearFirst: true };
   if ((match = YEAR_MONTH_DAY.exec(text))) return { day: [Number(match[1]), monthNumber(match[2]), Number(match[3])], rest: without(match) };
   if ((match = DAY_MONTH_YEAR.exec(text))) return { day: [fullYear(match[3]), monthNumber(match[2]), Number(match[1])], rest: without(match) };
   if ((match = MONTH_DAY_YEAR.exec(text))) return { day: [fullYear(match[3]), monthNumber(match[1]), Number(match[2])], rest: without(match) };
@@ -85,25 +85,28 @@ export function daysInMonthOf(text: string, order?: DateOrder): { year: number; 
 }
 
 /** The time in what a date leaves of its text: "" for none, and null when something else is there. */
-function readTime(rest: string): { clock: string; zone: string } | null {
+function readTime({ rest, yearFirst }: Found): { clock: string; zone: string } | null {
   // A time zone's name in brackets repeats the offset before it.
   const text = rest.replace(/([+-]\d{2}:?\d{2})\s*\([^)\d]*\)/, "$1").replace(WEEKDAY, " ").replace(/^[\s,.()]+|[\s,.()]+$/g, "");
   if (!text) return { clock: "", zone: "" };
-  const [, mark = "", clock, name, offset] = TIME.exec(text) ?? [];
+  const [, mark = "", clock, name, sign, hours, minutes = "00"] = TIME.exec(text) ?? [];
   // "7" is no time without a.m. or p.m.
   if (!clock || !/:|m/i.test(clock)) return null;
-  if (offset) {
-    // "19:30-21:00" is from half past seven to nine, not a time zone. One is written after a T, seconds or GMT.
-    if (name ? !/^(?:UTC|GMT)$/i.test(name) : !/^T$/i.test(mark) && !/:\d+:/.test(clock)) return null;
-    const [hours, minutes] = [Number(offset.slice(0, 3)), Number(offset.slice(-2))];
-    if (minutes > 59 || hours < -12 || hours > 14) return null;
+  if (sign) {
+    // "19:30-21:00" is from half past seven to nine, not a time zone. One follows GMT, a T, or the seconds of a date a database wrote.
+    const written = name ? /^(?:UTC|GMT)$/i.test(name) : hours.length === 2 && (/^T$/i.test(mark) || (yearFirst && /:\d+:/.test(clock)));
+    if (!written || Number(minutes) > 59 || Number(hours) > (sign === "-" ? 12 : 14)) return null;
   }
+  const zone = sign ? `GMT${sign}${hours.padStart(2, "0")}${minutes}` : name;
   // Spreadsheets write midnight behind a plain date.
-  return { clock: MIDNIGHT.test(clock) && !name && !offset ? "" : clock, zone: name + offset };
+  return { clock: MIDNIGHT.test(clock) && !zone ? "" : clock, zone };
 }
 
 /** Whether a date's text gives a time as well as a day. Midnight is how spreadsheets write a day. */
-export const writesTime = (text: string): boolean => Boolean(readTime(findDate(text.trim())?.rest ?? "")?.clock);
+export const writesTime = (text: string): boolean => {
+  const found = findDate(text.trim());
+  return Boolean(found && readTime(found)?.clock);
+};
 
 /**
  * A date as ISO UTC. `unclear` is a date that needs an order and has none.
@@ -119,12 +122,12 @@ export function readDateTime(raw: string, order?: DateOrder): { iso: string } | 
   if (!found) return invalid;
   if ("parts" in found && !order) return { problem: "unclear" };
   const day = "parts" in found ? inOrder(found.parts, order!) : found.day;
-  const time = readTime(found.rest);
+  const time = readTime(found);
   // The database stores years 0001 to 9999.
   if (!day || !day[0] || !isRealDay(day) || !time) return invalid;
   if (!time.clock) return { iso: `${isoDay(day)}T00:00:00.000Z` };
   const clock = time.clock.replace(/^(\d{1,2})(?=\s*[ap])/i, "$1:00").replace(/\s*([ap])\.?m\.?$/i, " $1m");
-  const zone = time.zone.replace(/^Z$/i, "UTC").replace(/^(?=[+-])/, "GMT");
+  const zone = time.zone.replace(/^Z$/i, "UTC");
   const at = Date.parse(`${isoDay(day).replaceAll("-", "/")} ${clock} ${zone}`.trim());
   const iso = Number.isNaN(at) ? "" : new Date(at).toISOString();
   return /^(?!0000)\d{4}-/.test(iso) ? { iso } : invalid;

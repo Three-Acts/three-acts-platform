@@ -91,6 +91,12 @@ describe("dates in an import", () => {
     }
   });
 
+  it("asks nothing when no date in the column can be read, and says what is wrong", () => {
+    const { columns, preview } = open("title,starts\nA,01/02/2027 19:30-21:00\nB,31/02/2027\n");
+    assert.deepEqual(columns, []);
+    assert.deepEqual(preview.issues.map(({ message }) => message.split(".")[0]), ["“01/02/2027 19:30-21:00” isn’t a real date, or can’t be read", "“31/02/2027” isn’t a real date, or can’t be read"]);
+  });
+
   it("reads lists of dates the same way", () => {
     const csv = 'title,days\nA,"[""01/02/2027"",""02/02/2027""]"\n';
     assert.equal(open(csv).columns[0].order, undefined);
