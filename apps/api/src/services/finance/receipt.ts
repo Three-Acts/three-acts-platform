@@ -11,6 +11,8 @@ export type ReceiptRow = {
   tax_total: number;
   shipping_total: number;
   total: number;
+  billing_name?: string | null;
+  shipping_address?: string | null;
 };
 
 const minor = (amount: number) => Math.round(amount * 100);
@@ -32,6 +34,7 @@ export function guestReceipt(attempt: CheckoutAttempt, row: ReceiptRow): HostedC
     discountTotal: row.discount_total,
     taxTotal: row.tax_total,
     shippingTotal: row.shipping_total,
-    total: row.total
+    total: row.total,
+    ...(row.billing_name && !row.shipping_address ? { collection: true as const } : {})
   };
 }

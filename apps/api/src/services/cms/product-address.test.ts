@@ -6,7 +6,7 @@ import { getLiveProduct, listApprovedReviews } from "../shop/catalogue.js";
 import { MemoryDataStore } from "./memory-store.js";
 import { setDataStoreForTests } from "./resolve-store.js";
 import { validatePublicationProjection } from "./selected-publication.js";
-import { getRecord, publishQueued, saveRecord, setPublishStatus } from "./service.js";
+import { createRecord, getRecord, publishQueued, saveRecord, setPublishStatus } from "./service.js";
 
 const row = (id: string, slug: string, live?: string) => ({ id, values: { slug }, liveValues: live === undefined ? null : { slug: live } }) as unknown as CmsRecord;
 const moves = (before: CmsRecord[], after: CmsRecord[]) => [...followedMoves(before, after, "slug")];
@@ -15,9 +15,8 @@ test("reviews follow the address the website shows", () => {
   assert.deepEqual(moves([row("a", "x", "x")], [row("a", "y", "x")]), [], "a saved rename waits for the publish");
   assert.deepEqual(moves([row("a", "y", "x")], [row("a", "y", "y")]), [["x", "y"]]);
   assert.deepEqual(moves([row("a", "x", "x"), row("b", "y", "y")], [row("a", "y", "y"), row("b", "x", "x")]), [["x", "y"], ["y", "x"]], "two products swap");
-  assert.deepEqual(moves([row("a", "y", "x"), row("b", "x")], [row("a", "y", "x"), row("b", "z")]), [], "a draft leaves the live product's reviews");
-  assert.deepEqual(moves([row("a", "y", "x")], [row("a", "y")]), [["x", "y"]], "taken down under its new name");
-  assert.deepEqual(moves([row("a", "z", "x"), row("b", "x", "y")], [row("a", "z", "x"), row("b", "x")]), [], "taken down with a live product's address waiting: their reviews never mix");
+  assert.deepEqual(moves([row("a", "y", "x")], [row("a", "y")]), [], "taken down");
+  assert.deepEqual(moves([row("a", "x")], [row("a", "y", "y")]), [], "published for the first time");
 });
 
 test("a live product with a review gets another address, and the review goes with it", async (t) => {
@@ -49,7 +48,7 @@ test("only the website's own collections can hold an address back", async () => 
   assert.deepEqual(asked, ["products"]);
 });
 
-test("a product can't be taken down while the address it waits for is live on another one", async (t) => {
+test("a product with reviews keeps its address while it is off the website, so two products' reviews never mix", async (t) => {
   const seed = cloneSeedCollections();
   const [a, b, bystander] = seed.products.filter(({ liveValues }) => liveValues);
   seed.testimonials = [];
@@ -57,24 +56,34 @@ test("a product can't be taken down while the address it waits for is live on an
   seed["product-reviews"] = [a, b].map((product) => ({ ...seed["product-reviews"][0], id: `about-${product.id}`, values: { ...seed["product-reviews"][0].values, product: product.values.slug, approved: true, title: product.id } }));
   setDataStoreForTests(new MemoryDataStore(() => seed));
   t.after(() => setDataStoreForTests(undefined));
-  const rename = async (id: string, slug: string) => {
+  const rename = async (id: string, slug: string, publishStatus: "draft" | "not_published" = "draft") => {
     const saved = await getRecord("products", id);
-    return saveRecord("products", id, { ...saved, publishStatus: "draft", values: { ...saved.values, slug } });
+    return saveRecord("products", id, { ...saved, publishStatus, values: { ...saved.values, slug } });
   };
   const titles = async (slug: string) => (await listApprovedReviews(slug)).map(({ title }) => title);
   const publish = async (ids: string[]) => {
     const queued = await setPublishStatus("products", ids, "queued_to_publish");
     await publishQueued(undefined, queued.map(({ id, modifiedAt }) => ({ collectionId: "products", id, modifiedAt })), "selected");
   };
+  const refusal = { code: "validation", message: /is used by 1 product review \(.*Keep it, or publish this item first/ };
+  // Taken down with another address, or none, waiting to go live.
   await rename(a.id, "between");
-  const waiting = await rename(b.id, first);
-  const refusal = { code: "validation", message: /still has on the website\. Publish that change first/ };
-  await assert.rejects(setPublishStatus("products", [b.id], "not_published"), refusal);
-  await assert.rejects(setPublishStatus("products", [b.id, bystander.id], "not_published"), refusal);
-  await assert.rejects(saveRecord("products", b.id, { ...waiting, publishStatus: "not_published" }), refusal);
+  for (const slug of [first, ""]) {
+    await rename(b.id, slug);
+    await assert.rejects(setPublishStatus("products", [b.id], "not_published"), refusal);
+    await assert.rejects(setPublishStatus("products", [bystander.id, b.id], "not_published"), refusal);
+    await assert.rejects(rename(b.id, slug, "not_published"), refusal);
+  }
   assert.ok((await getRecord("products", bystander.id)).liveValues, "nothing else in the selection was taken down either");
-  // As it says: the other change goes live first.
+  // Renamed or emptied after it was taken down.
+  await rename(b.id, second, "not_published");
+  for (const slug of [first, "elsewhere", ""]) await assert.rejects(rename(b.id, slug), refusal);
+  // A new draft may take the address that the live product is about to leave, and leave it again.
+  const draft = await createRecord("products", { ...a.values, title: "Draft", sku: "DRAFT", slug: first });
+  await rename(draft.id, "a-draft");
   await publish([a.id]);
-  await setPublishStatus("products", [b.id], "not_published");
+  await publish([b.id]);
+  await rename(b.id, first);
+  await publish([b.id]);
   assert.deepEqual([await titles("between"), await titles(first), await titles(second)], [[a.id], [b.id], []]);
 });

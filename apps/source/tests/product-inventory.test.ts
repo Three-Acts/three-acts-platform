@@ -67,6 +67,16 @@ test("units sold while a product is open stay sold, also when stock is typed dur
     assert.equal(count(), opened + 8);
     assert.equal((await data.getRecord("products", id)).liveValues?.inventory, opened + 8);
     assert.equal(selectLastSavedRecord(controller.store.get())?.publishStatus, "draft");
+    // A notice says why the count isn't the one typed, and never without a reason.
+    const notice = async (typed: number | null) => {
+      controller.actions.clearNotice();
+      session.updateValue("inventory", typed);
+      await session.save();
+      return (controller.store.get().notice as { description: string } | null)?.description;
+    };
+    await sell(3);
+    assert.match(String(await notice(opened + 20)), new RegExp(`${opened + 20} is now ${opened + 17}`));
+    assert.equal(await notice(null), undefined, "an emptied field is 0");
   } finally {
     data.saveRecord = save;
     await session.shutdown();

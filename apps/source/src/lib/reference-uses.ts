@@ -36,8 +36,9 @@ export function isReferencedCollection(collectionId: string): boolean {
   return referencingFields(collectionId).length > 0;
 }
 
-/** The uses that keep a value from changing. One that follows the change, such as a review's product, doesn't. */
-export function usesHolding(collectionId: string, uses: readonly ReferenceUse[]): ReferenceUse[] {
+/** The uses that keep a value from changing. One that follows a live item, such as a review its product, doesn't. */
+export function usesHolding(collectionId: string, uses: readonly ReferenceUse[], live: boolean): ReferenceUse[] {
+  if (!live) return [...uses];
   const following = new Set(referencingFields(collectionId).filter(({ follows }) => follows).map(({ collection }) => collection.id));
   return uses.filter((use) => !following.has(use.collectionId));
 }
@@ -182,8 +183,9 @@ function singular(label: string): string {
 /**
  * The delete-confirmation line for a record others point at:
  * "Used by 3 articles — their author will show as unavailable." `null` when unused.
+ * `kept` is for an item that is only taken off the website.
  */
-export function describeDeleteImpact(targetCollectionId: string, uses: ReadonlyArray<ReferenceUse & { fieldLabel?: string }>): string | null {
+export function describeDeleteImpact(targetCollectionId: string, uses: ReadonlyArray<ReferenceUse & { fieldLabel?: string }>, kept = false): string | null {
   if (uses.length === 0) return null;
   const labels = [
     ...new Set([
@@ -195,5 +197,7 @@ export function describeDeleteImpact(targetCollectionId: string, uses: ReadonlyA
     ])
   ];
   const what = labels.length === 1 ? `their ${labels[0]}` : labels.length === 2 ? `their ${labels.join(" and ")}` : "those references";
-  return `Used by ${describeReferenceCount([...uses])} — ${what} will show as unavailable.`;
+  const following = kept ? undefined : referencingFields(targetCollectionId).find(({ collection, follows }) => follows && uses.some((use) => use.collectionId === collection.id));
+  return `Used by ${describeReferenceCount([...uses])} — ${what} will show as unavailable.` +
+    (following ? ` Delete the ${following.collection.label.toLowerCase()} too if another item will use this ${following.valueField}.` : "");
 }

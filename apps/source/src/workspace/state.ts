@@ -9,7 +9,7 @@ import type { ArticlePage } from "./article-pages";
 import { idleAutosave } from "./autosave-queue";
 
 /** Confirm completed actions, or direct editors to recover a partial journal withdrawal. */
-export type WorkspaceNotice = string | { title: string; description: string } | { journalRebuildFailures: JournalRebuildFailure[] } | { inboxAccessChanged: true };
+export type WorkspaceNotice = string | { title: string; description: string; tone?: "info"; duration?: number } | { journalRebuildFailures: JournalRebuildFailure[] } | { inboxAccessChanged: true };
 
 /** `language` is set when the problem is in a translation, not in the original. */
 export type FieldError = { field: string; message: string; language?: string };

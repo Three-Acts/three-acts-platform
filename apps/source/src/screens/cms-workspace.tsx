@@ -922,7 +922,7 @@ function NoticeToasts() {
       } else {
         if (inboxOpen && !store.get().collections.items.some(({ id }) => id === FORM_SUBMISSIONS_ID)) return;
         const id: string = toast.push({
-          tone: "success", ...(typeof message === "string" ? { title: message } : message), duration: 4000,
+          tone: "success", duration: 4000, ...(typeof message === "string" ? { title: message } : message),
           onClose: () => inboxNotices.current.delete(id)
         });
         if (inboxOpen) inboxNotices.current.add(id);
