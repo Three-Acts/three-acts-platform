@@ -181,6 +181,7 @@ test("the authenticated worker sends escaped site email and completes only the l
       sent.push({ headers: new Headers(init.headers), body });
       return Response.json({ id: "sent" });
     }
+    if (String(url).endsWith("/source_form_emails")) return Response.json([]);
     if (body.operation === "claim") return Response.json(body.ws === "cedar-house" && body.website === "main" ? [email] : []);
     finished.push(body);
     return Response.json(true);

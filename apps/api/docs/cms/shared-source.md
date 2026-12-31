@@ -88,7 +88,7 @@ A website can post a custom form before anyone defines it in Source. Send `{"for
 | Request size for a form with no definition | 16 KiB |
 | Submissions to forms with no definition | 10 per address and 100 per site in 10 minutes |
 | Form names with no definition | 32 per site. Later names are grouped as Other forms (`custom-other-forms`), and the name sent is kept in `originalForm`. |
-| Submissions that send email | 20 per site in 10 minutes. The rest are stored unread without an email. |
+| Submissions that get an email of their own | 100 per site in 10 minutes. The rest share a [summary email](#emails-about-submissions). |
 | Stored submissions | No limit. Nothing is deleted automatically. |
 
 Site administrators set up to five default addresses and up to five per form. A form with its own list uses only that list, and an empty list sends nothing. Each address is checked when the email is sent. Someone who can read submissions at that moment gets the answers and a link. Any other address gets a notice without answers. A site with no stored addresses still uses `FORM_INBOX`, which sends a link only.
@@ -96,6 +96,18 @@ Site administrators set up to five default addresses and up to five per form. A 
 A form that still has messages can't be deleted (`409 form_in_use`). Delete its messages first.
 
 The [HTTP contract](../http-contract.md) lists the `/forms` and `/usage` routes.
+
+#### Emails about submissions
+
+- **Reply** goes to the person who filled in the form. Their address comes from a public form, so it is only used when it is one plain address. Without one, the email says that a reply won't reach them. The notice without answers has no reply address of theirs either.
+- **Past 100 submissions in 10 minutes** the rest wait together. Three minutes after the first of them, one email lists everyone who came in the meantime, oldest first, with all their answers. If more arrive after that, they wait for the next one. The same rules decide who gets answers and who gets a notice. Replying to a summary reaches nobody on it: each person's address is a link.
+- **Size.** Gmail cuts an email at about 100 KB, so a longer summary is split and numbered. After about 800 KB of answers the remaining people take one line each, with their name, contact details and a link. That keeps a flood of long messages under about 15 emails, and nobody is left out.
+- **Failures.** A separate email that can't be sent, for example because the email service refuses more, joins the next summary. A summary that fails is tried again after 1, 5, 15 and 60 minutes. After five attempts the submission is only in the inbox, where it stays unread.
+- **What sends it.** The request of the first person past the limit stays alive after answering them, so no schedule is needed. That needs Vercel's default maximum duration of 300 seconds. If the server is stopped meanwhile, the next submission to the site sends what is due. So does `GET /api/cron/automations` [when it is scheduled](../site-automation.md#enable-an-active-website).
+
+Waiting needs [020](../../schema/shared/020_waiting_form_emails.sql). Without it, or on a site with its own database, each recipient gets one email per 10 minutes that says to look in Source. A deleted submission, or one marked as spam, leaves the summary. Someone taken off the list before it goes out doesn't get it.
+
+The email provider counts every recipient. With five addresses, 100 submissions are 500 emails. Resend's free plan stops at 100 emails a day for all sites together, and every plan accepts 10 requests a second.
 
 ### Bookings
 

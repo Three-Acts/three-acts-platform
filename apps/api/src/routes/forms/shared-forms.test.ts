@@ -224,15 +224,19 @@ test("hosted websites use the shared request limits, and a spent email allowance
     hosted: true, allow: (maximum) => allowed(maximum), forms: { version: 1, recipients: { default: [P.hannah.email], forms: {} } }
   });
   assert.equal((await call(submit, site, { body: open({ note: "x" }), address: "192.0.2.9" })).status, 201);
-  assert.deepEqual(maxima, [10, 100, 80, 1000, 20]);
+  assert.deepEqual(maxima, [10, 100, 80, 1000, 100]);
   assert.equal(emails.length, 1);
-  allowed = (maximum) => maximum !== 20;
-  assert.equal((await call(submit, site, { body: open({ note: "x" }) })).status, 201);
-  assert.equal(emails.length, 1);
-  assert.equal(rows.get(site)![1].record.values.unread, "yes");
+  // Past the limit, on a server where nothing can keep the submission for a summary: one email says to look in Source.
   allowed = (maximum) => maximum !== 100;
+  const contact = { form: "contact", name: "Naledi", email: "naledi@example.test", message: "Do you have a table for ten?" };
+  assert.equal((await call(submit, site, { body: contact })).status, 201);
+  assert.equal(rows.get(site)![1].record.values.unread, "yes");
+  assert.deepEqual([emails.length, emails.at(-1)!.subject], [2, "More form submissions from Form site are in Source"]);
+  allowed = (maximum) => maximum !== 100 && maximum !== 1;
+  assert.equal((await call(submit, site, { body: contact })).status, 201);
+  assert.equal(emails.length, 2, "and says it once");
   assert.equal((await call(submit, site, { body: open({ note: "x" }) })).status, 429);
-  assert.equal(rows.get(site)?.length, 2);
+  assert.equal(rows.get(site)?.length, 3);
 });
 
 test("answers reach current readers only, and everyone else gets a notice", async (t) => {
