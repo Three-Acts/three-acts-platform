@@ -1,3 +1,4 @@
+import { isInventoryCount } from "@three-acts/sdk/commerce";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { stockChanged } from "../../lib/stock-changed";
@@ -17,10 +18,13 @@ export function StockInput({ onValueChange, required, value }: StockInputProps) 
     text.onBlur();
     if (!typed) return;
     setTyped(null);
+    // An emptied field says nothing about the count.
+    if (typed.count === null) return;
     // Units that sold while it was typed are taken off, as they are from any other save.
     const sold = Number(typed.over) - Number(value) || 0;
-    const count = typeof typed.count === "number" ? Math.max(0, typed.count - sold) : typed.count;
-    if (typeof count === "number" && count !== typed.count) toast.push(stockChanged(Number(typed.count), count));
+    // Anything that isn't a count goes on as typed, to be refused with the reason.
+    const count = isInventoryCount(typed.count) ? Math.max(0, typed.count - sold) : typed.count;
+    if (count !== typed.count) toast.push(stockChanged(Number(typed.count), Number(count)));
     onValueChange(count);
   };
   const keepLatest = useRef(keep);

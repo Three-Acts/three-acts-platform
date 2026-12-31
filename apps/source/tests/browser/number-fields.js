@@ -66,6 +66,14 @@ async page => {
       await stock.press('Tab');
       check(await stock.inputValue() === '991' && await becomes('inventory', 991), 'the arrow keys step by 1, and by 10 with Shift');
 
+      const count = (await stored()).inventory;
+      await stock.fill('');
+      await stock.press('Tab');
+      check(await stock.inputValue() === String(count), 'an emptied stock field keeps the count it had');
+      await stock.fill('-5');
+      await stock.press('Tab');
+      await page.waitForTimeout(2500);
+      check(await stock.getAttribute('aria-invalid') === 'true' && await stock.inputValue() === '-5' && (await stored()).inventory === count, 'a negative count stays in the field, marked, and isn’t saved');
       let asked = false;
       page.once('dialog', (dialog) => { asked = true; return dialog.dismiss(); });
       await stock.fill('77');
