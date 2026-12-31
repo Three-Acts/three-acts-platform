@@ -26,7 +26,7 @@ function answersOf(values: Partial<CmsRecord["values"]>): Answer[] {
     { label: "Phone", text: String(values.phone ?? "") },
     { label: "Message", text: String(values.message ?? "") },
     ...custom.map((answer) => ({ label: answer.label, text: answerText(answer) })),
-    { label: "Attached PDF", text: String(values.briefName ?? "") }
+    { label: "Attached PDF (in Source)", text: String(values.briefName ?? "") }
   ].filter(({ text }) => text.trim());
 }
 
@@ -41,6 +41,8 @@ export function personOf(id: string, values: Partial<CmsRecord["values"]>): Pers
 }
 
 const paragraph = (text: string) => `<p>${escapeHtml(text)}</p>`;
+/** One long word, such as a pasted link, would otherwise make the whole email wider than a phone. */
+const body = (html: string) => `<div style="word-break:break-word;overflow-wrap:anywhere">${html}</div>`;
 const escaped = (value: string) => escapeHtml(value).replace(/\r\n?|\n/g, "<br>");
 
 /** Gmail stacks emails with the same subject, where Reply answers the newest one. A header of its own keeps each person apart. */
@@ -52,8 +54,8 @@ export function answersEmail(site: string, { answers, email }: Person, url?: str
   return {
     subject: `New form submission from ${site}`,
     text: [...answers.map(({ label, text }) => `${label}: ${text}`), ...unreachable, ...(url ? [`Open it in Source: ${url}`] : [])].join("\n\n"),
-    html: answers.map(({ label, text }) => `<p><strong>${escapeHtml(label)}</strong><br>${escaped(text)}</p>`).join("") +
-      unreachable.map(paragraph).join("") + (url ? `<p><a href="${escapeHtml(url)}">Open it in Source</a></p>` : ""),
+    html: body(answers.map(({ label, text }) => `<p><strong>${escapeHtml(label)}</strong><br>${escaped(text)}</p>`).join("") +
+      unreachable.map(paragraph).join("") + (url ? `<p><a href="${escapeHtml(url)}">Open it in Source</a></p>` : "")),
     headers: apart(),
     ...(email && { replyTo: email })
   };
@@ -62,7 +64,7 @@ export function answersEmail(site: string, { answers, email }: Person, url?: str
 /** Where nothing can remember the ones past the limit. */
 export function limitEmail(site: string): Mail {
   const text = `${site} is getting more form submissions than it can email one by one. ` +
-    "Every one of them is saved in Source. Open the inbox there to read the ones you got no email about.";
+    "Every one of them is saved in Source. Someone who uses Source can read the ones you got no email about there.";
   return { subject: `More form submissions from ${site} are in Source`, text, html: paragraph(text) };
 }
 
@@ -134,7 +136,7 @@ export function summaryEmails(site: string, people: Person[], address?: string):
       mail: {
         subject: `${people.length} more form submissions from ${site}${parts.length > 1 ? ` (${index + 1} of ${parts.length})` : ""}`,
         text: [...intro, ...text].join("\n\n"),
-        html: intro.map(paragraph).join("") + html.join(""),
+        html: body(intro.map(paragraph).join("") + html.join("")),
         headers: apart()
       }
     };
