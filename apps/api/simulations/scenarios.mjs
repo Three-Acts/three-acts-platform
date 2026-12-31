@@ -124,7 +124,9 @@ async function createItem(sim, person, collection, values) {
 }
 /** Saves, and after a lost answer finds out whether the save arrived. */
 async function saveItem(sim, person, collection, current, changes) {
-  const body = { expectedModifiedAt: current.modifiedAt, record: { ...current, values: { ...current.values, ...changes }, publishStatus: "draft" } };
+  const body = { expectedModifiedAt: current.modifiedAt, record: { ...current, values: { ...current.values, ...changes }, publishStatus: "draft" },
+    // As Source does, so units sold meanwhile stay sold.
+    ...(collection === "products" && { stockFrom: current.values.inventory }) };
   const before = sim.counts.retriesAfterLostConnection ?? 0;
   const result = await person.call("PUT", record(collection, current.id), { body });
   if (result.status === 409 && (sim.counts.retriesAfterLostConnection ?? 0) > before) {
