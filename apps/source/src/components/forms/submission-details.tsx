@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import {
-  BuildingsIcon, CalendarBlankIcon, CheckCircleIcon, ClockIcon, DownloadIcon, EnvelopeSimpleIcon, FileTextIcon, GaugeIcon, HashIcon, InfoIcon, ListBulletsIcon,
+  BuildingsIcon, CalendarBlankIcon, CheckCircleIcon, ClockIcon, DownloadIcon, EnvelopeSimpleIcon, FileTextIcon, GaugeIcon, GlobeSimpleIcon, HashIcon, InfoIcon, ListBulletsIcon,
   LinkSimpleIcon, MegaphoneSimpleIcon, PaperclipIcon, PhoneIcon, SparkleIcon, SquaresFourIcon, TextAlignLeftIcon, TextTIcon, TrayIcon, UserIcon, UsersIcon, type Icon
 } from "@phosphor-icons/react";
 import { formatClock, formatDay } from "@three-acts/sdk/forms";
@@ -15,6 +15,8 @@ import { focusRing } from "../atoms/styles";
 import { DetailLine } from "../bookings/side-panel";
 import { BriefDownload } from "./brief-download";
 import { attachmentName, consentText, emailHref, senderOf } from "./submissions";
+
+const visitIcons = { ad: MegaphoneSimpleIcon, link: LinkSimpleIcon, unknown: GlobeSimpleIcon };
 
 function iconOf({ key, optionLabel, value }: Answer): Icon {
   if (key === "phone") return PhoneIcon;
@@ -98,7 +100,7 @@ export function SubmissionDetails({ collection, onDenied, record, stacked }: Sub
     </dl>
     {visit.length ? (
       <Section className={cn("border-t border-cms-line pt-4", stacked ? "px-3" : "px-4")} inset={false} level={stacked ? 3 : 2} title={VISIT_SOURCE_TITLE}>
-        <dl className="m-0">{visit.map(({ key, kind, label, value }) => line(key, kind === "ad" ? MegaphoneSimpleIcon : LinkSimpleIcon, label, value))}</dl>
+        <dl className="m-0">{visit.map(({ key, kind, label, value }) => line(key, visitIcons[kind], label, value))}</dl>
       </Section>
     ) : null}
   </>);

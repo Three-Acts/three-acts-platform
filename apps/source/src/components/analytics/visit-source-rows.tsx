@@ -6,7 +6,7 @@ import { Arrival, VisitPages } from "./visit-source";
 
 export const VISIT_SOURCE_TITLE = "Where they came from";
 
-export type VisitSourceRow = { key: string; kind: "ad" | "link"; label: string; value: ReactNode };
+export type VisitSourceRow = { key: string; kind: "ad" | "link" | "unknown"; label: string; value: ReactNode };
 
 /** What brought someone, each with the pages it led to, as rows for a list of details. None when the website didn't say. */
 export function visitSourceRows(input: CmsRecordValue | undefined): VisitSourceRow[] {
@@ -16,7 +16,7 @@ export function visitSourceRows(input: CmsRecordValue | undefined): VisitSourceR
   // Pages left out of a long visit came right after the first one.
   const opened = (from: number, to = pages.length) => from < Math.min(to, pages.length) ? <VisitPages pages={pages.slice(from, to)} skipped={from ? 0 : skipped} /> : null;
   if (!ads.length) return [{
-    key: "website", kind: "link", label: "Came from",
+    key: "website", kind: referrer ? "link" : "unknown", label: "Came from",
     value: referrer ? <Arrival name={referrer}>{opened(0)}</Arrival>
       : <Arrival name="Not known"><span className="text-cms-muted">They may have typed the address or used a saved link.</span>{opened(0)}</Arrival>
   }];
@@ -33,7 +33,7 @@ export function visitSourceRows(input: CmsRecordValue | undefined): VisitSourceR
   }
   const starts = ads.map(({ after = 0 }) => after);
   return [
-    ...(starts[0] ? [{ key: "before", kind: "link" as const, label: "Before that", value: <Arrival>{opened(0, starts[0])}</Arrival> }] : []),
+    ...(starts[0] ? [{ key: "before", kind: "unknown" as const, label: "Before that", value: <Arrival>{opened(0, starts[0])}</Arrival> }] : []),
     ...ads.map((ad, index) => link(ad, index,
       ads.length === 1 ? "Came from" : index === 0 ? "First came from" : index === ads.length - 1 ? "Last came from" : "Then came from", opened(starts[index], starts[index + 1])))
   ];

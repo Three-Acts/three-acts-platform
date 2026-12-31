@@ -37,20 +37,28 @@ const SHORT = 6;
 export function VisitPages({ pages, skipped = 0 }: { pages: string[]; skipped?: number }) {
   const [open, setOpen] = useState(false);
   const long = pages.length > SHORT;
-  const between = `${pages.length - 4 + skipped} more`;
+  const shown = !long ? pages : open ? null : [pages[0], null, ...pages.slice(-3)];
+  const quietly = (text: string) => <span className={quiet}>{text}</span>;
   return (<>
-    {open ? <span className={cn("my-1", quiet)}>Visited {pages.length + skipped} pages:</span> : (
-      <ol aria-label="Pages visited" className="m-0 mt-1 flex list-none flex-wrap gap-x-1.5 gap-y-0.5 p-0">
-        {(long ? [pages[0], null, ...pages.slice(-3)] : pages).map((path, index) => (
+    {long ? (
+      <span className="mt-1 flex flex-wrap gap-x-1.5">
+        {quietly(`Visited ${pages.length + skipped} pages ·`)}
+        <button aria-expanded={open} className={cn("cursor-pointer rounded-cms-sm underline underline-offset-2 hover:text-cms-text", focusRing)} onClick={() => setOpen(!open)} type="button">
+          {open ? "Hide the list" : "Show the list"}
+        </button>
+      </span>
+    ) : null}
+    {shown ? (
+      <ol aria-label="Pages visited" className={cn("m-0 flex list-none flex-wrap gap-x-1.5 gap-y-0.5 p-0", !long && "mt-1")}>
+        {shown.map((path, index) => (
           <li className={cn("flex min-w-0", index ? "gap-1.5" : "gap-1")} key={index}>
-            <span aria-hidden={index > 0} className={quiet}>{index ? "→" : "Visited:"}</span>
-            {path === null ? <span className={quiet}>{between}</span> : <span className="min-w-0 wrap-anywhere" title={path}>{pageName(path)}</span>}
+            {index ? <span aria-hidden className={quiet}>→</span> : long ? null : quietly("Visited:")}
+            {path === null ? <span aria-label="more pages" className={quiet}>…</span> : <span className="min-w-0 wrap-anywhere" title={path}>{pageName(path)}</span>}
           </li>
         ))}
       </ol>
-    )}
-    {open ? (
-      <ol aria-label="Pages visited" className="m-0 grid list-none gap-0.5 p-0">
+    ) : (
+      <ol aria-label="Pages visited" className="m-0 mt-1 grid list-none gap-1 p-0">
         {pages.map((path, index) => (<Fragment key={index}>
           <li className="flex min-w-0 gap-2">
             <span className={cn("w-7 shrink-0 tabular-nums", quiet)}>{index ? index + skipped + 1 : 1}</span>
@@ -59,11 +67,6 @@ export function VisitPages({ pages, skipped = 0 }: { pages: string[]; skipped?: 
           {skipped && !index ? <li className={cn("flex gap-2", quiet)}><span className="w-7 shrink-0 tabular-nums">{skipped === 1 ? 2 : `2–${skipped + 1}`}</span>Not recorded. A long visit keeps only the first page and the latest ones.</li> : null}
         </Fragment>))}
       </ol>
-    ) : null}
-    {long ? (
-      <button aria-expanded={open} className={cn("mt-1 cursor-pointer justify-self-start rounded-cms-sm underline underline-offset-2 hover:text-cms-text", focusRing)} onClick={() => setOpen(!open)} type="button">
-        {open ? "Hide the page list" : "Show the page list"}
-      </button>
-    ) : null}
+    )}
   </>);
 }
