@@ -576,8 +576,12 @@ try {
   assert.deepEqual([seen.name, Boolean(seen.accountId), seen.signInOnly, seen.submissions.map(({ form }) => form), seen.mentions.map(({ form, from }) => [form, from]), seen.checkouts, seen.payments],
     ["Ada", true, true, ["Contact"], [["Contact", "Someone"]], 1, 1]);
   assert.ok(seen.profile.includes("Email") && seen.orders > 0);
-  const orderRows = () => query(`select md5(string_agg((to_jsonb(o) - 'shop_customer_id' - 'updated_at')::text,'' order by id)) from ${a}.orders o;`);
+  const orderRows = () => query(`select md5(string_agg((to_jsonb(o) - 'shop_customer_id' - 'updated_at' - 'visit_source')::text,'' order by id)) from ${a}.orders o;`);
   const ordersBefore = orderRows();
+  // Each order remembers what brought the buyer, and so does a payment that isn't settled yet.
+  query(`update ${a}.orders set visit_source='{"pages":["/"]}';`);
+  const waiting = query(`update ${a}.finance_checkout_attempts set checkout_payload='{"order":{"customer_email":"ADA@example.test ","total":1,"visit_source":"private"}}'
+    where id=(select id from ${a}.finance_checkout_attempts where status='paid' order by id limit 1) returning id;`).split("\n")[0];
   await contact(shopper.email);
   await erase({ email: shopper.email, revision: seen.revision }, { token: editor, status: 403 });
   assert.equal((await erase({ email: shopper.email, revision: seen.revision }, { status: 409 })).code, "conflict");
@@ -592,7 +596,10 @@ try {
   assert.deepEqual([after.name, after.accountId, after.profile, after.submissions, after.orders, after.mentions.length, after.checkouts, after.payments], ["", null, null, [], seen.orders, 1, 0, 1]);
   // Somebody handles that payment, and its details go too.
   query(`update ${a}.finance_checkout_attempts set recovery_issue=null, unpaid_order=null where recovery_issue='late_payment' and unpaid_order->>'customer_email'='ADA@example.test';`);
-  assert.equal(orderRows(), ordersBefore, "orders only lose the link to the profile");
+  assert.equal(orderRows(), ordersBefore, "orders only lose the link to the profile and what brought her");
+  assert.equal(query(`select count(*) from ${a}.orders where (visit_source is null) <> (lower(btrim(customer_email))='${shopper.email}');`), "0");
+  assert.equal(query(`select checkout_payload from ${a}.finance_checkout_attempts where id='${waiting}';`), '{"order": {"total": 1, "customer_email": "ADA@example.test "}}');
+  query(`update ${a}.finance_checkout_attempts set checkout_payload='{}' where id='${waiting}';`);
   assert.equal(query(`select count(*) from ${a}.shop_saved_carts;`), "0");
   await call("GET", "/shop/orders", { token: account.token, status: 401 });
   const again = await call("POST", "/auth/sign-up", { body: shopper });

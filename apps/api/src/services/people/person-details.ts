@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { parseBooking } from "../../contracts/forms/index.js";
 import { CmsError, findPerson, reviewEmail, type CmsRecord, type DeletePersonDetails, type PersonDetails, type PersonDetailsQuery } from "../../domains/cms-schema/index.js";
 import { getIdentityStore } from "../auth/identity-store.js";
-import { checkoutsOf, forgetCheckouts } from "../finance/recovery.js";
+import { checkoutsOf, forgetPerson } from "../finance/recovery.js";
 import { siteFeatures } from "../features.js";
 import { getDataStore } from "../cms/resolve-store.js";
 import { siteCollectionRegistry } from "../cms/site-registry.js";
@@ -73,8 +73,9 @@ export async function deletePersonDetails(request: DeletePersonDetails): Promise
   };
   try {
     // First, because a database without this function has to say so before anything goes.
-    if (person.details.checkouts) await step(async () => {
-      const { error } = await forgetCheckouts(person.details.email);
+    const { checkouts, orders, payments } = person.details;
+    if (checkouts || orders || payments) await step(async () => {
+      const { error } = await forgetPerson(person.details.email);
       confirmDeleted({ data: { deleted: !error }, error });
     });
     await remove("form-submissions", person.submissions);

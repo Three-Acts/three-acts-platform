@@ -5814,23 +5814,36 @@ revoke all on function {{shop}}.finance_defer_recovery(text, uuid, uuid, text, i
 grant execute on function {{shop}}.finance_defer_recovery(text, uuid, uuid, text, interval) to service_role;
 $shop_step$);
 select source_private.add_shop_step(53, '20261231090000_forget_unpaid_checkouts', $shop_step$
--- Clears who an ended, unpaid checkout was for when that person's details are
--- deleted, before its 30 days are over. A payment that somebody still has to
--- look at keeps them. The API may only read this table, so it calls this.
+-- Clears what orders and checkouts hold beyond a sales record when a person's
+-- details are deleted: who an ended, unpaid checkout was for, before its 30 days
+-- are over, and the ads and pages that brought them. A payment that somebody
+-- still has to look at keeps the name, email and items. The API may only read
+-- payments, so it calls this.
 
 
-create or replace function {{shop}}.finance_forget_unpaid_orders(p_site_key text, p_email text)
-returns integer language sql security definer set search_path = '' as $$
-  with cleared as (
-    update {{shop}}.finance_checkout_attempts set unpaid_order = null
+create or replace function {{shop}}.finance_forget_person(p_site_key text, p_email text)
+returns void language sql security definer set search_path = '' as $$
+  -- Payments before orders, as settling one does. One that settles meanwhile leaves no source for its order.
+  update {{shop}}.finance_checkout_attempts set checkout_payload = checkout_payload #- '{order,visit_source}'
+    where site_key = p_site_key and lower(btrim(checkout_payload#>>'{order,customer_email}')) = lower(btrim(p_email));
+  update {{shop}}.finance_checkout_attempts set unpaid_order = null
     where site_key = p_site_key and status in ('failed', 'expired') and recovery_issue is null
-      and lower(btrim(unpaid_order->>'customer_email')) = lower(btrim(p_email))
-    returning 1
-  ) select count(*)::integer from cleared;
+      and lower(btrim(unpaid_order->>'customer_email')) = lower(btrim(p_email));
+  update {{shop}}.orders set visit_source = null
+    where visit_source is not null and lower(btrim(customer_email)) = lower(btrim(p_email));
 $$;
 
-revoke all on function {{shop}}.finance_forget_unpaid_orders(text, text) from public, anon, authenticated;
-grant execute on function {{shop}}.finance_forget_unpaid_orders(text, text) to service_role;
+-- What brought the buyer is no part of the sale, so a paid order can lose it. Anything else still meets the guard.
+drop trigger if exists finance_guard_paid_order on {{shop}}.orders;
+create trigger finance_guard_paid_order before insert or delete on {{shop}}.orders
+  for each row execute function {{shop}}.finance_guard_paid_order();
+drop trigger if exists finance_guard_paid_order_update on {{shop}}.orders;
+create trigger finance_guard_paid_order_update before update on {{shop}}.orders
+  for each row when ((to_jsonb(new) - 'visit_source') is distinct from (to_jsonb(old) - 'visit_source'))
+  execute function {{shop}}.finance_guard_paid_order();
+
+revoke all on function {{shop}}.finance_forget_person(text, text) from public, anon, authenticated;
+grant execute on function {{shop}}.finance_forget_person(text, text) to service_role;
 $shop_step$);
 select source_private.upgrade_shops();
 

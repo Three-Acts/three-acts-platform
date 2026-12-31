@@ -6,7 +6,7 @@ create function pg_temp.reserve(payment uuid, number text, item uuid, code uuid 
   select public.finance_reserve_checkout(payment, 'fixture/late', 'fixture', md5(number) || md5(number), repeat('a', 64), 'late:' || number, 2500, 'zar', number,
     jsonb_build_object('mode', 'live', 'customer', '{"updateProfile":false,"marketingOptIn":false}'::jsonb,
       'order', jsonb_build_object('order_number', number, 'customer_email', 'late@example.test', 'customer_name', 'Late',
-        'payment_method', 'card', 'currency', 'ZAR', 'total', 25, 'subtotal', 25, 'item_count', 1, 'items', '[]', 'customer_phone', '555'),
+        'payment_method', 'card', 'currency', 'ZAR', 'total', 25, 'subtotal', 25, 'item_count', 1, 'items', '[]', 'customer_phone', '555', 'visit_source', '{"pages":["/"]}'),
       'discount', case when code is not null then '{"code":"LATE","kind":"fixed_amount","amount":0,"minimumSubtotal":0}'::jsonb end),
     jsonb_build_array(jsonb_build_object('id', item, 'slug', 'late', 'unitAmountMinor', 2500, 'currency', 'zar', 'quantity', 1, 'preorder', false)), code);
 $$;
@@ -45,6 +45,7 @@ declare
   expired uuid := gen_random_uuid();
   closed uuid := gen_random_uuid();
   paid uuid := gen_random_uuid();
+  open_payment uuid := gen_random_uuid();
   refused uuid := gen_random_uuid();
   wrong uuid := gen_random_uuid();
   shared uuid := gen_random_uuid();
@@ -221,11 +222,11 @@ begin
     is distinct from array['LATE-paid', 'LATE-turn-2']
   then raise exception 'Details of unpaid checkouts were kept too long or cleared too soon'; end if;
   -- Somebody whose details are deleted doesn't wait for that. Money for a person to look at still keeps them.
-  perform public.finance_forget_unpaid_orders('fixture/other', 'late@example.test');
-  perform public.finance_forget_unpaid_orders(site, 'ate@example.test');
+  perform public.finance_forget_person('fixture/other', 'late@example.test');
+  perform public.finance_forget_person(site, 'ate@example.test');
   if (select unpaid_order from public.finance_checkout_attempts where order_number = 'LATE-turn-2') is null
   then raise exception 'Another shop''s or person''s request cleared these details'; end if;
-  if public.finance_forget_unpaid_orders(site, ' Late@Example.test ') < 1 then raise exception 'Nothing was forgotten'; end if;
+  perform public.finance_forget_person(site, ' Late@Example.test ');
   if (select array_agg(order_number order by order_number) from public.finance_checkout_attempts
     where order_number in ('LATE-turn-1', 'LATE-turn-2', 'LATE-paid') and unpaid_order is not null) is distinct from array['LATE-paid']
   then raise exception 'Forgetting a person kept or cleared the wrong checkouts'; end if;
@@ -240,6 +241,16 @@ begin
   if pg_temp.settle(paid, 'late_3', 'paid')->>'late_payment_at' is not null or (select inventory from public.products where id = item) <> 8
     or (select count(*) from public.orders where payment_attempt_id = paid) <> 1
   then raise exception 'A paid attempt changed after it was settled'; end if;
+
+  -- What brought a deleted person to a paid order goes, and to a payment that is paid later. The sale itself stays as it was.
+  perform pg_temp.reserve(open_payment, 'LATE-source', item);
+  if (select visit_source from public.orders where payment_attempt_id = paid) is null then raise exception 'The order has no source'; end if;
+  perform public.finance_forget_person(site, 'late@example.test');
+  perform pg_temp.settle(open_payment, 'late_source', 'paid');
+  if (select count(*) from public.orders where payment_attempt_id in (paid, open_payment) and visit_source is null and total = 25
+    and customer_name = 'Late' and customer_phone = '555') <> 2
+  then raise exception 'Forgetting a person kept what brought them, or changed a sale'; end if;
+  perform pg_temp.refused(format('update public.orders set visit_source = ''x'', total = 1 where payment_attempt_id = %L', paid), 'PT409');
 end $$;
 
 reset role;
@@ -251,7 +262,7 @@ begin
     if has_function_privilege(role_name, 'public.finance_close_checkout(text,uuid,text,text,text,timestamptz)', 'EXECUTE')
       or has_function_privilege(role_name, 'public.finance_flag_payment(text,uuid,text,text,bigint,text)', 'EXECUTE')
       or has_function_privilege(role_name, 'public.finance_handle_late_payment(text,uuid,text)', 'EXECUTE')
-      or has_function_privilege(role_name, 'public.finance_forget_unpaid_orders(text,text)', 'EXECUTE')
+      or has_function_privilege(role_name, 'public.finance_forget_person(text,text)', 'EXECUTE')
     then raise exception 'Unexpected access to payment decisions for %', role_name; end if;
   end loop;
 end $$;

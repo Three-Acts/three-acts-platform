@@ -1,7 +1,8 @@
 -- Deletes what one website holds under an email address, all of it or nothing:
 -- the submissions with their bookings and private PDF, the reviews, the profile
 -- with its sign-in and saved cart, and what notifications still had to send.
--- Orders and payments stay. An order only loses its link to the profile.
+-- Orders and payments stay. They only lose the link to the profile, and the ads
+-- and pages that brought the person.
 -- Safe to run again.
 begin;
 create or replace function public.source_delete_person(ws text, website text, actor_id text, session_nonce text, input jsonb)
@@ -41,6 +42,9 @@ begin
     shop := source_private.shop_schema(ws,website,actor_id,session_nonce);
     -- Triggers without their own search path see this shop and nothing else.
     perform set_config('search_path',shop,true);
+    -- Payments first, as settling one does. One that settles meanwhile leaves no source for its order.
+    execute format('update %I.finance_checkout_attempts set checkout_payload=checkout_payload #- ''{order,visit_source}''
+      where lower(btrim(checkout_payload#>>''{order,customer_email}''))=$1',shop) using address;
     for part in select * from (values ('customers','email','customers'),('product_reviews','customer_email','reviews')) as parts(source,held,shown) loop
       execute format('with found as (select id::text as id, updated_at from %I.%I where lower(btrim(%I))=$1 for update)
         select not exists (select from found full join jsonb_each_text($2) as seen(id,modified) using (id)
@@ -60,6 +64,7 @@ begin
     -- Who an unpaid checkout was for. One with a payment that somebody has to look at keeps it.
     execute format('update %I.finance_checkout_attempts set unpaid_order=null
       where lower(btrim(unpaid_order->>''customer_email''))=$1 and status in (''failed'',''expired'') and recovery_issue is null',shop) using address;
+    execute format('update %I.orders set visit_source=null where visit_source is not null and lower(btrim(customer_email))=$1',shop) using address;
   end if;
 
   -- A copy waiting to be sent, or kept after it failed. A paid order's belongs to the order.

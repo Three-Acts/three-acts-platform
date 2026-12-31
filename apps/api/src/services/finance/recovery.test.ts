@@ -4,7 +4,7 @@ import type { VercelRequest } from "@vercel/node";
 import { ApiError } from "../http.js";
 import { requireFinanceOperator } from "./recovery-auth.js";
 import { fakeSite, fakeWebsite } from "./fake-website.js";
-import { forgetCheckouts, recoverPayments, recoveryQueue, runRecovery } from "./recovery.js";
+import { forgetPerson, recoverPayments, recoveryQueue, runRecovery } from "./recovery.js";
 
 const lease = (attempt_id: string) => ({ attempt_id, lease_id: "lease-" + attempt_id });
 
@@ -62,7 +62,7 @@ test("finance rejects anonymous local fallbacks and short service tokens", (t) =
   check("a".repeat(32));
 });
 
-test("forgetting who unpaid checkouts were for asks for one address on this website, and passes on a refusal", async (t) => {
+test("forgetting a person in the payments asks for one address on this website, and passes on a refusal", async (t) => {
   const website = await fakeWebsite(t, { WORKSPACE_TENANT__SITE_SHOP_PLATFORM_FEATURES: "forms" });
   const asked: unknown[] = [];
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -70,10 +70,10 @@ test("forgetting who unpaid checkouts were for asks for one address on this webs
     return asked.length === 1 ? Response.json(1) : Response.json({ code: "PGRST202", message: "missing" }, { status: 404 });
   });
   await website.onSite(async () => {
-    assert.equal((await forgetCheckouts("amina@example.test")).error, null);
-    assert.equal((await forgetCheckouts("amina@example.test")).error?.code, "PGRST202");
+    assert.equal((await forgetPerson("amina@example.test")).error, null);
+    assert.equal((await forgetPerson("amina@example.test")).error?.code, "PGRST202");
   });
-  assert.deepEqual(asked[0], ["/rest/v1/rpc/finance_forget_unpaid_orders", { p_site_key: fakeSite, p_email: "amina@example.test" }]);
+  assert.deepEqual(asked[0], ["/rest/v1/rpc/finance_forget_person", { p_site_key: fakeSite, p_email: "amina@example.test" }]);
 });
 
 test("recovery works while the shop is switched off, names the order and settles a missed paid payment", async (t) => {

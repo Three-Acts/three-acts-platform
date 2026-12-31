@@ -45,7 +45,8 @@ begin
     '{"id":"00000000-0000-4000-8000-000000000002","title":"Fine","customer_name":"Bo","customer_email":"bo@example.test","product":"pot","rating":"4"}'::jsonb)));
   perform public.source_shop('one','main',null,null,'insert',jsonb_build_object('table','orders','rows',jsonb_build_array(
     jsonb_build_object('order_number','A-1','customer_email','ada@example.test','customer_name','Ada','shipping_address','1 Road','customer_phone','021',
-      'currency','ZAR','total',10,'subtotal',10,'status','paid','payment_status','paid','payment_method','eft','shop_customer_id',ada,'shop_ownership_required',true))));
+      'currency','ZAR','total',10,'subtotal',10,'status','paid','payment_status','paid','payment_method','eft','shop_customer_id',ada,'shop_ownership_required',true,'visit_source','{"pages":["/pots"]}'),
+    '{"order_number":"B-1","customer_email":"bo@example.test","customer_name":"Bo","currency":"ZAR","total":10,"subtotal":10,"status":"paid","payment_status":"paid","payment_method":"eft","shop_ownership_required":false,"visit_source":"{\"pages\":[\"/\"]}"}'::jsonb)));
 
   perform public.source_form_submit_notify('one','main',pg_temp.entry('mine',' Ada@Example.test ','{"message":"private"}'),routes);
   perform public.source_form_submit('one','main',pg_temp.entry('table','ada@example.test',jsonb_build_object('booking',
@@ -91,8 +92,9 @@ begin
   if x<>'[{"email":"bo@example.test"}]' then raise exception 'Sign-ins %', x; end if;
   x := public.source_shop('one','main',null,null,'select','{"table":"product_reviews","select":["customer_name"]}')->'data';
   if x<>'[{"customer_name":"Bo"}]' then raise exception 'Reviews %', x; end if;
-  x := public.source_shop('one','main',null,null,'select','{"table":"orders","select":["customer_name","customer_email","shipping_address","customer_phone","shop_customer_id"]}')->'data';
-  if x<>'[{"customer_name":"Ada","customer_email":"ada@example.test","shipping_address":"1 Road","customer_phone":"021","shop_customer_id":null}]' then raise exception 'Order %', x; end if;
+  x := public.source_shop('one','main',null,null,'select','{"table":"orders","select":["customer_name","customer_email","shipping_address","customer_phone","shop_customer_id","visit_source"]}')->'data';
+  if not x@>'[{"customer_name":"Ada","customer_email":"ada@example.test","shipping_address":"1 Road","customer_phone":"021","shop_customer_id":null,"visit_source":null}]'
+     or not x@>'[{"customer_name":"Bo","visit_source":"{\"pages\":[\"/\"]}"}]' then raise exception 'Order %', x; end if;
   -- Neither notification leaves any more, and nobody can send it again.
   if public.source_automation('one','main',null,null,'claim','{}')<>'[]' then raise exception 'A notification still leaves'; end if;
   -- They can join again.
@@ -109,4 +111,4 @@ do $$ begin
   end if;
 end $$;
 rollback;
-\echo Passed deleting one person''s details, whole or not at all, without touching orders or anyone else
+\echo Passed deleting one person''s details, whole or not at all, with their orders and anyone else''s records kept
