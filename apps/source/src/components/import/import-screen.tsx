@@ -9,7 +9,7 @@ import { supportsTransfer, transferLabel, type ReferenceTransfer } from "../../l
 import { DateFormats } from "./date-formats";
 import { RadioOption } from "./radio-option";
 import { ReferenceTransferPanel } from "./reference-transfer";
-import { dateInOrder, importDateColumns, importedDates } from "../../lib/import-dates";
+import { dateInOrder, importDateColumns, importedDateText } from "../../lib/import-dates";
 import {
   autoMapColumns,
   DATE_ORDER_NEEDED,
@@ -729,7 +729,7 @@ export function ImportScreen({
                 const issue = fieldLabel ? rowIssues.find((item) => item.field === fieldLabel) : undefined;
                 const dateField = fields.find((field) => field.key === fieldKey && field.type === "datetime");
                 const clash = dateField && dateColumns.some((item) => item.clash && item.header === name);
-                const date = dateField && !issue ? importedDates(dateField, displayValue(shownRow?.[dateField.key]), sample) : "";
+                const date = dateField && !issue ? importedDateText(displayValue(shownRow?.[dateField.key]), sample) : "";
                 if (backup) return (
                   <li className="flex items-center gap-2 border-b border-cms-line px-3 py-2" key={name}>
                     <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", issue ? "bg-cms-danger" : "bg-cms-success")} />
@@ -802,7 +802,7 @@ export function ImportScreen({
                 const invalidPrice = field.type === "number" && field.commerce === "selling-price" && typeof shownRow?.[field.key] === "string";
                 const value = transfer && field.type === "reference" && !issue
                   ? transferLabel(field, raw, referenceIndexes?.get(field.key))
-                  : field.type === "datetime" && mapped && raw && !issue ? importedDates(field, raw, table.rows[current]?.[columnOf(field.key) ?? ""] ?? "")
+                  : field.type === "datetime" && mapped && raw && !issue ? importedDateText(raw, table.rows[current]?.[columnOf(field.key) ?? ""] ?? "")
                   : display && raw && !invalidPrice ? display(raw) : issue ? raw : importedText(field, raw);
                 const isMatchField = match?.field === field.key;
                 const matchedRecord = isMatchField ? matchedRecords?.[current] : undefined;

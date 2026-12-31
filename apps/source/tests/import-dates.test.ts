@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseCsv } from "../src/lib/csv.ts";
-import { dateInOrder, importDateColumns, importedDates, importedDateText } from "../src/lib/import-dates.ts";
+import { dateInOrder, importDateColumns, importedDateText } from "../src/lib/import-dates.ts";
 import { autoMapColumns, DATE_ORDER_NEEDED, previewImport, withoutSkippedRows } from "../src/lib/import-preview.ts";
 import type { CmsCollection, CmsField, DateOrder } from "../src/cms/types.ts";
 
@@ -10,8 +10,7 @@ const collection = {
   fields: [
     { key: "title", label: "Title", type: "text" },
     { key: "starts", label: "Starts", type: "datetime" },
-    { key: "closes", label: "Closes", type: "datetime" },
-    { key: "days", label: "Days", type: "datetime", cardinality: "multiple" }
+    { key: "closes", label: "Closes", type: "datetime" }
   ] as CmsField[]
 } as CmsCollection;
 
@@ -95,15 +94,6 @@ describe("dates in an import", () => {
     const { columns, preview } = open("title,starts\nA,01/02/2027 19:30-21:00\nB,31/02/2027\n");
     assert.deepEqual(columns, []);
     assert.deepEqual(preview.issues.map(({ message }) => message.split(".")[0]), ["“01/02/2027 19:30-21:00” isn’t a real date, or can’t be read", "“31/02/2027” isn’t a real date, or can’t be read"]);
-  });
-
-  it("reads lists of dates the same way", () => {
-    const csv = 'title,days\nA,"[""01/02/2027"",""02/02/2027""]"\n';
-    assert.equal(open(csv).columns[0].order, undefined);
-    assert.equal(open(csv).preview.issues.length, 1);
-    const { preview, table } = open(csv, { days: "day-first" });
-    assert.equal(preview.rows[0].days, '["2027-02-01T00:00:00.000Z","2027-02-02T00:00:00.000Z"]');
-    assert.equal(importedDates(collection.fields[3], String(preview.rows[0].days), table.rows[0].days), "Mon, 1 February 2027 · Tue, 2 February 2027");
   });
 
   it("keeps the answer when the row that gave it is skipped", () => {

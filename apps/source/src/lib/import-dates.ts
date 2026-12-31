@@ -1,4 +1,4 @@
-import { parseMultipleValue, readDateTime, writesTime, type DateOrder } from "@three-acts/authoring/cms";
+import { readDateTime, writesTime, type DateOrder } from "@three-acts/authoring/cms";
 import type { CmsField } from "../cms/types";
 import type { CsvTable } from "./csv";
 import { IGNORE_COLUMN, readableOrders, type ImportMapping } from "./import-preview";
@@ -38,28 +38,10 @@ export function importedDateText(iso: string, cell: string): string {
   return writesTime(cell) ? `${day.format(date)} at ${time.format(date)}` : dayInUtc.format(date);
 }
 
-/** The dates of an imported field in words. `value` is what will be stored for `cell`. */
-export function importedDates(field: CmsField, value: string, cell: string): string {
-  if (field.cardinality !== "multiple") return importedDateText(value, cell);
-  const cells = cellDates(field, cell);
-  return cellDates(field, value).map((iso, index) => importedDateText(iso, cells[index] ?? "")).join(" · ");
-}
-
 /** What a date from the file becomes in this order, in words, or null when it isn't a date that way. */
 export function dateInOrder(value: string, order: DateOrder): string | null {
   const read = readDateTime(value, order);
   return "iso" in read ? importedDateText(read.iso, value) : null;
-}
-
-/** Every date a cell holds. */
-function cellDates(field: CmsField, cell: string): string[] {
-  if (field.cardinality !== "multiple") return [cell];
-  try {
-    return parseMultipleValue(cell).map(String);
-  } catch {
-    // Not a list. The row reports it.
-    return [];
-  }
 }
 
 /** The first two dates that can each be read one way only, and not the same way. */
@@ -81,10 +63,11 @@ export function importDateColumns(
   return fields.flatMap((field) => {
     const header = field.type === "datetime" ? table.headers[Number(mapping[field.key] ?? IGNORE_COLUMN)] : undefined;
     if (header === undefined) return [];
-    const dates = table.rows.flatMap((row, index) => cellDates(field, row[header] ?? "").flatMap((value) => {
+    const dates = table.rows.flatMap((row, index) => {
+      const value = row[header] ?? "";
       const orders = readableOrders(value);
       return orders ? [{ value: value.trim(), row: table.rowNumbers[index], orders }] : [];
-    }));
+    });
     // A date that is wrong either way, like 31/02/2027, says nothing about the rest.
     const real = dates.filter((date) => date.orders.length);
     if (!real.length) return [];
