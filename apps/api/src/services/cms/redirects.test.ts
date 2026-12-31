@@ -215,6 +215,9 @@ test("an old address with symbols is stored once, however it was written", async
     }
     assert.deepEqual(await importRecords(redirects, [{ sourcePath: others[0], targetUrl: "/new" }], { onExisting: "skip" }), []);
   }
+  const twice = [{ sourcePath: "/twice", targetUrl: "/new" }, { sourcePath: "/twice/", targetUrl: "/new" }, { sourcePath: "/once", targetUrl: "/new" }];
+  assert.deepEqual((await importRecords(redirects, twice, { onExisting: "skip" })).map(({ values }) => values.sourcePath).sort(), ["once", "twice"]);
+  await assert.rejects(importRecords(redirects, [{ sourcePath: "/two", targetUrl: "/a" }, { sourcePath: "/two/", targetUrl: "/b" }], { onExisting: "skip" }), /must be unique/);
   const { records } = await importUpdates(redirects, "sourcePath", [{ sourcePath: "/index.php?p=12&cat=2", targetUrl: "/shop" }, { sourcePath: "/caf%C3%A9", targetUrl: "/coffee" }]);
   assert.deepEqual(records.map(({ values }) => [values.sourcePath, values.targetUrl]), [["index.php?cat=2&p=12", "/shop"], ["café", "/coffee"]]);
   // The query goes along to the new address, so the same page would redirect to itself.

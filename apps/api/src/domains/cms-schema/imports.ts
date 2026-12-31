@@ -109,10 +109,13 @@ export function slugify(value: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+/** What makes two rows the same redirect. */
+export const redirectKey = ({ sourcePath, targetUrl, statusCode }: Record<string, CmsRecordValue>) => JSON.stringify([sourcePath, targetUrl, String(statusCode ?? "")]);
+
 /**
  * Splits import rows into those to create and those to skip because one of
  * their unique values (a redirect's source path) already belongs to a record.
- * Duplicates within the file aren't skipped: the unique check still refuses them.
+ * Duplicates within the file aren't skipped, except a redirect written twice: the unique check still refuses them.
  */
 export function withoutExistingUniqueValues<T extends { values: Record<string, CmsRecordValue> }>(
   collection: CmsCollection,
@@ -122,6 +125,12 @@ export function withoutExistingUniqueValues<T extends { values: Record<string, C
   const fields = collection.fields.filter(isUniqueField);
   if (fields.length === 0) return { kept: [...candidates], skipped: 0 };
   const taken = new Map(fields.map((field) => [field.key, new Set(existing.map((record) => uniqueFieldValue(field, record.values[field.key])).filter((value) => value !== "" && value !== null && value !== undefined))]));
-  const kept = candidates.filter((candidate) => !fields.some((field) => taken.get(field.key)?.has(uniqueFieldValue(field, candidate.values[field.key]))));
+  const seen = new Set<string>();
+  const kept = candidates.filter(({ values }) => {
+    if (fields.some((field) => taken.get(field.key)?.has(uniqueFieldValue(field, values[field.key])))) return false;
+    if (collection.id !== "redirect-rules") return true;
+    const key = redirectKey(values);
+    return !seen.has(key) && Boolean(seen.add(key));
+  });
   return { kept, skipped: candidates.length - kept.length };
 }

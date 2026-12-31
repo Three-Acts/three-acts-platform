@@ -66,13 +66,13 @@ describe("redirect import", () => {
     assert.equal(redirectSourcePath("pricing"), "pricing");
   });
 
-  it("skips rows whose unique value is already used, but not repeats within the file", () => {
+  it("skips rows whose unique value is already used and a redirect written twice, but not one address going to two places", () => {
     const redirects = collectionRegistry.find(({ id }) => id === "redirect-rules")!;
     const existing = [record("r1", { sourcePath: "documentation" })];
-    const rows = [{ values: { sourcePath: "documentation" } }, { values: { sourcePath: "partners" } }, { values: { sourcePath: "partners" } }];
+    const rows = [{ values: { sourcePath: "documentation" } }, ...["/a", "/b", "/a"].map((targetUrl) => ({ values: { sourcePath: "partners", targetUrl } }))];
     const { kept, skipped } = withoutExistingUniqueValues(redirects, rows, existing);
-    assert.equal(skipped, 1);
-    assert.deepEqual(kept.map(({ values }) => values.sourcePath), ["partners", "partners"]);
+    assert.equal(skipped, 2);
+    assert.deepEqual(kept.map(({ values }) => values.targetUrl), ["/a", "/b"]);
   });
 });
 
