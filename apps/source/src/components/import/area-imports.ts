@@ -1,7 +1,6 @@
 import { imageSrc, importedPastDate, importedRole, isEmailAddress, normalizePagePath, redirectSourcePath, redirectStatusCode, slugify, withoutTime } from "@three-acts/authoring/cms";
 import { isCustomFormId } from "@three-acts/sdk/forms";
 import type { CmsCollectionSummary, CmsRecord, CmsRecordValue, MemberRole, SitePerson } from "../../cms/types";
-import { importedDateText } from "../../lib/import-dates";
 import { formatCellMoney } from "../../lib/table-values";
 import type { ImportFieldCopy, ImportFixedField } from "./import-screen";
 import { plural } from "../../lib/plural";
@@ -197,7 +196,7 @@ export const peopleImport = {
     email: { type: "Email" },
     phone: { type: "Phone" },
     joinedAt: { type: "Date" },
-    roleEndsOn: { type: "Date", display: (value: string) => importedDateText(value, "") }
+    roleEndsOn: { type: "Date" }
   } satisfies Record<string, ImportFieldCopy>,
   fixedFields: [{ label: "Status", type: "Set by the import", help: "Imported people stay Invited until they claim their account.", value: "Invited" }] satisfies ImportFixedField[],
   // Emails are compared without case, as the API does, so a repeat or an existing person shows before importing.
