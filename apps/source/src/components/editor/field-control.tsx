@@ -21,7 +21,7 @@ import { FormField, Input, inputVariants, ReadOnlyHint, Select, Textarea } from 
 import { choosePrompt } from "../atoms/file-utils";
 import { AssetControl, FileControl, ImageControl, ImageGalleryControl, NumberInput, TagInput, Toggle, VideoControl } from "../atoms/editor";
 import { formatDateTime } from "../../lib/format";
-import { zoneNote } from "../../lib/time-zone";
+import { zoneName } from "../../lib/time-zone";
 import { formatCellMoney } from "../../lib/table-values";
 import { DatePicker } from "../atoms/date-picker";
 import { LinkControl } from "../atoms/link-control";
@@ -563,7 +563,7 @@ export function FieldControl(props: FieldControlProps) {
 
   if (field.type === "datetime") {
     return (
-      <FormField description={[field.helpText, zoneNote(timeZone, String(value ?? ""))].filter(Boolean).join(" ")} error={error} label={label} required={field.required}>
+      <FormField description={[field.helpText, `Time zone: ${zoneName(timeZone)}.`].filter(Boolean).join(" ")} error={error} label={label} required={field.required}>
         <DatePicker
           clearable={!field.required}
           onChange={(next) => onUpdateValue(field.key, next ? fromSiteTime(next.from, timeZone) : "")}

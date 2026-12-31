@@ -1,7 +1,7 @@
-import { parseMultipleValue, possibleDateOrders, readDateTime, writesTime, type DateOrder } from "@three-acts/authoring/cms";
+import { parseMultipleValue, readDateTime, writesTime, type DateOrder } from "@three-acts/authoring/cms";
 import type { CmsField } from "../cms/types";
 import type { CsvTable } from "./csv";
-import { IGNORE_COLUMN, type ImportMapping } from "./import-preview";
+import { IGNORE_COLUMN, readableOrders, type ImportMapping } from "./import-preview";
 
 /** A column whose dates, like 01/02/2027, don't say which part comes first. */
 export type ImportDateColumn = {
@@ -79,24 +79,23 @@ export function importDateColumns(
     const header = field.type === "datetime" ? table.headers[Number(mapping[field.key] ?? IGNORE_COLUMN)] : undefined;
     if (header === undefined) return [];
     const dates = table.rows.flatMap((row, index) => cellDates(field, row[header] ?? "").flatMap((value) => {
-      // A cell that can't be read in an order, such as a range of days, is no proof of it.
-      const orders = possibleDateOrders(value)?.filter((order) => "iso" in readDateTime(value, { order }));
+      const orders = readableOrders(value);
       return orders ? [{ value: value.trim(), row: table.rowNumbers[index], orders }] : [];
     }));
-    if (!dates.length) return [];
-    const orders: DateOrder[] = ["day-first", "month-first", ...(dates.some((date) => date.orders.includes("year-first")) ? ["year-first" as const] : [])];
     // A date that is wrong either way, like 31/02/2027, says nothing about the rest.
     const real = dates.filter((date) => date.orders.length);
+    if (!real.length) return [];
+    const orders: DateOrder[] = ["day-first", "month-first", ...(dates.some((date) => date.orders.includes("year-first")) ? ["year-first" as const] : [])];
     const shared = orders.filter((order) => real.every((date) => date.orders.includes(order)));
-    const only = real.length && shared.length === 1 ? shared[0] : undefined;
+    const only = shared.length === 1 ? shared[0] : undefined;
     const proof = only && real.find((date) => date.orders.length === 1);
-    const sample = real.find(({ value, orders: possible }) => possible.length > 1 && dateInOrder(value, possible[0]) !== dateInOrder(value, possible[1])) ?? real[0] ?? dates[0];
+    const sample = real.find(({ value, orders: possible }) => possible.length > 1 && dateInOrder(value, possible[0]) !== dateInOrder(value, possible[1])) ?? real[0];
     return [{
       fieldKey: field.key, header, orders, order: chosen[header] ?? only, sample: sample.value,
       proof: proof && !chosen[header] ? { value: proof.value, row: proof.row } : undefined,
       unread: Object.fromEntries(orders.map((order) => [order, dates.filter((date) => !date.orders.includes(order)).length])),
       open: real.filter((date) => date.orders.length > 1).length,
-      clash: real.length && !shared.length ? clashOf(real) : undefined
+      clash: shared.length ? undefined : clashOf(real)
     }];
   });
 }

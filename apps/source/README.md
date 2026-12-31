@@ -68,7 +68,7 @@ In **Forms**, select **+** beside **Form submissions** to make a form: its quest
 
 ## Set the time zone
 
-A site has one time zone. A time typed in a date field is a time there, and the website shows that same time. Bookings use it too. A new site takes the time zone of the device it's created on. Change it under **Settings → General → Time zone**, then publish the site. Dates that are already entered keep their moment, so they read differently afterwards. When your device's clock differs from the site's, date fields name the site's time zone. When something was saved, uploaded or scheduled shows on your own clock.
+A site has one time zone. A time typed in a date field is a time there, and the website shows that same time. Bookings use it too. A new site takes the time zone of the device it's created on. Change it under **Settings → General → Time zone**, then publish the site. The dialog shows how dates that are already entered will read afterwards. Every date field names it. When something was saved, uploaded or scheduled shows on your own clock.
 
 ## Import dates
 

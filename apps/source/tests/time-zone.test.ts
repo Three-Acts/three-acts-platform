@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { localNow, parseDate } from "../src/lib/calendar";
 import { formatDateTime, formatDayMonth } from "../src/lib/format";
-import { zoneName, zoneNote } from "../src/lib/time-zone";
+import { zoneName } from "../src/lib/time-zone";
 
 const evening = "2027-02-01T17:30:00.000Z";
 
@@ -20,13 +20,8 @@ test("a date from the site shows on the site's clock, whatever the device's", (t
   assert.equal(parseDate("5 Mar", undefined, "2031-01-01"), "2031-03-05");
 });
 
-test("a date field names the site's time zone only when the device's clock differs", (t) => {
-  const device = process.env.TZ;
-  t.after(() => { if (device === undefined) delete process.env.TZ; else process.env.TZ = device; });
-  process.env.TZ = "Africa/Johannesburg";
-  assert.equal(zoneNote("Africa/Johannesburg", evening), "");
-  assert.equal(zoneNote("Africa/Maputo", evening), "");
-  assert.equal(zoneNote("America/New_York", evening), "This is in the website’s time zone, New York.");
-  assert.equal(zoneNote("UTC", ""), "This is in the website’s time zone, UTC.");
+test("a time zone goes by its city", () => {
+  assert.equal(zoneName("America/New_York"), "New York");
   assert.equal(zoneName("America/Argentina/Buenos_Aires"), "Buenos Aires");
+  assert.equal(zoneName("UTC"), "UTC");
 });

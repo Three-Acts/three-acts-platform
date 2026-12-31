@@ -187,14 +187,18 @@ export const DATE_ORDER_NEEDED = "Choose how these dates are written.";
 
 const monthAndYear = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" });
 
+/** The orders a cell can be read in, or null when it needs none. A range of days can't be read in any. */
+export const readableOrders = (value: string): DateOrder[] | null =>
+  possibleDateOrders(value)?.filter((order) => "iso" in readDateTime(value, { order })) ?? null;
+
 /** What is wrong with a date cell and what to do about it, or null. */
 function dateProblem(value: string, order: DateOrder | undefined): string | null {
-  const orders = possibleDateOrders(value);
-  if (orders && !order) return DATE_ORDER_NEEDED;
+  const orders = readableOrders(value);
+  if (orders?.length && !order) return DATE_ORDER_NEEDED;
   if (!value.trim() || "iso" in readDateTime(value, { order })) return null;
   const short = daysInMonthOf(value, order);
   const reason = short ? `doesn’t exist: ${monthAndYear.format(new Date(short.year, short.month - 1))} has ${short.days} days`
-    : orders?.length && !orders.includes(order!) ? `isn’t a real date with the ${order!.replace("-first", "")} first`
+    : orders?.length && order && !orders.includes(order) ? `isn’t a real date with the ${order.replace("-first", "")} first`
     : "isn’t a real date, or can’t be read";
   return `“${value.trim()}” ${reason}. Correct it in your spreadsheet and replace the file, or turn on “Skip this row”.`;
 }

@@ -523,14 +523,14 @@ export function SiteSettingsView({
           {page === "general" && administration && manageSite ? (
             <EditorSection title="Time zone">
               <FactList>
-                <Fact label="Dates and times are in">
+                <Fact label="Website time zone">
                   <span className="flex min-w-0 items-center gap-3">
                     <span className="min-w-0 truncate">{zoneName(timeZone)}</span>
                     <Button aria-label="Change the time zone" onClick={() => setChoosingZone(true)}>Change…</Button>
                   </span>
                 </Fact>
               </FactList>
-              <p className="m-0 mt-4 text-ui text-cms-subtle">What you type in a date field is the time the website shows. Bookings use the same clock.</p>
+              <p className="m-0 mt-4 text-ui text-cms-subtle">Dates you enter appear on the website in this time zone. Bookings use it too.</p>
               {choosingZone ? <TimeZoneDialog content={administration.content} onChanged={onTimeZoneChanged} onClose={() => setChoosingZone(false)} /> : null}
             </EditorSection>
           ) : null}
