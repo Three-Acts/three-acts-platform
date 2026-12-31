@@ -79,7 +79,7 @@ The public feature response is served without CDN caching. Hosted API instances 
 | `GET, POST /api/finance/recovery` | `GET` lists the payments that need attention, with the customer and the order. Workspace administrators only. `POST` checks this site's open payments now, for the same people or the site's `FINANCE_RECONCILE_TOKEN`. See [payment recovery](payment-recovery.md). |
 | `POST /api/finance/resolve` | Takes `{attemptId, action}`. `close_unpaid` ends an open payment and `late_payment_handled` takes a late payment off the list. Workspace administrators only. |
 | `POST /api/finance/reconcile` | Takes `{attemptId, providerReference?}` and settles that payment from what the website reports. Same access as `POST /api/finance/recovery`. |
-| `GET /api/cron/payments` | Checks the open payments of every shop. Needs `Authorization: Bearer <CRON_SECRET>` and takes no site headers. [Has to be scheduled](payment-recovery.md#schedule-the-check). |
+| `GET /api/cron/payments` | Checks the open payments of every shop. Needs `Authorization: Bearer <CRON_SECRET>` and takes no site headers. Runs every minute. [Check the schedule](payment-recovery.md#schedule-the-check). |
 | `GET /api/shop/orders` and `GET /api/shop/orders/:orderNumber` | Requires a valid shopper bearer for the selected site and limits results to that shopper's orders. |
 
 An explicitly disabled feature responds with `404 feature_disabled`. An invalid scope or token can also lead to `400`, `401`, `403` or `404` according to the route and authorization rule.

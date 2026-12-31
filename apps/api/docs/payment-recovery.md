@@ -20,9 +20,10 @@ Runs may overlap. Each payment and each delivery is claimed by one run.
   "credentials": 0, "mismatch": 0, "unavailable": 0, "review": ["cedar-house/shop"] }
 ```
 
-Send an alert when:
+Vercel's scheduler keeps the status of each run, not its answer. In Vercel, watch for a run that is missing or doesn't answer with 200. `503 payment_check_failed` means that at least one site couldn't be checked. The others were. The API log names the site.
 
-- a run is missing or doesn't answer with 200. `503 payment_check_failed` means that at least one site couldn't be checked. The others were. The API log names the site.
+To see the answer, call the route yourself with the secret. Someone has to look when:
+
 - `credentials`, `mismatch` or `unavailable` isn't zero.
 - `review` isn't empty. It names the sites where a payment has been open for two hours, or where money arrived after a checkout ended. If the site is archived, restore it to look at the payment.
 
