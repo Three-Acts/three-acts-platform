@@ -620,6 +620,14 @@ export function ImportScreen({
     const index = Number(mapping[key] ?? -1);
     return index >= 0 ? table.headers[index] : undefined;
   };
+  /** A date in words. A skipped row can still hold one that its transform refuses, which stays as the file has it. */
+  const dateText = (key: string, value: string, cell: string) => {
+    try {
+      return importedDateText(value, transforms?.[key]?.(cell) ?? cell, timeZone);
+    } catch {
+      return cell;
+    }
+  };
   const setSkip = (skip: boolean) => setSkipped((previous) => {
     const next = new Set(previous);
     if (skip) next.add(current);
@@ -736,7 +744,7 @@ export function ImportScreen({
                 const issue = fieldLabel ? rowIssues.find((item) => item.field === fieldLabel) : undefined;
                 const dateField = fields.find((field) => field.key === fieldKey && field.type === "datetime");
                 const clash = dateField && dateColumns.some((item) => item.clash && item.header === name);
-                const date = dateField && !issue ? importedDateText(displayValue(shownRow?.[dateField.key]), transforms?.[dateField.key]?.(sample) ?? sample, timeZone) : "";
+                const date = dateField && !issue ? dateText(dateField.key, displayValue(shownRow?.[dateField.key]), sample) : "";
                 if (backup) return (
                   <li className="flex items-center gap-2 border-b border-cms-line px-3 py-2" key={name}>
                     <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", issue ? "bg-cms-danger" : "bg-cms-success")} />
@@ -809,7 +817,7 @@ export function ImportScreen({
                 const invalidPrice = field.type === "number" && field.commerce === "selling-price" && typeof shownRow?.[field.key] === "string";
                 const value = transfer && field.type === "reference" && !issue
                   ? transferLabel(field, raw, referenceIndexes?.get(field.key))
-                  : field.type === "datetime" && mapped && raw && !issue ? importedDateText(raw, (transforms?.[field.key] ?? String)(table.rows[current]?.[columnOf(field.key) ?? ""] ?? ""), timeZone)
+                  : field.type === "datetime" && mapped && raw && !issue ? dateText(field.key, raw, table.rows[current]?.[columnOf(field.key) ?? ""] ?? "")
                   : display && raw && !invalidPrice ? display(raw) : issue ? raw : importedText(field, raw);
                 const isMatchField = match?.field === field.key;
                 const matchedRecord = isMatchField ? matchedRecords?.[current] : undefined;

@@ -60,6 +60,17 @@ async page => {
     await choose([`D,d-${stamp},2027-02-01`, `E,e-${stamp},1 Feb 2027`]);
     await preview.getByText('Mon, 1 February 2027', { exact: true }).waitFor();
     check(await question.count() === 0, 'dates that read one way ask nothing');
+
+    // A role's last day needs a day. Its row can still be skipped, as the message says.
+    await env.signInMock(page, '/workspaces/cedar-house/main');
+    await env.openSection(page, 'People');
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
+    await page.locator('input[type=file]').setInputFiles({ name: 'people.csv', mimeType: 'text/csv', buffer: Buffer.from(`Name,Email,Membership level,Expiry date\nAda,ada-${stamp}@new.example,Member,December 2027\n`) });
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByText('“December 2027” has no day.').first().waitFor();
+    await page.getByRole('switch', { name: 'Skip this row', exact: true }).click();
+    await page.getByText('“December 2027” has no day.').first().waitFor({ state: 'detached' });
+    check(await page.getByText('December 2027', { exact: true }).first().isVisible(), 'an end date without a day is explained, and its row can be skipped');
     return { results };
   } finally {
     for (const { id } of await made().catch(() => [])) await page.request.delete(`${records}/${id}`, { headers }).catch(() => {});
