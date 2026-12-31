@@ -230,7 +230,8 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
     const session = { ...payment, siteKey: scope };
     if (status === "pending") return store.recordSession(session, attempt.provider);
     // Late money becomes a normal order when the items can be held again. Otherwise settling leaves it to a person.
-    if (status === "paid" && hasEnded(attempt)) await store.reopen(session);
+    // The attempt may have ended since it was read. The database checks that.
+    if (status === "paid" && attempt.status !== "paid") await store.reopen(session);
     return store.settle({ ...session, status }, attempt.provider).catch(async (error: unknown) => {
       if (status !== "paid" || !(error instanceof ApiError) || error.code !== "payment_conflict") throw error;
       // The provider already used this reference for another attempt.
@@ -263,15 +264,15 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
       if (!(error instanceof ApiError) || error.code !== "payment_paid") throw error;
       return await store.getById(scope, attempt.id) ?? missingAttempt();
     });
-    const { id: attemptId, provider_reference: reference } = attempt;
+    const { id: attemptId, provider_reference: reference, recovery_issue: known } = attempt;
     const reply = await (reference ? provider.retrieve({ attemptId, reference }) : find(attempt)).catch((error: unknown) => {
       if (error instanceof ApiError && error.code === "payment_unavailable") return undefined;
       throw error;
     });
     const payableUntil = new Date(now() + paymentWindowMs).toISOString();
     if (!reply?.payment || !concerns(attempt, reply.payment)) {
-      // An earlier check may have seen a wrong payment. Without an answer now, a person still has to look at it.
-      const issue = attempt.recovery_issue === "mismatch" ? "mismatch" : null;
+      // An earlier check may have seen a wrong payment or a late one. Without an answer now, a person still has to look at it.
+      const issue = known === "mismatch" || known === "late_payment" ? known : null;
       return close({ reference: null, issue, payableUntil });
     }
     const { account, payment } = reply;
@@ -393,9 +394,16 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
       if (attempt.provider_reference && attempt.provider_reference !== reference) throw mismatch();
       const reply = await provider.retrieve({ attemptId, reference, ...(refundReference === undefined ? {} : { refundReference }) });
       const settled = await apply(attempt, reply, reference);
-      // A late payment has no order to refund. An administrator handles it.
-      if (refundReference === undefined || settled.late_payment_at) return "stored";
+      // A late payment without an order has nothing to record a refund on.
       const { payment, refund } = reply;
+      if (settled.late_payment_at) {
+        // Refunded in full, so nobody has to decide any more, and it can't become an order.
+        if (refund?.status === "succeeded" && refund.amountMinor >= settled.amount_minor) {
+          await store.handleLatePayment(scope, attemptId, "refunded at the provider");
+        }
+        return "stored";
+      }
+      if (refundReference === undefined) return "stored";
       if (settled.status !== "paid") throw mismatch();
       if (!refund) return "refund_pending";
       if (refund.reference !== refundReference || refund.amountMinor > settled.amount_minor) throw mismatch();
@@ -444,15 +452,13 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
       if (!attempt) missingAttempt();
       if (attempt.status !== "paid") {
         const { provider_reference: reference, amount_minor: amountMinor, currency } = attempt;
-        if (!hasEnded(attempt) || attempt.recovery_issue !== "late_payment" || !reference) throw noLatePayment();
-        if (!attempt.unpaid_order?.checkout) {
-          throw new ApiError(409, "order_details_missing", "The details of this checkout are gone, so it can’t become an order.");
-        }
+        if (attempt.recovery_issue !== "late_payment" || !reference) throw noLatePayment();
         const session = { siteKey: scope, attemptId, reference, amountMinor, currency, status: "paid" as const };
-        if (hasEnded(await store.reopen(session, actor))) {
-          throw new ApiError(409, "not_enough_stock", "There isn’t enough stock for this order. Add stock to its products, then try again.");
+        const opened = await store.reopen(session, actor);
+        if (hasEnded(opened) && opened.recovery_issue === "late_payment") {
+          throw new ApiError(409, "not_enough_stock", "Not every item of this order is in stock. Add stock, then try again.");
         }
-        await store.settle(session, attempt.provider);
+        if ((await store.settle(session, attempt.provider)).status !== "paid") throw noLatePayment();
       }
       return { attemptId, status: "paid" };
     },

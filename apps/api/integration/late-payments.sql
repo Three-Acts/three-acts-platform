@@ -268,8 +268,14 @@ begin
       if public.finance_reopen_checkout(site, watched, 'late_handled', 'admin@example.test') <> row then raise exception 'A handled payment was reopened'; end if;
     else
       row := public.finance_reopen_checkout(site, watched, 'late_kept', 'admin@example.test');
+      -- It could not be settled, and its time is over. It goes back to that person.
+      again := pg_temp.close(watched, 'time limit', 'late_kept', 'late_payment', payable => now() + interval '1 hour');
+      if row->>'recovery_issue' <> 'late_payment' or again->>'recovery_issue' <> 'late_payment' or again->>'late_payment_at' is null
+        or (select inventory from public.products where id = item) <> 9
+      then raise exception 'A payment that is known to be there was forgotten: %', again; end if;
+      row := public.finance_reopen_checkout(site, watched, 'late_kept', 'admin@example.test');
       again := pg_temp.settle(watched, 'late_kept', 'paid');
-      if row->>'status' <> 'pending' or row->>'late_payment_at' is not null or row->>'recovery_issue' is not null
+      if row->>'status' <> 'pending' or row->>'late_payment_at' is not null or again->>'recovery_issue' is not null
         or row->>'late_payment_handled_by' <> 'admin@example.test' or (select inventory from public.products where id = item) <> 8
         or (select inventory from public.products where id = other) <> 0 or (select inventory from public.products where id = soon) <> 0
         or (select published_data->>'availability' from public.products where id = other) <> 'out_of_stock'

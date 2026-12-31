@@ -16,7 +16,7 @@ function failureCopy(error: unknown): string {
   if (!isApiError(error)) return RETRY_COPY;
   if (error.status === 403) return refusalMessage(error) ?? RETRY_COPY;
   if (error.code === "payment_credentials_changed") return "The payment couldn’t be checked. Contact whoever looks after the website.";
-  if (error.code === "not_enough_stock") return "There isn’t enough stock for it yet. Add stock to its products, then try again.";
+  if (error.code === "not_enough_stock") return "Not every item is in stock. Add stock, then try again.";
   return "Try again in a moment.";
 }
 

@@ -41,7 +41,7 @@ export type RecoveryAttempt = {
   checks: number;
   nextCheck: string | null;
   /**
-   * `late_payment`: paid after the checkout ended, when its items couldn't be held again. On an ended attempt, `mismatch`
+   * `late_payment`: paid after the checkout ended, and left to a person. On an ended attempt, `mismatch`
    * and `credentials` also mean that money was reported. None of them has an order.
    */
   issue: "credentials" | "mismatch" | "unavailable" | "late_payment" | null;

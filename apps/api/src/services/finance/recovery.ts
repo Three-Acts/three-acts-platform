@@ -107,7 +107,7 @@ function reviewed(row: AttemptRow, now: number): RecoveryAttempt {
     customerName: order?.customer_name ?? "", customerEmail: order?.customer_email ?? "",
     items: parseOrderItems(order?.items).map(({ title, quantity }) => ({ name: title, quantity })),
     paid: reportedPayment(row),
-    ...(row.recovery_issue === "late_payment" && row.unpaid_order?.checkout ? { canCreateOrder: true as const } : {}),
+    ...(row.recovery_issue === "late_payment" && (!hasEnded(row) || row.unpaid_order?.checkout) ? { canCreateOrder: true as const } : {}),
     ...(row.mode === "demo" ? { test: true as const } : {})
   };
 }

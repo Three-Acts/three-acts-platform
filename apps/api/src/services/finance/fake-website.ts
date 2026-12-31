@@ -150,6 +150,8 @@ export async function fakeWebsite(t: TestContext, env: Record<string, string> = 
 export function memoryAttempts(createdAt = () => new Date().toISOString()) {
   let attempt: CheckoutAttempt | null = null;
   const counts = { reserved: 0, settled: 0, released: 0, reopened: 0, late: 0, refunds: 0 };
+  /** What became of its details: `unpaid_order` as the database keeps it. */
+  let details = false;
   const closedBy: string[] = [];
   /** The amounts of refused payments, as they were reported. */
   const reported: { amountMinor: number; currency: string; issue: RefusedPayment }[] = [];
@@ -185,7 +187,7 @@ export function memoryAttempts(createdAt = () => new Date().toISOString()) {
       return status === "paid" ? flag(reference, "late_payment") : (attempt = { ...row, payable_until: null });
     }
     counts[status === "paid" ? "settled" : "released"]++;
-    return (attempt = { ...row, status, provider_reference: reference, redirect_url: null, checkout_payload: null });
+    return (attempt = { ...row, status, provider_reference: reference, redirect_url: null, checkout_payload: null, recovery_issue: null });
   }
   const store: AttemptStore = {
     async getByKey(site, digest) { return attempt?.site_key === site && attempt.key_hash === digest ? attempt : null; },
@@ -209,7 +211,8 @@ export function memoryAttempts(createdAt = () => new Date().toISOString()) {
       if (current().status === "paid") throw alreadyPaid();
       closedBy.push(actor);
       settle("expired", row.provider_reference ?? free(found.reference));
-      attempt = { ...current(), payable_until: found.payableUntil, unpaid_order: found.payableUntil ? { checkout: {} } : {} };
+      attempt = { ...current(), payable_until: found.payableUntil };
+      details = Boolean(found.payableUntil);
       return found.issue ? flag(found.reference, found.issue) : attempt;
     },
     async flag({ reference, amountMinor, currency }, refused) {
@@ -220,17 +223,17 @@ export function memoryAttempts(createdAt = () => new Date().toISOString()) {
       const row = current();
       if (row.status !== "expired" && row.status !== "failed") return row;
       if (row.late_payment_at && (!actor || issue !== "late_payment")) return row;
-      if (!row.unpaid_order?.checkout || !stock.left || (reference && taken.has(reference))) return row;
+      if (!details || !stock.left || (reference && taken.has(reference))) return row;
       counts.reopened++;
       issue = null;
       return (attempt = {
-        ...row, status: row.provider_reference ? "pending" : "reserved", late_payment_at: null, recovery_issue: null, unpaid_order: null, payable_until: null
+        ...row, status: row.provider_reference ? "pending" : "reserved", late_payment_at: null, recovery_issue: "late_payment", payable_until: null
       });
     },
     async handleLatePayment() {
       handled = true;
       issue = null;
-      return current();
+      return (attempt = { ...current(), recovery_issue: null });
     },
     async settle(session) { return settle(session.status, session.reference); },
     async recordRefund(_session, _provider, refund) {

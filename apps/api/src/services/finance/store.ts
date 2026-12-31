@@ -56,10 +56,12 @@ export type CheckoutAttempt = {
   provider_reference: string | null;
   /** Set when money was reported after the attempt ended unpaid. */
   late_payment_at?: string | null;
-  /** What the last scheduled check found, or why a person must look at an ended attempt. */
+  /**
+   * What the last scheduled check found, or why a person must look at an ended
+   * attempt. `late_payment` on an open one: it was reopened for a payment that
+   * is verified, and only has to be settled.
+   */
   recovery_issue?: string | null;
-  /** What an ended attempt was for. `checkout` is only there when it can still become an order. */
-  unpaid_order?: { checkout?: unknown } | null;
   /** Set when the attempt was closed while its payment page could still take money. */
   payable_until?: string | null;
   redirect_url: string | null;
@@ -78,7 +80,7 @@ export type NewAttempt = CheckoutPlan & {
 };
 
 /** `payableUntil` is null once the provider has ruled out another payment. */
-export type ClosedPayment = { reference: string | null; issue: RefusedPayment | null; payableUntil: string | null };
+export type ClosedPayment = { reference: string | null; issue: RefusedPayment | "late_payment" | null; payableUntil: string | null };
 
 export interface AttemptStore {
   getByKey(siteKey: string, keyHash: string): Promise<CheckoutAttempt | null>;

@@ -119,7 +119,7 @@ Payments keep settling while the shop is off or its site is archived.
 
 Archiving a site takes one step, also while its shop is selling. New checkouts stop at once, and everything is kept. Payments that were already under way still settle, through the website's messages and the [scheduled check](payment-recovery.md#schedule-the-check). Restoring the site brings the shop back as it was, with the orders that were paid in the meantime. Keep the website online until its open payments have finished, because the API asks it about them.
 
-The API answers `payments_unsettled` while money that arrived after a checkout ended still needs a person. Check it in the [review list](payment-recovery.md#review-payments), then mark it as handled.
+The API answers `payments_unsettled` while money that arrived after a checkout ended still needs a person. Check it in the [review list](payment-recovery.md#review-payments), then create its order or mark it as handled.
 
 Deleting a workspace is stricter, because nothing settles a payment after that. Archived sites are checked too:
 

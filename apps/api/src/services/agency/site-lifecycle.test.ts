@@ -213,11 +213,11 @@ test("a shop is archived in one step, and its workspace is deleted only once eve
 
   // Only what a person has to do keeps a shop from being archived. Open payments settle afterwards.
   const page = row("expired", null, new Date(Date.now() + 40 * 60_000).toISOString());
-  const late = "Money arrived for 1 checkout on Shop after it ended. Check it at the top of Orders, then mark it as handled.";
+  const late = "Money arrived for 1 checkout on Shop after it ended. Check it at the top of Orders and decide what to do.";
   const cases: [Row[], string][] = [
     [[row("expired", "late_payment"), row("pending")], late],
     [[page, row("failed", "mismatch"), row("expired", "credentials"), row("pending")],
-      "Money arrived for 2 checkouts on Shop after they ended. Check them at the top of Orders, then mark them as handled."]
+      "Money arrived for 2 checkouts on Shop after they ended. Check them at the top of Orders and decide what to do."]
   ];
   for (const [rows, message] of cases) {
     found = rows;

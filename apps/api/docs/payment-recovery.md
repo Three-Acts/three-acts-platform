@@ -34,7 +34,7 @@ Send an alert when:
 
 - a run is missing or doesn't answer with 200. `503 payment_check_failed` means that at least one site couldn't be checked. The others were. The API log names the site.
 - `credentials`, `mismatch` or `unavailable` isn't zero.
-- `review` isn't empty. It names the sites where a payment has been open for two hours, or where money arrived after a checkout ended. If the site is archived, restore it to look at the payment.
+- `review` isn't empty. It names the sites where a payment has been open for two hours, or where money arrived after a checkout ended and needs a decision. If the site is archived, restore it to look at the payment.
 
 ### What each run does
 
@@ -42,8 +42,8 @@ Send an alert when:
 - A payment with a provider reference is checked after five minutes, then every five minutes while it is pending.
 - When the website or provider can't answer, or reports a payment that doesn't match, the wait grows.
 - 35 minutes after the checkout began, whatever the wait, its time is over. The check asks once more, and settles a payment that was made in time. Anything else, no answer included, ends the checkout as expired and releases its stock. It is the same as [closing it by hand](#close-a-payment-as-unpaid), and the record says `time limit` instead of a name. See [the time limit](finance.md#the-time-limit).
-- A payment that was closed, by hand or at the time limit, is checked right away, and again every ten minutes, for as long as the customer could still pay. This stops when the provider says that the payment failed or expired, when money arrives, or one hour after it was closed. Each check counts as `expired` in the result.
-- Any other ended payment is not checked again, because the provider or the elapsed time has ruled out a payment. If the provider still reports money for it, it goes on the review list.
+- A payment that was closed, by hand or at the time limit, is checked right away, and again every ten minutes, for as long as the customer could still pay. This stops when the provider says that the payment failed or expired, when money arrives, or one hour after it was closed. Each check counts as `expired` in the result, or as `paid` when it made the order.
+- Any other ended payment is not checked again, because the provider or the elapsed time has ruled out a payment. If the provider still reports money for it, that is a [late payment](#late-payments).
 
 To check one site now, send `POST /api/finance/recovery` with `X-Workspace`, `X-Site` and an administrator's session or the site's `FINANCE_RECONCILE_TOKEN`. The answer has the same counts, and `review` is `true` or `false`.
 
@@ -94,21 +94,21 @@ A payment that nobody finishes ends by itself at the [time limit](finance.md#the
 
 A payment is late when the provider reports it as paid after the API closed its checkout and released the stock.
 
-**All the items are still in stock.** The API takes them again and creates the normal order, with the price, promotion and address from the checkout. Nobody has to do anything. If the shopper paid again in the meantime, there are two orders.
+**All the items are still in stock.** The API takes them again and creates the normal order, with the price, promotion and address from the checkout. Nobody has to do anything. It runs the same `order.paid` automation as any other order. If the shopper paid again in the meantime, there are two orders.
 
 **Something is sold out.** There is no order, nothing is refunded and the customer isn't told. The payment goes on the review list, and stays there until staff decide by the shop's own policy:
 
-- **Refund it.** Find the payment in the provider's dashboard with its reference and refund it there. Then mark it as handled.
+- **Refund it.** Find the payment in the provider's dashboard with its reference and refund it there. When the website reports the full refund, the payment leaves the list by itself. Otherwise mark it as handled.
 - **Keep the sale.** Agree on it with the customer, and leave the payment on the list. Once the items are in stock, create the order: `POST /api/finance/resolve` with `{ "attemptId": "…", "action": "create_order" }`. It takes the stock and answers `{ "attemptId", "status": "paid" }`. Doing it twice makes one order. Don't create an order for a payment you refunded.
 - **Settle it another way.** Mark it as handled.
 
 Mark a payment as handled with `{ "attemptId": "…", "action": "late_payment_handled" }`. The API takes it off the list without an order and deletes the customer's details from it. It doesn't come back when the provider reports the same payment again.
 
-A late payment is always left to staff, and can't become an order, when the provider had already reported the payment as failed or expired, because the address is gone by then. So is a payment that doesn't match the ended checkout, with the issue `mismatch` or `credentials`.
+A late payment is always left to staff, and can't become an order, when the provider had reported it as failed or expired by the time the checkout ended, because the address was deleted then. So is a payment that doesn't match the ended checkout, with the issue `mismatch` or `credentials`.
 
 A refund of a payment without an order isn't recorded. A site can't be archived until someone has handled its late payments. See [archiving a site](finance.md#archive-or-delete-a-site).
 
-When a checkout ends unpaid, the API keeps the name, email and items in case money still arrives. It keeps the address and the rest of the checkout too, unless the provider has ruled out a payment. The scheduled check deletes all of it 30 days after the checkout ended, unless a late payment still has to be handled.
+When a checkout ends unpaid, the API keeps the name, email and items in case money still arrives. It keeps the address and the rest of the checkout too, unless the provider had ruled out a payment by then. The scheduled check deletes all of it 30 days after the checkout ended, unless a late payment still has to be handled.
 
 All of these actions need a signed-in workspace administrator. `FINANCE_RECONCILE_TOKEN` can't use them. They answer `{ "attemptId", "status": "failed" | "expired" | "paid" }`. Repeating one is safe. The API records who did it.
 
@@ -119,8 +119,7 @@ All of these actions need a signed-in workspace administrator. `FINANCE_RECONCIL
 | `404 checkout_not_found` | This site has no such payment. |
 | `409 payment_paid` | It was paid. Its order is under Orders. |
 | `409 no_late_payment` | There is no late payment here. Refresh the list. |
-| `409 not_enough_stock` | The order can't be created until every item is in stock. |
-| `409 order_details_missing` | The checkout's details are gone, so it can't become an order. |
+| `409 not_enough_stock` | The order can't be created until every item is in stock. If one was deleted, or `canCreateOrder` is missing, it can't be created at all. |
 | `503 payment_store_unavailable` | The database didn't answer. Try again. |
 
 ### Check a payment with its reference

@@ -22,9 +22,9 @@ $$;
 
 -- Holds a closed checkout's stock and discount again, all of it or nothing, so
 -- that the payment the API has just verified settles like any other. The API
--- settles it next. If that fails, the attempt is open again, so the scheduled
--- check settles or closes it. Money that a person already looks at only becomes
--- an order when somebody decides so, and `p_actor` is who did.
+-- settles it next. If that fails, the attempt is open and still says that it was
+-- paid late, so the scheduled check settles it or lists it again. Money that a
+-- person already looks at only becomes an order when `p_actor` decides so.
 create or replace function public.finance_reopen_checkout(p_site_key text, p_id uuid, p_reference text, p_actor text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -68,7 +68,7 @@ begin
     status = case when provider_reference is null then 'reserved' else 'pending' end,
     checkout_payload = checkout->'payload', products = checkout->'products', discount_id = (checkout->>'discount_id')::uuid,
     unpaid_order = null, payable_until = null, recovery_after = null, updated_at = now(),
-    late_payment_at = null, recovery_issue = null, late_payment_handled_by = p_actor
+    late_payment_at = null, recovery_issue = 'late_payment', late_payment_handled_by = p_actor
   where id = p_id returning * into attempt;
   return to_jsonb(attempt);
 end;

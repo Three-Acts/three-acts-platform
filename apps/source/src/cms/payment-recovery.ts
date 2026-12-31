@@ -71,7 +71,8 @@ export const restOrderPayments = (api: ApiFetch): OrderPayments => ({
   resolve: (attemptId, action) => api(resolvePaymentPath, { method: "POST", body: JSON.stringify({ attemptId, action }) })
 });
 
-const hasEnded = ({ status }: RecoveryAttempt) => status === "failed" || status === "expired";
+/** A late payment is open for a moment while it becomes an order. If that stopped halfway, it can be done again. */
+const hasEnded = ({ issue, status }: RecoveryAttempt) => status === "failed" || status === "expired" || issue === "late_payment";
 
 /** Someone has to look at this payment. The others may still settle by themselves. */
 const needsReview = (attempt: RecoveryAttempt) => hasEnded(attempt) || attempt.issue === "mismatch" || attempt.issue === "credentials";
@@ -114,9 +115,9 @@ export function describePayment(attempt: RecoveryAttempt): string {
     const [reason, next] = attempt.issue === "credentials"
       ? ["The customer paid, but the payment couldn’t be checked", "Contact whoever looks after the website to refund them."]
       : attempt.issue === "mismatch" ? [mismatch, `Refund the customer in ${provider} first.`]
-      : attempt.canCreateOrder ? ["The customer paid after the checkout ended and there wasn’t enough stock left",
-        `Decide whether to refund them in ${provider}, or to create the order once you have stock.`]
-      : ["The customer paid after the checkout ended", `Decide with them whether to refund them in ${provider} or to do something else.`];
+      : ["The customer paid after the checkout ended", attempt.canCreateOrder
+        ? `Decide whether to create the order once everything is in stock, or to refund them in ${provider} and mark this as handled.`
+        : `Decide whether to refund them in ${provider} or to do something else, then mark this as handled.`];
     return `${reason}, so there is no order. ${attempt.test ? "It was a test, so no money was taken." : next}`;
   }
   if (attempt.issue === "mismatch") return `${mismatch}, so the order can’t be placed.`;
@@ -139,7 +140,7 @@ const createOrder: DecisionCopy = {
   action: "create_order",
   button: "Create order",
   title: "Create this order?",
-  description: "It becomes a normal paid order, and its items come out of your stock. Don’t do this if the customer has been refunded.",
+  description: "It becomes a paid order, and its items come out of your stock. First check that the customer hasn’t been refunded.",
   variant: "primary",
   done: "Order created",
   failed: "Couldn’t create the order"
