@@ -113,12 +113,12 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
       open
       title={title}
     >
-      <p className="m-0 text-cms-text">{note ? `${note} ` : ""}{names ? `${names} come` : ids.length === 1 ? "It comes" : "They come"} off the website at the next publish to Production. Until then {ids.length === 1 ? "it stays" : "they stay"} live.</p>
+      <p className="m-0 text-cms-text">{note ? `${note} ` : ""}{names ? `${names} come` : ids.length === 1 ? "It comes" : "They come"} off the website{review && review.items.length && review.items.every(({ menu }) => menu) ? ` and ${ids.length === 1 ? "its" : "the"} menu` : ""} at the next publish to Production. Until then {ids.length === 1 ? "it stays" : "they stay"} live.</p>
       {review === undefined ? <p className="m-0 text-cms-muted" role="status">Checking what links here…</p> : review === null ? (
         <div className="flex items-center justify-between gap-2">
           <p className="m-0 flex gap-2 text-cms-danger" role="alert">
             <WarningCircleIcon aria-hidden="true" className="mt-0.5 shrink-0" size={14} />
-            <span>Couldn’t check what links to {ids.length === 1 ? "it" : "them"}. Other pages may still link to {ids.length === 1 ? "it" : "them"}.</span>
+            <span>Couldn’t check what links to {ids.length === 1 ? "it" : "them"}.</span>
           </p>
           <Button className="shrink-0" variant="primary" onClick={() => { setReview(undefined); setAttempt((count) => count + 1); }}>Try again</Button>
         </div>
@@ -196,7 +196,7 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
           {[
             collectionId !== "page-settings" && uses.size && `${uses.size === 1 ? "This stays" : "These stay"} live but no longer ${uses.size === 1 ? "shows" : "show"} ${several ? them : `“${items[0].title}”`}.`,
             sentOn !== undefined && `Links to ${several ? "their pages" : collectionId === "page-settings" ? "it" : "its page"} go to ${end}.`,
-            inMenu.length && `${inMenu.length === items.length ? (several ? "They also leave" : "It also leaves") : `${inMenu.map(({ title }) => title).join(", ")} also ${inMenu.length === 1 ? "leaves" : "leave"}`} the menu.`
+            inMenu.length && inMenu.length < items.length && `${inMenu.map(({ title }) => title).join(", ")} also ${inMenu.length === 1 ? "leaves" : "leave"} the menu.`
           ].filter(Boolean).join(" ")}
         </p>
         {free.length && free.length <= 5 ? <p className="m-0 text-cms-muted">Nothing links to {free.map(({ title }) => title).join(", ")}.</p> : null}
