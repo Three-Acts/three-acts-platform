@@ -187,7 +187,7 @@ test("an imported update changes only the languages and texts its file has", asy
   assert.deepEqual(await update({ translations: json({ fr_CA: { title: "Tasse" } }) }), { title: "Koppie", en: { title: "Mug", description: "Red" }, "fr-CA": { title: "Tasse" }, tr: { title: "Kupa" } });
   assert.deepEqual(await update({ translations: json({ fr_CA: { description: "Bleue" }, en: { description: "" }, tr: { title: "" } }) }),
     { title: "Koppie", en: { title: "Mug" }, "fr-CA": { title: "Tasse", description: "Bleue" } }, "a text the file empties");
-  for (const broken of ["{", "[1]", '{"fr":"Tasse"}', '{"fr":"Tasse","en":{"title":"Cup"}}', "null", json({ klingon: { title: "x" } })]) {
+  for (const broken of ["{", "[1]", '{"fr":"Tasse"}', '{"fr":"Tasse","en":{"title":"Cup"}}', "null", "0", "false", '""', '{"__proto__":{"title":"x"}}', json({ klingon: { title: "x" } }), json({ fr_CA: { title: "A" }, "fr-CA": { title: "B" } })]) {
     await assert.rejects(update({ translations: broken }), /^CmsError: Import row 1:/, broken);
   }
   // Two rows for one item each add their language.

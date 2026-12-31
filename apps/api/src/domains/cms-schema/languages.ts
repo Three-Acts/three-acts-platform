@@ -88,9 +88,11 @@ export function addTranslations(collection: CmsCollection, stored: CmsRecord["va
   let given: unknown;
   try { given = JSON.parse(String(imported)); } catch { return imported; }
   if (!given || Object.keys(given).length !== Object.keys(added).length) return imported;
+  const names = Object.keys(added).map((name) => displayLocale(name));
+  if (names.includes(undefined) || new Set(names).size < names.length) return imported;
   const result = readTranslations(stored);
   for (const [name, words] of Object.entries(added)) {
-    const language = displayLocale(name) ?? name;
+    const language = displayLocale(name)!;
     result[language] = { ...result[language], ...words };
   }
   return JSON.stringify(result);

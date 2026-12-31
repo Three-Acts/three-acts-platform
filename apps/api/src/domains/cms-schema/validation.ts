@@ -501,7 +501,7 @@ export function validateTranslations(
   if (raw === "") return "";
   const input = readTranslations(values);
   let given = -1;
-  try { given = Object.keys(JSON.parse(String(raw))).length; } catch { /* Reported below. */ }
+  try { if (String(raw).trim().startsWith("{")) given = Object.keys(JSON.parse(String(raw))).length; } catch { /* Reported below. */ }
   if (Object.keys(input).length !== given) throw translationError("Translations must be a JSON object, such as {\"fr\":{\"title\":\"…\"}}.");
   if (Object.keys(input).length > MAX_LANGUAGES) throw translationError(`An item can have up to ${MAX_LANGUAGES} translations.`);
 
