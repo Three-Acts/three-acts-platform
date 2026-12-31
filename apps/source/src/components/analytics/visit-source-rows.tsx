@@ -35,6 +35,6 @@ export function visitSourceRows(input: CmsRecordValue | undefined): VisitSourceR
   return [
     ...(starts[0] ? [{ key: "before", kind: "unknown" as const, label: "Before that", value: <Arrival>{opened(0, starts[0])}</Arrival> }] : []),
     ...ads.map((ad, index) => link(ad, index,
-      ads.length === 1 ? "Came from" : index === 0 ? "First came from" : index === ads.length - 1 ? "Last came from" : "Then came from", opened(starts[index], starts[index + 1])))
+      ads.length === 1 ? "Came from" : index === 0 ? "First" : index === ads.length - 1 ? "Last" : "Then", opened(starts[index], starts[index + 1])))
   ];
 }

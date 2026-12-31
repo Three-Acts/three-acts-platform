@@ -20,7 +20,7 @@ export type VisitSource = {
   ads: VisitCampaign[];
   /** The website that linked to them, when no link had tags. */
   referrer?: string;
-  /** The day they first came, when no link had tags. */
+  /** The day `referrer` linked to them, or the day they first came. Only when no link had tags. */
   day?: string;
   /** Paths without a query, in the order they were opened. */
   pages: string[];

@@ -19,9 +19,9 @@ test("each ad is shown with the pages it led to", () => {
     pages: ["/zu", "/menu", "/shop/braai-kit", "/faq", "/contact"]
   }), [
     "Before that: Visited: Home (zu)",
-    "First came from: Facebook ad · 1 Dec 2026 Campaign: summer-sale Visited: Menu",
-    "Then came from: Flyer Type: qr Visited: Braai kit → FAQ",
-    "Last came from: Google ad Keyword: &lt;b&gt;dinner&lt;/b&gt; Visited: Contact"
+    "First: Facebook ad · 1 Dec 2026 Campaign: summer-sale Visited: Menu",
+    "Then: Flyer Type: qr Visited: Braai kit → FAQ",
+    "Last: Google ad Keyword: &lt;b&gt;dinner&lt;/b&gt; Visited: Contact"
   ]);
 });
 
@@ -34,7 +34,7 @@ test("without an ad it names the website, or says that it isn't known", () => {
 
 test("a long visit starts folded, with every page counted", () => {
   const pages = Array.from({ length: 20 }, (_, index) => `/page-${index + 1}`);
-  assert.match(rows({ pages, skipped: 4 })[0], /Visited 24 pages · ?Show pages ?Page 1 → … → Page 18 → Page 19 → Page 20$/);
+  assert.match(rows({ pages, skipped: 4 })[0], /Visited 24 pages · ?Show pages ?Page 1 → 20 more → Page 18 → Page 19 → Page 20$/);
 });
 
 test("an export has a column to read, and only when a record came with it", () => {
