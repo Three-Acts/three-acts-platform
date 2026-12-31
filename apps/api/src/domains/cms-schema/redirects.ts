@@ -37,17 +37,17 @@ export function isSafeRedirectTarget(target: string): boolean {
 const SITE = "https://site.invalid";
 
 // What part of an old address may hold once decoded: letters of any script, numbers and everyday symbols.
-const PATH_PART = /^(?:[\w .~!$&'()+,;=@%[\]{}-]|[^\p{ASCII}\p{C}\p{Z}\uFFFD])+$/u;
+const PATH_PART = /^(?:[\w .~!$&'()+,;=@%[\]{}-]|[^\p{ASCII}\p{C}\p{Z}\uFFFD]|\p{Join_Control})+$/u;
 const QUERY_PART = /^[^\p{C}\\\uFFFD]+$/u;
 /** A host tests at most this many conditions for one redirect. */
 const MAX_QUERY_PARTS = 16;
 
-/** A path without its outer slashes and with readable letters ("" for the home page), or null when a page can't have it. */
+/** A path without its outer slashes and with readable letters, composed as in the pages of a website ("" for the home page), or null when a page can't have it. */
 function readablePath(path: string): string | null {
   try {
     const parts = new URL("/" + path.replace(/^\/+/, ""), SITE).pathname.replace(/^\/|\/+$/g, "").split("/").map(decodeURIComponent);
     if (parts.join("") && !parts.every((part) => PATH_PART.test(part))) return null;
-    return parts.map((part) => part.replace(/[ %]/g, encodeURIComponent)).join("/");
+    return parts.map((part) => part.replace(/[ %]/g, encodeURIComponent)).join("/").normalize("NFC");
   } catch {
     return null;
   }
@@ -67,7 +67,7 @@ export function redirectSource(raw: string): string | null {
   params.sort();
   const pairs = [...params];
   if (!pairs.length || pairs.length > MAX_QUERY_PARTS || new Set(params.keys()).size < pairs.length || !pairs.flat().every((part) => QUERY_PART.test(part))) return null;
-  return source + "?" + pairs.map((pair) => pair.map((part) => part.replace(/[ %&+=?]/g, encodeURIComponent)).join("=")).join("&");
+  return source + "?" + pairs.map((pair) => pair.map((part) => part.replace(/[ #%&+=?]/g, encodeURIComponent)).join("=")).join("&");
 }
 
 /** The address of a page under a route such as `/shop/`, as redirects name it. Null for a slug no redirect can carry. */

@@ -197,12 +197,14 @@ test("an old address with symbols is stored once, however it was written", async
   setDataStoreForTests(new MemoryDataStore());
   t.after(() => setDataStoreForTests(undefined));
   const forms: Array<[string, ...string[]]> = [
-    ["café", "/caf%C3%A9", "caf%c3%a9/", " /café/ "],
+    ["café", "/caf%C3%A9", "caf%c3%a9/", " /café/ ", "cafe\u0301"],
+    ["می\u200cخواهم", "/%D9%85%DB%8C%E2%80%8C%D8%AE%D9%88%D8%A7%D9%87%D9%85"],
     ["my%20page", "my page", "/my%20page"],
     ["a,b+c(d)[e]&f!g'h", "/a%2Cb%2bc(d)%5Be%5D&f%21g%27h"],
     ["100%25-off", "/100%25-off/"],
     ["index.php?cat=2&p=12", "/index.php?p=12&cat=2", "index.php?cat=2&p=%312"],
     ["?p=5", "/?p=5"],
+    ["a?b=%23x", "/a?b=%23x"],
     ["search?q=caf%20é", "/search?q=caf+%C3%A9", "search/?q=caf é"]
   ];
   for (const [stored, ...others] of forms) {
