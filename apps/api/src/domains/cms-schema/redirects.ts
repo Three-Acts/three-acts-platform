@@ -72,7 +72,7 @@ export function redirectSource(raw: string): string | null {
 
 /** The address of a page under a route such as `/shop/`, as redirects name it. Null for a slug no redirect can carry. */
 export function slugAddress(prefix: string, slug: unknown): string | null {
-  if (typeof slug !== "string" || !slug || slug.startsWith(".") || slug.length > 255 || /[/\\?%]/.test(slug)) return null;
+  if (typeof slug !== "string" || !slug || slug.startsWith(".") || slug.length > 255 || /[/\\?%$]/.test(slug)) return null;
   const source = redirectSource(prefix + slug);
   return source && "/" + source;
 }
