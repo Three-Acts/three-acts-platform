@@ -567,7 +567,7 @@ export class SupabaseDataStore implements CmsDataStore {
 export class SupabaseBlobStore implements CmsBlobStore {
   readonly name = "supabase";
 
-  async upload(input: { bucket: string; path: string; contentType: string; data: Buffer }): Promise<{ path: string; url: string }> {
+  async upload(input: { bucket: string; path: string; contentType: string; data: Uint8Array }): Promise<{ path: string; url: string }> {
     const client = requireClient();
     const { error } = await client.storage.from(input.bucket).upload(input.path, input.data, {
       contentType: input.contentType,

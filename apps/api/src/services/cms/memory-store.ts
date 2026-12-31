@@ -176,7 +176,7 @@ export class MemoryBlobStore implements CmsBlobStore {
   readonly name = "memory";
   private readonly stored = new Set<string>();
 
-  async upload(input: { bucket: string; path: string; contentType: string; data: Buffer }): Promise<{ path: string; url: string }> {
+  async upload(input: { bucket: string; path: string; contentType: string; data: Uint8Array }): Promise<{ path: string; url: string }> {
     void input.contentType;
     void input.data.length;
     const url = `${DEV_STORAGE}${input.bucket}/${input.path}`;

@@ -350,7 +350,7 @@ export class FileBlobStore implements CmsBlobStore {
     this.dir = options?.dir ?? resolveDataDir();
   }
 
-  async upload(input: { bucket: string; path: string; contentType: string; data: Buffer }): Promise<{ path: string; url: string }> {
+  async upload(input: { bucket: string; path: string; contentType: string; data: Uint8Array }): Promise<{ path: string; url: string }> {
     void input.contentType;
     const uploadsRoot = path.resolve(this.dir, "uploads", input.bucket);
     const target = path.resolve(uploadsRoot, input.path);

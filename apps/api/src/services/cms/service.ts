@@ -43,6 +43,7 @@ import {
   importUpdateStatus,
   matchImportRows,
   serializeImageGallery,
+  removePhotoDetails,
   serializeImageValue,
   withoutExistingUniqueValues,
   withTypedReferenceLock,
@@ -1201,10 +1202,11 @@ async function storeImageLinks(collection: CmsCollection, links: ImageLink[]): P
 
 async function downloadImageLinks(collection: CmsCollection, unique: ImageLink[], deadline: AbortSignal, uploaded: string[]): Promise<StoredImageLinks> {
   const files = await mapWithConcurrency(unique, IMAGE_FETCH_CONCURRENCY, async (link) => {
-    let file: { data: Buffer; contentType: string; fileName: string };
+    let file: { data: Uint8Array; contentType: string; fileName: string };
     let location: ReturnType<typeof assetLocation>;
     try {
-      file = await fetchImage(link.url, deadline);
+      const image = await fetchImage(link.url, deadline);
+      file = { ...image, data: removePhotoDetails(image.data) };
       location = assetLocation(collection.id, link.field.key, { mode: "prepare", fileName: file.fileName, contentType: file.contentType, size: file.data.length }, MAX_ASSET_UPLOAD_BYTES);
     } catch (error) {
       if (deadline.aborted) {
@@ -1598,7 +1600,7 @@ export async function uploadAsset(collectionId: string, fieldKey: string, body: 
     throw new CmsError("validation", "data is required.");
   }
 
-  let buffer: Buffer;
+  let buffer: Uint8Array;
   try {
     buffer = Buffer.from(body.data, "base64");
   } catch {
@@ -1607,6 +1609,11 @@ export async function uploadAsset(collectionId: string, fieldKey: string, body: 
 
   if (buffer.length !== body.size) {
     throw new CmsError("validation", "File data does not match the declared size.");
+  }
+  try {
+    buffer = removePhotoDetails(buffer);
+  } catch (error) {
+    throw new CmsError("validation", (error as Error).message);
   }
 
   const uploaded = await getBlobStore().upload({ ...location, data: buffer });

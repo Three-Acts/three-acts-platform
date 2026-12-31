@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createRestCmsBackend, type RestCmsBackendOptions } from "../src/cms/rest-backend";
 import { CmsError, type PreparedAssetUpload } from "../src/cms/types";
@@ -41,4 +42,25 @@ test("the CMS returns the public media reference only after Cloudflare accepts t
 test("an empty file is refused in plain words before anything is requested", async () => {
   const backend = createRestCmsBackend({ apiFetch: async () => assert.fail("nothing should be requested") });
   await assert.rejects(backend.storage.uploadAsset("articles", "coverImage", new File([], "blank.png")), /“blank\.png” is empty\. Choose another file\./);
+});
+
+test("a phone photo leaves this device without its place, phone or owner", async (t) => {
+  const bytes = readFileSync(new URL("../../api/test/fixtures/photo-details/phone.jpg", import.meta.url));
+  const file = new File([bytes], "Sports day.jpg", { type: "image/jpeg" });
+  assert.match(bytes.toString("latin1"), /iPhone[\s\S]*Jane Owner/);
+  let sent = 0;
+  const apiFetch: RestCmsBackendOptions["apiFetch"] = async <T>(_: `/${string}`, init?: RequestInit) => {
+    const { size, fileName, contentType } = JSON.parse(String(init?.body));
+    sent = size;
+    return { mode: "direct", uploadUrl: "https://example.r2.cloudflarestorage.com/x", headers: {}, asset: { path: "x", url: "https://media.example.test/x", fileName, size, contentType } } as T;
+  };
+  t.mock.method(globalThis, "fetch", async (_: unknown, init?: RequestInit) => {
+    const body = init?.body as File;
+    assert.equal(body.size, sent);
+    assert.deepEqual([body.name, body.type], [file.name, file.type]);
+    assert.doesNotMatch(Buffer.from(await body.arrayBuffer()).toString("latin1"), /iPhone|Jane Owner|SERIAL123/);
+    return new Response(null, { status: 200 });
+  });
+  const stored = await createRestCmsBackend({ apiFetch }).storage.uploadAsset("articles", "coverImage", file);
+  assert.ok(stored.size < file.size);
 });
