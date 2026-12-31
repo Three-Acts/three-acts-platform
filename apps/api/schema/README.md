@@ -233,6 +233,7 @@ website database. Deploy the matching API, Web and Source revisions together.
 | [20261222100000](migrations/20261222100000_payment_review.sql) | Show who a payment to review is from, and what the provider reported. Clear a customer's details 30 days after an unpaid checkout ended |
 | [20261227053956](migrations/20261227053956_languages.sql) | Add translations, languages and the visitor consent choice. Move the FAQ pilot into them |
 | [20261231062426](migrations/20261231062426_visit_source.sql) | Keep what brought the buyer on each order |
+| [20261231070924](migrations/20261231070924_queue_unpublish.sql) | Let an item wait to come off the website until the next publish, and a page from the website's code be taken off |
 | [20261231073000](migrations/20261231073000_review-addresses.sql) | Move reviews with their product when it goes live under another web address |
 | [20261231074500](migrations/20261231074500_product-stock.sql) | Give a product one stock count that is live at once, with a state that follows it. Apply before deploying |
 | [20261231080000](migrations/20261231080000_payment_time_limit.sql) | End an unpaid checkout when its time is over |

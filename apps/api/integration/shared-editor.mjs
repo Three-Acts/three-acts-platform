@@ -510,7 +510,7 @@ try {
 
   // A page that comes off sends its visitors elsewhere from that publish on, until it is back.
   const seen = () => run(site, false, () => liveRedirects());
-  const visitors = async () => (await seen()).filter(({ sourcePath }) => sourcePath !== "/old").map(({ sourcePath, targetUrl, statusCode }) => [sourcePath, targetUrl, statusCode]);
+  const visitors = async () => (await seen()).filter(({ sourcePath }) => sourcePath !== "old").map(({ sourcePath, targetUrl, statusCode }) => [sourcePath, targetUrl, statusCode]);
   const ownerRequest = { headers: { "x-workspace": w.key, "x-site": site, authorization: "Bearer " + adminToken } };
   const about = await withWorkspace(ownerRequest, true, async () => {
     requireCmsAuth(ownerRequest);
