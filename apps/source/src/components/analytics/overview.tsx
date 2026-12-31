@@ -51,7 +51,7 @@ export function Overview({ connect, data: { forms, from, previous, rows, to, tot
               // The same words again, unseen, put the icon right after the tile's label.
               <span className="pointer-events-none absolute top-2 left-4 flex max-w-[calc(100%-1.25rem)] items-center gap-1 text-ui">
                 <span aria-hidden="true" className="invisible truncate">{column.label}</span>
-                <SubmissionsHint className="pointer-events-auto shrink-0" forms={forms} onReasons={() => onOpen("submissions")} />
+                <SubmissionsHint className="pointer-events-auto shrink-0" filtered={Object.keys(filters).length > 0} forms={forms} onReasons={() => onOpen("submissions")} />
               </span>
             ) : null}
           </div>
