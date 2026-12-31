@@ -54,6 +54,15 @@ export function selectFileDeletions(entries: QueuedFileDeletion[], { limit, publ
   return selected.filter((entry) => url === undefined || entry.url === url).sort(byPublishThenRequest).slice(0, limit);
 }
 
+// An upload is queued for a day ahead, in case nothing is saved with it. Leave
+// room for a save that is under way when that time comes.
+const COMMIT_WINDOW_MS = 15 * 60_000;
+
+/** An upload still waiting for its first save, rather than a deleted file. */
+export function isStagedUpload({ publishedAt, requestedAt }: QueuedFileDeletion): boolean {
+  return !publishedAt && Date.parse(requestedAt) > Date.now() + COMMIT_WINDOW_MS;
+}
+
 /** Marks entries requested by `publishedAt` and not yet published. */
 export function markPublished(entries: QueuedFileDeletion[], publishedAt: string): QueuedFileDeletion[] {
   const at = Date.parse(publishedAt);

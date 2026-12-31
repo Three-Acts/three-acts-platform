@@ -176,7 +176,7 @@ test("a product import fetches linked images into Assets and points the product 
   ], { downloadImages: true });
   assert.deepEqual(fetched, ["https://cdn.example/mug%20front.jpg"]);
   const [image] = parseImageGallery(product.values.images);
-  assert.match(image.src, /^\/dev-storage\/cms-assets\/products\/images\/.+front\.jpg$/);
+  assert.match(image.src, /^\/dev-storage\/cms-assets\/media_library\/file\/.+front\.jpg$/);
   assert.equal(image.fileName, "mug front.jpg");
   const assets = await findRecords("media-library", () => true);
   assert.equal(assets.length, assetsBefore + 1);

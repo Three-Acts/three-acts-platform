@@ -216,6 +216,8 @@ export function mockUsage(): SiteUsage {
  */
 const MOCK_STORAGE = "/mock-storage/";
 const storedFiles = new Set<string>();
+/** What each upload was, for its Assets entry once an item with it is saved. */
+const uploads = new Map<string, File>();
 /** When each file's asset was deleted, and when the first publish after that started. */
 const fileDeletions = new Map<string, { requestedAt: number; publishedAt?: number }>();
 
@@ -409,6 +411,7 @@ const backend = {
       if (replacing && !storedFiles.has(String(values.file))) requireUnusedMockAsset(records, stored);
       history.capture(collection, stored, nextRecord);
       current[position] = nextRecord;
+      addSavedFiles(collectionId, values);
       return delay(cloneRecord(nextRecord), 220);
     },
 
@@ -432,6 +435,7 @@ const backend = {
       checkRoutes(collectionId, [record]);
       requireAvailableMockFiles(record.values);
       records[collectionId] = [record, ...(records[collectionId] ?? [])];
+      addSavedFiles(collectionId, record.values);
       return delay(cloneRecord(record), 160);
     },
 
@@ -771,6 +775,7 @@ const backend = {
         size: file.size
       };
       storedFiles.add(result.url);
+      uploads.set(result.url, file);
 
       return delay(result, 260);
     }
@@ -912,8 +917,17 @@ function assertWritable(collection: CmsCollection) {
   return collection;
 }
 
-/** An image an import linked, added to Assets (the media library) as an upload would be. */
-function mockLibraryAsset(url: string, fileName: string) {
+/** A file uploaded inside an item joins Assets when the item is saved, as on the API. */
+function addSavedFiles(collectionId: string, values: CmsRecord["values"]) {
+  if (collectionId === "media-library" || collectionId === "form-submissions") return;
+  for (const url of mockFileLinks(values)) {
+    const file = uploads.get(url);
+    if (file && !libraryUses(url)) mockLibraryAsset(url, file.name, file);
+  }
+}
+
+/** An image an import linked, or a file uploaded inside an item, added to Assets (the media library) as an upload there would be. */
+function mockLibraryAsset(url: string, fileName: string, file?: File) {
   const library = mockRegistry().find(({ id }) => id === "media-library");
   if (!library) return;
   const asset = createEmptyRecord(library, generateId(library.id));
@@ -925,8 +939,8 @@ function mockLibraryAsset(url: string, fileName: string) {
     license: "owned",
     sensitive: false,
     file: url,
-    fileType: extension === "png" ? "image/png" : extension === "webp" ? "image/webp" : extension === "gif" ? "image/gif" : "image/jpeg",
-    fileSize: 0,
+    fileType: file ? file.type : extension === "png" ? "image/png" : extension === "webp" ? "image/webp" : extension === "gif" ? "image/gif" : "image/jpeg",
+    fileSize: file?.size ?? 0,
     uploadedAt: new Date().toISOString()
   };
   records[library.id] = [asset, ...(records[library.id] ?? [])];

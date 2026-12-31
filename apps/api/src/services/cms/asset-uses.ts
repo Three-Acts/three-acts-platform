@@ -1,10 +1,11 @@
-import { siteBucket, siteObject } from "./site-buckets.js";
+import { siteBucket, siteObject, uploadId } from "./site-buckets.js";
 import { assetFileUrls, CmsError, hasPublishWorkflow, type CmsCollection, type CmsRecord } from "../../domains/cms-schema/index.js";
 import { isCollectionEnabled } from "../features.js";
 import { ApiError } from "../http.js";
 import { siteKey, workspacesEnabled } from "../workspaces.js";
 import { getBlobStore, getDataStore } from "./resolve-store.js";
 import { siteCollectionRegistry } from "./site-registry.js";
+import { isStagedUpload } from "./store.js";
 
 type AssetUse = {
   assetUrl: string;
@@ -22,8 +23,10 @@ type AssetUse = {
 export const fileUrl = (url: string) => url.replace(/[?#].*$/, "");
 
 // URLs occur as scalars, JSON inside JSON (composable fields), markdown links,
-// rich text and JSON-LD. Ignore cache parameters but never match a filename prefix.
+// rich text and JSON-LD. An upload's ID finds it however the address is written.
+// For any other file, ignore cache parameters but never match a filename prefix.
 function mentions(text: string, url: string) {
+  if (!url.includes("/")) return text.includes(url);
   let from = 0;
   for (;;) {
     const index = text.indexOf(url, from);
@@ -124,7 +127,7 @@ export async function assetUses(urls: string[]): Promise<AssetUse[]> {
   const files = new Map<string, string>();
   for (const url of urls) {
     const path = fileUrl(url);
-    if (path) files.set(path, url);
+    if (path) files.set(uploadId(path) ?? path, url);
   }
   if (!files.size) return [];
   const uses = await scanSite(files);
@@ -135,8 +138,8 @@ export async function assetUses(urls: string[]): Promise<AssetUse[]> {
     const { sharedReadersReady } = await import("./project-content.js");
     const origin = process.env.R2_PUBLIC_ORIGIN?.replace(/\/$/, "");
     const origins = [origin, siteBucket(siteKey())?.origin];
-    const shared = new Map([...files].filter(([url]) =>
-      origins.some(base => base && url.startsWith(base + "/")) && getBlobStore().locate(url)));
+    const shared = new Map([...files].filter(([, url]) =>
+      origins.some(base => base && url.startsWith(base + "/")) && getBlobStore().locate(fileUrl(url))));
     if (shared.size && !await sharedReadersReady(async () => !(await scanSite(shared)).length)) {
       throw new CmsError("validation", "A linked website may still use this file. Check the other sites in the project and publish their changes first.");
     }
@@ -174,8 +177,8 @@ export async function requireAvailableFiles(rows: CmsRecord["values"][], previou
   if (previous && links.size) for (const url of fileLinks([previous])) links.delete(url);
   const urls = [...links];
   for (let index = 0; index < urls.length; index += 10) {
-    const pending = await getDataStore().listFileDeletions({ urls: urls.slice(index, index + 10), limit: 1 });
-    if (pending.length) throw new CmsError("validation", "This file is queued for deletion. Upload it again or choose another file.");
+    const pending = await getDataStore().listFileDeletions({ urls: urls.slice(index, index + 10) });
+    if (pending.some(entry => !isStagedUpload(entry))) throw new CmsError("validation", "This file is queued for deletion. Upload it again or choose another file.");
   }
   return urls;
 }
@@ -193,7 +196,7 @@ export async function countMissingFiles(rows: CmsRecord["values"][], current: Cm
   if (!files.length) return 0;
   if (!blobs.exists) throw new CmsError("unavailable", "Could not verify the files in this version.");
   const exists = blobs.exists.bind(blobs);
-  const pending = new Set((await getDataStore().listFileDeletions()).map(({ url }) => url));
+  const pending = new Set((await getDataStore().listFileDeletions()).filter(entry => !isStagedUpload(entry)).map(({ url }) => url));
   let missing = 0;
   for (let index = 0; index < files.length; index += 20) {
     const present = await Promise.all(files.slice(index, index + 20).map(({ url, object }) => !pending.has(url) && exists(object)));
