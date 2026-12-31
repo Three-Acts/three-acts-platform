@@ -15,8 +15,7 @@ export type EmailMessage = {
 };
 
 export class EmailDeliveryError extends Error {
-  /** `accepted` says that the provider already took an earlier email with the same idempotency key. */
-  constructor(message: string, readonly accepted = false) {
+  constructor(message: string) {
     super(message);
     this.name = "EmailDeliveryError";
   }
@@ -89,9 +88,7 @@ async function deliver(message: EmailMessage, { apiKey, from }: { apiKey: string
   }
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
-    // The key belongs to an email that was sent with other wording, before its answer got lost.
-    const accepted = response.status === 409 && detail.includes("invalid_idempotent_request");
-    throw new EmailDeliveryError(`Resend answered ${response.status}: ${detail.slice(0, 200)}`, accepted);
+    throw new EmailDeliveryError(`Resend answered ${response.status}: ${detail.slice(0, 200)}`);
   }
   return "email";
 }
