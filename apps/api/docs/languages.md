@@ -45,6 +45,7 @@ Every published collection with words or media in it has one reserved text field
 - Text, rich text, images, video, files and links can differ. Slugs, SKUs, handles, prices, choices, dates and links between records are shared. `isLocalizable` in the [contract](../src/contracts/cms/translations.ts) decides.
 - A field of a site's own collection can set `"localized": true` on a number, choice or date, or `"localized": false` to share text. Sharing a field that was translated takes effect for each item when it is next published. The key `translations` is reserved.
 - A translated value follows the rules of its field, except that none is required. An empty one is not stored, so the visitor reads the original.
+- An import that updates items adds to this field. A file with one language changes that language and leaves the others, and an empty text removes that one translation. A saved item replaces the whole field.
 - All languages of an item are saved, published, scheduled and restored together.
 
 A refused value is reported as `translations.<language>.<field>`.

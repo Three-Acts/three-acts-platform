@@ -8,11 +8,13 @@ import { ApiError } from "../http.js";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
+import { TRANSLATIONS } from "../../contracts/cms/index.js";
 import { isCustomFormId, OTHER_FORMS_ID, parseBooking } from "../../contracts/forms/index.js";
 import {
   CmsError,
   MAX_ASSET_UPLOAD_BYTES,
   MAX_DIRECT_ASSET_UPLOAD_BYTES,
+  addTranslations,
   applyComputedFields,
   assertReferencesKept,
   assertTypedDeleteAllowed,
@@ -1404,6 +1406,7 @@ export async function importUpdates(collectionId: string, matchField: string, ro
     // The URL identifies the page; an import never changes it.
     const changes = Object.fromEntries(Object.entries(row).filter(([key]) => key !== matchField));
     const current = updates.get(record.id)?.values ?? record.values;
+    if (TRANSLATIONS in changes) changes[TRANSLATIONS] = addTranslations(collection, current, changes[TRANSLATIONS]);
     const publishStatus = hasPublishWorkflow(collection) ? importUpdateStatus(record.publishStatus) : record.publishStatus;
     try {
       // The same checks the save below makes, so a bad row stops the import before anything is written.
