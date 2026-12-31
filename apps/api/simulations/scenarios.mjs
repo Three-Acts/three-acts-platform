@@ -329,16 +329,30 @@ export async function goLive(sim) {
     const before = await live(blueprint.collections[0].id);
     const denied = await editor.call("POST", "/cms/history", { body: { revision: good[1].revision, confirm: true, expectedRevision: good[0].revision } });
     sim.check("Only administrators restore a website", denied.status === 403, denied);
+    const retried = () => sim.counts.retriesAfterLostConnection;
+    const release = async ({ changing, leaving }) => {
+      const reviewed = await Promise.all([...changing, ...leaving].map(async ({ collectionId, id }) => ({ collectionId, id, modifiedAt: (await admin.must("GET", record(collectionId, id))).modifiedAt })));
+      if (!reviewed.length) return;
+      const { environments } = await admin.must("GET", "/cms/publishing");
+      const result = await admin.call("POST", "/cms/publish", { body: { target: "production", version: environments.production.version, scope: "selected", reviewed } });
+      sim.check("What a restore queued can be published", result.status === 200 || (result.status === 409 && retried()), result.error);
+    };
+    const titles = (rows) => rows.map(({ id, values }) => id + values.title).sort().join();
     const restored = await admin.call("POST", "/cms/history", { body: { revision: good[1].revision, confirm: true, expectedRevision: good[0].revision } });
-    sim.check("The website can be restored", restored.status === 200 || (restored.status === 409 && sim.counts.retriesAfterLostConnection), restored.error);
-    const stale = await admin.call("POST", "/cms/history", { body: { revision: good[1].revision, confirm: true, expectedRevision: good[0].revision } });
-    sim.check("Restoring twice from an old screen is refused", stale.status === 409, stale);
+    sim.check("The website can be restored", restored.status === 200, restored.error);
+    sim.check("A restore waits for the next publish", titles(await live(blueprint.collections[0].id)) === titles(before), restored.data);
+    await release(restored.data);
     const [newest] = (await admin.must("GET", "/cms/history?limit=1")).versions;
-    const back = await admin.call("POST", "/cms/history", { body: { revision: good[0].revision, confirm: true, expectedRevision: newest.revision } });
-    sim.check("And forward again", back.status === 200 || (back.status === 409 && sim.counts.retriesAfterLostConnection), back.error);
+    const request = { revision: good[0].revision, expectedRevision: newest.revision };
+    // What the first restore took off only comes back when it is asked for.
+    const { missing } = await admin.must("POST", "/cms/history", { body: { ...request, preview: true } });
+    const bringBack = missing.filter(({ was }) => was === "unpublished").map(({ collectionId, id }) => ({ collectionId, id }));
+    const back = await admin.call("POST", "/cms/history", { body: { ...request, confirm: true, bringBack } });
+    sim.check("And forward again", back.status === 200, back.error);
+    await release(back.data);
     // Deleting a live page isn't a version of its own, so the newest version still has it.
     const after = (await live(blueprint.collections[0].id)).filter(({ id }) => before.some((row) => row.id === id));
-    sim.check("The website is what it was", after.map(({ id, values }) => id + values.title).sort().join() === before.map(({ id, values }) => id + values.title).sort().join(), { before: before.length, after: after.length });
+    sim.check("The website is what it was", titles(after) === titles(before), { before: before.length, after: after.length });
   });
 }
 
