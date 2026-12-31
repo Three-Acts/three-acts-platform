@@ -28,7 +28,9 @@ function cleaner(file: Uint8Array) {
   if (text(file, 0, 4) === "RIFF" && text(file, 8, 4) === "WEBP") return cleanWebp;
   if (/^GIF8[79]a$/.test(text(file, 0, 6))) return cleanGif;
   // HEIC, AVIF, MP4 and MOV. An audio file keeps its title and artist, and a RAW photo stays as it is.
-  if (["ftyp", "moov", "mdat", "wide", "free", "skip"].includes(text(file, 4, 4)) && !/^(?:M4[AB]|crx)/.test(text(file, 8, 4))) return cleanMedia;
+  // Text can hold the words free, skip and wide there too, but never starts with a zero byte.
+  const box = text(file, 4, 4);
+  if ((["ftyp", "moov", "mdat"].includes(box) || file[0] === 0 && ["wide", "free", "skip"].includes(box)) && !/^(?:M4[AB]|crx)/.test(text(file, 8, 4))) return cleanMedia;
 }
 
 const view = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
