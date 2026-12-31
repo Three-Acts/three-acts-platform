@@ -16,6 +16,14 @@ The API selects the delivery fee from the shipping country. The store cannot off
 
 Set `shipping.delivery` to `true` in the site policy for a delivery-only shop. Web asks for the recipient and offers a separate billing address. Send the recipient in `shipping`, then use `shipping.country` for discount validation and pricing. Delivery orders require a `billing` block with the same address fields without `method`, even when the addresses match. Both are shown on the authorised order and in Source. A blank account profile can be filled from billing only. For a digital shop, leave the flag off and omit `billing`. The existing `shipping` block then holds billing. A new purchase submitted in the wrong mode receives `409 fulfillment_changed`. Refresh the destination settings and ask the buyer to confirm the appropriate address before trying again. An exact replay keeps the original instructions.
 
+## VAT on delivery
+
+A delivery fee is what the buyer pays, so on an order in the shop's own country it includes VAT, whether or not the product prices do. The order's tax is the VAT on the goods plus the VAT inside the fee, and its shipping amount is the fee before VAT, like the subtotal. For example, goods of R1,150 and a fee of R99 at 15% give a tax of R162.91 (R150 and R12.91), shipping of R86.09 and a total of R1,249. An order to another country has no VAT on either. Have the merchant's accountant confirm this treatment.
+
+## Changing the currency
+
+A product sells only in the shop's currency. When live products have another one, Source says how many would stop selling before it saves the change. Change the currency and price of each product, then publish.
+
 ## Fixed-amount discounts and VAT
 
 A fixed-amount code comes off the subtotal **before VAT**. On a shop whose prices include VAT, the shopper saves the amount plus its VAT.

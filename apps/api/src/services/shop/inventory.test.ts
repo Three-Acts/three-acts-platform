@@ -179,3 +179,28 @@ test("ambiguous legacy promotions cannot redeem an arbitrary first match", async
     seedRecord({ id: "second", createdAt, values: { ...promotion, code: "SAVE10", active: false } })]);
   await assert.rejects(request(1, "save10"), /unavailable/);
 });
+
+test("a blank price is kept blank in a draft and refused on its way to the site, while 0 is free", async t => {
+  setup(t);
+  const [imported] = await importRecords("products", [{ ...product, slug: "imported", sku: "IMPORTED", price: "" }]);
+  const { price, ...unpriced } = { ...product, slug: "created", sku: "CREATED" };
+  assert.equal(price, 349.99);
+  const created = await createRecord("products", unpriced);
+  const cleared = await saveRecord("products", one.id, { ...one, publishStatus: "draft", values: { ...product, price: null } });
+  assert.deepEqual([cleared.publishStatus, cleared.liveValues?.price], ["draft", 349.99], "the site keeps its price");
+  for (const { id, values } of [imported, created, cleared]) {
+    assert.equal(values.price, null);
+    await assert.rejects(setPublishStatus("products", [id], "queued_to_publish"), /Price is required/);
+    const record = await getRecord("products", id);
+    await assert.rejects(saveRecord("products", id, { ...record, publishStatus: "queued_to_publish" }), /Price is required/);
+  }
+  await assert.rejects(publishQueued("products", [{ collectionId: "products", id: cleared.id, modifiedAt: cleared.modifiedAt }], "selected"), /Price is required/);
+  const free = await saveRecord("products", created.id, { ...created, values: { ...created.values, price: 0 }, publishStatus: "queued_to_publish" });
+  await publishQueued("products");
+  const offer = await getLiveProduct(String(free.values.slug));
+  assert.deepEqual([offer?.price, offer && isPurchasable(offer)], [0, true]);
+  // From free to no price is a change, and the other way round.
+  const { modifiedAt } = await getRecord("products", created.id);
+  assert.equal((await saveRecord("products", created.id, { ...free, publishStatus: "published", values: { ...free.values, price: "" } }, modifiedAt).catch((error: Error) => error.message)), "Price is required.");
+  assert.equal((await saveRecord("products", created.id, { ...free, publishStatus: "draft", values: { ...free.values, price: "" } }, modifiedAt)).publishStatus, "draft");
+});

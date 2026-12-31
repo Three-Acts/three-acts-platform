@@ -212,6 +212,11 @@ try {
     expectedModifiedAt: (await call("GET", `${records("products")}/${made.id}`, { token: admin })).modifiedAt,
     record: { ...made, values: { ...made.values, title }, publishStatus: "draft" }
   } });
+  // A product without a price is stored without one, and can't go live.
+  const unpriced = await call("POST", records("products"), { token: admin, body: { values: { ...product, slug: "unpriced", sku: "TEA-0", price: "" } } });
+  assert.deepEqual([unpriced.values.price, query(`select price is null from ${a}.products where id='${unpriced.id}';`)], [null, "t"]);
+  assert.match((await call("POST", "/cms/collections/products/status", { token: admin, body: { recordIds: [unpriced.id], publishStatus: "queued_to_publish" }, status: 400 })).message, /Price is required/);
+  await call("DELETE", `${records("products")}/${unpriced.id}`, { token: admin });
   await renameTeapot("Unpublished teapot");
   const catalogue = () => query(`select md5(string_agg(t::text,'' order by id)) from ${a}.products t;`);
   const sold = catalogue();

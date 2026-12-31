@@ -173,10 +173,15 @@ export function validateCanonicalUrl(collection: CmsCollection, values: CmsRecor
   }
 }
 
+/** An amount nobody typed is 0, but a selling price stays empty: 0 would give the product away. */
+export function emptyNumber(field: CmsField): number | null {
+  return "commerce" in field && field.commerce === "selling-price" ? null : 0;
+}
+
 export function defaultValueForField(field: CmsField): CmsRecordValue {
   if (field.cardinality === "multiple") return "[]";
   if (field.type === "boolean") return false;
-  if (field.type === "number") return 0;
+  if (field.type === "number") return emptyNumber(field);
   if (field.type === "image-gallery") return "[]";
   return "";
 }
@@ -414,7 +419,7 @@ export function validateFieldValue(
         if (enforceRequired && field.required) {
           throw validationError(field, `${field.label} is required.`);
         }
-        return 0;
+        return emptyNumber(field);
       }
       const num = typeof raw === "number" ? raw : Number(raw);
       // Number() would also read "0x10" as 16.

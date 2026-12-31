@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ApiRequestError } from "@three-acts/sdk";
 import type { ShopPricing } from "../src/cms/site-config.ts";
+import type { CmsRecord } from "../src/cms/types.ts";
 import {
   configFieldErrors, countryOptions, currencyOptions, emailDraft, emailFromDraft, exampleAddress, isConfigChanged,
-  sameShopDraft, shopDraft, shopFromDraft, tidyShopDraft, validateEmail, validateShop
+  sameShopDraft, shopDraft, shopFromDraft, stoppedByCurrency, tidyShopDraft, validateEmail, validateShop
 } from "../src/components/settings/site-config-text.ts";
 
 const shop: ShopPricing = {
@@ -35,6 +36,13 @@ test("VAT reads as a percentage without rounding noise", () => {
   }
   assert.deepEqual(["15", " 15 % ", "15,5"].map((vat) => shopFromDraft({ ...shopDraft(shop), vat }, shop).vatRate), [0.15, 0.15, 0.155]);
   assert.equal(tidyShopDraft({ ...shopDraft(shop), vat: "150" }).vat, "150%", "a rate that’s too high still reads as one");
+});
+
+test("a currency change counts the live products it would stop, by their live currency", () => {
+  const item = (live: string | null, saved = live, availability = "in_stock") =>
+    ({ values: { currency: saved }, liveValues: live && { currency: live, availability } }) as unknown as CmsRecord;
+  const products = [item("USD"), item("USD", "ZAR"), item("ZAR", "USD"), item(null, "USD"), item("USD", "USD", "discontinued")];
+  assert.deepEqual(["ZAR", "USD", "EUR"].map((currency) => stoppedByCurrency(products, currency)), [2, 1, 3]);
 });
 
 test("amounts read in the shop’s currency however they’re typed", () => {

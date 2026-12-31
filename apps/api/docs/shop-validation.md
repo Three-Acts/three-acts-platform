@@ -15,3 +15,5 @@ Apply `20261231074500_product-stock.sql` to each dedicated site database before 
 A product has one count, for the saved item and its live copy. Sales, cancelled orders and restocks change it at once, without a publish. In stock, low stock (5 or fewer) and out of stock follow it. Set 0 to stop sales. Pre-order and Discontinued are chosen by staff and wait for a publish, like the price and the text. A live preorder takes no stock.
 
 A sale never makes an open editor or a reviewed publish out of date, and stock alone never makes an item a draft. When a save carries a new count, Source also sends `stockFrom`, the count it last read, and the API adds the difference to the count at that moment, never below 0. Without `stockFrom`, for an import or an agent, the number sent becomes the count. An empty Stock cell imports as 0 for a new product and leaves the count alone in an update by SKU.
+
+A product without a price can be saved and imported as a draft. It can't be queued or published until it has one. A price of 0 is free.

@@ -114,8 +114,9 @@ test("equal totals still require review when tax and delivery offset each other"
   rates(0.15, 40);
   const { quote } = await changes(checkout(accept(input, previous), null));
   assert.equal(quote.breakdown.total, previous.breakdown.total);
-  assert.equal(quote.breakdown.taxTotal, 30);
-  assert.equal(quote.breakdown.shippingTotal, 40);
+  // 30 on the goods, and the 5.22 inside the 40 delivery fee.
+  assert.equal(quote.breakdown.taxTotal, 35.22);
+  assert.equal(quote.breakdown.shippingTotal, 34.78);
   assert.notEqual(quote.revision, previous.revision);
 });
 

@@ -1,4 +1,5 @@
 import type { ShopPricing, SiteEmail } from "../../cms/site-config";
+import type { CmsRecord } from "../../cms/types";
 import { fieldRefusal } from "../dashboard/dialog-errors";
 
 /** The Shop and Emails pages as form values, with the wording around them, kept apart from the screens so they can be tested without rendering. */
@@ -116,6 +117,10 @@ export function shopFromDraft(draft: ShopDraft, saved: ShopPricing | null): Shop
     }
   };
 }
+
+/** Live products that stop selling when the shop's currency becomes this one. */
+export const stoppedByCurrency = (products: readonly CmsRecord[], currency: string) =>
+  products.filter(({ liveValues }) => liveValues && liveValues.availability !== "discontinued" && liveValues.currency !== currency).length;
 
 const COMMON_CURRENCIES = ["ZAR", "USD", "EUR", "GBP", "AUD", "CAD", "NZD", "CHF", "AED", "BWP", "NAD", "KES", "NGN"];
 

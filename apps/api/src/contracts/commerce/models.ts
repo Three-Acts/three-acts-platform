@@ -98,7 +98,9 @@ export type PriceBreakdown = {
   /** Merchandise total, ex VAT, before discount. */
   subtotal: number;
   discountTotal: number;
+  /** VAT on the goods and on the delivery fee. */
   taxTotal: number;
+  /** The delivery fee, ex VAT like the subtotal. */
   shippingTotal: number;
   total: number;
   /** Whether shipping came to R0 (threshold, a free-shipping discount, or roastery collection). */

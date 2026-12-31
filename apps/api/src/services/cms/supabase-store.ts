@@ -5,6 +5,7 @@ import {
   collectionRegistry,
   validateRouteChanges,
   columnForField,
+  emptyNumber,
   hasPublishWorkflow,
   resolveSavedStatus,
   systemColumnsFor,
@@ -77,7 +78,7 @@ function containsPattern(term: string): string {
 function toRecordValue(field: CmsField, raw: unknown): CmsRecordValue {
   if (raw === null || raw === undefined) {
     if (field.type === "boolean") return false;
-    if (field.type === "number") return 0;
+    if (field.type === "number") return emptyNumber(field);
     return "";
   }
 

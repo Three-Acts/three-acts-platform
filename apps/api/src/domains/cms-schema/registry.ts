@@ -189,7 +189,7 @@ const definitions: CmsCollection[] = [
       { key: "slug", label: "Slug", type: "slug", required: true, urlPrefix: "threeacts.dev/shop/" },
       { key: "sku", label: "SKU", type: "text", required: true, unique: true, helpText: "Stock-keeping unit, unique across the catalogue, e.g. TA-MUG-001." },
       { key: "category", label: "Category", type: "text", required: true, reference: { collectionId: "product-categories", valueField: "slug" }, helpText: "Choose the category used in the shop navigation." },
-      { key: "price", label: "Price", type: "number", required: true, commerce: "selling-price", helpText: "Selling price in the product currency, up to two decimal places." },
+      { key: "price", label: "Price", type: "number", required: true, commerce: "selling-price", helpText: "Selling price in the product currency, up to two decimal places. 0 is free." },
       { key: "compareAtPrice", label: "Compare-at price", type: "number", helpText: "Original price shown struck through when on sale. Leave 0 or empty when not on sale." },
       { key: "currency", label: "Currency", type: "select", required: true, options: currencyOptions },
       { key: "inventory", label: "Inventory", type: "number", commerce: "inventory", helpText: "Units you can sell. On a live product a change counts as soon as it’s saved, without publishing. Set 0 to stop sales. Cancelled orders put their units back." },

@@ -1,15 +1,24 @@
-import { FormField, Input, Select } from "../atoms";
+import { useState } from "react";
+import { useCmsBackend } from "../../cms/backend-context";
+import { ConfirmDialog, FormField, Input, Select } from "../atoms";
 import { Toggle } from "../atoms/editor";
 import { EditorSection } from "../editor";
 import { ConfigForm } from "./config-form";
-import { amountProblem, countryOptions, currencyOptions, sameShopDraft, shopDraft, shopFromDraft, tidyShopDraft, validateShop, VAT_PROBLEM } from "./site-config-text";
+import { amountProblem, countryOptions, currencyOptions, sameShopDraft, shopDraft, shopFromDraft, stoppedByCurrency, tidyShopDraft, validateShop, VAT_PROBLEM } from "./site-config-text";
 import { useConfigForm, type ConfigPageProps } from "./use-config-form";
 
 /** What the shop charges besides its prices: VAT and delivery. */
 export function ShopSettings({ config, ...page }: ConfigPageProps) {
+  const { data } = useCmsBackend();
+  const [currencyChange, setCurrencyChange] = useState<{ currency: string; products: number; answer: (save: boolean) => void; open: boolean } | null>(null);
   const form = useConfigForm({
     ...page,
     changes: (draft) => ({ shop: shopFromDraft(draft, config.shop) }),
+    confirm: async ({ currency }) => {
+      if (currency === config.shop?.currency) return true;
+      const products = stoppedByCurrency((await data.listRecords("products")).records, currency);
+      return products === 0 || new Promise((answer) => setCurrencyChange({ currency, products, answer, open: true }));
+    },
     fields: ["currency", "vat", "country", "domestic", "international", "freeOver"],
     name: "shop settings",
     same: sameShopDraft,
@@ -21,8 +30,8 @@ export function ShopSettings({ config, ...page }: ConfigPageProps) {
   const { draft, edit, errors, setDraft } = form;
   const tidy = () => setDraft((current) => tidyShopDraft(current));
 
-  const amount = (key: "domestic" | "international" | "freeOver", label: string, required = false) => (
-    <FormField error={errors[key]} label={label} messages={{ valueMissing: amountProblem(draft.currency) }} required={required}>
+  const amount = (key: "domestic" | "international" | "freeOver", label: string, required = false, description?: string) => (
+    <FormField description={description} error={errors[key]} label={label} messages={{ valueMissing: amountProblem(draft.currency) }} required={required}>
       <Input inputMode="decimal" onBlur={tidy} onChange={(event) => edit({ [key]: event.target.value }, key)} required={required} value={draft[key]} />
     </FormField>
   );
@@ -49,12 +58,20 @@ export function ShopSettings({ config, ...page }: ConfigPageProps) {
         </FormField>
         {draft.delivery ? (
           <>
-            {amount("domestic", "Local fee", true)}
+            {amount("domestic", "Local fee", true, "What the buyer pays, VAT included.")}
             {amount("international", "Other countries fee", true)}
             {amount("freeOver", "Free delivery from")}
           </>
         ) : null}
       </EditorSection>
+      <ConfirmDialog
+        confirmLabel="Change currency"
+        description={currencyChange ? `${currencyChange.products === 1 ? "1 live product has" : `${currencyChange.products} live products have`} another currency and can’t be bought once you save. To sell ${currencyChange.products === 1 ? "it" : "them"} again, change the currency and price of ${currencyChange.products === 1 ? "the product" : "each product"}, then publish.` : ""}
+        onConfirm={() => currencyChange?.answer(true)}
+        onOpenChange={(open) => { if (!open) { currencyChange?.answer(false); setCurrencyChange((change) => change && { ...change, open: false }); } }}
+        open={currencyChange?.open ?? false}
+        title={`Change the shop’s currency to ${currencyChange?.currency ?? ""}?`}
+      />
     </ConfigForm>
   );
 }

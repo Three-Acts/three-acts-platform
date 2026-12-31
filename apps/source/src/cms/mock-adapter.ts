@@ -5,7 +5,7 @@ import { mockRegistry, mockSiteContent } from "./mock-site-store";
 import { validateArticleRoutes, validateRouteChanges } from "./types";
 import { assertTypedDeleteAllowed, withTypedReferenceLock } from "@three-acts/authoring/cms";
 import { cloneSeedCollections, seedBrand } from "@three-acts/authoring/cms/seed";
-import { discountCodeKey, withStock } from "./types";
+import { discountCodeKey, emptyNumber, withStock } from "./types";
 import { isCustomFormId, type AddBookingRequest, type ChangeBookingRequest } from "@three-acts/sdk/forms";
 import { CmsError, MAX_ASSET_UPLOAD_BYTES, applyComputedFields, assertReferencesKept, canCreateRecords, followedMoves, referencingFields, createValidationCollector, defaultValueForField, hasPublishWorkflow, importUpdateStatus, isUniqueField, matchImportRows, resolveSavedStatus, isReadOnlyField, validateFieldValue, validateTranslations, validateUniqueFieldValues, preserveReadOnlyChildren, resolveFieldPath, serializeImageGallery, serializeImageValue, validateReferences, withoutExistingUniqueValues } from "./types";
 import type {
@@ -1070,7 +1070,7 @@ function createEmptyRecord(collection: CmsCollection, id = generateId(collection
     if (field.type === "boolean") {
       nextValues[field.key] = false;
     } else if (field.type === "number") {
-      nextValues[field.key] = 0;
+      nextValues[field.key] = emptyNumber(field);
     } else if (field.type === "readonly" && field.key.toLowerCase().includes("id")) {
       nextValues[field.key] = id;
     } else {
