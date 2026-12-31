@@ -43,7 +43,8 @@ export function OrderEmailSettings({ config, draft, errors, example, managesSend
               />
             </FormField>
             <FormField
-              description={usual ? `Where buyers’ questions about an order go. Leave empty to use ${usual}.` : "Where buyers’ questions about an order go. While this is empty, the email gives them no way to reply."}
+              description={usual ? `Buyers’ questions about an order go here. If it’s empty, they go to ${usual}.`
+                : `Buyers’ questions about an order go here. If it’s empty, their replies won’t reach the shop${managesSender ? ", unless you set a sender above" : ""}.`}
               error={errors[ORDER_EMAIL_FIELDS.answersTo]} label="Replies go to" messages={{ typeMismatch: addressProblem(example) }}
             >
               <Input
@@ -56,7 +57,7 @@ export function OrderEmailSettings({ config, draft, errors, example, managesSend
         ) : null}
       </EditorSection>
       <EditorSection title="New order alert">
-        <FormField description="Sent to the addresses you choose, for every paid order. It has the buyer’s name, contact details and address." label="Email the shop">
+        <FormField description="Sent to the addresses you choose, for every paid order." label="Email the shop">
           <Toggle checked={draft.alerts} onChange={(alerts) => onEdit({ alerts }, ORDER_EMAIL_FIELDS.recipients)} />
         </FormField>
         {draft.alerts ? (
@@ -64,7 +65,8 @@ export function OrderEmailSettings({ config, draft, errors, example, managesSend
             <div className="mb-4">
               <p className="m-0 text-ui font-medium text-cms-muted">Send alerts to</p>
               <AddressList
-                addresses={draft.recipients} disabled={saving} error={errors[ORDER_EMAIL_FIELDS.recipients]} label="Send alerts to"
+                addresses={draft.recipients} disabled={saving} error={errors[ORDER_EMAIL_FIELDS.recipients]} gets="the buyer’s name, address and contact details"
+                label="Send alerts to"
                 onChange={({ addresses, typed }) => onEdit({ typed, ...(addresses && { recipients: addresses }) }, ORDER_EMAIL_FIELDS.recipients)}
                 typed={draft.typed}
               />
@@ -95,7 +97,7 @@ function EmailPreview({ config, draft, onClose, siteName, which }: Pick<Props, "
         Subject: <span className="text-cms-text">{mail.subject}</span><br />Sample order.
       </p>
       {/* No scripts and no links: the frame may not open the new window that they ask for. */}
-      <iframe className="block h-[60vh] w-full border-0" sandbox="" srcDoc={mail.html.replace("<head>", '<head><base target="_blank">')} title="Email preview" />
+      <iframe className="block h-[64vh] w-full border-0" sandbox="" srcDoc={mail.html.replace("<head>", '<head><base target="_blank">')} title="Email preview" />
     </Modal>
   );
 }

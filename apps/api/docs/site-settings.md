@@ -59,7 +59,7 @@ A shop on shared Source sends two emails when an order is paid, whichever way th
 | `alert` | Up to 5 `recipients`, one email each. It adds the buyer's contact details and note. Reply goes to the buyer. | Off. It needs an address first. |
 
 - `message` replaces the first sentence of the confirmation, up to 1,000 characters.
-- `replyTo` is where a buyer's answer goes. Without it, that is the site's own `email.replyTo` or `email.from`. A site that uses the agency's sender has neither, so the email doesn't invite an answer.
+- `replyTo` is where a buyer's answer goes. Without it, that is the site's own `email.replyTo` or `email.from`. A site that uses the agency's sender has neither, so the email points to the website instead of inviting an answer.
 - The sender shows the published Site name, unless the site's saved sender has a name of its own.
 - Every amount comes from the saved order. An address that can open orders in Source gets a link to the order.
 - They aren't part of the limit on form emails. A test payment, a refund and a change of status send nothing.

@@ -81,7 +81,7 @@ export const readSiteConfig: Command<Target, SiteConfigView> = (doc, context, ta
 function readSender(value: unknown): string {
   const text = typeof value === "string" ? value.trim() : "";
   const named = /^([^<>"\p{Cc}]{1,80}?)\s*<([^<>\s]+)>$/u.exec(text);
-  return named ? `${named[1].trim()} <${requireEmail("email.from", named[2])}>` : requireEmail("email.from", text);
+  return named ? `${named[1].trim()} <${readAddress("email.from", named[2])}>` : readAddress("email.from", text);
 }
 
 /** One bare address. The email service refuses anything else, and with it every email. */

@@ -53,13 +53,14 @@ type Row = { label: string; value: string; strong?: true };
  */
 function partsWithVat({ delivery, discount, items, subtotal, total, vat }: EmailedOrder) {
   const goods = items.reduce((sum, item) => sum + cents(item.total), 0);
-  const withVat = (amount: number) => Math.round(cents(amount) * goods / cents(subtotal));
   if (!vat || goods <= cents(subtotal)) return;
   if (!discount) return { goods, discount: 0, delivery: cents(total) - goods };
   // The saved fee has VAT in it, or leaves it out. Only one of the two leaves the right discount.
-  for (const fee of [cents(delivery), withVat(delivery)]) {
+  const rate = Math.round(1e4 * vat / (subtotal - discount + delivery)) / 1e4;
+  const feeVat = cents(vat) - Math.round(rate * (cents(subtotal) - cents(discount)));
+  for (const fee of [cents(delivery), cents(delivery) + feeVat]) {
     const off = goods + fee - cents(total);
-    if (Math.abs(off - withVat(discount)) <= 2) return { goods, discount: off, delivery: fee };
+    if (Math.abs(off - cents(discount) * goods / cents(subtotal)) <= 2) return { goods, discount: off, delivery: fee };
   }
 }
 
@@ -97,7 +98,7 @@ type Block =
 function orderText(order: EmailedOrder): string {
   const money = amounts(order.currency);
   return [
-    ...order.items.map(({ quantity, sku, title, total }) => `${quantity} x ${title}${sku ? ` (${sku})` : ""}: ${money(total)}`),
+    ...order.items.map(({ price, quantity, sku, title, total }) => `${title}${sku ? ` (${sku})` : ""}\n${quantity} x ${money(price)}: ${money(total)}`),
     "",
     ...totalRows(order).map(({ label, value }) => value ? `${label}: ${value}` : label)
   ].join("\n");
@@ -119,7 +120,7 @@ function orderHtml(order: EmailedOrder): string {
   const money = amounts(order.currency);
   const items = order.items.map(({ price, quantity, sku, title, total }) => {
     const style = `padding:14px 0;border-top:1px solid ${LINE};font-size:15px;line-height:22px;color:${INK};`;
-    const more = `<span style="color:${INK};">${quantity} × ${money(price)}</span>${sku ? ` · ${escape(sku)}` : ""}`;
+    const more = `<span style="font-size:15px;color:${INK};">${quantity} × ${money(price)}</span>${sku ? ` · ${escape(sku)}` : ""}`;
     return `<tr>${cell(`${style}word-break:break-word;`, `<strong style="font-weight:600;">${escape(title)}</strong><br><span style="font-size:13px;line-height:20px;color:${MUTED};">${more}</span>`)}` +
       `${cell(`${style}padding-left:16px;`, money(total), true)}</tr>`;
   }).join("");
@@ -138,9 +139,9 @@ function blockHtml(block: Block): string {
   }
   if (block.kind === "order") return orderHtml(block.order);
   if (block.kind === "link") {
-    // The cell carries the shape, because Outlook drops the padding of a link.
-    return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${INK}" style="padding:12px 20px;border-radius:8px;background:${INK};">` +
-      `<a href="${escape(block.url)}" style="font-family:${FONT};font-size:15px;line-height:20px;font-weight:600;color:#ffffff;text-decoration:none;">${escape(block.label)}</a></td></tr></table>`;
+    // Outlook ignores the padding of a link, so there the cell has it.
+    return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${INK}" style="border-radius:8px;background:${INK};mso-padding-alt:12px 20px;">` +
+      `<a href="${escape(block.url)}" style="display:inline-block;padding:12px 20px;font-family:${FONT};font-size:15px;line-height:20px;font-weight:600;color:#ffffff;text-decoration:none;">${escape(block.label)}</a></td></tr></table>`;
   }
   return block.details.map(({ label, lines: values }, index) =>
     `<p style="margin:${index ? "20px" : "0"} 0 0;font-family:${FONT};font-size:15px;line-height:23px;color:${INK};word-break:break-word;">` +
@@ -169,7 +170,7 @@ function page(shop: Shop, heading: string, preview: string, blocks: Block[]): Pi
 const addressOf = ({ address, delivers }: EmailedOrder) =>
   address.length ? [{ label: delivers ? "Delivery address" : "Billing address", lines: address }] : [];
 
-/** To the buyer. `replies` says whether an answer to this email reaches the shop. */
+/** To the buyer. `replies` says whether an answer to this email reaches the shop. Otherwise it points to the website. */
 export function confirmationEmail(shop: Shop, order: EmailedOrder, { message, replies }: { message?: string; replies: boolean }): OrderMail {
   const money = amounts(order.currency);
   return {
@@ -178,7 +179,7 @@ export function confirmationEmail(shop: Shop, order: EmailedOrder, { message, re
       { kind: "text", text: message?.trim() || CONFIRMATION_MESSAGE },
       { kind: "order", order },
       { kind: "details", details: [...addressOf(order), { label: "Order number", lines: [order.number] }] },
-      ...(replies ? [{ kind: "text", muted: true, text: "Questions about your order? Reply to this email." } as const] : [])
+      ...(replies || shop.url ? [{ kind: "text", muted: true, text: `Questions about your order? ${replies ? "Reply to this email." : `Visit ${shop.url}`}` } as const] : [])
     ])
   };
 }

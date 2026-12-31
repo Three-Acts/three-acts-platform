@@ -10,6 +10,8 @@ type AddressListProps = {
   disabled: boolean;
   /** From a refused save, such as an address the list needs. */
   error?: string;
+  /** What everyone on the list is sent. */
+  gets?: string;
   label: string;
   onChange: (change: { addresses?: string[]; typed: string }) => void;
   /** The lines between rows run to the edges of the dialog it fills. */
@@ -18,8 +20,8 @@ type AddressListProps = {
   typed: string;
 };
 
-/** The people who get a form's messages by email, in full. */
-export function AddressList({ addresses, disabled, error, flush, label, onChange, typed }: AddressListProps) {
+/** The people who get an email in full, such as a form's messages. */
+export function AddressList({ addresses, disabled, error, flush, gets = "the full answers", label, onChange, typed }: AddressListProps) {
   const [refused, setRefused] = useState<string>();
   const root = useRef<HTMLDivElement>(null);
   const focusInput = () => root.current?.querySelector("input")?.focus();
@@ -69,7 +71,7 @@ export function AddressList({ addresses, disabled, error, flush, label, onChange
         </div>
       ) : <p className={cn("m-0 text-ui text-cms-subtle", flush ? "p-3" : "mt-2")}>You’ve added the most addresses allowed ({MAX_RECIPIENTS}).</p>}
       <p className={cn("m-0 text-ui text-cms-subtle", flush ? "px-3 pb-3" : "mt-2")}>
-        Everyone listed gets the full answers by email, even without an account in Source. Check each address before you save.
+        Everyone listed gets {gets} by email, even without an account in Source. Check each address before you save.
       </p>
     </div>
   );

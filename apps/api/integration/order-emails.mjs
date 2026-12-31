@@ -124,12 +124,12 @@ async function configure(changes, options = {}) {
 
 let buyers = 0;
 /** Fills in the checkout and pays at the website. Nobody has told the API yet. */
-async function pay(buyer = {}) {
+async function pay(buyer = {}, billed = true) {
   const name = `Buyer ${++buyers}`;
   const address = { name, address: "12 Loop Street", city: "Cape Town", postalCode: "8001", country: "ZA" };
   const { payment } = await call("POST", "/shop/checkout", { status: 201, headers: { "Idempotency-Key": randomUUID() }, body: {
     lines: [{ slug: "mug", quantity: 2 }], customer: { name, email: `buyer${buyers}@people.example`, phone: "+27 82 555 0143", ...buyer },
-    paymentMethod: "card", shipping: { ...address, method: "domestic" }, billing: address, notes: "The bell doesn't work"
+    paymentMethod: "card", shipping: { ...address, method: "domestic" }, ...(billed && { billing: address }), notes: "The bell doesn't work"
   } });
   payments.set(payment.attemptId, { ...payments.get(payment.attemptId), status: "paid", redirectUrl: undefined });
   return payment.attemptId;
@@ -336,6 +336,12 @@ try {
   const [odd] = to(hannah);
   assert.doesNotMatch(odd.subject, /[\r\n\u2028]/);
   assert.ok(odd.html.includes("Ann&quot;&lt;b&gt;") && !odd.html.includes("<b>,"));
+  // 12. A shop with only a delivery fee doesn't ask for a billing address, and still delivers.
+  reset();
+  await configure({ shop: { currency: "ZAR", vatRate: 0.15, pricesIncludeVat: true, shipping: { domesticCountry: "ZA", domestic: 99, international: 300, freeOverInclVat: null, collection: 0 } } });
+  await notice(await pay({}, false));
+  await until(() => mailbox.sent.length === 4, "a delivery fee alone");
+  assert.match(to(desk)[0].text, /Delivery: R99\.00[\s\S]*Delivery address:\nBuyer/);
   console.log("Passed order emails: once per sale however it is confirmed, retries, lost answers, a busy queue, switches, links and test payments");
 } finally {
   server.close();

@@ -19,6 +19,8 @@ test("the lines add up to what was paid, on the same footing as the items above 
       ["Subtotal: R805.00", "Discount (SPRING): \u2212R80.50", "Delivery: R95.00", "Total paid (ZAR): R819.50", "Includes VAT of R94.50"]],
     ["a discount, and VAT in the fee", { ...cut, delivery: 82.61, vat: 106.89, total: 819.5 },
       ["Subtotal: R805.00", "Discount (SPRING): \u2212R80.50", "Delivery: R95.00", "Total paid (ZAR): R819.50", "Includes VAT of R106.89"]],
+    ["a small order, to the cent", { ...cut, items: [{ title: "Card", sku: "", quantity: 1, price: 20, total: 20 }], subtotal: 17.39, discount: 1.74, delivery: 86.09, vat: 15.26, total: 117 },
+      ["Subtotal: R20.00", "Discount (SPRING): \u2212R2.00", "Delivery: R99.00", "Total paid (ZAR): R117.00", "Includes VAT of R15.26"]],
     ["nothing to add up", { delivers: false, delivery: 0, total: 805 }, ["Total paid (ZAR): R805.00", "Includes VAT of R105.00"]],
     ["free delivery", { delivery: 0, total: 805 }, ["Subtotal: R805.00", "Delivery: Free", "Total paid (ZAR): R805.00", "Includes VAT of R105.00"]],
     ["VAT on top", { subtotal: 805, vat: 120.75, total: 1020.75 }, ["Subtotal: R805.00", "Delivery: R95.00", "VAT: R120.75", "Total paid (ZAR): R1,020.75"]],
@@ -26,7 +28,7 @@ test("the lines add up to what was paid, on the same footing as the items above 
     ["no VAT, one line", { ...plain, delivers: false, delivery: 0, total: 805 }, ["Total paid (ZAR): R805.00"]],
     ["sold abroad, without the VAT in the prices", { vat: 0, total: 795 }, ["Subtotal without VAT: R700.00", "Delivery: R95.00", "Total paid (ZAR): R795.00"]],
     ["a sum that doesn't add up", { subtotal: 805 }, ["Total paid (ZAR): R900.00", "Includes VAT of R105.00"]]
-  ] as const) assert.deepEqual(totals(change), lines, name);
+  ] as [string, Partial<EmailedOrder>, string[]][]) assert.deepEqual(totals(change), lines, name);
   assert.match(confirm({ currency: "KES" }).text, /Total paid \(KES\): KES\s900\.00/);
   assert.match(confirm({ currency: "USD" }).text, /Total paid \(USD\): \$900\.00/);
 });
@@ -38,7 +40,8 @@ test("the buyer reads the shop's own words, or the standard ones", () => {
   assert.ok(own.text.includes("Packed by hand.\nThank you!") && own.html.includes("Packed by hand.<br>Thank you!"));
   assert.ok(!own.text.includes(CONFIRMATION_MESSAGE));
   assert.match(confirm().text, /Reply to this email/);
-  assert.doesNotMatch(confirmationEmail(shop, order, { replies: false }).text, /[Rr]eply/);
+  const unanswered = confirmationEmail(shop, order, { replies: false }).text;
+  assert.ok(!/[Rr]eply/.test(unanswered) && unanswered.includes("Visit https://cedar.example"));
   assert.match(confirm({ delivers: false }).text, /Billing address:\nThandi/);
   assert.match(confirm({ delivers: true }).text, /Delivery address:\nThandi/);
 });
@@ -67,7 +70,7 @@ test("the shop gets everything it needs to send the order, and a link when the r
     const { html, subject, text } = alertEmail(shop, { ...order, notes }, url);
     assert.equal(subject, "New order: R900.00 from Thandi Mokoena");
     for (const part of ["thandi@example.com", "+27 82 555 0143", "12 Loop Street", notes, "TA-4b1f0c52"]) assert.ok(text.includes(part) && html.includes(part), part);
-    assert.match(text, /2 x Stoneware mug \(MUG-01\): R360\.00/);
+    assert.match(text, /Stoneware mug \(MUG-01\)\n2 x R180\.00: R360\.00/);
     assert.equal(text.includes("Open the order: https://source.example/#order"), Boolean(url));
   }
 });

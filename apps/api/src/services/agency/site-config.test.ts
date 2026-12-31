@@ -117,7 +117,7 @@ test("only agency admins choose the property reports come from, and see who need
 test("payment settings, keys, unknown names, bad values and stale versions change nothing", async () => {
   for (const body of [
     { payments: { provider: "stripe", mode: "test", methods: ["card"] } }, { secrets: { STRIPE_SECRET_KEY: "fixture" } }, { other: true },
-    { email: { from: "Shop\r\nBcc: other@example.test <shop@example.test>" } }, { email: { from: "nobody" } }, { email: { from: "shop@example.test", replyTo: "help@example.test;" } },
+    { email: { from: "Shop\r\nBcc: other@example.test <shop@example.test>" } }, { email: { from: "nobody" } }, { email: { from: "shop@example.test;" } }, { email: { from: "shop@example.test", replyTo: "help@example.test;" } },
     { email: { from: "shop@example.test", apiKey: "fixture" } }, { email: "shop@example.test" },
     { shop: { ...shop, vatRate: 15 } }, { shop: { ...shop, shipping: undefined } }
   ]) refused(await patch(body), 422, "invalid");
