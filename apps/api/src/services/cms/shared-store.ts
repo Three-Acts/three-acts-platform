@@ -3,12 +3,13 @@ import { isDeepStrictEqual } from "node:util";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { setTimeout as wait } from "node:timers/promises";
 import { createClient } from "@supabase/supabase-js";
-import { CmsError, columnForField, hasPublishWorkflow, type CmsCollection, type CmsRecord, type ListRecordsOptions, type PublishStatus } from "../../domains/cms-schema/index.js";
+import { CmsError, columnForField, hasPublishWorkflow, isQueued, type CmsCollection, type CmsRecord, type ListRecordsOptions, type PublishStatus } from "../../domains/cms-schema/index.js";
 import { ApiError } from "../http.js";
 import { currentWorkspace, requestScope, sharedCms, type Scope } from "../workspaces.js";
 import { RecordCollectionEngine, type StoredRecord } from "./collection-engine.js";
 import { isShopCollection, siteCollectionRegistry } from "./site-registry.js";
 import { shopError } from "../shop/shared-shop.js";
+import type { RuleChange } from "./redirects.js";
 import type { RecordVersion, VersionQuery } from "./versions.js";
 import {
   keepPaused, markPublished, selectFileDeletions, type CmsDataStore, type FileDeletionQuery, type NewRecordRow,
@@ -29,7 +30,7 @@ export type PublishedVersion = {
 };
 
 /** What a commit publishes. `event` is what the version is called, when no person simply published it. */
-type Release = { shop?: ShopRelease; event?: "automatic" | "restored"; restoredFrom?: string };
+type Release = { shop?: ShopRelease; event?: "automatic" };
 
 type Snapshot = {
   generation: number;
@@ -362,14 +363,14 @@ class SharedStore implements CmsDataStore {
         else if (!write.first) write.touched = changing;
       }
       if (remove.length || put.length || !isDeepStrictEqual(before.deletions, after.deletions) || release) {
-        const { shop, event, restoredFrom } = release ?? {};
-        const saved = await rpc<Pick<Snapshot, "generation" | "revision"> & { published?: number; publishedAt?: string }>("commit", {
-          generation: before.generation, put, remove, deletions: after.deletions, publish: Boolean(release), event, restoredFrom
+        const { shop, event } = release ?? {};
+        const saved = await rpc<Pick<Snapshot, "generation" | "revision"> & { published?: number }>("commit", {
+          generation: before.generation, put, remove, deletions: after.deletions, publish: Boolean(release), event
         }, shop);
         if (saved.generation !== before.generation + 1 || !saved.revision) unavailable();
         this.commits += 1;
         this.snapshot = Promise.resolve({ ...after, generation: saved.generation, revision: saved.revision });
-        return { result, revision: saved.revision, publishedAt: saved.publishedAt, shopItems: saved.published ?? 0 };
+        return { result, revision: saved.revision, shopItems: saved.published ?? 0 };
       }
       return { result, revision: before.revision, shopItems: 0 };
     });
@@ -448,16 +449,29 @@ class SharedStore implements CmsDataStore {
   setPublishStatus(c: CmsCollection, ids: string[], status: PublishStatus) {
     return this.edit(c, engine => engine.setPublishStatus(ids, status));
   }
+  /** An unpublished item and where its visitors go change together, so one never waits without the other. */
+  changeWithRules<T>(c: CmsCollection, rules: RuleChange, change: (engine: RecordCollectionEngine) => T) {
+    const redirects = siteCollectionRegistry().find(({ id }) => id === "redirect-rules");
+    return this.mutate(state => {
+      const result = change(this.engine(state, c));
+      if (redirects) {
+        const engine = this.engine(state, redirects);
+        for (const id of rules.remove) engine.delete(id);
+        if (rules.insert.length) engine.insert(rules.insert.map(values => ({ publishStatus: "not_published", values })));
+      }
+      return result;
+    }).then(({ result }) => result);
+  }
   async publishQueued(): Promise<number> {
     throw new CmsError("validation", "Review the queue before publishing.");
   }
-  publishReviewed(queues: PublicationQueues, liveRevision?: string) {
-    return this.publish(queues, liveRevision, false);
+  publishReviewed(queues: PublicationQueues, liveRevision?: string, retired?: string[]) {
+    return this.publish(queues, liveRevision, false, retired);
   }
-  publishSelected(_collections: CmsCollection[], queues: PublicationQueues, liveRevision?: string) {
-    return this.publish(queues, liveRevision, true);
+  publishSelected(_collections: CmsCollection[], queues: PublicationQueues, liveRevision?: string, retired?: string[]) {
+    return this.publish(queues, liveRevision, true, retired);
   }
-  private async publish(queues: PublicationQueues, liveRevision: string | undefined, selected: boolean) {
+  private async publish(queues: PublicationQueues, liveRevision: string | undefined, selected: boolean, retired: string[] = []) {
     const registry = siteCollectionRegistry();
     const { content, shop } = shopRelease(queues, liveRevision, selected);
     const expectedShopItems = shop ? queueSize(shop.queues) : 0;
@@ -469,7 +483,7 @@ class SharedStore implements CmsDataStore {
         if (!c || (!hasPublishWorkflow(c) && c.id !== "media-library")) conflict();
         const engine = this.engine(state, c);
         if (!selected) {
-          const actual = new Set(state.records[c.id].filter(row => row.publishStatus === "queued_to_publish").map(row => row.id));
+          const actual = new Set(state.records[c.id].filter(isQueued).map(row => row.id));
           if (actual.size !== expected.length || expected.some(({ id }) => !actual.has(id))) conflict();
         }
         if (c.id === "media-library" && expected.length) media = new Set(expected.map(row => row.id));
@@ -482,6 +496,8 @@ class SharedStore implements CmsDataStore {
           if (media.has(row.id)) row.liveValues = approvedFile(row.values);
         }
       }
+      const rules = state.records["redirect-rules"];
+      if (rules && retired.length) state.records["redirect-rules"] = rules.filter(({ id }) => !retired.includes(id));
       return published;
     }, { shop });
     if (shopItems !== expectedShopItems) throw new CmsError("unavailable", "Could not confirm publication. Refresh the queue and check the site database.");
@@ -489,7 +505,7 @@ class SharedStore implements CmsDataStore {
   }
   /**
    * One whole version, with the content it would replace. That content is read
-   * first, so nothing can change unnoticed between this and `restoreVersion`.
+   * first, so nothing can change unnoticed between this and `changeContent`.
    */
   async readVersion(revision: string) {
     const { records: current } = await this.read();
@@ -498,12 +514,9 @@ class SharedStore implements CmsDataStore {
     if (version.latest === undefined) unavailable();
     return { ...version, current };
   }
-  /** Publishes the changed content as a new version. Products stay as they are. */
-  async restoreVersion<T>(revision: string, change: (records: Snapshot["records"]) => T) {
-    const { shop } = shopRelease({}, (await this.read()).revision, true);
-    const saved = await this.mutate(state => change(state.records), { shop, event: "restored", restoredFrom: revision });
-    if (!saved.publishedAt) unavailable();
-    return { result: saved.result, revision: saved.revision, publishedAt: saved.publishedAt };
+  /** Changes several collections in one commit. Nothing goes live. */
+  async changeContent<T>(change: (records: Snapshot["records"]) => T) {
+    return (await this.mutate(state => change(state.records))).result;
   }
   // Changes to the deletion queue depend on nothing else that was read, so they
   // are safe to apply again after another write.

@@ -444,6 +444,8 @@ console.log("Passed every other operation made again, and none after a commit");
   await queue(show);
   await edit(() => publishQueued());
   await edit(() => setPublishStatus(venues, [home.id], "not_published"));
+  assert.equal((await picked()).publishStatus, "queued_to_unpublish");
+  await edit(() => publishQueued(venues));
   assert.equal((await picked()).publishStatus, "not_published");
   const version = row => ({ collectionId: shows, id: row.id, modifiedAt: row.modifiedAt });
   let edited = await queue(await save(shows, await stored(shows, show.id), { title: "Typo fixed" }));

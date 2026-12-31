@@ -90,13 +90,13 @@ test("a sale during an edit blocks neither the save nor the publish, and is kept
   setup(t);
   // Opened with 5, then the last unit sells before the title is saved.
   await sell(5);
-  const saved = await saveRecord("products", one.id, { ...one, values: { ...product, title: "Longer consultation" } }, one.modifiedAt, undefined, 5);
+  const saved = await saveRecord("products", one.id, { ...one, values: { ...product, title: "Longer consultation" } }, one.modifiedAt, 5);
   assert.deepEqual([saved.values.inventory, saved.values.availability, saved.publishStatus], [0, "out_of_stock", "draft"]);
   // 10 more arrive while 3 sell: typed over the 0 the editor showed, less the 3.
-  await saveRecord("products", one.id, { ...saved, values: { ...saved.values, inventory: 10 } }, saved.modifiedAt, undefined, 0);
+  await saveRecord("products", one.id, { ...saved, values: { ...saved.values, inventory: 10 } }, saved.modifiedAt, 0);
   await sell(3);
   const reopened = await getRecord("products", one.id);
-  const queued = await saveRecord("products", one.id, { ...reopened, publishStatus: "queued_to_publish", values: { ...reopened.values, inventory: 20 } }, reopened.modifiedAt, undefined, 10);
+  const queued = await saveRecord("products", one.id, { ...reopened, publishStatus: "queued_to_publish", values: { ...reopened.values, inventory: 20 } }, reopened.modifiedAt, 10);
   assert.equal(queued.values.inventory, 17);
   const reviewed = [{ collectionId: "products", id: one.id, modifiedAt: queued.modifiedAt }];
   await sell(17);
@@ -104,7 +104,7 @@ test("a sale during an edit blocks neither the save nor the publish, and is kept
   const live = await getLiveProduct(product.slug);
   assert.deepEqual([live?.title, live?.inventory, live && isPurchasable(live)], ["Longer consultation", 0, false]);
   // Never below zero, however many sold.
-  assert.equal((await saveRecord("products", one.id, { ...queued, values: { inventory: 2 } }, (await getRecord("products", one.id)).modifiedAt, undefined, 9)).values.inventory, 0);
+  assert.equal((await saveRecord("products", one.id, { ...queued, values: { inventory: 2 } }, (await getRecord("products", one.id)).modifiedAt, 9)).values.inventory, 0);
 });
 
 test("another person's edit still conflicts, and an update by SKU leaves an empty stock cell alone", async t => {

@@ -207,7 +207,7 @@ try {
   assert.equal((await call("GET", "/shop/products/teapot", { site: "journal" })).product.price, 40);
   await call("GET", `${records("products")}/${made.id}/history`, { token: admin });
 
-  // Restoring the website publishes old content under one revision with the shop, and changes nothing it sells.
+  // Restoring the website waits for a publish, which keeps one revision with the shop and changes nothing it sells.
   const renameTeapot = async title => call("PUT", `${records("products")}/${made.id}`, { token: admin, body: {
     expectedModifiedAt: (await call("GET", `${records("products")}/${made.id}`, { token: admin })).modifiedAt,
     record: { ...made, values: { ...made.values, title }, publishStatus: "draft" }
@@ -229,11 +229,12 @@ try {
     record: { ...edited, values: { ...edited.values, title: "Closing" }, publishStatus: "draft" } } });
   const mistake = await call("POST", "/cms/publish", { token: admin, body: { collectionId: "custom-news", reviewed: await queue("shop", [["custom-news", article.id]]) } });
   assert.deepEqual(await news(), ["Closing"]);
-  const restored = await call("POST", "/cms/history", { token: admin, body: { revision: published.revision, confirm: true, expectedRevision: mistake.revision } });
+  const { changing } = await call("POST", "/cms/history", { token: admin, body: { revision: published.revision, confirm: true, expectedRevision: mistake.revision } });
+  assert.deepEqual(changing.map(({ id }) => id), [article.id]);
+  assert.deepEqual([live(), marker(), await news()], [mistake.revision, mistake.revision, ["Closing"]]);
+  const restored = await call("POST", "/cms/publish", { token: admin, body: { collectionId: "custom-news", reviewed: await queue("shop", [["custom-news", article.id]]) } });
   assert.deepEqual([live(), marker()], [restored.revision, restored.revision]);
   assert.deepEqual(await news(), ["Opening"]);
-  const [version] = await newest();
-  assert.deepEqual([version.revision, version.event], [restored.revision, "restored"]);
   assert.equal(catalogue(), sold);
   assert.equal((await call("GET", "/shop/products")).products[0].title, "Teapot");
   await renameTeapot("Teapot");
@@ -268,7 +269,10 @@ try {
   await move(cup.id, "teapot");
   await takeDown(400);
   await publishBoth();
-  await takeDown(200);
+  const [cupLeaving] = await takeDown(200);
+  // Its reviews can't follow it off the website, so its address stays while it waits.
+  await move(cup.id, "cup", 400);
+  await call("POST", "/cms/publish", { token: admin, body: { collectionId: "products", reviewed: [{ collectionId: "products", id: cup.id, modifiedAt: cupLeaving.modifiedAt }] } });
   assert.deepEqual([await reviewed2("between"), await reviewed2("teapot")], [["Pours well"], ["Holds tea"]]);
   await move(cup.id, "cup", 400);
   await publishBoth();
@@ -288,6 +292,19 @@ try {
   await publishBoth();
   assert.deepEqual([await reviewed2("teapot"), await reviewed2("cup")], [["Pours well"], ["Holds tea"]]);
   query(`delete from ${a}.product_reviews; delete from ${a}.products where id='${cup.id}';`);
+  // A product comes off at the next publish, together with where its visitors go, and back the same way.
+  const teapot = async publishStatus => (await call("POST", "/cms/collections/products/status", { token: admin, body: { recordIds: [made.id], publishStatus,
+    ...(publishStatus === "not_published" && { redirect: { targetUrl: "/shop", statusCode: "302" } }) } }))[0];
+  const release = async ({ id, modifiedAt }) => call("POST", "/cms/publish", { token: admin, body: { collectionId: "products", reviewed: [{ collectionId: "products", id, modifiedAt }] } });
+  const away = async () => (await call("GET", "/content/redirects")).redirects;
+  const leaving = await teapot("not_published");
+  assert.equal(leaving.publishStatus, "queued_to_unpublish");
+  assert.deepEqual([(await call("GET", "/shop/products")).products.length, await away()], [1, []]);
+  await release(leaving);
+  assert.deepEqual([(await call("GET", "/shop/products")).products, (await away()).map(({ sourcePath, targetUrl, statusCode }) => [sourcePath, targetUrl, statusCode])],
+    [[], [["shop/teapot", "/shop", 302]]]);
+  await release(await teapot("queued_to_publish"));
+  assert.deepEqual([(await call("GET", "/shop/products")).products.length, await away(), live() === marker()], [1, [], true]);
 
   // Shoppers ---------------------------------------------------------------------
   const other = contents(b);

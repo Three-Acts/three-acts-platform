@@ -1,5 +1,5 @@
 import { editorGeneration, isEditorLocked } from "../auth/editor-lock";
-import { comparableFieldValue, isCmsError, isReadOnlyField, validateFieldValue, validateTranslations, type CmsCollection, type CmsDataAdapter, type CmsField, type CmsRecord } from "../cms/types";
+import { comparableFieldValue, isCmsError, isReadOnlyField, shownStatus, validateFieldValue, validateTranslations, type CmsCollection, type CmsDataAdapter, type CmsField, type CmsRecord } from "../cms/types";
 
 /** A field as the API stores it: a discount code in capitals, a link with https://, a cleared translation left out. */
 function storedValue(collection: CmsCollection, field: CmsField, values: CmsRecord["values"], previous: CmsRecord["values"]) {
@@ -12,7 +12,7 @@ function storedValue(collection: CmsCollection, field: CmsField, values: CmsReco
 
 /** Whether `stored` is what a save of `sent` leaves behind. The API works out itself whether the item is a draft or matches its published copy. */
 const isStoredCopy = (collection: CmsCollection, sent: CmsRecord, stored: CmsRecord) =>
-  (sent.publishStatus === stored.publishStatus || [sent, stored].every(({ publishStatus }) => publishStatus === "draft" || publishStatus === "published")) &&
+  (sent.publishStatus === stored.publishStatus || (sent.publishStatus === "not_published" && shownStatus(collection.id, stored) === "queued_to_unpublish") || [sent, stored].every(({ publishStatus }) => publishStatus === "draft" || publishStatus === "published")) &&
   collection.fields.every((field) => isReadOnlyField(field) ||
     comparableFieldValue(field, storedValue(collection, field, sent.values, stored.values)) === comparableFieldValue(field, stored.values[field.key]));
 
@@ -57,7 +57,7 @@ export function createOwnSaves(data: Pick<CmsDataAdapter, "getRecord">) {
         // Units sell all the time, so the count can't show whether a restock without an answer was stored. A person has to look.
         if (options.stockFrom !== undefined && sent.some(({ values }) => Number(values.inventory) !== options.stockFrom)) throw error;
         // Whoever queued it, a save that takes it out again isn't sent without asking.
-        if (current.publishStatus === "queued_to_publish" && record.publishStatus !== "queued_to_publish") throw error;
+        if (shownStatus(collection.id, current) === "queued_to_publish" && record.publishStatus !== "queued_to_publish") throw error;
         // Someone else may have signed in by now.
         if (isEditorLocked() || signedIn !== editorGeneration()) throw error;
         return attempt(current.modifiedAt);

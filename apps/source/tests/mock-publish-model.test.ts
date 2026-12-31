@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { seedCollections } from "@three-acts/authoring/cms/seed";
 import { mockCmsBackend } from "../src/cms/mock-adapter.ts";
+import { shownStatus } from "../src/cms/types.ts";
 
 // The mock adapter intentionally models browser latency through window.setTimeout.
 Object.defineProperty(globalThis, "window", {
@@ -77,10 +78,47 @@ describe("mock backend publish model", () => {
     assert.equal((await data.listCollections()).find((s) => s.id === "articles")!.queuedCount, 0);
   });
 
-  it("clears the live snapshot when a record is unpublished", async () => {
-    const [unpublished] = await data.setPublishStatus("articles", ["article-afternoon-launch"], "not_published");
-    assert.equal(unpublished.publishStatus, "not_published");
-    assert.equal(unpublished.liveValues, null);
+  it("keeps an unpublished record live until the next publish, then sends its visitors on", async () => {
+    const id = "article-afternoon-launch";
+    const review = await data.reviewUnpublish("articles", [id]);
+    const { path } = review.items[0];
+    assert.deepEqual([path, review.redirectTo], [`/blog/${(await data.getRecord("articles", id)).liveValues?.slug}`, "/blog"]);
+    await assert.rejects(data.reviewUnpublish("articles", [id], { targetUrl: path!, statusCode: "302" }), /comes off the website too/);
+    assert.equal((await data.reviewUnpublish("articles", [id], { targetUrl: "/nowhere", statusCode: "302" })).targetFound, false);
+
+    const [waiting] = await data.setPublishStatus("articles", [id], "not_published", { targetUrl: "/blog", statusCode: "302" });
+    assert.equal(waiting.publishStatus, "queued_to_unpublish");
+    assert.ok(waiting.liveValues);
+    // Saving other text doesn't call it off.
+    const saved = await data.saveRecord("articles", { ...waiting, publishStatus: "draft", values: { ...waiting.values, title: "Edited while waiting" } });
+    assert.equal(saved.publishStatus, "queued_to_unpublish");
+    assert.deepEqual(await data.publishQueued("articles"), { published: 1 });
+    const gone = await data.getRecord("articles", id);
+    assert.deepEqual([gone.publishStatus, gone.liveValues, gone.values.title], ["not_published", null, "Edited while waiting"]);
+    const rules = async () => (await data.listRecords("redirect-rules")).records.filter(({ values }) => String(values.ruleId).startsWith("away:")).map(({ values }) => [values.sourcePath, values.targetUrl, values.statusCode]);
+    assert.deepEqual(await rules(), [[path!.slice(1), "/blog", "302"]]);
+
+    await data.setPublishStatus("articles", [id], "queued_to_publish");
+    await data.publishQueued("articles");
+    assert.deepEqual(await rules(), [], "its redirect ends when it is back");
+  });
+
+  it("takes a page of the website’s code off and back on through its settings", async () => {
+    const [home, page] = ["/", "/blog"].map((path) => seedCollections["page-settings"].find(({ values }) => values.pagePath === path)!);
+    await assert.rejects(data.setPublishStatus("page-settings", [home.id], "not_published"), /home page/);
+    const status = async () => shownStatus("page-settings", await data.getRecord("page-settings", page.id));
+    await data.setPublishStatus("page-settings", [page.id], "not_published");
+    assert.equal(await status(), "queued_to_unpublish");
+    await data.setPublishStatus("page-settings", [page.id], "draft");
+    assert.equal(await status(), "published");
+    await data.setPublishStatus("page-settings", [page.id], "not_published");
+    await data.publishQueued("page-settings");
+    assert.equal(await status(), "not_published");
+    const off = await data.getRecord("page-settings", page.id);
+    await data.saveRecord("page-settings", { ...off, publishStatus: "queued_to_publish" });
+    assert.equal(await status(), "queued_to_publish");
+    await data.publishQueued("page-settings");
+    assert.equal(await status(), "published");
   });
 
   it("leaves data collections without a publish workflow untouched", async () => {

@@ -5,8 +5,8 @@ import { sharedCms } from "../../services/workspaces.js";
 import { sharedHistory } from "../../services/cms/shared-store.js";
 import { getDataStore } from "../../services/cms/resolve-store.js";
 import { fieldContract, parseSharedCollections, siteCollectionRegistry } from "../../services/cms/site-registry.js";
-import { createRecord, saveRecord } from "../../services/cms/service.js";
-import { restoreSite } from "../../services/cms/site-restore.js";
+import { createRecord, saveRecord, statusAfterEdit } from "../../services/cms/service.js";
+import { planRestore, restoreSite } from "../../services/cms/site-restore.js";
 
 function invalid(): never {
   throw new ApiError(400, "validation", "Specify a valid publication, item and page range.");
@@ -30,11 +30,12 @@ function page(value: unknown, fallback: number, min: number, max: number) {
 /**
  * Lists published versions and what is in them. A POST for one item saves its
  * old values as a draft, through the usual validation and concurrency check.
- * A POST without an item publishes the whole version again.
+ * A POST without an item puts the whole website back to the version, for the
+ * next publish to make live. With `preview` it only says what would change.
  */
 export default withApi(["GET", "POST"], async (request, response) => {
   response.setHeader("Cache-Control", "no-store");
-  const actor = requireOperator(request, "history");
+  requireOperator(request, "history");
   if (!sharedCms()) throw new ApiError(404, "feature_disabled", "History requires the shared CMS.");
   const read = request.method === "GET";
   const input = read ? request.query : readJsonBody<Record<string, unknown>>(request);
@@ -52,11 +53,14 @@ export default withApi(["GET", "POST"], async (request, response) => {
   if (!collectionId) {
     // Null when the website never went live.
     const { expectedRevision } = input;
-    if (!revision || confirm !== true || !(expectedRevision === null || isRevision(expectedRevision))) invalid();
-    const restored = await restoreSite(revision, expectedRevision);
-    const { recordSitePublish } = await import("../../services/agency/service.js");
-    await recordSitePublish(actor.id);
-    ok(response, restored);
+    if (!revision || !(expectedRevision === null || isRevision(expectedRevision))) invalid();
+    if (input.preview === true) {
+      ok(response, await planRestore(revision, expectedRevision));
+      return;
+    }
+    const bringBack = input.bringBack ?? [];
+    if (confirm !== true || !Array.isArray(bringBack) || !bringBack.every((item) => item && identifier(item.collectionId) && identifier(item.id))) invalid();
+    ok(response, await restoreSite(revision, expectedRevision, bringBack));
     return;
   }
   if (!revision || !collectionId || !recordId || confirm !== true ||
@@ -83,5 +87,5 @@ export default withApi(["GET", "POST"], async (request, response) => {
   if (!existing || expectedModifiedAt !== existing.modifiedAt) {
     throw new ApiError(409, "conflict", "Reload the current item before restoring.");
   }
-  ok(response, await saveRecord(collectionId, recordId, { ...existing, values: item.values, publishStatus: "draft" }, expectedModifiedAt));
+  ok(response, await saveRecord(collectionId, recordId, { ...existing, values: item.values, publishStatus: statusAfterEdit(collectionId, existing) }, expectedModifiedAt));
 }, "required");

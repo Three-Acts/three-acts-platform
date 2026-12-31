@@ -36,38 +36,25 @@ function fixture(warn = true) {
         rows.splice(rows.indexOf(row), 1);
         return result({ deleted: true });
       }
-      const update = (row: CmsRecord) => ({ ...row, publishStatus: "not_published", liveValues: null, modifiedAt: "v2" });
-      if (id === "status") return result([update(rows[1])]);
-      assert.ok(row);
-      return result(update(row));
+      throw new Error("Only a deletion takes an item off the website at once.");
     }
   });
   const controller = createWorkspaceController(backend);
   return { ...controller, writes };
 }
 
-test("withdrawal failures preserve committed edits, replace deletion success and never repeat mutations", async () => {
+test("withdrawal failures replace deletion success and never repeat mutations", async () => {
   const { actions, store, writes } = fixture();
   const warning = { journalRebuildFailures: readers };
   actions.collections.load();
   await tick();
   actions.list.load("articles");
-  actions.session.select("single");
-  actions.session.load("articles", "single");
   await tick();
-  assert.equal(await actions.session.changeStatus("not_published"), true);
-  assert.equal(store.get().session.lastSaved?.modifiedAt, "v2");
-  assert.deepEqual(store.get().notice, warning);
-  actions.clearNotice();
-  await actions.list.updateStatus("not_published", ["bulk"]);
-  assert.equal(store.get().list.records.find((row) => row.id === "bulk")?.liveValues, null);
-  assert.deepEqual(store.get().notice, warning);
-  actions.clearNotice();
   await actions.list.deleteRecords(["first", "second"]);
   assert.equal(store.get().list.records.length, 2);
   assert.deepEqual(store.get().notice, warning);
   assert.equal(store.get().error, null);
-  assert.deepEqual(writes, ["PUT single", "POST status", "DELETE first", "DELETE second"]);
+  assert.deepEqual(writes, ["DELETE first", "DELETE second"]);
   const toast = journalWarning("cedar", readers, "withdraw");
   assert.equal(toast.tone, "warning");
   assert.equal(toast.duration, undefined);

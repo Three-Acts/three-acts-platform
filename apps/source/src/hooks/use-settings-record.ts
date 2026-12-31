@@ -3,6 +3,7 @@ import { useCmsBackend } from "../cms/backend-context";
 import { describeCmsError, describeUploadError } from "../cms/errors";
 import type {
   AssetField,
+  AwayRedirect,
   CmsCollectionSummary,
   CmsRecord,
   CmsRecordValue,
@@ -11,10 +12,10 @@ import type {
   ImageGalleryField,
   ImageValue,
   LinkField,
-  PublishStatus,
+  RequestedStatus,
   VideoField
 } from "../cms/types";
-import { isCmsError, parseImageGallery, parseImageValue, parseLinkValue, replaceGalleryItem, serializeFileValue, serializeImageGallery, serializeImageValue, serializeLinkValue, serializeVideoValue } from "../cms/types";
+import { isCmsError, isLeaving, isSitePage, parseImageGallery, parseImageValue, parseLinkValue, replaceGalleryItem, serializeFileValue, serializeImageGallery, serializeImageValue, serializeLinkValue, serializeVideoValue } from "../cms/types";
 import { rememberAssetMeta, useToast } from "../components/atoms";
 import { assertShowableImage, getImageDimensions } from "../lib/image-dimensions";
 import { editValues, fieldLanguage, inLanguage, ownWords } from "../lib/languages";
@@ -232,9 +233,10 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
    * Saves the draft — optionally with a status (Queue to publish, Move to
    * draft, Unpublish) and optionally with replacement values (Revert to
    * live) — and resolves to the saved record, or null on failure/replaced
-   * editing session. A plain Save never changes the status.
+   * editing session. A plain Save never changes the status. `redirect` is
+   * where the visitors of an unpublished page go.
    */
-  async function save(nextStatus?: Exclude<PublishStatus, "published">, valuesOverride?: Record<string, CmsRecordValue>): Promise<CmsRecord | null> {
+  async function save(nextStatus?: RequestedStatus, valuesOverride?: Record<string, CmsRecordValue>, redirect?: AwayRedirect | null): Promise<CmsRecord | null> {
     if (!draft || saveRequest.current || selection.current.collectionId !== collection.id || selection.current.recordId !== draft.id) {
       return null;
     }
@@ -248,10 +250,27 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
     const sent = valuesOverride ? recordToSave : draft;
 
     try {
-      const created = isUnsaved(draft) ? await create(request, draft) : null;
+      let created = isUnsaved(draft) ? await create(request, draft) : null;
+      // Only this call takes a page off the site or keeps one that was coming off, so edits are saved before it.
+      const leaves = nextStatus && !valuesOverride && (nextStatus === "not_published" || isLeaving(draft) || (isSitePage(collection.id) && draft.values.offline === true));
+      if (leaves && !created && isDirty) {
+        // As a draft, because a page that comes off may be unfinished.
+        const words: CmsRecord = { ...draft, publishStatus: "draft" };
+        created = await ownSaves.send(collection, words, lastSaved?.modifiedAt, {
+          save: (expectedModifiedAt) => data.saveRecord(collection.id, words, { expectedModifiedAt }),
+          isOpen: () => isCurrent(request)
+        });
+        const stored = created;
+        if (isCurrent(request)) {
+          setDraft((current) => current?.id === stored.id ? mergeRecordResponse(draft, current, stored) : current);
+          setLastSaved(stored);
+        }
+      }
       const next = created && nextStatus ? { ...created, publishStatus: nextStatus } : recordToSave;
       const saved = created && !nextStatus ? created : await ownSaves.send(collection, next, (created ?? lastSaved)?.modifiedAt, {
-        save: (expectedModifiedAt) => data.saveRecord(collection.id, next, { expectedModifiedAt }),
+        save: (expectedModifiedAt) => leaves
+          ? data.setPublishStatus(collection.id, [next.id], nextStatus, redirect).then(([changed]) => changed)
+          : data.saveRecord(collection.id, next, { expectedModifiedAt }),
         isOpen: () => isCurrent(request)
       });
 

@@ -470,7 +470,7 @@ test("only project administrators can open sharing, only opted-in websites selec
   assert.equal((await profile("shop")).journalSource, undefined);
 });
 
-test("all three withdrawal routes return committed changes and failed journal readers separately", async (t) => {
+test("unpublishing waits for the publish, which names failed journal readers, and so does a delete", async (t) => {
   await useAgency(t);
   t.mock.method(globalThis, "fetch", async () => { throw new Error("Offline"); });
   const workspace = "cedar-house";
@@ -496,21 +496,22 @@ test("all three withdrawal routes return committed changes and failed journal re
   const journalRebuildFailures = [{ name: "Portal", slug: "portal" }];
   assert.deepEqual(data(await call(publish, { ...scope, method: "POST", body: { collectionId: query.collectionId } })),
     { published: 3, journalRebuildFailures });
-  type Withdrawal<T> = { committed: T; journalRebuildFailures: typeof journalRebuildFailures };
   const publishStatus = "not_published";
-  const put = data(await call<Withdrawal<CmsRecord>>(customerRecord, {
+  const put = data(await call<CmsRecord>(customerRecord, {
     ...scope, method: "PUT", query: { ...query, recordId: saved.id }, body: { record: { ...saved, publishStatus } }
   }));
-  assert.deepEqual(put.journalRebuildFailures, journalRebuildFailures);
-  assert.equal(put.committed.publishStatus, publishStatus);
-  const status = data(await call<Withdrawal<CmsRecord[]>>(setStatus, {
+  assert.equal(put.publishStatus, "queued_to_unpublish");
+  const status = data(await call<CmsRecord[]>(setStatus, {
     ...scope, method: "POST", query, body: { recordIds: [bulk.id], publishStatus }
   }));
-  assert.deepEqual(status.journalRebuildFailures, journalRebuildFailures);
-  assert.deepEqual(status.committed.map((row) => row.publishStatus), [publishStatus]);
+  assert.deepEqual(status.map((row) => row.publishStatus), ["queued_to_unpublish"]);
+  const total = async () => data(await call<ListRecordsResult>(readProjectContent, { workspace, site: "portal", query })).total;
+  assert.equal(await total(), 3);
+  assert.deepEqual(data(await call(publish, { ...scope, method: "POST", body: { collectionId: query.collectionId } })),
+    { published: 2, journalRebuildFailures });
   assert.deepEqual(data(await call(customerRecord, { ...scope, method: "DELETE", query: { ...query, recordId: removed.id } })),
     { committed: { deleted: true }, journalRebuildFailures });
-  assert.equal(data(await call<ListRecordsResult>(readProjectContent, { workspace, site: "portal", query })).total, 0);
+  assert.equal(await total(), 0);
 });
 
 test("deleting a project detaches its sites in one workspace and leaves implicit projects alone", async t => {

@@ -774,6 +774,13 @@ const definitions: CmsCollection[] = [
         type: "boolean",
         helpText: "Off by default. Also leaves the page out of the sitemap. Visitors can still open it."
       },
+      {
+        // The page itself comes from the website's code. This is how unpublishing it goes live with the next publish.
+        key: "offline",
+        label: "Taken off the website",
+        type: "boolean",
+        readOnly: true
+      },
       { key: "ogTitle", label: "Open graph title", type: "text", helpText: "Empty falls back to the meta title." },
       {
         key: "ogDescription",

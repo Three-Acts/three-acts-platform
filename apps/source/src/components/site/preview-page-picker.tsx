@@ -12,7 +12,7 @@ function PageLabel({ item }: { item: PreviewChoice }) {
   const Kind = cms ? DatabaseIcon : item.path === "/" ? HouseIcon : FileIcon;
   const Status = publishStatus && statusGlyphs[publishStatus];
   const statusLabel = publishStatus && statusLabels[publishStatus];
-  const tone = publishStatus === "draft" ? "text-cms-draft" : publishStatus === "queued_to_publish" ? "text-cms-pending" : "text-cms-text";
+  const tone = publishStatus === "draft" ? "text-cms-draft" : publishStatus?.startsWith("queued_") ? "text-cms-pending" : "text-cms-text";
   const color = cms ? "text-cms-connection" : tone;
   return (
     <>

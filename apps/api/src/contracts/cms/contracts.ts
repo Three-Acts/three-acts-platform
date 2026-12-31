@@ -6,12 +6,15 @@
  *   yet). The site keeps the old snapshot; a build does NOT promote the draft.
  * - "queued_to_publish": like draft, but the next publish promotes the working
  *   values into the live snapshot and the build ships them.
+ * - "queued_to_unpublish": still on the site, but the next publish takes it off
+ *   and leaves it "not_published". Clients ask for this by sending
+ *   "not_published": a live record then waits for the publish.
  * - "not_published": the record exists but is not on the site at all (no
  *   snapshot).
  * "published" is only reached via `publishQueued` (or by saving values that
  * equal the snapshot); clients can never set it directly.
  */
-export type PublishStatus = "published" | "draft" | "queued_to_publish" | "not_published";
+export type PublishStatus = "published" | "draft" | "queued_to_publish" | "queued_to_unpublish" | "not_published";
 
 export type CmsRecordValue = string | number | boolean | null | undefined;
 

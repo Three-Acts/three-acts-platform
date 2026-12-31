@@ -14,6 +14,8 @@ export type SettingsViewProps = {
   onSelectionChange?: (opened?: OpenedItem) => void;
   /** Called after a save/status change so the workspace can refresh summaries (queued counts). */
   onSaved: () => void;
+  /** Opens an item that links to the one shown here. */
+  onOpenRecord?: (collectionId: string, id: string) => void;
 };
 
 export { SiteSettingsView } from "./site-settings-view";

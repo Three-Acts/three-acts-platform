@@ -5,6 +5,7 @@ import { annotationPath, annotationsPath, reportPath } from "./analytics";
 import { CmsError, cmsApiPaths, listRecordsQuery, MAX_DIRECT_ASSET_UPLOAD_BYTES } from "./types";
 import type {
   AssetUploadResult,
+  AwayRedirect,
   CmsBackend,
   CmsCollectionSummary,
   CmsErrorCode,
@@ -30,11 +31,11 @@ import type {
   PreparedAssetUpload,
   PublishBody,
   PublishScope,
-  PublishStatus,
   PublishTarget,
   PersonDetails,
   PersonDetailsQuery,
   ReportJournalFailures,
+  RequestedStatus,
   SaveRecordBody,
   SaveRecordOptions,
   SetPublishStatusBody,
@@ -47,6 +48,8 @@ import type {
   SitePersonImport,
   MemberRole,
   SitePublishing,
+  UnpublishReview,
+  UnpublishReviewBody,
   UploadAssetBody
 } from "./types";
 import { readFileAsBase64 } from "../lib/read-file";
@@ -216,8 +219,7 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
 
       saveRecord(collectionId: string, record: CmsRecord, saveOptions?: SaveRecordOptions) {
         const body: SaveRecordBody = { record, expectedModifiedAt: saveOptions?.expectedModifiedAt, stockFrom: saveOptions?.stockFrom };
-        return journalWrite<CmsRecord>(collectionId, cmsApiPaths.record(collectionId, record.id), jsonInit(body, "PUT"),
-          record.publishStatus === "not_published" ? saveOptions?.onJournalRebuildFailure : undefined);
+        return cmsRequest<CmsRecord>(cmsApiPaths.record(collectionId, record.id), jsonInit(body, "PUT"));
       },
 
       async deleteRecord(collectionId: string, recordId: string, report?: ReportJournalFailures) {
@@ -239,9 +241,14 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
         return cmsRequest<{ published: number; revision?: string; journalRebuildFailures?: JournalRebuildFailure[] }>(cmsApiPaths.publish(), jsonInit(body));
       },
 
-      setPublishStatus(collectionId: string, recordIds: string[], status: Exclude<PublishStatus, "published">, report?: ReportJournalFailures) {
-        const body: SetPublishStatusBody = { recordIds, publishStatus: status };
-        return journalWrite<CmsRecord[]>(collectionId, cmsApiPaths.status(collectionId), jsonInit(body), status === "not_published" ? report : undefined);
+      setPublishStatus(collectionId: string, recordIds: string[], status: RequestedStatus, redirect?: AwayRedirect | null) {
+        const body: SetPublishStatusBody = { recordIds, publishStatus: status, ...(redirect && { redirect }) };
+        return cmsRequest<CmsRecord[]>(cmsApiPaths.status(collectionId), jsonInit(body));
+      },
+
+      reviewUnpublish(collectionId: string, recordIds: string[], redirect?: AwayRedirect | null) {
+        const body: UnpublishReviewBody = { recordIds, ...(redirect && { redirect }) };
+        return cmsRequest<UnpublishReview>(cmsApiPaths.unpublish(collectionId), jsonInit(body));
       }
     },
 

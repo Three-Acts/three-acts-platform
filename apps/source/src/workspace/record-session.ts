@@ -1,6 +1,7 @@
 import { describeCmsError } from "../cms/errors";
 import type {
   AssetField,
+  AwayRedirect,
   CmsCollectionSummary,
   CmsDataAdapter,
   CmsRecord,
@@ -12,11 +13,13 @@ import type {
   ImageValue,
   LinkField,
   PublishStatus,
+  RequestedStatus,
   VideoField
 } from "../cms/types";
 import {
   comparableFieldValue,
   isCmsError,
+  isLeaving,
   isReadOnlyField,
   parseImageGallery,
   parseImageValue,
@@ -113,7 +116,7 @@ export type RecordSessionActions = {
   /** Copies the current unsaved draft into a fresh unpublished record after the original was deleted elsewhere. */
   saveAsNew: () => Promise<boolean>;
   /** Saves pending edits, then changes the status; a refusal becomes `statusIssue`, never a save failure. */
-  changeStatus: (status: Exclude<PublishStatus, "published">) => Promise<boolean>;
+  changeStatus: (status: RequestedStatus, redirect?: AwayRedirect | null) => Promise<boolean>;
   dismissStatusIssue: () => void;
   /** Shows a bulk status refusal on the target record after its editor loads. */
   setPendingStatusIssue: (recordId: string, issue: StatusIssue) => void;
@@ -454,7 +457,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
     if (!saved || !slugField || !referencedValueFields(collection.id).includes(slugField.key)) return false;
     const value = saved.values[slugField.key];
     const uses = referenceUsesOf(data, collection.id, slugField.key, value);
-    return uses === null ? String(value ?? "") !== "" : usesHolding(collection.id, uses, Boolean(saved.liveValues)).length > 0;
+    return uses === null ? String(value ?? "") !== "" : usesHolding(collection.id, uses, Boolean(saved.liveValues) && !isLeaving(saved)).length > 0;
   }
 
   const sameUses = (a: ReferenceUse[] | null, b: ReferenceUse[] | null) =>
@@ -603,6 +606,8 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
       expect?: Target;
       /** Report a non-conflict failure as a status issue (the content is already saved), not a save issue. */
       asStatusAction?: StatusIssue["action"];
+      /** Where visitors of an unpublished page go. */
+      redirect?: AwayRedirect | null;
     } = {}
   ): Promise<SaveOutcome> {
     const state = store.get();
@@ -642,11 +647,10 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
     try {
       const stockFrom = collectionId === "products" ? Number(lastSavedRecord?.values.inventory) : undefined;
       const request = ownSaves.send(collection, recordToSave, lastSavedRecord?.modifiedAt, {
-        save: (expectedModifiedAt) => data.saveRecord(collectionId, recordToSave, {
-          expectedModifiedAt,
-          stockFrom,
-          onJournalRebuildFailure: (journalRebuildFailures) => deps.setNotice({ journalRebuildFailures })
-        }),
+        // Only this call takes an item off the site or keeps one that was coming off. Saves leave both alone.
+        save: (expectedModifiedAt) => options.asStatusAction && (options.asStatusAction === "not_published" || isLeaving(draftRecord))
+          ? data.setPublishStatus(collectionId, [recordToSave.id], options.asStatusAction, options.redirect).then(([changed]) => changed)
+          : data.saveRecord(collectionId, recordToSave, { expectedModifiedAt, stockFrom }),
         isOpen: () => isCurrentTarget(target),
         stockFrom
       });
@@ -995,7 +999,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
       }
     },
 
-    async changeStatus(status) {
+    async changeStatus(status, redirect) {
       // A newly chosen action is explicit. A status action already queued when
       // the session ended still carries the prior generation.
       if (!isEditorLocked() && !selectIsDirty(store.get())) editGeneration = editorGeneration();
@@ -1019,7 +1023,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
           resetRun.leftQueue = true;
           return "saved";
         }
-        return persist({ status, expect, asStatusAction: status });
+        return persist({ status, expect, asStatusAction: status, redirect });
       })) === "saved";
       // Taken out of the queue on purpose, so undoing a reset made meanwhile must not put it back.
       if (saved && status !== "queued_to_publish" && isCurrentTarget(expect)) resetRun = null;

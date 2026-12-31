@@ -53,6 +53,7 @@ const routes = {
   "/api/cms/collections/[collectionId]/import": () => import("../routes/cms/collections/[collectionId]/import.js"),
   "/api/cms/collections/[collectionId]/assets/[fieldKey]": () =>
     import("../routes/cms/collections/[collectionId]/assets/[fieldKey].js"),
+  "/api/cms/collections/[collectionId]/unpublish": () => import("../routes/cms/collections/[collectionId]/unpublish.js"),
   "/api/cms/collections/[collectionId]/status": () => import("../routes/cms/collections/[collectionId]/status.js"),
   "/api/cms/preview": () => import("../routes/cms/preview.js"),
   "/api/cms/history": () => import("../routes/cms/history.js"),

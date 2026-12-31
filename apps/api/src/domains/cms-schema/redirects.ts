@@ -1,5 +1,7 @@
 import { planRedirects, previousArticleSlugs, RedirectConflict, toRedirectRule } from "../../contracts/content/index.js";
 import { CmsError } from "./errors.js";
+import { isLeaving } from "./publish-model.js";
+import { awayOwner } from "./unpublish.js";
 import type { CmsRecord } from "./types.js";
 
 function invalidRoute(error: unknown, field: string): never {
@@ -51,6 +53,11 @@ function readablePath(path: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** A path as redirects and `slugAddress` write it, so `/caf%C3%A9/` and `/café` are one page. */
+export function redirectPath(path: string): string {
+  return "/" + (readablePath(path) ?? path.replace(/^\/+|\/+$/g, ""));
 }
 
 /**
@@ -121,12 +128,16 @@ export function validateArticleRoutes(articles: readonly Row[], redirects: reado
       queued: publishStatus === "queued_to_publish"
     })).filter(({ slug }) => slug);
     // A generated rule is dormant while its source is still an article
-    // (or has been reclaimed). Manual rules must never hide that page.
+    // (or has been reclaimed), and one for an unpublished article while that
+    // article is live. Manual rules must never hide a page.
     const pages = new Set(routes.map(({ slug }) => redirectSource("blog/" + slug) ?? "blog/" + slug));
+    const ids = new Set(articles.map(({ id }) => id));
     const rules = redirects.flatMap((record) => {
       const rule = toRedirectRule(record);
       if (!rule) return [];
-      if (String(record.values.ruleId).startsWith("slug:articles:") && pages.has(rule.sourcePath)) return [];
+      const away = awayOwner(record.values.ruleId);
+      if (away?.collectionId === "articles" && ids.has(away.recordId)) return [];
+      if ((away || String(record.values.ruleId).startsWith("slug:articles:")) && pages.has(rule.sourcePath.replace(/^\/+/, ""))) return [];
       return [rule];
     });
     planRedirects(rules, routes, site);
@@ -146,10 +157,11 @@ export function validateRouteChanges(
     ? [...redirects.filter((row) => !replacing.has(row.id)), ...candidates]
     : redirects;
   const proposed = rulesChanged ? articles : [...articles.filter((row) => !replacing.has(row.id)), ...candidates];
-  const live = (article: Row) => article.liveValues ? [{ values: article.liveValues, publishStatus: "published" as const }] : [];
-  const effective = proposed.flatMap((article) => article.publishStatus === "queued_to_publish" ? [article] : live(article));
+  const live = (article: Row) => article.liveValues ? [{ id: article.id, values: article.liveValues, publishStatus: "published" as const }] : [];
+  const effective = proposed.flatMap((article) => article.publishStatus === "queued_to_publish" ? [article]
+    : isLeaving(article) ? [] : live(article));
   validateArticleRoutes(effective, rules, site, rulesChanged ? "targetUrl" : "slug");
-  if (rulesChanged && articles.some((row) => row.publishStatus === "queued_to_publish")) {
+  if (rulesChanged && articles.some((row) => row.publishStatus === "queued_to_publish" || isLeaving(row))) {
     validateArticleRoutes(articles.flatMap(live), rules, site, "targetUrl");
   }
 }

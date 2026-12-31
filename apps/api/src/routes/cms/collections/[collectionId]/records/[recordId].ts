@@ -53,6 +53,5 @@ export default withApi(["GET", "PUT", "DELETE", "POST"], async (request, respons
     throw new ApiError(400, "validation", "record is required.");
   }
 
-  ok(response, await journalWrite(request.query.journalDelivery, (report) =>
-    saveRecord(collectionId, recordId, body.record, body.expectedModifiedAt, report, body.stockFrom)));
+  ok(response, await saveRecord(collectionId, recordId, body.record, body.expectedModifiedAt, body.stockFrom));
 }, "required");

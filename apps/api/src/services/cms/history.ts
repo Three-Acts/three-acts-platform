@@ -2,7 +2,7 @@ import { CmsError, hasPublishWorkflow, sameRecordValues, type CmsRecord, type Ve
 import { assertRestorableAssets } from "./asset-uses.js";
 import { getDataStore } from "./resolve-store.js";
 import { siteWrite } from "./shared-store.js";
-import { getCollectionOrThrow, getRecord, saveRecord, siteSettingsAnalyticsDisabled, withoutAnalyticsSettings } from "./service.js";
+import { getCollectionOrThrow, getRecord, saveRecord, siteSettingsAnalyticsDisabled, statusAfterEdit, withoutAnalyticsSettings } from "./service.js";
 import { supportsVersions, versionValues, type RecordVersion, type VersionQuery } from "./versions.js";
 
 const PAGE_SIZE = 20;
@@ -61,6 +61,6 @@ async function restoreOnce(
   // Use the regular validation, reference and optimistic write path. The old
   // working values become the next version, so a restore can itself be undone.
   return saveRecord(collectionId, recordId, {
-    ...current, values, publishStatus: hasPublishWorkflow(collection) ? "draft" : current.publishStatus
-  }, expectedModifiedAt, undefined, current.values.inventory);
+    ...current, values, publishStatus: hasPublishWorkflow(collection) ? statusAfterEdit(collectionId, current) : current.publishStatus
+  }, expectedModifiedAt, current.values.inventory);
 }

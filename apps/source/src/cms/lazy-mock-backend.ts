@@ -35,6 +35,7 @@ export const lazyMockCmsBackend: CmsBackend = {
     importRecords: true,
     importUpdates: true,
     publishQueued: true,
+    reviewUnpublish: true,
     setPublishStatus: true,
     addBooking: true,
     changeBooking: true,

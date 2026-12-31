@@ -168,14 +168,17 @@ test("Supabase stale writes return conflict without changing the snapshot", asyn
   assert.equal((row().published_data as Record<string, unknown>).title, "Live title");
 });
 
-test("Supabase publication uses the atomic RPC and explicit unpublish clears snapshot", async () => {
+test("Supabase publication uses the atomic RPC and an unpublish keeps the snapshot until the next one", async () => {
   const { store, requests, row } = fixture();
   assert.equal(await store.publishQueued(collection), 1);
   assert.equal(requests.at(-1)?.url.pathname, "/rest/v1/rpc/cms_publish_articles");
   await store.setPublishStatus(collection, ["article-1"], "draft");
   assert.equal((row().published_data as Record<string, unknown>).title, "Live title");
-  await store.setPublishStatus(collection, ["article-1"], "not_published");
-  assert.equal(row().published_data, null);
+  const [leaving] = await store.setPublishStatus(collection, ["article-1"], "not_published");
+  assert.equal(leaving.publishStatus, "queued_to_unpublish");
+  assert.equal((row().published_data as Record<string, unknown>).title, "Live title");
+  await store.setPublishStatus(collection, ["article-1"], "draft");
+  assert.notEqual(row().publish_status, "queued_to_unpublish");
 });
 
 test("schema generates additive snapshot columns, safe backfill and restricted invoker publication", () => {

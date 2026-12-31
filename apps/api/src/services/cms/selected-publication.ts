@@ -1,5 +1,5 @@
 import {
-  CmsError, assertReferencesKept, newReferences, validateUniqueFieldValues,
+  CmsError, assertReferencesKept, isLeaving, newReferences, validateUniqueFieldValues,
   type CmsCollection, type CmsRecord
 } from "../../domains/cms-schema/index.js";
 
@@ -24,7 +24,10 @@ export async function validatePublicationProjection(
     if (!pending) {
       pending = published(id).then(live => {
         const rows = new Map(live.map(row => [row.id, row]));
-        for (const row of selected.get(id) ?? []) rows.set(row.id, { ...row, liveValues: null });
+        for (const row of selected.get(id) ?? []) {
+          if (isLeaving(row)) rows.delete(row.id);
+          else rows.set(row.id, { ...row, liveValues: null });
+        }
         return [...rows.values()];
       });
       projection.set(id, pending);
@@ -33,7 +36,7 @@ export async function validatePublicationProjection(
   }
 
   for (const collection of collections) {
-    const candidates = selected.get(collection.id);
+    const candidates = selected.get(collection.id)?.filter((row) => !isLeaving(row));
     if (!candidates?.length) continue;
     validateUniqueFieldValues(collection, candidates, await projected(collection.id));
     for (const candidate of candidates) {

@@ -7,12 +7,13 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { dispatch } from "../src/http/dispatch.ts";
 import { connect } from "../tools/source-mcp/test-client.mjs";
+import { liveRedirects } from "../src/services/cms/redirects.ts";
 import { MemoryBlobStore } from "../src/services/cms/memory-store.ts";
 import { siteFileKey, siteBucket } from "../src/services/cms/site-buckets.ts";
 import { setBlobStoreForTests } from "../src/services/cms/resolve-store.ts";
 import { writeInitialSiteSettings } from "../src/services/cms/initial-settings.ts";
 import { listRecordVersions, restoreRecordVersion } from "../src/services/cms/history.ts";
-import { createRecord, listCollections, listPublishedRecords, publishQueued, saveRecord, setPublishStatus } from "../src/services/cms/service.ts";
+import { createRecord, createSystemRecord, listCollections, listPublishedRecords, publishQueued, saveRecord, setPublishStatus } from "../src/services/cms/service.ts";
 import { withWorkspace } from "../src/services/workspaces.ts";
 
 // Supply the PostgREST transport only. The real CMS, Supabase client, database
@@ -477,31 +478,58 @@ try {
     [409, "files_missing", "A file in this version was deleted, so it can’t be restored."]);
   query("update source_private.sites set deletions='[]' where workspace='cedar-house' and slug='harbour'");
 
-  // Two people restore at once. One of them does it.
-  const answers = await Promise.all([restoreAll({}), restoreAll({})]);
-  assert.deepEqual(answers.map(({ status }) => status).sort(), [200, 409], JSON.stringify(answers));
-  const done = answers.find(({ status }) => status === 200).data;
-  assert.deepEqual(Object.keys(done).sort(), ["publishedAt", "revision"]);
-  const { versions: [newest] } = await harbour("list_versions", { limit: 1 });
-  const { versions: all } = await harbour("list_versions");
-  assert.deepEqual(newest, { revision: done.revision, publishedAt: done.publishedAt, actor: owner.id, event: "restored",
-    restoredFrom: all.find(({ revision }) => revision === good.revision).publishedAt, itemCount: 4 });
-  assert.deepEqual(all.map(({ event }) => event), ["restored", "production", "production", "automatic"]);
+  // Looking first shows what would wait, and what staff took off since.
+  const plan = (await restoreAll({ preview: true })).data;
+  const names = entries => entries.map(({ title }) => title).sort();
+  assert.deepEqual([names(plan.changing), names(plan.leaving), plan.missing.map(({ title, was }) => [title, was])], [["Ada B"], ["Cy"], [["Ben", "deleted"]]]);
+  const { versions: [newestVersion] } = await harbour("list_versions", { limit: 1 });
 
-  const now = await item(ada.id);
-  assert.deepEqual([now.values.title, now.values.bio, now.values.photo, now.publishStatus], ["Ada", "One\nTwo", ada.values.photo, "published"]);
-  assert.deepEqual(now.liveValues, now.values);
+  // Two people restore at once. Nothing is done twice, and nothing goes live.
+  const answers = await Promise.all([1, 2].map(() => restoreAll({ bringBack: [{ collectionId: people, id: ben.id }] })));
+  assert.ok(answers.some(({ status }) => status === 200) && answers.every(({ status }) => status === 200 || status === 409), JSON.stringify(answers));
+  assert.deepEqual((await harbour("list_versions", { limit: 1 })).versions, [newestVersion]);
+  const onSite = async () => (await run(site, false, () => listPublishedRecords(people, {}))).records.map(row => row.values.title).sort();
+  assert.deepEqual(await onSite(), ["Ada B", "Cy"]);
+  assert.equal((await item(cy.id)).publishStatus, "queued_to_unpublish");
+  const queued = await item(ada.id);
+  assert.deepEqual([queued.values.title, queued.values.bio, queued.values.photo, queued.publishStatus], ["Ada", "One\nTwo", ada.values.photo, "queued_to_publish"]);
   const earlier = await session(`/api/cms/collections/${people}/records/${ada.id}/history`, adminToken, undefined, site);
   assert.equal(earlier.data.versions[0].values.bio, "A draft");
-  assert.equal((await item(ben.id)).publishStatus, "published");
+
+  // One publish does all of it.
+  const { items } = await harbour("review_queue");
+  assert.deepEqual(items.map(({ action, values }) => [values.title, action]).sort(), [["Ada", "publish"], ["Ben", "publish"], ["Cy", "unpublish"]]);
+  const done = await publishAll();
+  assert.deepEqual(await onSite(), ["Ada", "Ben"]);
   const later = await item(cy.id);
   assert.deepEqual([later.publishStatus, later.liveValues, later.values.bio], ["not_published", null, "Later"]);
-  const served = await run(site, false, () => listPublishedRecords(people, {}));
-  assert.deepEqual(served.records.map(row => row.values.title).sort(), ["Ada", "Ben"]);
-  assert.equal((await session(rules, adminToken, undefined, site)).data.records[0].values.targetUrl, "/first");
+  assert.equal((await session(rules, adminToken, undefined, site)).data.records[0].values.targetUrl, "/second", "redirects stay as they are");
   assert.equal(query("select count(*) from source_private.records where site='harbour' and collection='custom-past'"), "0");
   assert.equal((await harbour("deploy_site", { ...production, revision: done.revision })).triggered, true);
-  console.log("Passed restoring a whole website: changed, deleted, added, redirect, removed collection, missing file, conflict and rights");
+  console.log("Passed restoring a whole website: changed, deleted, added, removed collection, missing file, conflict and rights");
+
+  // A page that comes off sends its visitors elsewhere from that publish on, until it is back.
+  const seen = () => run(site, false, () => liveRedirects());
+  const visitors = async () => (await seen()).filter(({ sourcePath }) => sourcePath !== "/old").map(({ sourcePath, targetUrl, statusCode }) => [sourcePath, targetUrl, statusCode]);
+  const ownerRequest = { headers: { "x-workspace": w.key, "x-site": site, authorization: "Bearer " + adminToken } };
+  const about = await withWorkspace(ownerRequest, true, async () => {
+    requireCmsAuth(ownerRequest);
+    return createSystemRecord("page-settings", { pageName: "About", pagePath: "/about" });
+  });
+  const pageStatus = (publishStatus, redirect) => harbour("set_item_status", { collectionId: "page-settings", recordIds: [about.id], publishStatus, redirect, confirm: true });
+  await pageStatus("not_published", { targetUrl: "/", statusCode: "302" });
+  assert.deepEqual(await visitors(), []);
+  assert.equal((await harbour("review_queue")).items[0].action, "unpublish");
+  await publishAll();
+  assert.deepEqual(await visitors(), [["about", "/", 302]]);
+  const offline = async () => (await run(site, false, () => listPublishedRecords("page-settings", {}))).records.map(({ values }) => values.offline);
+  assert.deepEqual(await offline(), [true]);
+  await pageStatus("queued_to_publish");
+  assert.equal((await visitors()).length, 1);
+  await publishAll();
+  assert.deepEqual([await visitors(), await offline()], [[], [false]]);
+  assert.equal(query("select count(*) from source_private.records where site='harbour' and collection='redirect-rules'"), "1");
+  console.log("Passed taking a page off with a redirect and bringing it back");
 
   // Fields change with the saved values in view, and old versions stay readable.
   const refusal = async (...args) => { const { code, message } = await define(...args, [], 409); return [code, message]; };

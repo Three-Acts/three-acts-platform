@@ -142,7 +142,7 @@ export function validatePreview(page: PreviewPage, request: PreviewRequest) {
       ((item.collectionId === undefined && item.collectionLabel === undefined) ||
         (item.kind === "cms" && typeof item.collectionId === "string" && item.collectionId.trim() &&
           typeof item.collectionLabel === "string" && item.collectionLabel.trim())) &&
-      item.publishStatus && ["draft", "queued_to_publish", "published", "not_published"].includes(item.publishStatus))) {
+      item.publishStatus && ["draft", "queued_to_publish", "queued_to_unpublish", "published", "not_published"].includes(item.publishStatus))) {
       throw new Error("Invalid preview pages.");
     }
   }

@@ -183,9 +183,8 @@ function singular(label: string): string {
 /**
  * The delete-confirmation line for a record others point at:
  * "Used by 3 articles — their author will show as unavailable." `null` when unused.
- * `kept` is for an item that is only taken off the website.
  */
-export function describeDeleteImpact(targetCollectionId: string, uses: ReadonlyArray<ReferenceUse & { fieldLabel?: string }>, kept = false): string | null {
+export function describeDeleteImpact(targetCollectionId: string, uses: ReadonlyArray<ReferenceUse & { fieldLabel?: string }>): string | null {
   if (uses.length === 0) return null;
   const labels = [
     ...new Set([
@@ -197,7 +196,7 @@ export function describeDeleteImpact(targetCollectionId: string, uses: ReadonlyA
     ])
   ];
   const what = labels.length === 1 ? `their ${labels[0]}` : labels.length === 2 ? `their ${labels.join(" and ")}` : "those references";
-  const following = kept ? undefined : referencingFields(targetCollectionId).find(({ collection, follows }) => follows && uses.some((use) => use.collectionId === collection.id));
+  const following = referencingFields(targetCollectionId).find(({ collection, follows }) => follows && uses.some((use) => use.collectionId === collection.id));
   return `Used by ${describeReferenceCount([...uses])} — ${what} will show as unavailable.` +
     (following ? ` Delete the ${following.collection.label.toLowerCase()} too if another item will use this ${following.valueField}.` : "");
 }

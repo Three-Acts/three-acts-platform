@@ -1,5 +1,5 @@
 import type { ReferenceUse } from "@three-acts/authoring/cms";
-import { comparableFieldValue, isReadOnlyField, type CmsCollectionSummary, type CmsField, type CmsRecord, type CmsRecordValue, type JournalRebuildFailure } from "../cms/types";
+import { comparableFieldValue, isReadOnlyField, type CmsCollectionSummary, type CmsField, type CmsRecord, type AwayRedirect, type CmsRecordValue, type JournalRebuildFailure, type RequestedStatus } from "../cms/types";
 import { inLanguage, isTranslatable, type SiteLanguages } from "../lib/languages";
 import { queryRecords, type RecordFieldFilter, type ReferenceLabelResolver, type RecordSort, type RecordStatusFilter } from "../lib/record-query";
 import type { CollectionGroup } from "../components/workspace/collection-sidebar";
@@ -53,7 +53,9 @@ export type RecordListState = {
 };
 
 export type BulkIssue = {
-  status: "queued_to_publish" | "draft" | "not_published";
+  status: RequestedStatus;
+  /** Chosen while unpublishing, so that going ahead with the others keeps it. */
+  redirect?: AwayRedirect | null;
   message: string;
   records: Array<{ id: string; title: string; message: string; fields?: FieldError[] }>;
   /** Selected records the refusal did not name: "Queue the M others" sends only these. */
@@ -74,7 +76,7 @@ export type BulkIssue = {
  * a status change always needs a fresh, deliberate click.
  */
 export type StatusIssue = {
-  action: "queued_to_publish" | "draft" | "not_published";
+  action: RequestedStatus;
   message: string;
   /**
    * Every field the API named (validation `details.fields`), in order, each

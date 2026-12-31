@@ -7,6 +7,7 @@ import {
   columnForField,
   emptyNumber,
   hasPublishWorkflow,
+  isLeaving,
   resolveSavedStatus,
   systemColumnsFor,
   type CmsCollection,
@@ -226,7 +227,7 @@ export class SupabaseDataStore implements CmsDataStore {
       const columns = articleTimes ? "*,cms_article_publication_times(modified_at)" : recordColumns(collection);
       let query = client.from(collection.tableName).select<string, Record<string, unknown>>(columns, { count: "exact" });
       if (live) {
-        query = query.not(sys.liveValues, "is", null).in(sys.publishStatus, ["published", "draft", "queued_to_publish"]);
+        query = query.not(sys.liveValues, "is", null).in(sys.publishStatus, ["published", "draft", "queued_to_publish", "queued_to_unpublish"]);
       } else if (options.publishStatus) {
         query = query.eq(sys.publishStatus, options.publishStatus);
       }
@@ -520,17 +521,33 @@ export class SupabaseDataStore implements CmsDataStore {
     const now = new Date().toISOString();
 
     const check = status === "queued_to_publish" ? await this.checkedRoutes(collection, new Set(recordIds)) : {};
-    const { data, error } = await client
-      .from(collection.tableName)
-      .update({ ...check, [sys.publishStatus]: status, [sys.modifiedAt]: now, ...(hasPublishWorkflow(collection) && status === "not_published" ? { [sys.liveValues]: null } : {}) })
-      .in(sys.id, recordIds)
-      .select<string, Record<string, unknown>>(recordColumns(collection));
-    if (error?.code === "PT409") throw new CmsError("conflict", error.message);
-    if (error) {
-      throw error;
-    }
+    // A live item asked to come off waits for the next publish, and one kept after all goes back to what it was.
+    const groups = new Map<PublishStatus, string[]>();
+    const read = new Map<string, CmsRecord>();
+    if (hasPublishWorkflow(collection) && status !== "queued_to_publish") {
+      for (const record of await this.recordsByIds(collection, recordIds)) {
+        const next = status === "not_published" || isLeaving(record)
+          ? resolveSavedStatus(collection, record, status, record.values).publishStatus : status;
+        groups.set(next, [...groups.get(next) ?? [], record.id]);
+        read.set(record.id, record);
+      }
+    } else groups.set(status, recordIds);
 
-    const records = (data ?? []).map((row: Record<string, unknown>) => mapRowToRecord(collection, row));
+    const records: CmsRecord[] = [];
+    for (const [next, ids] of groups) {
+      let update = client
+        .from(collection.tableName)
+        .update({ ...check, [sys.publishStatus]: next, [sys.modifiedAt]: now })
+        .in(sys.id, ids);
+      // A publish in between could have changed what is live, which decided the status.
+      if (read.size) update = update.in(sys.publishStatus, [...new Set(ids.map((id) => read.get(id)!.publishStatus))]);
+      const { data, error } = await update
+        .select<string, Record<string, unknown>>(recordColumns(collection));
+      if (error?.code === "PT409") throw new CmsError("conflict", error.message);
+      if (error) throw error;
+      if (read.size && data?.length !== ids.length) throw new CmsError("conflict", "Some of these items just changed. Reload and try again.");
+      records.push(...(data ?? []).map((row: Record<string, unknown>) => mapRowToRecord(collection, row)));
+    }
     const byId = new Map(records.map((record) => [record.id, record]));
     return recordIds.map((id) => byId.get(id)).filter((record): record is CmsRecord => Boolean(record));
   }

@@ -2,6 +2,7 @@ import { validatePreview, type PreviewItem, type PreviewPage, type PreviewReques
 import { getRecordTitle } from "../lib/records";
 import { mockPreviewSnapshot } from "./mock-adapter";
 import { mockRegistry } from "./mock-site-store";
+import { shownStatus } from "./types";
 
 type RenderedPage = PreviewPage & { pageRecords: { path: string; collectionId: string; recordId: string }[] };
 
@@ -23,7 +24,7 @@ export async function requestMockPreview(request: PreviewRequest, features: read
     const collection = mockRegistry().find(item => item.id === collectionId);
     const row = collections[collectionId]?.find(item => item.id === recordId);
     if (!collection || !row) throw new Error("Unknown preview record.");
-    const item = { path, label: getRecordTitle(collection, row).trim() || "Untitled", publishStatus: row.publishStatus };
+    const item = { path, label: getRecordTitle(collection, row).trim() || "Untitled", publishStatus: shownStatus(collection.id, row) };
     return collectionId === "page-settings"
       ? { ...item, kind: "page" }
       : { ...item, kind: "cms", collectionId, collectionLabel: collection.label };
