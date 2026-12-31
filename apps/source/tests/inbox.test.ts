@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createApiClient } from "@three-acts/sdk";
+import { createRestCmsBackend } from "../src/cms/rest-backend";
 import { CmsError, collectionRegistry, type CmsCollectionSummary, type CmsDataAdapter, type CmsRecord, type CmsStorageAdapter } from "../src/cms/types";
 import { canExportRecords, consentText, countByForm, formFilter, listedForms } from "../src/components/forms/submissions";
 import { createWorkspaceController } from "../src/workspace/controller";
@@ -34,15 +36,15 @@ test("ambiguous flags remain unconfirmed on screen, in spreadsheet exports and i
 
 const suspect: CmsRecord = { ...row, id: "suspect", values: { ...row.values, spam: "yes" } };
 
-test("possible spam has a list of its own and stays out of its form's", () => {
+test("spam has a list of its own and stays out of its form's", () => {
   const all = [row, suspect];
   const counts = countByForm(all);
-  assert.deepEqual([counts.get("contact"), counts.get("possible-spam")], [1, 1]);
-  assert.equal(listedForms(inbox, counts).at(-1)?.label, "Possible spam");
-  assert.ok(!listedForms(inbox, countByForm([row])).some(({ value }) => value === "possible-spam"), "without any there is no list");
+  assert.deepEqual([counts.get("contact"), counts.get("spam")], [1, 1]);
+  assert.equal(listedForms(inbox, counts).at(-1)?.label, "Spam");
+  assert.ok(!listedForms(inbox, countByForm([row])).some(({ value }) => value === "spam"), "without any there is no list");
   const listed = (form: string) => queryRecords(inbox, all, { ...defaultRecordQuery, field: formFilter(form) }).map(({ id }) => id);
-  assert.deepEqual([listed("contact"), listed("possible-spam")], [["request"], ["suspect"]]);
-  const spamField = { key: "spam", label: "Possible spam", type: "readonly" as const };
+  assert.deepEqual([listed("contact"), listed("spam")], [["request"], ["suspect"]]);
+  const spamField = { key: "spam", label: "Spam", type: "readonly" as const };
   assert.match(submissionBackup({ ...inbox, fields: [...inbox.fields, spamField] }, [suspect]), /spam[\s\S]*v:""yes""/);
 });
 
@@ -68,6 +70,44 @@ test("\"Not spam\" moves the open message to its form, and a failure leaves it",
   await actions.list.markSubmissionNotSpam(suspect.id);
   assert.equal(store.get().list.records[0].values.spam, "");
   assert.equal(store.get().session.draft?.values.spam, "");
+});
+
+test("staff mark spam one by one or together, and what fails stays selected", async () => {
+  const [first, second] = ["a", "b"].map((id) => ({ ...suspect, id, values: { ...suspect.values, spam: "" } }));
+  const asked: string[] = [];
+  const data = {
+    async listCollections() { return [inbox]; },
+    async listRecords() { return { records: [first, second], total: 2 }; },
+    async markSubmissionSpam(id) {
+      asked.push(id);
+      if (id === "b") throw new CmsError("unavailable", "Offline");
+      return { ...first, values: { ...first.values, spam: "yes", unread: "" } };
+    }
+  } as Partial<CmsDataAdapter> as CmsDataAdapter;
+  const { store, actions } = createWorkspaceController({ data, storage: {} as CmsStorageAdapter });
+  const reset = () => store.set((state) => ({
+    ...state,
+    collections: { activeId: inbox.id, items: [inbox], isLoading: false },
+    list: { ...state.list, records: [first, second], selectedIds: new Set(["a", "b"]) }
+  }));
+  reset();
+  store.set((state) => ({ ...state, session: { ...state.session, selectedId: "a", draft: first, lastSaved: first } }));
+  await actions.list.markSubmissionSpam("a");
+  assert.equal(store.get().list.records.find(({ id }) => id === "a")?.values.spam, "yes");
+  reset();
+  await actions.list.markSelectedSpam();
+  assert.deepEqual(asked, ["a", "a", "b"]);
+  assert.deepEqual([...store.get().list.selectedIds], ["b"]);
+});
+
+test("the REST backend asks the API to mark spam and to take it back", async () => {
+  const sent: unknown[] = [];
+  const { apiFetch } = createApiClient({ fetch: async (url, init) => { sent.push([String(url), init?.method, JSON.parse(String(init?.body))]); return Response.json({ ok: true, data: suspect }); } });
+  const { data } = createRestCmsBackend({ apiFetch });
+  await data.markSubmissionSpam!("a/b");
+  await data.markSubmissionNotSpam!("a/b");
+  const address = "/api/cms/collections/form-submissions/records/a%2Fb";
+  assert.deepEqual(sent, [[address, "POST", { action: "spam" }], [address, "POST", { action: "not-spam" }]]);
 });
 
 test("a stale export uses the server gate and a revoked role clears the pane and selection", async () => {

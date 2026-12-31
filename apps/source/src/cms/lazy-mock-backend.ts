@@ -38,6 +38,7 @@ export const lazyMockCmsBackend: CmsBackend = {
     setPublishStatus: true,
     addBooking: true,
     changeBooking: true,
+    markSubmissionSpam: true,
     markSubmissionNotSpam: true
   }),
   analytics: forward<CmsAnalyticsAdapter>((backend) => backend.analytics!, { report: true, annotations: true, saveAnnotation: true, deleteAnnotation: true }),

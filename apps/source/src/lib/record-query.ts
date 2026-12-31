@@ -51,7 +51,7 @@ function recordMatchesSearch(collection: CmsCollectionSummary, record: CmsRecord
   );
 }
 
-/** Forms lists possible spam apart from every form's own messages. */
+/** Forms lists spam apart from every form's own messages. */
 export function matchesField(record: CmsRecord, { key, value }: RecordFieldFilter): boolean {
   return (key === "form" ? submissionList(record) : String(record.values[key] ?? "")) === value;
 }

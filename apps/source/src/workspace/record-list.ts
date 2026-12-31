@@ -39,6 +39,9 @@ export type RecordListActions = {
   checkRestore: (id: string, count: number) => Promise<{ found: number; refreshError?: string }>;
   exportRecords: (records: CmsRecord[], format?: "backup") => void;
   markSubmissionRead: (recordId: string) => Promise<void>;
+  markSubmissionSpam: (recordId: string) => Promise<void>;
+  /** The checked ones, for robots that send many. */
+  markSelectedSpam: () => Promise<void>;
   markSubmissionNotSpam: (recordId: string) => Promise<void>;
   /** Each says what went wrong by throwing, for the form that asked. */
   addBooking: (booking: AddBookingRequest) => Promise<CmsRecord>;
@@ -366,7 +369,28 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
     },
 
     markSubmissionRead: (recordId) => markSubmission(recordId, () => data.markSubmissionRead?.(recordId), "Marked as read for everyone"),
-    markSubmissionNotSpam: (recordId) => markSubmission(recordId, () => data.markSubmissionNotSpam?.(recordId), "Moved out of possible spam"),
+    markSubmissionNotSpam: (recordId) => markSubmission(recordId, () => data.markSubmissionNotSpam?.(recordId), "Moved out of spam"),
+    markSubmissionSpam: (recordId) => markSubmission(recordId, () => data.markSubmissionSpam?.(recordId), "Marked as spam"),
+
+    async markSelectedSpam() {
+      const ids = Array.from(store.get().list.selectedIds);
+      const mark = data.markSubmissionSpam;
+      if (!mark || !ids.length) return;
+      setError(null);
+      const results = await Promise.allSettled(ids.map((id) => mark(id)));
+      const saved = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+      const failures = results.flatMap((result) => result.status === "rejected" ? [result.reason as unknown] : []);
+      if (failures.some((error) => inboxRefused(INBOX, error))) return store.set(removeInbox);
+      for (const record of saved) showChanged(record);
+      void refreshCollections();
+      if (!session.meta.isCurrentCollection(INBOX)) return;
+      setList((list) => {
+        const selectedIds = new Set([...list.selectedIds].filter((id) => !saved.some((record) => record.id === id)));
+        return { selectedIds, selectionMode: list.selectionMode && selectedIds.size > 0 };
+      });
+      if (saved.length) setNotice(`Marked ${saved.length} ${noun(saved.length)} as spam`);
+      if (failures.length) setError(`${failures.length === 1 ? "One submission wasn’t" : `${failures.length} submissions weren’t`} marked. ${describeCmsError(failures[0])}`);
+    },
 
     async addBooking(booking) {
       const saved = await bookingCall(() => data.addBooking?.(booking));

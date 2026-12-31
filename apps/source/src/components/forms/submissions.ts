@@ -4,7 +4,7 @@ import type { CmsCollectionSummary, CmsRecord, CmsRecordValue } from "../../cms/
 import { isCancelled, replySubject } from "../../lib/bookings";
 import { getRecordTitle } from "../../lib/records";
 import { recordNoun } from "../../lib/format";
-import { POSSIBLE_SPAM, submissionList } from "../../lib/form-submission";
+import { SPAM, submissionList } from "../../lib/form-submission";
 import type { RecordFieldFilter } from "../../lib/record-query";
 
 /** The field Forms splits submissions by. */
@@ -26,7 +26,7 @@ export function formNameFromId(id: string): string {
 }
 
 export function formLabel(collection: CmsCollectionSummary | undefined, value: CmsRecordValue | undefined): string {
-  if (value === POSSIBLE_SPAM) return "Possible spam";
+  if (value === SPAM) return "Spam";
   const option = formOptions(collection).find((candidate) => candidate.value === value);
   return option?.label ?? (typeof value === "string" ? formNameFromId(value) : "");
 }
@@ -35,14 +35,14 @@ export function formLabel(collection: CmsCollectionSummary | undefined, value: C
 export const isDefinedForm = (collection: CmsCollectionSummary | undefined, id: string): boolean =>
   isCustomFormId(id) && id !== OTHER_FORMS_ID && formOptions(collection).some(({ value }) => value === id);
 
-/** The forms to list: the website's own, then every other by name, then possible spam if there is any. */
+/** The forms to list: the website's own, then every other by name, then spam if there is any. */
 export function listedForms(collection: CmsCollectionSummary | undefined, counts: ReadonlyMap<string, number>): FormOption[] {
   // Nothing lands in "Other forms" until a site sends more undefined forms than it may.
   const known = formOptions(collection).filter(({ value }) => value !== OTHER_FORMS_ID || counts.has(value));
-  const unknown = [...counts.keys()].filter((id) => id && id !== POSSIBLE_SPAM && !known.some(({ value }) => value === id)).map((value) => ({ label: formNameFromId(value), value }));
+  const unknown = [...counts.keys()].filter((id) => id && id !== SPAM && !known.some(({ value }) => value === id)).map((value) => ({ label: formNameFromId(value), value }));
   const own = (custom: boolean) => [...known, ...unknown].filter(({ value }) => isCustomFormId(value) === custom);
   return [...own(false), ...own(true).sort((left, right) => left.label.localeCompare(right.label)),
-    ...(counts.has(POSSIBLE_SPAM) ? [{ label: formLabel(collection, POSSIBLE_SPAM), value: POSSIBLE_SPAM }] : [])];
+    ...(counts.has(SPAM) ? [{ label: formLabel(collection, SPAM), value: SPAM }] : [])];
 }
 
 /** Narrows the table to one form. */

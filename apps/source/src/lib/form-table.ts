@@ -67,7 +67,7 @@ export function formTable(collection: CmsCollectionSummary, questions: readonly 
   };
 }
 
-/** Possible spam comes from every form, so its table says which. */
+/** Spam comes from every form, so its table says which. */
 export const spamQuestions: Question[] = [{ key: "form", label: "Form", type: "text" }, { key: "message", label: "Message", type: "textarea" }];
 
 export function spamRow(record: CmsRecord, form: string): CmsRecord {

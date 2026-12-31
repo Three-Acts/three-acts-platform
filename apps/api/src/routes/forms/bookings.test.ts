@@ -199,6 +199,7 @@ test("adding the same booking again after a lost answer books it once", async (t
   assert.equal((await add({ ...desk, name: "Someone else" })).error?.code, "booking_exists");
   assert.equal((await add({ ...desk, id: "1" })).error?.code, "invalid_key");
   assert.equal(rows.size, 1);
+  assert.equal(first.data?.values.analytics, "desk", "it never came through the website, so analytics didn't miss it");
   assert.equal(emails.length, 1);
 });
 

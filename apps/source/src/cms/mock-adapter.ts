@@ -291,6 +291,12 @@ const backend = {
   name: "mock",
 
   data: {
+    async markSubmissionSpam(recordId: string) {
+      const row = records["form-submissions"]?.find(({ id }) => id === recordId);
+      if (!row) throw new CmsError("not_found", "This submission no longer exists.");
+      Object.assign(row.values, { spam: "yes", unread: "" });
+      return delay(cloneRecord(row), 160);
+    },
     async markSubmissionNotSpam(recordId: string) {
       const row = records["form-submissions"]?.find(({ id }) => id === recordId);
       if (!row) throw new CmsError("not_found", "This submission no longer exists.");

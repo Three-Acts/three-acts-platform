@@ -48,7 +48,7 @@ export function customerDataReview(
 
   const form = forms.fields.find(({ key }) => key === "form");
   const labels = form?.type === "select" ? form.options : [];
-  const submissionFields = forms.fields.filter(({ key }) => !["form", "submissionId", "submittedAt", "unread", "spam", "formRevision"].includes(key));
+  const submissionFields = forms.fields.filter(({ key }) => !["form", "submissionId", "submittedAt", "unread", "spam", "analytics", "formRevision"].includes(key));
 
   return {
     customerId: customer.id,

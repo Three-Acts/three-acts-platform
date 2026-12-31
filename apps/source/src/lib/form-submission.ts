@@ -19,12 +19,12 @@ export function answerText({ value, optionLabel }: Pick<Answer, "value" | "optio
   return optionLabel ?? (Array.isArray(value) ? value.map(scalarText).join(", ") : scalarText(value));
 }
 
-/** Where Forms lists the messages whose hidden field was filled in, whichever form they came through. */
-export const POSSIBLE_SPAM = "possible-spam";
+/** Where Forms lists the messages whose hidden field was filled in and the ones somebody marked, whichever form they came through. */
+export const SPAM = "spam";
 
-/** The list a submission is in: its form's, or the possible spam. */
+/** The list a submission is in: its form's, or the spam. */
 export const submissionList = ({ values }: Pick<CmsRecord, "values">): string =>
-  values.spam === "yes" ? POSSIBLE_SPAM : String(values.form ?? "");
+  values.spam === "yes" ? SPAM : String(values.form ?? "");
 
 type SubmissionSnapshot = { formLabel: string; fields: Answer[] };
 

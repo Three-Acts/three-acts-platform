@@ -417,7 +417,9 @@ export type ImportUpdateResult = { records: CmsRecord[]; unmatched: number };
  */
 export type CmsDataAdapter = {
   markSubmissionRead?: (recordId: string) => Promise<CmsRecord>;
-  /** A message kept as possible spam joins its form's others. */
+  /** A robot's message leaves its form's others and every count of real ones. */
+  markSubmissionSpam?: (recordId: string) => Promise<CmsRecord>;
+  /** A message kept as spam joins its form's others. */
   markSubmissionNotSpam?: (recordId: string) => Promise<CmsRecord>;
   /** Someone at the desk books for a visitor. The visitor gets an email when there's an address. */
   addBooking?: (booking: AddBookingRequest) => Promise<CmsRecord>;

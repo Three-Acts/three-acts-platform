@@ -40,7 +40,7 @@ globalThis.fetch = async (url, init) => {
       where id='agency' and version=${version - 1} returning jsonb_build_array(jsonb_build_object('version',version));`) || "[]");
   }
   const method = target.pathname.split("/").at(-1);
-  assert.ok(["source_cms", "source_forms", "source_form_not_spam", "source_form_submit", "source_form_submit_notify", "source_bookings", "source_automation", "source_site_services"].includes(method), method);
+  assert.ok(["source_cms", "source_forms", "source_form_not_spam", "source_form_spam", "source_submission_counts", "source_form_submit", "source_form_submit_notify", "source_bookings", "source_automation", "source_site_services"].includes(method), method);
   const args = Object.entries(JSON.parse(init.body)).map(([name, value]) =>
     `${name}=>${literal(value && typeof value === "object" ? JSON.stringify(value) : value)}`);
   try {
@@ -93,7 +93,7 @@ try {
 
   const key = randomUUID();
   const open = { form: "custom-trade-enquiry", fields: { companySize: 12, "trade_types": ["Retail", "Bar"], fragile: true, note: "Line one\nLine <b>two</b>" } };
-  const [first, retry] = await Promise.all([1, 2].map(() => call("POST", "/forms/submit", { body: open, key, status: 201 })));
+  const [first, retry] = await Promise.all([1, 2].map(() => call("POST", "/forms/submit?analytics=refused", { body: open, key, status: 201 })));
   assert.deepEqual(first, retry);
   assert.equal((await call("POST", "/forms/submit", { body: { ...open, fields: { note: "Changed" } }, key, status: 409 })).code, "submission_conflict");
   assert.equal(emails.length, 2, "a retry sends no second notification");
@@ -125,6 +125,8 @@ try {
   await call("POST", `${inbox}/${kept}`, { token: editor, body: { action: "not-spam" }, status: 403 });
   await call("POST", `${inbox}/${kept}`, { token: admin, site: "shop", body: { action: "not-spam" }, status: 404 });
   assert.equal((await call("POST", `${inbox}/${kept}`, { token: admin, body: { action: "not-spam" } })).values.spam, "");
+  await call("POST", `${inbox}/${kept}`, { token: editor, body: { action: "spam" }, status: 403 });
+  assert.equal((await call("POST", `${inbox}/${kept}`, { token: admin, body: { action: "spam" } })).values.spam, "yes");
   await call("DELETE", `${inbox}/${kept}`, { token: admin });
 
   const { records: [record], total } = await call("GET", inbox + "?search=respondent&sortKey=createdAt", { token: admin });
@@ -144,6 +146,7 @@ try {
   const restore = { rows: exported.map(({ values }) => values), restore: { id: randomUUID(), count: 1 } };
   const [restored] = await call("POST", "/cms/collections/form-submissions/import", { token: admin, body: restore });
   assert.equal(restored.values.customFields, record.values.customFields);
+  assert.equal(restored.values.analytics, "refused", "a backup keeps why analytics missed it");
   assert.deepEqual((await call("POST", "/cms/collections/form-submissions/import", { token: admin, body: restore })).map(({ id }) => id), [restored.id]);
   await call("DELETE", `${inbox}/${restored.id}`, { token: editor, status: 403 });
   await call("DELETE", `${inbox}/${restored.id}`, { token: admin });

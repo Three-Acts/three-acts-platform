@@ -62,6 +62,8 @@ export function SubmissionPane() {
   const email = String(values.email ?? "");
   const booking = bookingOf(record);
   const stands = booking !== null && booking.status !== "cancelled";
+  // A site with its own database has nowhere to keep the mark. A booking holds a time, so it is cancelled instead.
+  const markable = values.spam !== "yes" && !stands && collection.fields.some(({ key }) => key === "spam");
   const form = bookingForm(collection, String(values.form ?? ""), [record]);
   const formName = parseSubmissionSnapshot(values.customFields)?.formLabel ?? formLabel(collection, values.form);
 
@@ -106,12 +108,13 @@ export function SubmissionPane() {
 
       <ScrollArea className="min-h-0 flex-1">
         {values.unread === "yes" ? <SubmissionNotice action="Mark as read" failure="Couldn’t mark as read." key={`${record.id}:unread`} onAction={() => list.markSubmissionRead(record.id)}>Unread for everyone</SubmissionNotice> : null}
-        {values.spam === "yes" ? <SubmissionNotice action="Not spam" failure="Couldn’t move the message." key={`${record.id}:spam`} onAction={() => list.markSubmissionNotSpam(record.id)}>Possible spam · {formName}</SubmissionNotice> : null}
+        {values.spam === "yes" ? <SubmissionNotice action="Not spam" failure="Couldn’t move the message." key={`${record.id}:spam`} onAction={() => list.markSubmissionNotSpam(record.id)}>Spam · {formName}</SubmissionNotice> : null}
         <SubmissionDetails collection={collection} onDenied={() => void collections.refresh()} record={record} />
       </ScrollArea>
-      {manager ? (
+      {manager || markable ? (
         <Layout.Footer
-          end={stands ? (
+          start={markable ? <MarkSpamButton key={record.id} onAction={() => list.markSubmissionSpam(record.id)} /> : null}
+          end={!manager ? null : stands ? (
             <Button onClick={() => setAsking("cancel")}><ProhibitIcon aria-hidden="true" size={13} />Cancel booking</Button>
           ) : (
             <Button onClick={() => setAsking("delete")} variant="danger-subtle"><TrashIcon aria-hidden="true" size={13} />Delete</Button>
@@ -133,6 +136,22 @@ export function SubmissionPane() {
         title="Delete this submission?"
       />
     </Layout.Root>
+  );
+}
+
+function MarkSpamButton({ onAction }: { onAction: () => Promise<void> }) {
+  const [status, setStatus] = useState<"idle" | "saving" | "failed">("idle");
+  return (
+    <>
+      <Button aria-disabled={status === "saving"} onClick={() => {
+        if (status === "saving") return;
+        setStatus("saving");
+        onAction().catch(() => setStatus("failed"));
+      }}>
+        <ProhibitIcon aria-hidden="true" size={13} />{status === "saving" ? "Saving…" : "Mark as spam"}
+      </Button>
+      {status === "failed" ? <span className="text-ui text-cms-muted" role="alert">Couldn’t mark it. Try again.</span> : null}
+    </>
   );
 }
 

@@ -146,6 +146,20 @@ test("a message with the hidden field filled in is kept as possible spam, withou
   assert.deepEqual([rows.get(site)!.at(-1)!.record.values.spam, emails.length], ["", 1]);
 });
 
+test("what the website says about its recording is kept beside the answers, and nothing else is", async (t) => {
+  const { site, rows } = fixture(t);
+  const body = open({ note: "Hello" });
+  const key = randomUUID();
+  const first = await call(submit, site, { body, key, query: { analytics: "unanswered" } });
+  assert.equal(first.status, 201);
+  assert.deepEqual(await call(submit, site, { body, key, query: { analytics: "refused" } }), first, "the visitor answered the question before trying again");
+  for (const analytics of ["recorded", "nonsense", ["refused", "blocked"], undefined]) {
+    assert.equal((await call(submit, site, { body, query: { analytics } as VercelRequest["query"] })).status, 201);
+  }
+  assert.equal((await call(submit, site, { body: { ...body, website: "https://bot.example" }, query: { analytics: "recorded" } })).status, 201);
+  assert.deepEqual(rows.get(site)!.map(({ record }) => record.values.analytics), ["unanswered", "recorded", "", "", "", ""]);
+});
+
 test("answers without a definition or an email are kept as sent, within their limits", async (t) => {
   const { site, rows, submitted } = fixture(t);
   const fields = { companySize: 12.5, "Preferred days": ["Mon", 2, false], agree: false, empty: "", nothing: null, note: "a\nb <i>" };
