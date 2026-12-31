@@ -340,7 +340,7 @@ test("a checkout without a known payment waits for its time limit", async (t) =>
   f.at(placed + minutes(35));
   await f.reconcile();
   assert.deepEqual(f.website.inputs<FindPaymentRequest>("find").at(-1), {
-    attemptId: f.current().id, createdAfter: placed / 1000 - 60, createdBefore: placed / 1000 + 31 * 60
+    attemptId: f.current().id, createdAfter: placed / 1000 - 60, createdBefore: placed / 1000 + 36 * 60
   });
 });
 
