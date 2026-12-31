@@ -37,6 +37,7 @@ Send an alert when:
 
 - a run is missing or doesn't answer with 200. `503 payment_check_failed` means that at least one site couldn't be checked. The others were. The API log names the site.
 - `credentials`, `mismatch` or `unavailable` isn't zero.
+- `actions.errors` isn't zero. On that many sites, order emails or other actions couldn't be sent or checked.
 - `review` isn't empty. It names the sites where a payment has been open for two hours, or where money arrived after a checkout ended. If the site is archived, restore it to look at the payment.
 
 ### What each run does

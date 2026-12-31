@@ -132,7 +132,7 @@ test("order emails save what was typed, and what is off never stops a save", () 
   assert.deepEqual(check({}), []);
   assert.deepEqual(check({ alerts: true }), [ORDER_EMAIL_FIELDS.recipients]);
   assert.deepEqual(check({ alerts: true, typed: "orders@" }), [ORDER_EMAIL_FIELDS.recipients]);
-  assert.deepEqual(check({ answersTo: "help@" }), [ORDER_EMAIL_FIELDS.answersTo]);
+  for (const answersTo of ["help@", "help@studio.com;", "help@studio,com.au"]) assert.deepEqual(check({ answersTo }), [ORDER_EMAIL_FIELDS.answersTo]);
   assert.deepEqual(check({ confirms: false, answersTo: "help@", typed: "orders@" }), []);
   assert.deepEqual(orderEmailsFromDraft({ ...draft, message: " Thanks ", answersTo: " help@studio.com ", alerts: true, typed: "orders@studio.com" }), {
     confirmation: { on: true, message: "Thanks", replyTo: "help@studio.com" }, alert: { on: true, recipients: ["orders@studio.com"] }

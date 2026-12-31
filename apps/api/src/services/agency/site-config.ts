@@ -84,13 +84,20 @@ function readSender(value: unknown): string {
   return named ? `${named[1].trim()} <${requireEmail("email.from", named[2])}>` : requireEmail("email.from", text);
 }
 
+/** One bare address. The email service refuses anything else, and with it every email. */
+function readAddress(field: string, value: unknown): string {
+  const address = requireEmail(field, value);
+  if (/[,;<>"\p{Cc}]/u.test(address)) throw invalid(field, "Enter a full email address, like name@studio.com.");
+  return address;
+}
+
 function readEmail(value: unknown): SiteEmail {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid("email", "Send an object, or null to clear these settings.");
   if (Object.keys(value).some((name) => name !== "from" && name !== "replyTo")) {
     throw invalid("email", "These settings include a name that isn’t supported.");
   }
   const { from, replyTo } = value as Record<string, unknown>;
-  return { from: readSender(from), ...(replyTo ? { replyTo: requireEmail("email.replyTo", replyTo) } : {}) };
+  return { from: readSender(from), ...(replyTo ? { replyTo: readAddress("email.replyTo", replyTo) } : {}) };
 }
 
 function readAnalytics(value: unknown): SiteAnalyticsReports {
@@ -115,17 +122,13 @@ function readOrderEmails(value: unknown): SiteOrderEmails {
     throw invalid("orderEmails.confirmation.message", `Use up to ${MAX_CONFIRMATION_MESSAGE} characters.`);
   }
   const field = "orderEmails.alert.recipients";
-  const recipients = [...new Set(alert.recipients.map((address) => {
-    const email = requireEmail(field, address);
-    if (/[,;<>"\p{Cc}]/u.test(email)) throw invalid(field, "Enter a full email address, like name@studio.com.");
-    return email;
-  }))];
+  const recipients = [...new Set(alert.recipients.map((address) => readAddress(field, address)))];
   if (recipients.length > MAX_ALERT_RECIPIENTS) throw invalid(field, `Add up to ${MAX_ALERT_RECIPIENTS} addresses.`);
   if (alert.on && !recipients.length) throw invalid(field, "Add at least one address.");
   return {
     confirmation: {
       on: confirmation.on, ...(message.trim() && { message: message.trim() }),
-      ...(replyTo ? { replyTo: requireEmail("orderEmails.confirmation.replyTo", replyTo) } : {})
+      ...(replyTo ? { replyTo: readAddress("orderEmails.confirmation.replyTo", replyTo) } : {})
     },
     alert: { on: alert.on, recipients }
   };

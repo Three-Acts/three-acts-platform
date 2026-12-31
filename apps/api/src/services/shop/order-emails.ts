@@ -35,11 +35,11 @@ async function savedOrder(orderNumber: unknown): Promise<{ id: string; order: Em
   return { id: saved.id, order: {
     number: saved.order_number,
     buyer: { name: saved.customer_name, email: saved.customer_email, phone: saved.customer_phone },
-    items: parseOrderItems(saved.items).map(({ lineTotal, quantity, sku, title }) => ({ title, sku, quantity, total: lineTotal })),
+    items: parseOrderItems(saved.items).map(({ lineTotal, quantity, sku, title, unitPrice }) => ({ title, sku, quantity, price: unitPrice, total: lineTotal })),
     currency: saved.currency, subtotal: saved.subtotal, discount: saved.discount_total, discountCode: saved.discount_code,
     delivery: saved.shipping_total, vat: saved.tax_total, total: saved.total,
-    // Checkout asks for a separate billing address only when it delivers.
-    delivers: Boolean(saved.billing_name),
+    // Checkout asks for a separate billing address when it delivers. A shop that only has a fee doesn't ask.
+    delivers: Boolean(saved.billing_name) || saved.shipping_total > 0,
     address: [
       saved.shipping_name, saved.shipping_address,
       [saved.shipping_city, saved.shipping_postal_code].filter(Boolean).join(", "), countryName(saved.shipping_country)

@@ -69,8 +69,7 @@ async function deliverDue() {
     ]);
     if (jobs.length < BATCH) break;
   }
-  if (broken) unavailable();
-  return totals;
+  return { ...totals, broken };
 }
 
 /** A failed delivery is due again after a minute. */
@@ -87,10 +86,11 @@ export function sendSoon(): void {
   if (site.archived) return;
   const headers = { "x-workspace": workspace.key, "x-site": site.slug };
   // A scope of its own: the database hands work only to the server, never to the person who made the request.
-  const pass = () => withWorkspace({ headers }, true, deliverDue, true);
+  const pass = async () => withWorkspace({ headers }, true, deliverDue, true);
   waitUntil((async () => {
-    const { retry } = await pass();
-    if (!retry) return;
+    // A database that didn't answer is worth the second try as much as a refused email.
+    const again = await pass().then(({ broken, retry }) => broken || retry > 0, () => true);
+    if (!again) return;
     await new Promise((resolve) => { setTimeout(resolve, RETRY_SECONDS * 1000).unref(); });
     await pass();
   })().catch(() => console.warn("[automations] Could not send everything. What is left stays queued.")));
@@ -103,7 +103,7 @@ export async function runAutomations() {
   const summary = await eachSite("automations", () => sharedCms(), async () => {
     const sent = await deliverDue();
     for (const outcome of ["delivered", "retry", "blocked"] as const) totals[outcome] += sent[outcome];
-    if (!configuredRoutes()) unavailable();
+    if (sent.broken || !configuredRoutes()) unavailable();
   });
   return { ...summary, ...totals };
 }

@@ -80,7 +80,7 @@ export function siteRules(scope: Scope = requestScope()): Rule[] {
 }
 
 export function automationsConfigured(): boolean {
-  return sharedCms() && (configuredRoutes()?.length !== 0 || siteRules().length > 0);
+  return sharedCms() && (configuredRoutes() === null || siteRules().length > 0);
 }
 
 export function capturePlan(scope: Scope, event: Event, form?: unknown) {

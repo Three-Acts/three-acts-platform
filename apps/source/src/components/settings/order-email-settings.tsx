@@ -36,19 +36,19 @@ export function OrderEmailSettings({ config, draft, errors, example, managesSend
         </FormField>
         {draft.confirms ? (
           <>
-            <FormField description="Opens the email, above the items. Leave empty for the standard words." error={errors[ORDER_EMAIL_FIELDS.message]} label="Message">
+            <FormField description="Shown above the items. Say when you’ll send the order, or leave empty for the standard text." error={errors[ORDER_EMAIL_FIELDS.message]} label="Message">
               <Textarea
                 maxLength={MAX_CONFIRMATION_MESSAGE} onChange={(event) => onEdit({ message: event.target.value }, ORDER_EMAIL_FIELDS.message)}
                 placeholder={CONFIRMATION_MESSAGE} rows={4} value={draft.message}
               />
             </FormField>
             <FormField
-              description={usual ? "Where a buyer’s questions about an order go." : "Where a buyer’s questions about an order go. Without one, the email doesn’t invite replies."}
+              description={usual ? `Where buyers’ questions about an order go. Leave empty to use ${usual}.` : "Where buyers’ questions about an order go. While this is empty, the email gives them no way to reply."}
               error={errors[ORDER_EMAIL_FIELDS.answersTo]} label="Replies go to" messages={{ typeMismatch: addressProblem(example) }}
             >
               <Input
                 autoComplete="off" onChange={(event) => onEdit({ answersTo: event.target.value }, ORDER_EMAIL_FIELDS.answersTo)}
-                placeholder={usual ?? example} type="email" value={draft.answersTo}
+                placeholder={usual ?? "name@example.com"} type="email" value={draft.answersTo}
               />
             </FormField>
             <Button onClick={() => setPreview("confirmation")}>Preview confirmation</Button>
@@ -62,8 +62,9 @@ export function OrderEmailSettings({ config, draft, errors, example, managesSend
         {draft.alerts ? (
           <>
             <div className="mb-4">
+              <p className="m-0 text-ui font-medium text-cms-muted">Send alerts to</p>
               <AddressList
-                addresses={draft.recipients} disabled={saving} error={errors[ORDER_EMAIL_FIELDS.recipients]} label="New order alert addresses"
+                addresses={draft.recipients} disabled={saving} error={errors[ORDER_EMAIL_FIELDS.recipients]} label="Send alerts to"
                 onChange={({ addresses, typed }) => onEdit({ typed, ...(addresses && { recipients: addresses }) }, ORDER_EMAIL_FIELDS.recipients)}
                 reach={() => "full"} typed={draft.typed}
               />
@@ -81,7 +82,7 @@ export function OrderEmailSettings({ config, draft, errors, example, managesSend
 function EmailPreview({ config, draft, onClose, siteName, which }: Pick<Props, "config" | "draft" | "siteName"> & { onClose: () => void; which: "confirmation" | "alert" }) {
   const url = useCmsConnection().site?.siteUrl;
   const shop = { name: siteName, url };
-  const order = sampleOrder(config.shop?.currency ?? "ZAR", config.shop?.shipping.delivery ?? false);
+  const order = sampleOrder(config.shop?.currency ?? "ZAR", { delivers: config.shop?.shipping.delivery ?? false, vat: Boolean(config.shop?.vatRate) });
   const mail = which === "confirmation"
     ? confirmationEmail(shop, order, { message: draft.message, replies: Boolean(draft.answersTo.trim() || config.sending?.replyTo) })
     : alertEmail(shop, order, window.location.href);
@@ -91,10 +92,10 @@ function EmailPreview({ config, draft, onClose, siteName, which }: Pick<Props, "
       title={which === "confirmation" ? "Order confirmation" : "New order alert"}
     >
       <p className="m-0 border-b border-cms-line p-3 text-ui text-cms-muted">
-        Subject: <span className="text-cms-text">{mail.subject}</span><br />The order is made up.
+        Subject: <span className="text-cms-text">{mail.subject}</span><br />Sample order.
       </p>
-      {/* No scripts, no links out: the frame only shows the email. */}
-      <iframe className="block h-[60vh] w-full border-0" sandbox="" srcDoc={mail.html} title="Email preview" />
+      {/* No scripts and no links: the frame may not open the new window that they ask for. */}
+      <iframe className="block h-[60vh] w-full border-0" sandbox="" srcDoc={mail.html.replace("<head>", '<head><base target="_blank">')} title="Email preview" />
     </Modal>
   );
 }

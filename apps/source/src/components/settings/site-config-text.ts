@@ -148,7 +148,7 @@ export function emailDraft(email: SiteEmail | null | undefined): EmailDraft {
   return { name: named?.[1] ?? "", address: named?.[2] ?? email?.from ?? "", replyTo: email?.replyTo ?? "" };
 }
 
-const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+const EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
 
 /** An address at the site's own domain, to show what a full one looks like. */
 export function exampleAddress(siteUrl: string | undefined): string {
@@ -205,7 +205,7 @@ export function validateOrderEmails({ alerts, answersTo, confirms, recipients, t
   const next = withTyped(recipients, typed);
   return {
     ...(confirms && answersTo.trim() && !EMAIL.test(answersTo.trim()) ? { [ORDER_EMAIL_FIELDS.answersTo]: addressProblem(example) } : {}),
-    ...(alerts && (next.problem || !next.addresses.length) ? { [ORDER_EMAIL_FIELDS.recipients]: next.problem ?? "Add at least one address." } : {})
+    ...(alerts && (next.problem || !next.addresses.length) ? { [ORDER_EMAIL_FIELDS.recipients]: next.problem ?? "Add at least one email address." } : {})
   };
 }
 

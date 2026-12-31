@@ -63,4 +63,4 @@ A shop on shared Source sends two emails when an order is paid, whichever way th
 - The sender shows the published Site name, unless the site's saved sender has a name of its own.
 - Every amount comes from the saved order. An address that can open orders in Source gets a link to the order.
 - They aren't part of the limit on form emails. A test payment, a refund and a change of status send nothing.
-- Each email goes out once. See [website activity](site-automation.md#order-emails) for what happens when one fails.
+- Each email goes out once. Only one that was sent without a sign of it, and is tried again after more than a day, can arrive twice. See [website activity](site-automation.md#order-emails) for what happens when one fails.

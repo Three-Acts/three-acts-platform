@@ -31,6 +31,8 @@ function resend(init) {
   if (mailbox.loseAnswer(mail)) throw new TypeError("fetch failed");
   return Response.json({ id: "sent" });
 }
+/** The queue's operation that fails next, once. */
+let failing;
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   const target = new URL(url);
@@ -43,6 +45,10 @@ globalThis.fetch = async (url, init) => {
     const { version, document } = JSON.parse(init.body);
     return json(query(`update public.agency_documents set document=${literal(JSON.stringify(document))},version=${version}
       where id='agency' and version=${version - 1} returning jsonb_build_array(jsonb_build_object('version',version));`) || "[]");
+  }
+  if (failing && JSON.parse(init.body).operation === failing) {
+    failing = undefined;
+    return Response.json({ code: "XX000", message: "Down" }, { status: 503 });
   }
   const args = Object.entries(JSON.parse(init.body)).map(([name, value]) =>
     `${name}=>${literal(value && typeof value === "object" ? JSON.stringify(value) : value)}`);
@@ -175,7 +181,7 @@ try {
   assert.deepEqual([first.from, first.subject], ['"Cedar & Clay" <mail@agency.example>', 'Your order from Cedar "&" Clay']);
   assert.equal(first.reply_to, undefined);
   assert.doesNotMatch(first.text, /Reply to this email/, "an answer would reach the agency");
-  for (const amount of ["R1,150.00", "R99.00", `R${saved.tax_total.toFixed(2)}`, "R1,249.00"]) assert.ok(first.text.includes(amount) && first.html.includes(amount), amount);
+  for (const amount of ["2 ", "R1,150.00", "R99.00", `Includes VAT of R${saved.tax_total.toFixed(2)}`, "R1,249.00"]) assert.ok(first.text.includes(amount) && first.html.includes(amount), amount);
   assert.equal(saved.total, 1249);
   assert.ok(first.text.includes(saved.order_number) && first.text.includes("12 Loop Street\nCape Town, 8001\nSouth Africa"));
   assert.ok(first.html.includes("Stoneware &lt;mug&gt;") && !first.html.includes("<mug>"));
@@ -240,6 +246,22 @@ try {
   assert.equal((await scheduled("/cron/payments")).actions.delivered, 4, "the payment check sends them too");
   assert.equal((await scheduled("/cron/automations")).delivered, 0);
   assert.deepEqual([mailbox.sent.length, new Set(mailbox.tries.map(({ key }) => key)).size], [4, 4], "one key per email, however often it is tried");
+
+  // 5b. No schedule at all: the request itself tries once more, after a refusal and after a database that didn't answer.
+  const sleep = globalThis.setTimeout;
+  globalThis.setTimeout = (run, ms, ...rest) => ms === 61_000 ? sleep(() => { due(); run(); }, 100) : sleep(run, ms, ...rest);
+  for (const [name, breakOnce] of [
+    ["one refusal", () => { mailbox.refuse = mail => { if (!mail.to[0].startsWith("buyer")) return false; mailbox.refuse = () => false; return true; }; }],
+    ["a lost claim", () => { failing = "claim"; }],
+    ["a lost finish", () => { failing = "finish"; }]
+  ]) {
+    reset();
+    breakOnce();
+    await notice(await pay());
+    await until(() => mailbox.sent.length === 4 && !pending(), name);
+    assert.equal(failing, undefined);
+  }
+  globalThis.setTimeout = sleep;
 
   // 6. It was sent, the answer got lost, and the shop changed its words before the next try.
   reset();
