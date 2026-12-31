@@ -1989,7 +1989,7 @@ export async function reviewUnpublish(
   return {
     pagesChecked: Boolean(live),
     redirectTo: nearestPage([...leaving][0], pages),
-    targets: [...pages].map(([path, title]) => ({ path, title: title || path })).sort((a, b) => a.path.localeCompare(b.path)),
+    targets: [...pages].map(([path, title]) => ({ path, title: title || path })).sort((a, b) => Number(b.path === "/") - Number(a.path === "/") || a.title.localeCompare(b.title)),
     ...(redirect && { targetFound: target === null || await isFound(target) || (!offline.has(target) && await isFound(withoutLanguage(target))) }),
     items: records.map((record) => {
       const [path] = isOnSite(collection.id, record) ? liveAddresses(collection, record, prefix) : [];

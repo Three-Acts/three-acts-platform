@@ -763,7 +763,7 @@ const backend = {
         pagesChecked: false,
         redirectTo: parents.reverse().find((path) => pages.has(path)) ?? "/",
         targets: (records["page-settings"] ?? []).filter(({ values }) => pages.has(String(values.pagePath)))
-          .map(({ values }) => ({ path: String(values.pagePath), title: String(values.pageName) })).sort((a, b) => a.path.localeCompare(b.path)),
+          .map(({ values }) => ({ path: String(values.pagePath), title: String(values.pageName) })).sort((a, b) => Number(b.path === "/") - Number(a.path === "/") || a.title.localeCompare(b.title)),
         ...(target && { targetFound: target.host !== seedBrand.domain || pages.has(target.pathname.replace(/(.)\/+$/, "$1")) }),
         items: selected.map((record) => {
           const [path] = liveAddresses(collection, record);

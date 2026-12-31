@@ -152,7 +152,7 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
   const several = items.length > 1;
   const them = several ? "them" : "it";
   const end = sentOn ? "the page you choose below" : "“page not found”";
-  const free = items.filter(({ links, pageCount, menu }) => !links.length && !pageCount && !menu).map(({ title }) => title);
+  const [all, setAll] = useState(false);
   const uses = new Map<string, { use: LinkUse; to: string[] }>();
   const pages = new Map<string, string>();
   for (const item of items) {
@@ -164,6 +164,8 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
     for (const { path, title } of item.pages) pages.set(path, title);
   }
   const more = items.reduce((total, item) => total + item.pageCount - item.pages.length, 0);
+  const onPages = pages.size + more;
+  const sources = [uses.size && `${uses.size} ${uses.size === 1 ? "item" : "items"}`, onPages && `${onPages} website ${onPages === 1 ? "page" : "pages"}`, !uses.size && !onPages && "the menu"].filter(Boolean);
   const inMenu = items.filter(({ menu }) => menu);
   const linksTo = (to: string[]) => several ? ` → ${to.join(", ")}` : "";
   // Only the live website knows what its own code links to, and only pages of its code are asked about.
@@ -174,11 +176,18 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
   return (
     <section aria-labelledby={headingId} className="grid gap-2">
       <div className="grid gap-0.5">
-        <SectionTitle id={headingId}>Still linked from{uses.size ? ` ${uses.size} ${uses.size === 1 ? "item" : "items"}` : ""}</SectionTitle>
-        {uses.size ? <p className="m-0 text-cms-muted">These stop showing {them}{sentOn === undefined ? "" : `, and links to ${them} lead to ${end}`}.</p> : null}
+        <SectionTitle id={headingId}>Still linked from {sources.join(" and ")}</SectionTitle>
+        <p className="m-0 text-cms-muted">
+          {[
+            sentOn !== undefined && `Links to ${them} will lead to ${end}.`,
+            collectionId !== "page-settings" && uses.size && `Where ${several ? "they’re" : "it’s"} shown, ${several ? "they disappear" : "it disappears"}.`
+          ].filter(Boolean).join(" ")}
+        </p>
+        {/* Says which of them need a look, and which nothing links to. */}
+        {several && items.length <= 5 ? <p className="m-0 text-cms-muted">{items.map((item) => `${item.title} ${item.links.length + item.pageCount}`).join(" · ")}</p> : null}
       </div>
-      {uses.size ? <ul className="m-0 grid max-h-48 list-none gap-2 overflow-y-auto p-0">
-        {[...uses.values()].map(({ use, to }) => (
+      {uses.size ? <ul className={cn("m-0 grid list-none gap-2 p-0", all && "max-h-64 overflow-y-auto")}>
+        {[...uses.values()].slice(0, all ? undefined : 5).map(({ use, to }) => (
           <li className="grid" key={`${use.collectionId}/${use.id}`}>
             {onOpen && !settings.has(use.collectionId) ? (
               <button className={cn("justify-self-start rounded-cms-sm text-left text-cms-text underline decoration-cms-muted underline-offset-2 wrap-anywhere hover:decoration-cms-text", focusRing)} onClick={() => onOpen(use)} type="button">{use.title}</button>
@@ -187,13 +196,13 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
           </li>
         ))}
       </ul> : null}
+      {uses.size > 5 && !all ? <Button className="justify-self-start" onClick={() => setAll(true)}>Show all {uses.size}</Button> : null}
       {pages.size || more ? (
         <div className="grid">
           <span className="wrap-anywhere">{new Intl.ListFormat("en-GB").format([...[...pages].map(([path, title]) => title || path), ...(more ? [`${more} more`] : [])])}</span>
-          <span className="text-cms-muted">Website pages · These links stay and lead to {end}. Only a developer can remove them.</span>
+          <span className="text-cms-muted">Website pages · Only a developer can change these links</span>
         </div>
       ) : null}
-      {several && !unsure && free.length && free.length <= 5 ? <p className="m-0 text-cms-muted">Nothing links to {new Intl.ListFormat("en-GB", { type: "disjunction" }).format(free)}.</p> : null}
       {inMenu.length ? <p className="m-0 text-cms-muted">The menu drops {inMenu.length === 1 ? "it" : "them"} automatically.</p> : null}
       {unsure ? <p className="m-0 text-cms-muted">The website’s own pages couldn’t be checked.</p> : null}
     </section>

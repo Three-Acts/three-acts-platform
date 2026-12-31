@@ -4,9 +4,9 @@ import { flushSync } from "react-dom";
 import { ArrowCounterClockwiseIcon, ArrowLeftIcon, CopyIcon, LockIcon, TrashIcon } from "@phosphor-icons/react";
 import { CardMenu, type CardMenuItem } from "../dashboard/card-menu";
 import { cn } from "../../lib/class-names";
-import { useClientSiteOrigin } from "../../cms/backend-context";
+import { useClientSiteOrigin, useOptionalCmsBackend } from "../../cms/backend-context";
 import type { AwayRedirect, CmsField, CmsRecord, CmsRecordValue, ImageGalleryField, RequestedStatus } from "../../cms/types";
-import { isOnSite, isSitePage, shownStatus } from "../../cms/types";
+import { awayOwner, isOnSite, isSitePage, shownStatus } from "../../cms/types";
 import { comparableFieldValue, isLocalizable, isReadOnlyField } from "../../cms/types";
 import { hasVersionHistory } from "../../cms/version-history";
 import { VersionHistoryDialog } from "./version-history";
@@ -605,7 +605,7 @@ export function Status() {
   // users get it as the badge's tooltip, unless the live marker already explains (its own tooltip).
   if (!live) return <StatusPill live={hasLive} status={status} />;
   // Nothing else on the item says that visitors still see it.
-  if (status === "queued_to_unpublish") return <><StatusPill live={hasLive} status={status} /><span className="shrink-0 text-cms-muted">{live.text}</span></>;
+  if (status === "queued_to_unpublish") return <><StatusPill live={hasLive} status={status} /><LeavingNote text={live.text} /></>;
   const badge = (
     <span className="inline-flex shrink-0 items-center">
       <StatusPill live={hasLive} status={status} />
@@ -613,6 +613,27 @@ export function Status() {
     </span>
   );
   return showsLiveMarker(status, hasLive) ? badge : <Tooltip content={live.text}>{badge}</Tooltip>;
+}
+
+/** Until when visitors see the item, and where they go after that. */
+function LeavingNote({ text }: { text: string }) {
+  const data = useOptionalCmsBackend()?.data;
+  const collection = useEditor(selectCollection);
+  const id = useEditor(selectRecordId);
+  const modifiedAt = useEditor(selectModifiedAt);
+  const [target, setTarget] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    void data?.listRecords("redirect-rules").then(({ records }) => {
+      const rule = records.find(({ values }) => {
+        const owner = awayOwner(values.ruleId);
+        return owner?.collectionId === collection?.id && owner?.recordId === id;
+      });
+      if (active) setTarget(rule && String(rule.values.targetUrl));
+    }, () => {}); // It only adds to what the status says.
+    return () => { active = false; };
+  }, [collection?.id, data, id, modifiedAt]);
+  return <span className="min-w-0 truncate text-cms-muted">{text}{target ? `, then visitors go to ${target === "/" ? "the home page" : target}` : null}</span>;
 }
 
 const actionLabels: Record<PublishActionKind, string> = {
