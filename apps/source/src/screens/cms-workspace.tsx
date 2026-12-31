@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { CalendarBlankIcon, DownloadIcon, EnvelopeSimpleIcon, GlobeSimpleIcon, PencilLineIcon, PlusIcon, SlidersHorizontalIcon, TrashIcon } from "@phosphor-icons/react";
+import { CalendarBlankIcon, DownloadIcon, EnvelopeSimpleIcon, PencilLineIcon, PlusIcon, SlidersHorizontalIcon, TrashIcon } from "@phosphor-icons/react";
 import { cn } from "../lib/class-names";
 import type { SiteFeature } from "@three-acts/sdk";
 import type { AuthUser } from "@three-acts/sdk/auth";
@@ -58,7 +58,6 @@ const CollectionEditor = retryLazy(() => import("../components/site-content/coll
 const CollectionMenuDialog = retryLazy(() => import("../components/site-content/collection-menu-dialogs"));
 const FormEditor = retryLazy(() => import("../components/site-content/form-editor"));
 const FormMenuDialog = retryLazy(() => import("../components/site-content/form-menu-dialogs"));
-const TimeZoneDialog = retryLazy(() => import("../components/site-content/time-zone-dialog"));
 const BookingsView = retryLazy(() => import("../components/bookings/bookings-view").then((module) => ({ default: module.BookingsView })));
 const DefaultRecipientsDialog = retryLazy(() => import("../components/site-content/default-recipients-dialog"));
 const FormBuilder = retryLazy(() => import("../components/forms/form-builder"));
@@ -667,7 +666,6 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
             forms={administration?.manageSite ? {
               menuFor: formMenuFor,
               onDefaultRecipients: () => setContentMenu({ kind: "recipients" }),
-              onTimeZone: () => setContentMenu({ kind: "time-zone" }),
               onNew: () => editForm()
             } : undefined}
             menuFor={area === "cms" ? collectionMenuFor : undefined}
@@ -817,7 +815,6 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
       {contentMenu && administration ? (
         <LazyArea className="fixed inset-x-4 bottom-4 z-60 mx-auto max-w-md rounded-cms border border-cms-line-strong bg-cms-surface p-4" fallback={null} onClose={() => setContentMenu(null)} resetKey={contentMenu}>
           {contentMenu.kind === "recipients" ? <DefaultRecipientsDialog administration={administration} onClose={() => setContentMenu(null)} />
-            : contentMenu.kind === "time-zone" ? <TimeZoneDialog content={administration.content} onChanged={() => void actions.collections.refresh()} onClose={() => setContentMenu(null)} />
             : contentMenu.kind === "form" ? <FormMenuDialog
               action={contentMenu.action}
               content={administration.content}
@@ -856,8 +853,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
 type ContentMenu =
   | { kind: "collection"; action: "rename" | "delete"; collection: { id: string; label: string; fields: number } }
   | { kind: "form"; action: "rename" | "delete"; form: { id: string; label: string; messages: number } }
-  | { kind: "recipients" }
-  | { kind: "time-zone" };
+  | { kind: "recipients" };
 
 /** Surfaces each workspace error once as a toast, then clears it. */
 function ErrorToasts() {
@@ -1064,7 +1060,6 @@ type ManagesForms = {
   menuFor: (form: FormOption, defined: boolean, messages: number) => MenuItemOption[] | undefined;
   onDefaultRecipients: () => void;
   onNew: () => void;
-  onTimeZone: () => void;
 };
 
 /** Forms' panel: one row per form, with what it has received. One of them is always open. */
@@ -1101,8 +1096,7 @@ function FormsSidebar({ manages, onOpen }: { manages?: ManagesForms; onOpen: () 
   const canBackUp = counted && canExportRecords(collection);
   const options: MenuItemOption[] = [
     ...(manages ? [
-      { label: "Default email recipients…", icon: <EnvelopeSimpleIcon size={14} />, onSelect: manages.onDefaultRecipients },
-      { label: "Time zone…", icon: <GlobeSimpleIcon size={14} />, onSelect: manages.onTimeZone }
+      { label: "Default email recipients…", icon: <EnvelopeSimpleIcon size={14} />, onSelect: manages.onDefaultRecipients }
     ] : []),
     ...(canBackUp ? [{ label: "Download backup…", icon: <DownloadIcon size={14} />, onSelect: () => setBackup(true) }] : [])
   ];

@@ -38,6 +38,7 @@ import { MemoryDataStore } from "../cms/memory-store.js";
 import { setDataStoreForTests } from "../cms/resolve-store.js";
 import { buildRecord } from "../cms/build-record.js";
 import { createRecord as createItem, getCollectionOrThrow, listRecords, saveRecord } from "../cms/service.js";
+import { readStaging } from "../publishing/staging.js";
 import { withWorkspace } from "../workspaces.js";
 import { importAgencyFromEnvironment } from "./import.js";
 import { invitationMessage } from "./mailer.js";
@@ -1282,6 +1283,12 @@ test("a site's time zone reaches its website and Source, and dates are read on i
     return [event.values.startsAt, later.values.startsAt];
   });
   assert.deepEqual(dates, ["2027-01-31T22:00:00.000Z", "2027-02-01T17:30:00.000Z"]);
+
+  // Content staged before the zone changed goes to the staging website with the new one.
+  const staged = { site: "cedar-house/harbour", revision: "r1", redirects: [], collections: { "site-settings": [{ id: "s", values: { siteName: "Harbour", timeZone: "UTC" } }] } };
+  t.mock.method(globalThis, "fetch", async () => Response.json({ snapshot: staged }));
+  assert.deepEqual((await inHarbour(readStaging)).collections["site-settings"][0].values, { siteName: "Harbour", timeZone: "Africa/Johannesburg" });
+  t.mock.restoreAll();
 
   // Without one it is on UTC, and its website is told nothing. Choosing one later creates the settings that carry it.
   const plain = data(await api<WorkspaceView>("POST", sites, hannah, { name: "Plain", slug: "plain" }));
