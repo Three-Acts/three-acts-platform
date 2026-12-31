@@ -51,6 +51,7 @@ test("a table names up to three in order, and a spreadsheet every ad with its ca
     ["Instagram ad → Constructor → Google ad", "Instagram ad (summer-sale), then Constructor, then Google ad"]);
   assert.deepEqual(both({ ads: [{ ...google, campaign: "spring" }, { ...google, campaign: "autumn" }] }), ["Google ad", "Google ad (spring), then Google ad (autumn)"]);
   assert.equal(visitSourceText(JSON.stringify({ ads: ["a", "a", "b", "c", "a"].map((source) => ({ source })) })), "A → 2 more → A");
+  assert.equal(visitSourceText(JSON.stringify({ ads: [{ source: "ig", medium: "social" }] })), "Instagram link");
   assert.deepEqual(both({ referrer: "news.example" }), ["news.example", "news.example"]);
   assert.deepEqual(both({ pages: ["/"] }), ["Not known", "Not known"]);
   assert.deepEqual([visitSourceText(""), visitSourceDetails("")], ["", ""]);

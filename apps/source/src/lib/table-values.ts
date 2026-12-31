@@ -88,8 +88,8 @@ const columnTypes: Partial<Record<CmsField["type"], ListColumn["valueType"]>> = 
 
 const fieldColumn = ({ key, label, type }: CmsField): ListColumn => ({
   key, label, ...(columnTypes[type] ? { valueType: columnTypes[type] } : {}),
-  // Room for "Facebook ad → Instagram → Google ad".
-  ...(key === "visitSource" ? { width: "minmax(260px, 1fr)" } : {})
+  // Room for "Facebook ad → Instagram link → Google ad".
+  ...(key === "visitSource" ? { width: "minmax(284px, 1fr)" } : {})
 });
 
 /**

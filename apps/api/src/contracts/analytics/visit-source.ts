@@ -99,15 +99,17 @@ const names: Readonly<Record<string, string>> = {
 /** Ad services write a paid click in several ways. */
 export const isPaidCampaign = ({ medium }: VisitCampaign): boolean => /^(?:cpc|ppc|cpm|paid.*)$/i.test(medium ?? "");
 
-/** "Facebook ad", or "Newsletter" for a link nobody paid for. */
+/** "Facebook ad", or "Facebook link" and "Newsletter" when the link doesn't say anyone paid for it. */
 export function campaignName(campaign: VisitCampaign): string {
   const { source } = campaign;
   const known = source.toLowerCase();
   const name = Object.hasOwn(names, known) ? names[known] : source[0].toUpperCase() + source.slice(1);
-  return isPaidCampaign(campaign) ? `${name} ad` : name;
+  if (isPaidCampaign(campaign)) return `${name} ad`;
+  // These sell ads too, so their name alone leaves it open.
+  return Object.hasOwn(names, known) ? `${name} link` : name;
 }
 
-/** One line for a table, in order: "Facebook ad → Instagram → Google ad", or "Facebook ad → 2 more → Google ad" for more than fit. */
+/** One line for a table, in order: "Facebook ad → Instagram link → Google ad", or "Facebook ad → 2 more → Google ad" for more than fit. */
 export function visitSourceText(input: unknown): string {
   const visit = readVisitSource(input);
   if (!visit) return "";

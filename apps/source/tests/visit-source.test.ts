@@ -34,7 +34,7 @@ test("without an ad it names the website, or says that it isn't known", () => {
 
 test("a long visit starts folded, with every page counted", () => {
   const pages = Array.from({ length: 20 }, (_, index) => `/page-${index + 1}`);
-  assert.match(rows({ pages, skipped: 4 })[0], /Visited 24 pages · ?Show pages ?Page 1 → 20 more → Page 18 → Page 19 → Page 20$/);
+  assert.match(rows({ pages, skipped: 4 })[0], /Visited 24 pages · ?Show pages ?Page 1 → 16 more, 4 not recorded → Page 18 → Page 19 → Page 20$/);
 });
 
 test("an export has a column to read, and only when a record came with it", () => {

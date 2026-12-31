@@ -53,7 +53,7 @@ export function VisitPages({ pages, skipped = 0 }: { pages: string[]; skipped?: 
         {shown.map((path, index) => (
           <li className={cn("flex min-w-0", index ? "gap-1.5" : "gap-1")} key={index}>
             {index ? <span aria-hidden className={quiet}>→</span> : long ? null : quietly("Visited:")}
-            {path === null ? quietly(`${pages.length - 4 + skipped} more`) : <span className="min-w-0 wrap-anywhere" title={path}>{pageName(path)}</span>}
+            {path === null ? quietly(`${pages.length - 4} more${skipped ? `, ${skipped} not recorded` : ""}`) : <span className="min-w-0 wrap-anywhere" title={path}>{pageName(path)}</span>}
           </li>
         ))}
       </ol>
