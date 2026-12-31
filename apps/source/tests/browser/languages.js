@@ -33,6 +33,8 @@ async page => {
   };
   const find = async text => {
     await others.fill(text);
+    await p.getByRole('option').or(p.getByText('No language by that name.')).first().waitFor();
+    await p.waitForTimeout(300); // The list follows what is typed.
     return p.getByRole('option').allInnerTexts();
   };
   const add = async text => {
@@ -41,9 +43,10 @@ async page => {
     await p.keyboard.press('Escape');
   };
   const save = async () => {
-    const saved = p.waitForResponse(response => response.url().includes('/collections/site-settings/records/') && response.request().method() === 'PUT');
-    await p.getByRole('button', { name: 'Save', exact: true }).click();
-    await saved;
+    await Promise.all([
+      p.waitForResponse(response => response.url().includes('/collections/site-settings/records/') && response.request().method() === 'PUT'),
+      p.getByRole('button', { name: 'Save', exact: true }).click()
+    ]);
     await p.waitForFunction(() => [...document.querySelectorAll('[role="status"]')].some(el => el.textContent === 'Saved'));
     return (await settings()).values.languages;
   };
