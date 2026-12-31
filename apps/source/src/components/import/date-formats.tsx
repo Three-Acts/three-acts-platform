@@ -37,9 +37,9 @@ export function DateFormats({ asked, columns, disabled, id, onChoose, replaceFil
           key={column.header}
         >
           <legend className="float-left mb-0 w-full min-w-0 break-words p-0 font-medium text-cms-text">{column.clash ? `The dates in “${column.header}” are written in two ways` : `How are the dates in “${column.header}” written?`}</legend>
-          <p className={cn("m-0 clear-both", asked && !column.order ? "text-cms-danger" : "text-cms-muted")} id={`${id}-${column.fieldKey}`} role="status">
-            {column.order && !column.clash ? null : <WarningCircleIcon aria-hidden="true" className="mr-1 inline-block align-[-2px] text-cms-danger" size={13} />}
-            {advice(column)}
+          <p className={cn("m-0 clear-both flex items-start gap-1", asked && !column.order ? "text-cms-danger" : "text-cms-muted")} id={`${id}-${column.fieldKey}`} role="status">
+            {column.order && !column.clash ? null : <WarningCircleIcon aria-hidden="true" className="mt-0.5 shrink-0 text-cms-danger" size={13} />}
+            <span className="min-w-0">{advice(column)}</span>
           </p>
           {column.clash ? <>
             <div className="py-1">{replaceFile}</div>
