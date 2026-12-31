@@ -399,12 +399,18 @@ export async function enquiries(sim) {
       sim.check("A standard form is received", sent.status === 201, sent.error);
       if (sent.status === 201) sim.messages.add(key);
     }
-    const bot = await visitorOf(sim, 41, "fibre").call("POST", "/forms/submit", { body: { form: "contact", name: "Bot", email: "bot@spam.example", message: "Buy", website: "http://spam" } });
-    sim.check("A bot learns nothing", bot.status < 300, bot);
+    const hidden = uuid();
+    const bot = await visitorOf(sim, 41, "fibre").call("POST", "/forms/submit", { headers: { "idempotency-key": hidden }, body: { form: "contact", name: "Bot", email: "bot@spam.example", message: "Buy", website: "http://spam" } });
+    sim.check("A bot learns nothing", bot.status === 201 && bot.data.submissionId, bot);
+    if (bot.status === 201) sim.messages.add(hidden);
   });
   await sim.run("The client reads the inbox", async () => {
     const inbox = await admin.must("GET", `${records("form-submissions")}?limit=100`);
     sim.check("Every message arrived once", inbox.total === sim.messages.size && inbox.records.every(({ id }) => sim.messages.has(id)), { inbox: inbox.total, sent: sim.messages.size });
+    const suspect = inbox.records.filter(({ values }) => values.spam === "yes");
+    sim.check("Only the message with the hidden field is possible spam", suspect.length === 1 && suspect[0].values.email === "bot@spam.example", suspect);
+    const cleared = suspect[0] && await admin.call("POST", record("form-submissions", suspect[0].id), { body: { action: "not-spam" } });
+    if (cleared) sim.check("Possible spam can join the other messages", cleared.data?.values.spam === "", cleared.error);
     const mark = inbox.records[0] && await admin.call("POST", record("form-submissions", inbox.records[0].id), { body: { action: "mark-read" } });
     if (mark) sim.check("A message can be marked as read", mark.status === 200, mark.error);
     const denied = await editor.call("GET", records("form-submissions"));

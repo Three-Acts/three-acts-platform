@@ -1,3 +1,5 @@
+import type { CmsRecord } from "../cms/types";
+
 type Scalar = string | number | boolean;
 export type Answer = {
   key: string;
@@ -16,6 +18,13 @@ const scalarText = (value: Scalar) => typeof value === "boolean" ? (value ? "Yes
 export function answerText({ value, optionLabel }: Pick<Answer, "value" | "optionLabel">): string {
   return optionLabel ?? (Array.isArray(value) ? value.map(scalarText).join(", ") : scalarText(value));
 }
+
+/** Where Forms lists the messages whose hidden field was filled in, whichever form they came through. */
+export const POSSIBLE_SPAM = "possible-spam";
+
+/** The list a submission is in: its form's, or the possible spam. */
+export const submissionList = ({ values }: Pick<CmsRecord, "values">): string =>
+  values.spam === "yes" ? POSSIBLE_SPAM : String(values.form ?? "");
 
 type SubmissionSnapshot = { formLabel: string; fields: Answer[] };
 

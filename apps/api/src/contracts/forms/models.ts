@@ -25,7 +25,7 @@ export const formLabels: Record<FormType, string> = {
 /**
  * A validated form payload, shared by the client hook and the
  * `POST /api/forms/submit` request body. `website` is a honeypot: real
- * visitors never fill it in (see `isHoneypotTripped`).
+ * visitors rarely fill it in (see `isHoneypotTripped`).
  */
 export type FormSubmission = {
   form: FormType;
