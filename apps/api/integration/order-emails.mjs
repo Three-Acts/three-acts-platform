@@ -263,12 +263,11 @@ try {
   }
   globalThis.setTimeout = sleep;
 
-  // 6. It was sent, the answer got lost, and the shop changed its words before the next try.
+  // 6. It was sent and only the answer got lost. The next try is recognised as the same email.
   reset();
   mailbox.loseAnswer = mail => mail.to[0].startsWith("buyer");
   await notice(await pay());
   await until(() => mailbox.sent.length === 4 && pending() === 1, "a lost answer");
-  await configure({ orderEmails: { ...orderEmails, confirmation: { on: true, message: "Closed until Monday." } } });
   mailbox.loseAnswer = () => false;
   due();
   await scheduled("/cron/automations");

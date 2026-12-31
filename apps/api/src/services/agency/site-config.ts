@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   conflict, DEFAULT_ORDER_EMAILS, forbidden, invalid, isAgencyAdmin, MAX_ALERT_RECIPIENTS, MAX_CONFIRMATION_MESSAGE, notFound, requireEmail,
   workspaceCapabilities, workspaceRole,
@@ -87,7 +88,7 @@ function readSender(value: unknown): string {
 /** One bare address. The email service refuses anything else, and with it every email. */
 function readAddress(field: string, value: unknown): string {
   const address = requireEmail(field, value);
-  if (/[,;<>"\p{Cc}]/u.test(address)) throw invalid(field, "Enter a full email address, like name@studio.com.");
+  if (!z.email().safeParse(address).success) throw invalid(field, "Enter a full email address, like name@studio.com.");
   return address;
 }
 

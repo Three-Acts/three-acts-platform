@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { request as post } from "node:https";
 import { z } from "zod";
 import { isPrivateImageHost, publicLookup } from "../cms/service.js";
-import { EmailDeliveryError, escapeHtml, sendSiteEmail } from "../email.js";
+import { escapeHtml, sendSiteEmail } from "../email.js";
 import { sendOrderEmail } from "../shop/order-emails.js";
 import { siteKey } from "../workspaces.js";
 import { binding, type Route, type Rule } from "./config.js";
@@ -69,8 +69,7 @@ export async function deliver(job: Delivery, rules: Rule[], send: SendWebhook = 
   try {
     if (rule.action.type === "order-email") return await sendOrderEmail(job.id, job.payload.orderNumber, rule.action.to);
     return await deliverRoute(job, rule as Route, send);
-  } catch (error) {
-    // An earlier attempt was sent and only its answer got lost.
-    return error instanceof EmailDeliveryError && error.accepted ? "delivered" : "retry";
+  } catch {
+    return "retry";
   }
 }

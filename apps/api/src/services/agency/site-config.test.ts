@@ -4,7 +4,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { SAMPLE_PEOPLE, sampleAgency } from "../../domains/agency/sample.js";
 import { signSessionToken } from "../../domains/auth/server/index.js";
 import agency from "../../routes/cms/agency/[...path].js";
-import { EmailDeliveryError, sendEmail, sendSiteEmail } from "../email.js";
+import { sendEmail, sendSiteEmail } from "../email.js";
 import type { ApiResponse } from "../http.js";
 import { parseShopPricing } from "../shop/pricing-settings.js";
 import { withWorkspace, workspaceEnv } from "../workspaces.js";
@@ -189,20 +189,19 @@ test("order email settings that can't be sent change nothing", async () => {
   const confirmation = (change: object) => ({ ...on, confirmation: { on: true, ...change } });
   for (const orderEmails of [
     {}, "on", [], { confirmation: on.confirmation }, { ...on, other: true }, { ...on, confirmation: { on: "yes" } }, confirmation({ subject: "Hi" }),
-    confirmation({ message: "x".repeat(1001) }), confirmation({ message: 5 }), confirmation({ replyTo: "nobody" }), confirmation({ replyTo: "help@cedar.example;" }), confirmation({ replyTo: "help@cedar,example.com" }),
-    alert([]), alert("orders@cedar.example"), alert(["nobody"]), alert(["a@cedar.example,b@cedar.example"]), alert(["Orders <a@cedar.example>"]),
+    confirmation({ message: "x".repeat(1001) }), confirmation({ message: 5 }), confirmation({ replyTo: "nobody" }), confirmation({ replyTo: "help@cedar.example;" }), confirmation({ replyTo: "help@cedar..example" }), confirmation({ replyTo: "help@cedar,example.com" }),
+    alert([]), alert("orders@cedar.example"), alert(["nobody"]), alert(["orders@cedar..example"]), alert(["a@cedar.example,b@cedar.example"]), alert(["Orders <a@cedar.example>"]),
     alert([1, 2, 3, 4, 5, 6].map((number) => `${number}@cedar.example`))
   ]) refused(await patch({ orderEmails }), 422, "invalid");
   refused(await patch({ orderEmails: alert([5]) }), 422, "required");
   assert.equal(await stored(), undefined);
 });
 
-test("an email in the shop's name keeps the agency's address, and an answer lost earlier isn't a failure", async (t: TestContext) => {
+test("an email in the shop's name keeps the agency's address", async (t: TestContext) => {
   const senders: string[] = [];
-  let answer = () => new Response("{}", { status: 200 });
   t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
     senders.push(JSON.parse(String(init.body)).from);
-    return answer();
+    return new Response("{}", { status: 200 });
   });
   Object.assign(process.env, { EMAIL_PROVIDER: "resend", RESEND_API_KEY: "re_agency", EMAIL_FROM: "Three Acts <agency@example.test>" });
   const send = (fromName?: string) => onSite(() => sendSiteEmail({ to: "client@example.test", subject: "Hello", text: "Hello", html: "Hello", fromName }));
@@ -215,8 +214,4 @@ test("an email in the shop's name keeps the agency's address, and an answer lost
   assert.deepEqual(senders, [
     "Three Acts <agency@example.test>", '"Cedar, Clay Bcc: x@example.test" <agency@example.test>', '"Cedar" <shop@example.test>', "Our shop <shop@example.test>"
   ]);
-  for (const [name, accepted] of [["invalid_idempotent_request", true], ["concurrent_idempotent_requests", false]] as const) {
-    answer = () => Response.json({ name }, { status: 409 });
-    await assert.rejects(send(), (error) => error instanceof EmailDeliveryError && error.accepted === accepted);
-  }
 });
