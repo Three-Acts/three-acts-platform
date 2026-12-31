@@ -25,11 +25,7 @@ const creationRetryMs = 2 * 60 * 1000;
  * page a little later. Stripe can't close one within 30 minutes of creating it.
  */
 export const stockHoldMs = checkoutLifetimeSeconds * 1000 + 5 * 60 * 1000;
-/**
- * How long after a checkout began the API still asks about one that was closed,
- * in case money arrives for it. A provider that still waits for an older payment
- * gets this long from its answer.
- */
+/** How long the API goes on asking about a checkout it closed without the provider's final answer, in case money arrives. */
 const paymentWindowMs = 60 * 60 * 1000;
 const providerClockMarginSecs = 60;
 const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -264,8 +260,7 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
       if (error instanceof ApiError && error.code === "payment_unavailable") return undefined;
       throw error;
     });
-    const until = (start: number) => new Date(start + paymentWindowMs).toISOString();
-    const payableUntil = until(Date.parse(attempt.created_at));
+    const payableUntil = new Date(now() + paymentWindowMs).toISOString();
     if (!reply?.payment || !concerns(attempt, reply.payment)) {
       // An earlier check may have seen a wrong payment. Without an answer now, a person still has to look at it.
       const issue = attempt.recovery_issue === "mismatch" ? "mismatch" : null;
@@ -284,12 +279,8 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
     } else if (issue) {
       await store.flag({ ...payment, attemptId, siteKey: scope }, issue);
     }
-    const answered = isSameAccount(attempt, account);
-    return close({
-      reference: found, issue,
-      // An old payment that the provider still waits for can be paid from now on too.
-      payableUntil: !answered ? payableUntil : status === "pending" ? until(now()) : null
-    });
+    const final = isSameAccount(attempt, account) && status !== "pending";
+    return close({ reference: found, issue, payableUntil: final ? null : payableUntil });
   }
 
   function operatorStatus(attempt: CheckoutAttempt): HostedCheckoutResponse {

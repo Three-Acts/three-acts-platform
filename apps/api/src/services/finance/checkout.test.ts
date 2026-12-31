@@ -290,6 +290,7 @@ test("whatever the provider says, a checkout ends once when its time is over", a
         const expired = { payment: { attemptId: f.current().id, status: "expired", testPayment: true } };
         assert.deepEqual(await f.reconcile(), expired);
         assert.deepEqual([f.closedBy, f.issue()], [["time limit"], null]);
+        assert.equal(f.current().payable_until, new Date(placed + minutes(95)).toISOString(), "it is asked about for another hour");
         assert.deepEqual((await f.status()).payment, expired.payment);
         // It is paid after all. That is left to a person.
         Object.assign(f.website, { refuse: {}, account: { provider: "fixture", mode: "test", fingerprint: "original-key" } });

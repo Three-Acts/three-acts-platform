@@ -16,7 +16,7 @@ The messages are defined in [website-payments.ts](../src/contracts/commerce/webs
 | Close the payment page at `expiresAt`, 30 minutes after checkout, or at most three minutes later | A shopper can pay after the stock was released, which is 35 minutes after checkout. It becomes a [late payment](payment-recovery.md#late-payments). |
 | Report a payment's status, amount, currency and attempt ID from the provider in `retrieve` | The API refuses the payment, and nobody gets an order. |
 | Report a payment that ended unpaid as `failed` or `expired` | The stock stays on hold until the [time limit](finance.md#the-time-limit). |
-| Return `null` from `find` only when the provider has proved that no payment exists, and throw when unsure | The API stops looking for a payment that someone may still make. |
+| Return `null` from `find` only when the provider has proved that no payment exists, and throw when unsure | Stock can be released for a payment that someone may still make. |
 | Leave a refund out until it is final, and subscribe to the message that says so | The refund isn't recorded. |
 
 The API checks what it can: the account, the attempt, the reference, the amount and the currency. It can't tell whether an adapter reports a wrong status, so test every outcome in the provider's sandbox: paid, declined, abandoned, a repeated start, a lost answer, a late message and a refund.

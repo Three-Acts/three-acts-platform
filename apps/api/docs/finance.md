@@ -94,7 +94,7 @@ Closing doesn't stop the same person from starting again.
 | `unsupported_payment_method` | The website doesn't offer this method. Ask for a new quote. |
 | `invalid_payment_amount` | The total or currency is outside the provider's limits. Currencies without cents are not supported. |
 | `payment_credentials_changed` | The website changed its provider account during checkout. The API holds the stock until it knows the outcome or the time limit is over. |
-| `payment_reconciliation_required` | The payment is more than ten minutes old and its start was lost. The API keeps checking it. |
+| `payment_reconciliation_required` | The payment is more than two minutes old and its start was lost. The API keeps checking it. |
 | `checkout_attempt_limit` | This shopper already has three open payments. |
 
 ## Refunds
@@ -110,7 +110,7 @@ Refund in the provider's dashboard. The provider tells the website, and the orde
 ## Change keys, provider or account
 
 - **A new key for the same account** works at once. Payments that already have a payment page still settle. A checkout that was starting at that moment ends at its time limit.
-- **Another provider or account** can't answer for open payments. Archive the site, so nobody can start a checkout, and wait 40 minutes for open payments to finish. Change the website, then restore the site.
+- **Another provider or account** can't answer for open payments. Archive the site, so nobody can start a checkout, and wait 40 minutes for open payments to finish. If the provider can't close its payment page, wait 100 minutes, so that money that still arrives is noticed. Change the website, then restore the site.
 - **A new `PAYMENT_SITE_SECRET`** must change in the API and the website at the same time. Until both match, checkout is unavailable and messages are refused. The provider sends them again.
 
 Payments keep settling while the shop is off or its site is archived.
@@ -125,7 +125,7 @@ Deleting a workspace is stricter, because nothing settles a payment after that. 
 
 1. Archive every site that sells. Until then the API answers `shop_active`. A shop that is turned off counts as closed too.
 2. Wait a minute, so checkouts in progress can finish (`shop_closing`).
-3. Wait until no payment is open and no payment page can still take money, which is at most an hour and a half, and handle what needs a person (`payments_unsettled`). To handle a payment of an archived site, restore the site first.
+3. Wait until no payment is open and no payment page can still take money, which can take about 100 minutes, and handle what needs a person (`payments_unsettled`). To handle a payment of an archived site, restore the site first.
 
 A site that never had a shop can go at once.
 
