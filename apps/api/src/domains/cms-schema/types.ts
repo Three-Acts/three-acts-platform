@@ -96,8 +96,11 @@ export type PrimitiveField = FieldBase<Exclude<FieldType, "object" | "reference"
    * another collection. The stored value remains the target field's string
    * (usually a slug), so existing API, CSV and public content contracts stay
    * unchanged. This is a choice source, not a database foreign key.
+   *
+   * `follows` marks a value that moves along when the record it names gets
+   * another one on the website, so it never stands in the way of that change.
    */
-  reference?: { collectionId: string; valueField: string };
+  reference?: { collectionId: string; valueField: string; follows?: true };
   /**
    * Structured-text format for `text`/`textarea` fields. `"json-ld"` marks a
    * schema markup field: the value must be empty or a JSON object / array of

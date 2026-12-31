@@ -7,7 +7,7 @@ import { assertTypedDeleteAllowed, withTypedReferenceLock } from "@three-acts/au
 import { cloneSeedCollections, seedBrand } from "@three-acts/authoring/cms/seed";
 import { discountCodeKey, validateStockAvailability } from "./types";
 import { isCustomFormId, type AddBookingRequest, type ChangeBookingRequest } from "@three-acts/sdk/forms";
-import { CmsError, MAX_ASSET_UPLOAD_BYTES, applyComputedFields, assertReferencesKept, canCreateRecords, createValidationCollector, defaultValueForField, hasPublishWorkflow, importUpdateStatus, isUniqueField, matchImportRows, resolveSavedStatus, isReadOnlyField, validateFieldValue, validateTranslations, validateUniqueFieldValues, preserveReadOnlyChildren, resolveFieldPath, serializeImageGallery, serializeImageValue, validateReferences, withoutExistingUniqueValues } from "./types";
+import { CmsError, MAX_ASSET_UPLOAD_BYTES, applyComputedFields, assertReferencesKept, canCreateRecords, followedMoves, referencingFields, createValidationCollector, defaultValueForField, hasPublishWorkflow, importUpdateStatus, isUniqueField, matchImportRows, resolveSavedStatus, isReadOnlyField, validateFieldValue, validateTranslations, validateUniqueFieldValues, preserveReadOnlyChildren, resolveFieldPath, serializeImageGallery, serializeImageValue, validateReferences, withoutExistingUniqueValues } from "./types";
 import type {
   AssetUploadResult,
   CmsBackend,
@@ -68,6 +68,20 @@ markSampleTestPayment(records);
 // Linked rules only become active when their target is published. The pinned
 // route validator treats all its inputs as independent, immediately active rules.
 const independent = (row: CmsRecord) => !String(row.values.ruleId).startsWith("slug:");
+const snapshot = (collectionId: string) => (records[collectionId] ?? []).map((record) => ({ ...record }));
+
+/** Values that follow a record, such as a review's product, move with its address as the API moves them. */
+function moveFollowers(collectionId: string, before: CmsRecord[]) {
+  for (const { collection, field, follows, valueField } of referencingFields(collectionId)) {
+    const moves = follows ? followedMoves(before, records[collectionId] ?? [], valueField) : new Map<string, string>();
+    if (!moves.size) continue;
+    records[collection.id] = (records[collection.id] ?? []).map((record) => {
+      const next = moves.get(String(record.values[field.key] ?? ""));
+      return next === undefined ? record : { ...record, values: { ...record.values, [field.key]: next } };
+    });
+  }
+}
+
 function checkRoutes(collectionId: string, rows: CmsRecord[]) {
   validateRouteChanges(collectionId, collectionId === "redirect-rules" ? rows.filter(independent) : rows,
     records.articles ?? [], (records["redirect-rules"] ?? []).filter(independent), "https://" + seedBrand.domain);
@@ -393,7 +407,9 @@ const backend = {
       // external address must not bypass the in-use guard.
       if (replacing && !storedFiles.has(String(values.file))) requireUnusedMockAsset(records, stored);
       history.capture(collection, stored, nextRecord);
+      const before = snapshot(collectionId);
       current[position] = nextRecord;
+      moveFollowers(collectionId, before);
       return delay(cloneRecord(nextRecord), 220);
     },
 
@@ -650,12 +666,15 @@ const backend = {
         return delay({ published: queued.length }, 200);
       }
       const published = queued.length;
+      const before = targets.map(({ id }) => [id, snapshot(id)] as const);
       for (const [row, values] of normalized) {
         row.values = values;
         row.publishStatus = "published";
         row.liveValues = { ...values };
         row.modifiedAt = new Date(Math.max(Date.now(), Date.parse(row.modifiedAt) + 1)).toISOString();
       }
+
+      for (const [id, rows] of before) moveFollowers(id, rows);
 
       siteHistory.capture({ event: isScheduledPublish(reviewed) ? "scheduled" : "production" });
 
@@ -701,6 +720,7 @@ const backend = {
         if (collectionId === "articles") checkRoutes(collectionId, (records.articles ?? []).filter((record) => idSet.has(record.id)).map((row) => ({ ...row, publishStatus: status })));
       }
 
+      const before = snapshot(collectionId);
       records[collectionId] = (records[collectionId] ?? []).map((record) => {
         if (!idSet.has(record.id)) {
           return record;
@@ -714,6 +734,7 @@ const backend = {
         updatedById.set(record.id, nextRecord);
         return nextRecord;
       });
+      moveFollowers(collectionId, before);
 
       const updated = recordIds.filter((id) => updatedById.has(id)).map((id) => cloneRecord(updatedById.get(id) as CmsRecord));
 

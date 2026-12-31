@@ -225,6 +225,43 @@ try {
   assert.equal((await call("GET", "/shop/products")).products[0].title, "Teapot");
   await renameTeapot("Teapot");
 
+  // A web address of a live product, which reviews name it by --------------------
+  const cup = await call("POST", records("products"), { token: admin, body: { values: { ...product, title: "Cup", slug: "cup", sku: "CUP-1" } } });
+  await call("POST", "/cms/publish", { token: admin, body: { collectionId: "products", reviewed: await queue("shop", [["products", cup.id], ["products", made.id]]) } });
+  for (const [slug, title] of [["teapot", "Pours well"], ["cup", "Holds tea"]]) {
+    await call("POST", records("product-reviews"), { token: admin, body: { values: { title, product: slug, customerName: "Ada", rating: "5", approved: true } } });
+  }
+  const reviewed2 = async (slug, status) => (await call("GET", `/shop/products/${slug}/reviews`, { status })).reviews?.map(({ title }) => title);
+  const move = async (id, slug) => {
+    const saved = await call("GET", `${records("products")}/${id}`, { token: admin });
+    await call("PUT", `${records("products")}/${id}`, { token: admin, body: { expectedModifiedAt: saved.modifiedAt, record: { ...saved, values: { ...saved.values, slug }, publishStatus: "draft" } } });
+  };
+  const publishBoth = async () => call("POST", "/cms/publish", { token: admin, body: { reviewed: await queue("shop", [["products", made.id], ["products", cup.id], ["custom-news", article.id]]) } });
+  await move(made.id, "tea-pot");
+  assert.deepEqual(await reviewed2("teapot"), ["Pours well"], "a saved address changes nothing on the website");
+  // A draft may use the address meanwhile. Its own rename leaves the live product's reviews alone.
+  const draft = await call("POST", records("products"), { token: admin, body: { values: { ...product, title: "Draft", slug: "teapot", sku: "DRAFT-1" } } });
+  await move(draft.id, "elsewhere");
+  assert.deepEqual(await reviewed2("teapot"), ["Pours well"]);
+  await call("DELETE", `${records("products")}/${draft.id}`, { token: admin });
+  assert.equal((await publishBoth()).published, 3, "it publishes, together with other items");
+  await call("GET", "/shop/products/teapot", { status: 404 });
+  assert.deepEqual(await reviewed2("tea-pot"), ["Pours well"]);
+  await move(made.id, "teapot");
+  await publishBoth();
+  // Two products swap addresses in one publish.
+  await move(made.id, "between");
+  await move(cup.id, "teapot");
+  await move(made.id, "cup");
+  await publishBoth();
+  assert.deepEqual([await reviewed2("cup"), await reviewed2("teapot")], [["Pours well"], ["Holds tea"]]);
+  await move(made.id, "between");
+  await move(cup.id, "cup");
+  await move(made.id, "teapot");
+  await publishBoth();
+  assert.deepEqual([await reviewed2("teapot"), await reviewed2("cup")], [["Pours well"], ["Holds tea"]]);
+  query(`delete from ${a}.product_reviews; delete from ${a}.products where id='${cup.id}';`);
+
   // Shoppers ---------------------------------------------------------------------
   const other = contents(b);
   const shopper = { name: "Ada", email: "ada@example.test", password: "correct horse battery" };

@@ -41,7 +41,7 @@ import { SaveChangesButton, SaveStateLabel } from "./save-controls";
 import { useSaveShortcut } from "./use-save-shortcut";
 import { describeSaveIssue, planPublishActions, saveStateOf, statusIssueParts, type PublishActionKind } from "./save-state";
 import { isSlugLinked } from "../../workspace/slug";
-import { describeDeleteImpact, referencedValueFields } from "../../lib/reference-uses";
+import { describeDeleteImpact, referencedValueFields, usesHolding } from "../../lib/reference-uses";
 import { useUnpublishImpact } from "./use-unpublish-impact";
 import { RecordRelations } from "./record-relations";
 
@@ -49,7 +49,7 @@ import { RecordRelations } from "./record-relations";
 function slugInUse(view: RecordSessionView, key: string): boolean {
   if (!view.collection || !referencedValueFields(view.collection.id).includes(key)) return false;
   if (view.referenceUses === null) return String(view.lastSaved?.values[key] ?? "") !== "";
-  return view.referenceUses.length > 0;
+  return usesHolding(view.collection.id, view.referenceUses).length > 0;
 }
 import * as Layout from "./record-editor-layout";
 
@@ -984,9 +984,10 @@ function FieldSlot({ editable, error, field: definition, fields }: { editable: b
     )
   );
   // Records pointing at this (slug) field's saved value: it can't change while they do.
-  const references = useEditor(
+  const uses = useEditor(
     useCallback((view: RecordSessionView) => (field.type === "slug" && view.collection && referencedValueFields(view.collection.id).includes(key) && view.referenceUses?.length ? view.referenceUses : null), [field.type, key])
   );
+  const references = useMemo(() => uses && collectionId ? usesHolding(collectionId, uses) : null, [collectionId, uses]);
   const isContentItem = useEditor(selectIsContentItem);
   // A slug other items point at is locked, so it is read-only here like any other.
   const resettable = isContentItem && editable && !isReadOnlyField(field) && !references?.length && Boolean(actions.resetField);

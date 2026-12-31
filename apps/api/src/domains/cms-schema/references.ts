@@ -5,7 +5,7 @@ import type { CmsField } from "./types.js";
 import { parseMultipleValue, parseObjectValue, readable } from "./structured.js";
 
 /** A field in some collection that stores another collection's `valueField` (see `PrimitiveField.reference`). */
-export type ReferencingField = { collection: CmsCollection; field: PrimitiveField; valueField: string };
+export type ReferencingField = { collection: CmsCollection; field: PrimitiveField; valueField: string; follows: boolean };
 
 /** Every registry field that references `targetCollectionId`. */
 export function referencingFields(targetCollectionId: string, registry: CmsCollection[] = collectionRegistry): ReferencingField[] {
@@ -13,7 +13,7 @@ export function referencingFields(targetCollectionId: string, registry: CmsColle
   for (const collection of registry) {
     for (const field of collection.fields) {
       const reference = "reference" in field ? field.reference : undefined;
-      if (reference?.collectionId === targetCollectionId) result.push({ collection, field: field as PrimitiveField, valueField: reference.valueField });
+      if (reference?.collectionId === targetCollectionId) result.push({ collection, field: field as PrimitiveField, valueField: reference.valueField, follows: reference.follows === true });
     }
   }
   return result;
@@ -133,15 +133,18 @@ export function referenceUses(collection: CmsCollection, records: CmsRecord[], f
 /**
  * Refuses a save that would change a value other records point at (usually a
  * slug), because references are stored by value: renaming it would silently
- * orphan them. `loadRecords` returns a referencing collection's records.
+ * orphan them. Values that follow the change are left out. `registry` holds the
+ * website's own collections, and `loadRecords` returns one's records.
  */
 export async function assertReferencesKept(
   collection: CmsCollection,
   before: Record<string, CmsRecordValue>,
   after: Record<string, CmsRecordValue>,
-  loadRecords: (collection: CmsCollection) => Promise<CmsRecord[]> | CmsRecord[]
+  loadRecords: (collection: CmsCollection) => Promise<CmsRecord[]> | CmsRecord[],
+  registry: CmsCollection[] = collectionRegistry
 ): Promise<void> {
-  for (const reference of referencingFields(collection.id)) {
+  for (const reference of referencingFields(collection.id, registry)) {
+    if (reference.follows) continue;
     const previous = String(before[reference.valueField] ?? "");
     if (!previous || previous === String(after[reference.valueField] ?? "")) continue;
     const uses = referenceUses(reference.collection, await loadRecords(reference.collection), reference.field.key, previous);
@@ -155,6 +158,26 @@ export async function assertReferencesKept(
       { details: { field: reference.valueField, references: uses } }
     );
   }
+}
+
+/** What names a record on the website: its live value or, before its first publish and after it was taken down, the saved one. */
+const namedBy = ({ values, liveValues }: CmsRecord, key: string) => String((liveValues ?? values)[key] ?? "");
+
+/**
+ * Where values that follow a record have to move after its collection changed
+ * from `before` to `after`: old value to new. All moves apply at once, so two
+ * records can swap. An item that was never live leaves a value alone that
+ * another one goes by. `cms_move_product_reviews` does the same in Postgres.
+ */
+export function followedMoves(before: CmsRecord[], after: CmsRecord[], key: string): Map<string, string> {
+  const now = new Map(after.map((record) => [record.id, record]));
+  return new Map(before.flatMap((old): Array<[string, string]> => {
+    const record = now.get(old.id);
+    const from = namedBy(old, key);
+    const to = record ? namedBy(record, key) : "";
+    if (!from || !to || from === to) return [];
+    return old.liveValues || !after.some((other) => other.id !== old.id && namedBy(other, key) === from) ? [[from, to]] : [];
+  }));
 }
 
 /** One value that points at another record: a typed reference's ID, or a slug field's slug. */

@@ -269,7 +269,7 @@ const definitions: CmsCollection[] = [
     description: "Customer reviews of products. Only approved reviews are shown on product pages.",
     fields: [
       { key: "title", label: "Title", type: "text", required: true },
-      { key: "product", label: "Product", type: "text", required: true, reference: { collectionId: "products", valueField: "slug" }, helpText: "The product this review is about." },
+      { key: "product", label: "Product", type: "text", required: true, reference: { collectionId: "products", valueField: "slug", follows: true }, helpText: "The product this review is about." },
       { key: "customerName", label: "Customer name", type: "text", required: true, helpText: "Display name, e.g. Nadia J." },
       { key: "customerEmail", label: "Customer email", type: "text", helpText: "The address the reviewer ordered with, if they have an order. Not shown on the site." },
       { key: "rating", label: "Rating", type: "select", required: true, options: ratingOptions },
