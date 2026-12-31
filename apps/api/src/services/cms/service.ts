@@ -2,7 +2,7 @@ import { assetFileUrls, trackAssetReplacement } from "../../domains/cms-schema/a
 import { requireTagManagerAccess } from "../auth/operations.js";
 import { referencedAssetUrls } from "./asset-references.js";
 import { randomUUID } from "node:crypto";
-import { validateRedirectPaths, validateRouteChanges } from "../../domains/cms-schema/redirects.js";
+import { redirectSource, validateRedirectPaths, validateRouteChanges } from "../../domains/cms-schema/redirects.js";
 import { validateReleaseRedirects } from "./redirects.js";
 import { ApiError } from "../http.js";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
@@ -265,7 +265,10 @@ async function buildRecordValues(
     }
   }
   if (!allowReadOnlyInput) issues.attempt(() => validateCanonicalUrl(collection, values, existingValues), undefined);
-  if (collection.id === "redirect-rules" && !allowReadOnlyInput && !listPathProblems) issues.attempt(() => validateRedirectPaths(values, existingValues), undefined);
+  if (collection.id === "redirect-rules" && !allowReadOnlyInput) {
+    if (values.sourcePath !== existingValues?.sourcePath) values.sourcePath = redirectSource(String(values.sourcePath ?? "")) ?? values.sourcePath;
+    if (!listPathProblems) issues.attempt(() => validateRedirectPaths(values, existingValues), undefined);
+  }
   if (collection.id === "site-settings") requireTagManagerAccess(values, existingValues);
   issues.attempt(() => validateIndexedLength(collection, values, existingValues), undefined);
   issues.throwIfAny();
@@ -1392,7 +1395,8 @@ export async function importUpdates(collectionId: string, matchField: string, ro
 
   const store = getDataStore();
   const { records } = await store.listRecords(collection, {});
-  const matches = matchImportRows(records, matchField, rows, match.type === "text" && match.commerce === "discount-code" ? discountCodeKey : undefined);
+  const matches = matchImportRows(records, matchField, rows, match.type === "text" && match.commerce === "discount-code" ? discountCodeKey
+    : collectionId === "redirect-rules" ? (value) => redirectSource(String(value ?? "")) ?? "" : undefined);
   const updates = new Map<string, { record: CmsRecord; values: Record<string, CmsRecordValue>; rows: number[] }>();
   let unmatched = 0;
   for (const [index, row] of rows.entries()) {

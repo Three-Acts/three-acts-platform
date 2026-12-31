@@ -330,8 +330,8 @@ test("a redirect import saves the good rows and names every refused one", async 
   setup(t);
   const sources = async () => (await findRecords("redirect-rules", () => true)).map((record) => record.values.sourcePath);
   const rows = [
-    { sourcePath: "old-one", targetUrl: "/new" }, { sourcePath: "index.php?p=12", targetUrl: "/new" }, { sourcePath: "old-two", targetUrl: "about" },
-    { sourcePath: "été", targetUrl: "/new" }, { sourcePath: "old-three", targetUrl: "//evil.example" },
+    { sourcePath: "old-one", targetUrl: "/new" }, { sourcePath: "index.php?p", targetUrl: "/new" }, { sourcePath: "old-two", targetUrl: "about" },
+    { sourcePath: "a:b", targetUrl: "/new" }, { sourcePath: "old-three", targetUrl: "//evil.example" },
     // Already redirects, so it is skipped rather than refused.
     { sourcePath: "documentation", targetUrl: "//evil.example" }
   ];

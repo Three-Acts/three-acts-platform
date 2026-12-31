@@ -1,5 +1,6 @@
 import type { CmsCollection, CmsRecord, CmsRecordValue, PublishStatus } from "./types.js";
 import { isUniqueField, uniqueFieldValue } from "./columns.js";
+import { redirectSource } from "./redirects.js";
 
 /**
  * Rules the CSV imports outside the CMS's collections share between the
@@ -63,12 +64,13 @@ export function redirectStatusCode(raw: string): string {
 }
 
 /**
- * A redirect's From path as redirects store it: no origin and no leading
- * slash ("https://old.example/docs/" → "docs/"). A trailing slash is kept,
- * since it's a different URL.
+ * A redirect's From path as redirects store it, without the old website's
+ * origin ("https://old.example/caf%C3%A9/" → "café"). One that can't redirect
+ * stays as the file has it, for the check to name.
  */
 export function redirectSourcePath(raw: string): string {
-  return raw.trim().replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").replace(/^\/+/, "");
+  const path = raw.trim().replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "");
+  return redirectSource(path) ?? path.replace(/^\/+/, "");
 }
 
 /**

@@ -59,7 +59,10 @@ describe("redirect import", () => {
 
   it("stores a From path the way redirects already are: no origin, no leading slash", () => {
     assert.equal(redirectSourcePath("/documentation"), "documentation");
-    assert.equal(redirectSourcePath("https://old.example/l/bundle/"), "l/bundle/");
+    assert.equal(redirectSourcePath("https://old.example/l/bundle/"), "l/bundle");
+    assert.equal(redirectSourcePath("https://old.example/?p=12"), "?p=12");
+    assert.equal(redirectSourcePath("https://old.example/caf%C3%A9/"), "café");
+    assert.equal(redirectSourcePath("/a:b"), "a:b");
     assert.equal(redirectSourcePath("pricing"), "pricing");
   });
 
