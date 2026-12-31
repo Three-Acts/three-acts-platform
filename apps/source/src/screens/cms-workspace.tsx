@@ -1486,7 +1486,7 @@ function CollectionView(props: CollectionViewProps) {
 const canUnpublish = (record: CmsRecord) => Boolean(record.liveValues) && !isLeaving(record);
 
 function unpublishNote({ ids: { length: live }, selected }: { ids: string[]; selected: number }) {
-  return live < selected ? `Only ${live} of the ${selected} selected ${live === 1 ? "is" : "are"} on the website.` : undefined;
+  return live < selected ? `Only ${live} of the ${selected} selected ${live === 1 ? "changes" : "change"}.` : undefined;
 }
 
 function deleteDescription(pending: { ids: string[]; live: number; impact: string | null } | null) {

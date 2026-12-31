@@ -158,18 +158,17 @@ Each version records what it was:
 | `production` | Somebody published. |
 | `staging` | Somebody published to staging. A private preview build isn't a version. |
 | `automatic` | Source published it itself: the first settings of a new website. |
-| `restored` | Somebody restored an earlier version. `restoredFrom` says from when. |
 | `scheduled` | Reserved. Shared sites can't schedule publishing yet. |
 
 ### Restore a whole website
 
-An administrator can put the content back to any version, including a staging one. The API publishes that as a new version, in one transaction. Rebuild the website afterwards, as after any publish.
+An administrator can put the content back to any version, including a staging one. Nothing goes live yet: the changes join the publish queue, and the next publish makes them a version of its own.
 
-- Pages, items, site settings and redirects get the values of that version and go live. The values they replace stay in each item's edit history.
-- Items added since are unpublished, not deleted. Drafts that were never live stay drafts. Redirects added since are removed, because a redirect can't be unpublished.
-- Items deleted since come back under their own ID.
+- Pages, items and site settings get the values of that version. The values they replace stay in each item's edit history. An item that matches what is live again needs no publish.
+- Items added since come off the website at that publish. Drafts that were never live stay drafts.
+- Items that somebody unpublished or deleted since stay off, unless they are named in `bringBack`. A deleted item comes back under its own ID.
+- Redirects, the media library, products, orders, customers and form messages don't change.
 - Collections and fields that no longer exist are skipped. A field added since keeps its live value.
-- The media library, products, orders, customers and form messages don't change.
 
 Nothing changes when the restore is refused:
 
