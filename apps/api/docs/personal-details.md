@@ -21,6 +21,7 @@ There are two deletes.
 * **Open payments** keep the whole order, with the name, contact details and address, until they end. A paid one becomes an order. An unpaid one keeps the name, email and items for 30 days, unless the person is deleted again. A late payment keeps those until somebody has handled it in Orders.
 * **Other submissions with the address in the text** are listed with their form, date and sender, for somebody to check. A submission counts as the person's own only when its email field holds exactly that address.
 * **Another website's records.** Each website is deleted from by itself. Where a website uses another one's shop, the account and orders are there, and Source names it.
+* **A paid membership's subscription.** Source never charges or cancels one, so end it with the payment provider.
 * **Copies outside Source:** emails already sent, exported files, tools that received a webhook, and database backups until they expire.
 * Places reserved through [live data](live-data.md) stay taken. They hold only an account ID, which no longer leads to anyone.
 
