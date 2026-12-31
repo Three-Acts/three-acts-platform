@@ -333,7 +333,7 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
         const refused = isImportRefusal(error);
         // Without an answer the rows may be saved, so the list shows what's there before anyone retries.
         if (!refused) await refresh().catch(() => undefined);
-        throw new ImportFailedError(refused ? describeCmsError(error) : `${describeCmsError(error)} Some rows may have been imported. Check the list before trying again.`, refused);
+        throw new ImportFailedError(refused ? describeCmsError(error) : "It isn’t clear whether the import finished, and some rows may be in. Check the list before you import again.", refused);
       }
 
       // The import is saved from here on: a list that fails to reload catches up on its next load.
