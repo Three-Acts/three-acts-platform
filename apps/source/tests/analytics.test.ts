@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ApiRequestError, createApiClient } from "@three-acts/sdk";
-import { ANALYTICS_BREAKDOWNS, ANALYTICS_REPORTS, periodBefore, type AnalyticsBreakdownId, type AnalyticsReportId } from "@three-acts/sdk/analytics";
+import { ANALYTICS_BREAKDOWNS, ANALYTICS_REPORTS, missedBy, periodBefore, type AnalyticsBreakdownId, type AnalyticsReportId } from "@three-acts/sdk/analytics";
 import { reportPath } from "../src/cms/analytics";
 import { requestProblem } from "../src/cms/errors";
 import { mockAnalytics } from "../src/cms/mock-analytics";
@@ -136,6 +136,19 @@ test("sample reports match the contract's columns, and filters narrow them", asy
   assert.ok(Number(french.totals!.visitors) < Number(overview.totals!.visitors));
   assert.deepEqual((await mockAnalytics.report({ report: "countries", ...period, filters: { country: "France" } })).rows.map(({ country }) => country), ["France"]);
   assert.ok(!(await mockAnalytics.report({ report: "clicks", ...period, filters: { page: "/about" } })).rows.some(({ page }) => page !== "/about"));
+});
+
+test("sample submissions add up: what the provider has, what it missed by reason, and spam apart", async () => {
+  const period = { from: "2026-03-01", to: "2026-03-28" };
+  const { forms, rows: found } = await mockAnalytics.report({ report: "submissions", ...period, filters: {} });
+  const sum = (key: string, list = found) => list.reduce((total, row) => total + Number(row[key]), 0);
+  assert.ok(forms!.total.spam > 0 && missedBy(forms!.total) > 0);
+  assert.equal(forms!.total.provider! + missedBy(forms!.total), forms!.total.submissions);
+  assert.deepEqual([sum("submissions"), sum("provider"), sum("spam")], [forms!.total.submissions, forms!.total.provider, forms!.total.spam]);
+  const overview = await mockAnalytics.report({ report: "overview", ...period, filters: {} });
+  assert.deepEqual(overview.forms!.total, forms!.total, "both screens give the same number");
+  assert.deepEqual([overview.totals!.submissions, sum("submissions", overview.rows)], [forms!.total.submissions, forms!.total.submissions]);
+  assert.equal((await mockAnalytics.report({ report: "overview", ...period, filters: { country: "France" } })).forms, undefined, "a form doesn't say where its sender is");
 });
 
 test("a refusal's own words reach the editor, and a lost connection's don't pretend to be one", () => {

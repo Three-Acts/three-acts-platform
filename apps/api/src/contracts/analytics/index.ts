@@ -26,11 +26,11 @@ export const isFormRecording = (value: unknown): value is FormRecording => FORM_
 
 /** Why the platform has a submission that the provider doesn't. `unknown` is what's left once the website's own reasons are counted. */
 export const MISSED_REASONS = {
-  refused: { label: "Refused tracking", detail: "The visitor said no, or their browser asks websites not to track." },
-  unanswered: { label: "Didn’t answer the tracking question", detail: "Nothing is recorded until a visitor agrees." },
-  blocked: { label: "Tracking script didn’t load", detail: "Usually an ad blocker." },
-  unrecorded: { label: "Sent from a page that isn’t recorded", detail: "Cart, checkout and account pages, or a website with tracking off." },
-  unknown: { label: "No reason known", detail: "The website gave no reason. Some may still arrive: Google can take two days to count a day." }
+  refused: { label: "Declined tracking", detail: "They said no, or their browser asks websites not to track." },
+  unanswered: { label: "Ignored the cookie banner", detail: "Nothing is recorded until a visitor agrees." },
+  blocked: { label: "Tracking was blocked", detail: "The script didn’t load, usually because of an ad blocker." },
+  unrecorded: { label: "Sent from an untracked page", detail: "Such as the cart, checkout and account pages." },
+  unknown: { label: "No reason known", detail: "Recent ones may still appear within two days." }
 } as const satisfies Record<string, { label: string; detail: string }>;
 export type MissedReason = keyof typeof MISSED_REASONS;
 
@@ -126,7 +126,9 @@ export const ANALYTICS_REPORTS = {
   submissions: {
     label: "Submissions",
     columns: [
-      text("form", "Form"), submissions, number("provider", "In Google"), number("spam", "Spam"), { key: "completed", label: "Completed", format: "percent" },
+      text("form", "Form"), submissions, number("missed", "Missed"), number("spam", "Spam"),
+      // From here on the provider's own, about the submissions it has.
+      number("provider", "Seen"), { key: "completed", label: "Completion", format: "percent" },
       text("topPage", "Top page"), text("topSource", "Top source"), text("topCountry", "Top country"), hidden(number("starts", "Started"))
     ]
   },

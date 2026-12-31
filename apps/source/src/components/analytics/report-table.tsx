@@ -23,7 +23,7 @@ const WIDTHS: Record<AnalyticsReportId, Record<string, number>> = {
   languages: { language: 224, visitors: 249, sessions: 208, engaged: 203, time: 271 },
   clicks: { text: 239, link: 339, page: 221, clicks: 198, visitors: 158 },
   scroll: { page: 393, views: 150, depth25: 153, depth50: 153, depth75: 153, depth90: 153 },
-  submissions: { form: 200, submissions: 240, provider: 110, spam: 90, completed: 130, topPage: 180, topSource: 155, topCountry: 160 },
+  submissions: { form: 180, submissions: 215, missed: 110, spam: 90, provider: 90, completed: 155, topPage: 165, topSource: 155, topCountry: 160 },
   landing: { landing: 250, sessions: 190, search: 105, direct: 105, links: 105, email: 105, ai: 105, submissionRate: 190 }
 };
 const OTHER_WIDTH = 150;
@@ -41,6 +41,8 @@ function shade(report: AnalyticsReportId, { key }: ReportColumn, row: ReportRow)
 type ReportTableProps = {
   columns: readonly ReportColumn[];
   days: Days;
+  /** The first column that only the provider knows, when the ones before it are the platform's own. */
+  from?: string;
   /** The columns someone hid, which `columns` leaves out. */
   hidden: readonly string[];
   label: string;
@@ -56,7 +58,7 @@ type ReportTableProps = {
 };
 
 /** A report's rows. The first number also shows as a bar, so the biggest rows stand out. */
-export function ReportTable({ columns: allColumns, days, hidden, label, lines, onFilter, onOpen, onSort, onToggleColumn, opened, report, sort }: ReportTableProps) {
+export function ReportTable({ columns: allColumns, days, from, hidden, label, lines, onFilter, onOpen, onSort, onToggleColumn, opened, report, sort }: ReportTableProps) {
   const [limit, setLimit] = useState(PAGE);
   const { hide, listeners, remember, shown } = useChangeCard();
   const beside = opened !== undefined;
@@ -64,6 +66,7 @@ export function ReportTable({ columns: allColumns, days, hidden, label, lines, o
   const columns = beside ? allColumns.filter((column, index) => !index || column === measure) : allColumns;
   const most = measure ? Math.max(...lines.map(({ row }) => Number(row[measure.key]) || 0), 0) : 0;
   const barred = !beside && report !== "scroll" ? measure : undefined;
+  const own = beside ? -1 : columns.findIndex(({ key }) => key === from);
   const widths = columns.map(({ key }) => WIDTHS[report][key] ?? OTHER_WIDTH);
   const whole = widths.reduce((sum, width) => sum + width, 0);
   const tightest = Math.max(TIGHTEST, ...columns.map(({ label }, index) => headingWidth(label) / widths[index]));
@@ -79,12 +82,18 @@ export function ReportTable({ columns: allColumns, days, hidden, label, lines, o
       >
         <colgroup>{widths.map((width, index) => <col key={columns[index].key} style={{ width: `${width / whole * 100}%` }} />)}{beside ? null : <col className="w-select-col" />}</colgroup>
         <thead>
+          {own > 0 ? (
+            <tr>
+              <td className="sticky top-0 z-10 h-7 bg-cms-bg p-0" colSpan={own} />
+              <th className="sticky top-0 z-10 h-7 border-l border-cms-line bg-cms-bg px-3 pt-1 font-medium text-cms-text" colSpan={columns.length - own + 1} scope="colgroup">From Google Analytics <span className="font-normal text-cms-subtle">about the submissions it saw</span></th>
+            </tr>
+          ) : null}
           <tr>
-            {columns.map((column) => {
+            {columns.map((column, index) => {
               const sorted = sort.key === column.key;
               const Arrow = sorted && !sort.descending ? CaretUpIcon : CaretDownIcon;
               return (
-                <th aria-sort={sorted ? (sort.descending ? "descending" : "ascending") : undefined} className={cn(columnHeaderClass, "sticky top-0 z-10 bg-cms-bg px-2 py-0")} key={column.key} scope="col">
+                <th aria-sort={sorted ? (sort.descending ? "descending" : "ascending") : undefined} className={cn(columnHeaderClass, "sticky z-10 bg-cms-bg px-2 py-0", own > 0 ? "top-7" : "top-0", index === own && "border-l")} key={column.key} scope="col">
                   <button
                     className={cn("flex h-6 max-w-full items-center gap-1 whitespace-nowrap rounded-cms-sm px-1 uppercase tracking-label hover:text-cms-text", focusRing, column.format !== "text" && "ml-auto flex-row-reverse", sorted && "text-cms-text")}
                     onClick={() => onSort({ key: column.key, descending: sorted ? !sort.descending : column.format !== "text" })}
@@ -97,7 +106,7 @@ export function ReportTable({ columns: allColumns, days, hidden, label, lines, o
               );
             })}
             {beside ? null : (
-              <th className={cn(columnHeaderClass, "sticky top-0 right-0 z-20 bg-cms-bg p-0")} scope="col">
+              <th className={cn(columnHeaderClass, "sticky right-0 z-20 bg-cms-bg p-0", own > 0 ? "top-7" : "top-0")} scope="col">
                 <span className="flex justify-center"><ColumnPicker columns={ANALYTICS_REPORTS[report].columns.slice(1)} hidden={hidden} onToggle={onToggleColumn} /></span>
               </th>
             )}
@@ -140,8 +149,8 @@ type NumberCellProps = { bar?: number; before?: ReportRow; column: ReportColumn;
 function NumberCell({ bar, before, column, remember, row, share, strong }: NumberCellProps) {
   const now = Number(row[column.key]) || 0;
   const then = Number(before?.[column.key]) || 0;
-  // Less spam is neither good nor bad news about a form, so it gets no arrow.
-  const change = column.key === "spam" ? undefined : changeSince(now, then, column.format);
+  // Fewer of these is good news, and an arrow down would say the opposite.
+  const change = column.key === "spam" || column.key === "missed" ? undefined : changeSince(now, then, column.format);
   const number: ReactNode = (
     <span className="inline-flex items-center justify-end gap-1">
       {change ? <ChangeArrow change={change} shaded={share !== undefined} was={cellText(column, before!)} /> : null}

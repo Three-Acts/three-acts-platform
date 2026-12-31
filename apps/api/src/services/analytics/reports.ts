@@ -1,5 +1,5 @@
 import {
-  addChecks, ANALYTICS_BREAKDOWNS, checkForm, emptyTally, isAnalyticsBreakdown, isAnalyticsReport, isFormRecording, isReportFilter, periodBefore, REPORT_FILTERS,
+  addChecks, ANALYTICS_BREAKDOWNS, checkForm, missedBy, emptyTally, isAnalyticsBreakdown, isAnalyticsReport, isFormRecording, isReportFilter, periodBefore, REPORT_FILTERS,
   ROW_FILTERS, SCROLL_DEPTHS, trafficKind,
   type AnalyticsBreakdownId, type AnalyticsReport, type AnalyticsReportId, type FormCheck, type FormTally, type ReportFilter, type ReportRow, type RowFilter
 } from "../../contracts/analytics/index.js";
@@ -337,7 +337,7 @@ function withForms({ report, from, to }: ReportRequest, counts: SubmissionCount[
     const before = seen?.before?.[index];
     const { provider, spam, submissions } = byForm[form];
     return {
-      row: { ...seen?.rows[index], form, submissions, ...(provider !== undefined && { provider }), spam },
+      row: { ...seen?.rows[index], form, submissions, ...(provider !== undefined && { provider, missed: missedBy(byForm[form]) }), spam },
       before: { ...before, ...(before?.submissions !== undefined && { provider: before.submissions }), submissions: received(past.filter((count) => count.form === form)) }
     };
   }).sort((left, right) => right.row.submissions - left.row.submissions).slice(0, MAX_ROWS);

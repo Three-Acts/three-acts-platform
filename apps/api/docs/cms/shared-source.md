@@ -88,13 +88,13 @@ A website can post a custom form before anyone defines it in Source. Send `{"for
 | Request size for a form with no definition | 16 KiB |
 | Submissions to forms with no definition | 10 per address and 100 per site in 10 minutes |
 | Form names with no definition | 32 per site. Later names are grouped as Other forms (`custom-other-forms`), and the name sent is kept in `originalForm`. |
-| Possible spam | 10 per address and 100 per site in 10 minutes, counted apart from other messages |
+| Messages with the hidden field filled in | 10 per address and 100 per site in 10 minutes, counted apart from other messages |
 | Submissions that send email | 20 per site in 10 minutes. The rest are stored unread without an email. |
 | Stored submissions | No limit. Nothing is deleted automatically. |
 
 Site administrators set up to five default addresses and up to five per form. A form with its own list uses only that list, and an empty list sends nothing. Each address is checked when the email is sent. Someone who can read submissions at that moment gets the answers and a link. Any other address gets a notice without answers. A site with no stored addresses still uses `FORM_INBOX`, which sends a link only.
 
-A message whose hidden `website` field was filled in is kept with `spam: "yes"`. Robots fill that field, and so do some browsers and password managers. Source lists these messages together under Possible spam, outside their forms' tables and counts. They are never unread, send no email and start no automation. Anyone who reads the inbox can choose Not spam, which moves the message to its form and does nothing else. That needs [018](../../schema/shared/018_possible_spam.sql). A booking is taken as a booking either way.
+A message whose hidden `website` field was filled in is kept with `spam: "yes"`. Robots fill that field, and so do some browsers and password managers. Source lists these messages together under Spam, outside their forms' tables and counts. They are never unread, send no email and start no automation. Anyone who reads the inbox can choose Not spam, which moves the message to its form and does nothing else. That needs [018](../../schema/shared/018_possible_spam.sql). They can also mark a message as spam themselves, one by one or several at once, which needs [019](../../schema/shared/019_submission_counts.sql). [Analytics](../analytics.md#count-form-submissions) leaves spam out of the number of submissions and shows it apart. A booking is taken as a booking either way.
 
 A form that still has messages can't be deleted (`409 form_in_use`). Delete its messages first.
 
