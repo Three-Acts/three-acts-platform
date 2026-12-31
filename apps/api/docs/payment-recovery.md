@@ -4,24 +4,14 @@ Most payments settle when the provider's message arrives. The scheduled check co
 
 ## Schedule the check
 
-Schedule one job for the whole API. It covers every shop, on shared and dedicated databases, including shops that are turned off and shops whose site is archived.
+The API's `vercel.json` runs this check and [website actions](site-automation.md) every minute, once for the whole API. The check covers every shop, on shared and dedicated databases, including shops that are turned off and shops whose site is archived.
 
 1. Apply the [payment migrations](finance.md#set-up-a-site) to every site database.
-2. Set `CRON_SECRET` on the API to 32 to 512 random characters, for example from `openssl rand -hex 32`. [Scheduled publishing](cms/scheduled-publishing.md) uses the same secret.
-3. Call `GET /api/cron/payments` over HTTPS **every minute** with `Authorization: Bearer <CRON_SECRET>`. Don't send a workspace or site header. The API reads the sites from its own directory.
+2. Set `CRON_SECRET` on the API's Vercel project to 32 to 512 random characters, for example from `openssl rand -hex 32`, and deploy. Vercel sends it with every call. **Without it every run is refused.** All scheduled jobs use the same secret.
 
-On Vercel Pro or Enterprise, add both jobs to the `crons` list in the API's `vercel.json`, keep the daily one, and deploy. Vercel sends the secret itself.
+The API's Vercel team must be on Pro or Enterprise. [Hobby](https://vercel.com/docs/cron-jobs/usage-and-pricing) runs jobs once a day, and refuses to deploy the API with a job that runs more often. To run them from another scheduler instead, remove `crons` from `vercel.json` and call `GET /api/cron/payments` and `GET /api/cron/automations` over HTTPS every minute with `Authorization: Bearer <CRON_SECRET>`. Don't send a workspace or site header.
 
-```json
-"crons": [
-  { "path": "/api/cron/publish", "schedule": "* * * * *" },
-  { "path": "/api/cron/payments", "schedule": "* * * * *" }
-]
-```
-
-Vercel's Hobby plan runs jobs once a day, which is too slow. Use another scheduler there.
-
-**Payments aren't checked on a schedule until you do this.** The repository's `vercel.json` only has the daily job for [form emails](cms/shared-source.md#emails-about-submissions).
+Runs may overlap. Each payment and each delivery is claimed by one run.
 
 ### Watch the result
 
