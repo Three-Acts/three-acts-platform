@@ -1,6 +1,6 @@
 # Payment recovery
 
-Most payments settle when the provider's message arrives. The scheduled check covers the ones whose message was lost. The review list has the payments that aren't settled yet, and those that need a person.
+Most payments settle when the provider's message arrives. The scheduled check covers the ones whose message was lost, and ends the ones that nobody finishes. The review list has the payments that aren't settled yet, and those that need a person.
 
 ## Schedule the check
 
@@ -38,11 +38,11 @@ Send an alert when:
 
 ### What each run does
 
-- It takes up to three payments per site, the longest waiting first, and checks four sites at a time. If a run stops halfway, the next one continues after two minutes.
+- It takes up to ten payments per site, the longest waiting first, and checks four sites at a time. If a run stops halfway, the next one continues after two minutes.
 - A payment with a provider reference is checked after five minutes, then every five minutes while it is pending.
-- A payment without a reference is checked after an hour. Its stock is released only when the provider has proved that no payment exists.
-- When the website or provider can't answer, the stock stays on hold and the wait grows to at most an hour. A changed account or a mismatch is tried again every hour.
-- A payment that an administrator closed is checked right away, and again every two minutes, for as long as the customer could still pay. This stops when the provider says that the payment failed or expired, when money arrives, or when its time is over. That is one hour after the checkout began, or one hour after you closed it if the provider was still waiting for the money. A payment page closes after 45 minutes. Each check counts as `expired` in the result.
+- When the website or provider can't answer, or reports a payment that doesn't match, the wait grows.
+- 35 minutes after the checkout began, whatever the wait, its time is over. The check asks once more, and settles a payment that was made in time. Anything else, no answer included, ends the checkout as expired and releases its stock. It is the same as [closing it by hand](#close-a-payment-as-unpaid), and the record says `time limit` instead of a name. See [the time limit](finance.md#the-time-limit).
+- A payment that was closed, by hand or at the time limit, is checked right away, and again every ten minutes, for as long as the customer could still pay. This stops when the provider says that the payment failed or expired, when money arrives, or one hour after the checkout began. If the provider still waited for the money, it is one hour after the checkout was closed. Each check counts as `expired` in the result.
 - Any other ended payment is not checked again, because the provider or the elapsed time has ruled out a payment. If the provider still reports money for it, it goes on the review list.
 
 To check one site now, send `POST /api/finance/recovery` with `X-Workspace`, `X-Site` and an administrator's session or the site's `FINANCE_RECONCILE_TOKEN`. The answer has the same counts, and `review` is `true` or `false`.
@@ -71,15 +71,15 @@ Use `reference` to find the payment in the provider's dashboard. It is `null` wh
 
 | Issue | What it means | What to do |
 | --- | --- | --- |
-| none | The payment is open and will be checked again. | Wait. A payment page closes after 45 minutes. |
+| none | The payment is open and will be checked again. | Wait. It ends by itself 35 minutes after the checkout began. |
 | `unavailable` | The website or its provider didn't answer. | See [below](#when-online-payment-is-unavailable). |
-| `credentials` | The website now uses another provider, mode or account. | While the payment is open, put the old account back until it ends, or close it. |
+| `credentials` | The website now uses another provider, mode or account. | Put the old account back until the payment ends. At its time limit it is closed without an answer. |
 | `mismatch` | The provider reports another amount, currency, attempt or reference. `paid` has the amount if that is what differs. | Compare the payment with the provider. Don't ship anything. |
 | `late_payment` | The shopper paid the right amount after the checkout ended. | See [late payments](#late-payments). |
 
 ### Close a payment as unpaid
 
-Do this when a payment won't end by itself, for example because its provider account is gone. Look it up at the provider first.
+A payment that nobody finishes ends by itself at the [time limit](finance.md#the-time-limit). Do this to free its stock sooner, or when the scheduled check doesn't run. Look it up at the provider first.
 
 `POST /api/finance/resolve` with `{ "attemptId": "…", "action": "close_unpaid" }`
 
@@ -88,7 +88,7 @@ Do this when a payment won't end by itself, for example because its provider acc
 - Otherwise it ends the payment as expired, releases the stock and records who did it.
 - If the website can't answer, the payment is closed on your word. One that an earlier check marked as a `mismatch` stays on the list until someone marks it as handled.
 - A shopper who still has the payment page open can still pay. Cancel the payment at the provider too, when it allows that. The scheduled check keeps asking until nobody can pay any more, and lists money that still arrives as a late payment.
-- If the website stays unreachable for that whole time, only the provider's own message can still report the payment. Check the provider's dashboard yourself.
+- If the website can't answer for that whole time, only the provider's own message can still report the payment. After an outage, compare the provider's dashboard with your orders.
 
 ### Late payments
 

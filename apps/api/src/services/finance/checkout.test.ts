@@ -69,14 +69,14 @@ async function fixture(t: TestContext) {
 test("a lost reply retries the reserved facts with the same expiry and creates one payment", async (t) => {
   const f = await fixture(t);
   await f.lostStart();
-  f.at(placed + minutes(8));
+  f.at(placed + minutes(1.9));
   const result = await f.start(request, null, key, neverPrice);
   const [first, second] = f.website.inputs<StartPaymentRequest>("start");
   assert.deepEqual(first, second);
   assert.deepEqual(first, {
     attemptId: f.current().id, amountMinor: 1200, currency: "zar", paymentMethod: "card", email: "client@example.test",
     successUrl: `https://shop.example.test/checkout/complete?attempt=${f.current().id}`, cancelUrl: "https://shop.example.test/checkout",
-    expiresAt: placed / 1000 + 45 * 60, account: f.website.account
+    expiresAt: placed / 1000 + 30 * 60, account: f.website.account
   });
   assert.deepEqual(result.payment, {
     attemptId: first.attemptId, status: "pending", testPayment: true, redirectUrl: `https://pay.example.test/${first.attemptId}`
@@ -96,7 +96,7 @@ test("an existing attempt replays without asking what the website accepts", asyn
   // Past the time to pay, the replay asks what became of the payment.
   f.website.payments[0].status = "paid";
   delete f.website.payments[0].redirectUrl;
-  f.at(placed + minutes(45));
+  f.at(placed + minutes(30));
   const { payment } = await f.start(request, null, key, neverPrice);
   assert.deepEqual(payment, { attemptId: f.current().id, status: "paid", testPayment: true, orderNumber: `TA-${f.current().id}` });
   await assert.rejects(f.start(request, null, otherKey), { status: 503, code: "payment_unavailable" });
@@ -267,31 +267,80 @@ test("a start answered by another account is not recorded", async (t) => {
   assert.equal(f.current().provider_reference, null);
 });
 
-test("an old reservation is released only when its own account proves there is no payment", async (t) => {
-  const f = await fixture(t);
-  f.website.refuse = { start: "provider_unavailable" };
-  await assert.rejects(f.start(), { code: "payment_unavailable" });
-  f.website.refuse = {};
-  f.at(placed + minutes(59));
-  await assert.rejects(f.reconcile(), { code: "payment_reference_required" });
-  f.at(placed + minutes(60));
-  const { account } = f.website;
-  for (const change of [{ fingerprint: "another-key" }, { mode: "live" as const }, { provider: "second-fixture" }]) {
-    f.website.account = { ...account, ...change };
-    await assert.rejects(f.reconcile(), { code: "payment_credentials_changed" });
+test("whatever the provider says, a checkout ends once when its time is over", async (t) => {
+  const silences: Record<string, (website: Awaited<ReturnType<typeof fixture>>["website"]) => void> = {
+    "still waiting": () => undefined,
+    "never answers": (website) => { website.refuse = { retrieve: "provider_unavailable", find: "provider_unavailable" }; },
+    "website down": ({ lose }) => { lose.add("retrieve").add("find"); },
+    "another account": (website) => { website.account = { provider: "second-fixture", mode: "live", fingerprint: "live-key" }; },
+    "knows of no payment": ({ payments }) => { payments.length = 0; }
+  };
+  for (const [name, arrange] of Object.entries(silences)) {
+    for (const lost of [true, false]) {
+      await t.test(`${name}, ${lost ? "without" : "with"} a reference`, async (t) => {
+        const f = await fixture(t);
+        if (lost) await f.lostStart();
+        else await f.start();
+        const payment = { ...f.website.payments[0], redirectUrl: undefined };
+        arrange(f.website);
+        f.at(placed + minutes(35) - 1);
+        await f.reconcile().catch(() => undefined);
+        assert.equal(f.counts.released, 0, "the time isn't over");
+        f.at(placed + minutes(35));
+        const expired = { payment: { attemptId: f.current().id, status: "expired", testPayment: true } };
+        assert.deepEqual(await f.reconcile(), expired);
+        assert.deepEqual([f.closedBy, f.issue()], [["time limit"], null]);
+        assert.deepEqual((await f.status()).payment, expired.payment);
+        // It is paid after all. That is left to a person.
+        Object.assign(f.website, { refuse: {}, account: { provider: "fixture", mode: "test", fingerprint: "original-key" } });
+        f.website.lose.clear();
+        f.website.payments.splice(0, 1, { ...payment, status: "paid" });
+        assert.deepEqual(await f.reconcile(), expired);
+        assert.deepEqual([f.issue(), f.counts.settled, f.counts.released], ["late_payment", 0, 1]);
+      });
+    }
   }
-  f.website.account = account;
-  f.website.refuse = { find: "provider_unavailable" };
-  await assert.rejects(f.reconcile(), { code: "payment_unavailable" });
-  assert.equal(f.counts.released, 0);
-  f.website.refuse = {};
-  const expired = { payment: { attemptId: f.current().id, status: "expired", testPayment: true } };
-  assert.deepEqual(await f.reconcile(), expired);
+});
+
+test("a payment made in time becomes an order at the time limit, and one that can't be accepted is left to a person", async (t) => {
+  for (const lost of [true, false]) {
+    for (const amountMinor of [1200, 1]) {
+      const f = await fixture(t);
+      if (lost) await f.lostStart();
+      else await f.start();
+      Object.assign(f.website.payments[0], { status: "paid", redirectUrl: undefined, amountMinor });
+      f.at(placed + minutes(35));
+      const right = amountMinor === 1200;
+      assert.equal((await f.reconcile()).payment.status, right ? "paid" : "expired");
+      assert.deepEqual([f.counts.settled, f.counts.released, f.issue()], right ? [1, 0, null] : [0, 1, "mismatch"]);
+    }
+  }
+});
+
+test("a payment that settles while its time limit is applied stays settled", async (t) => {
+  const f = await fixture(t);
+  await f.start();
+  f.at(placed + minutes(35));
+  const close = f.store.close;
+  f.store.close = async (...args) => {
+    await f.store.settle({ ...f.website.payments[0], siteKey: scope, status: "paid" }, "fixture");
+    f.store.close = close;
+    return close(...args);
+  };
+  assert.equal((await f.reconcile()).payment.status, "paid");
+  assert.deepEqual([f.counts.settled, f.counts.released], [1, 0]);
+});
+
+test("a checkout without a known payment waits for its time limit", async (t) => {
+  const f = await fixture(t);
+  await f.lostStart();
+  f.at(placed + minutes(34));
+  await assert.rejects(f.reconcile(), { code: "payment_reference_required" });
+  f.at(placed + minutes(35));
+  await f.reconcile();
   assert.deepEqual(f.website.inputs<FindPaymentRequest>("find").at(-1), {
-    attemptId: f.current().id, createdAfter: placed / 1000 - 60, createdBefore: placed / 1000 + 46 * 60
+    attemptId: f.current().id, createdAfter: placed / 1000 - 60, createdBefore: placed / 1000 + 31 * 60
   });
-  assert.deepEqual(await f.reconcile(), expired);
-  assert.equal(f.counts.released, 1);
 });
 
 test("a paid payment found after a lost reply settles and keeps its stock", async (t) => {
@@ -301,33 +350,6 @@ test("a paid payment found after a lost reply settles and keeps its stock", asyn
   Object.assign(f.website.payments[0], { status: "paid", redirectUrl: undefined });
   assert.equal((await f.reconcile()).payment.status, "paid");
   assert.deepEqual({ settled: f.counts.settled, released: f.counts.released }, { settled: 1, released: 0 });
-});
-
-test("an open test payment is released once its website takes live payments and its time is over", async (t) => {
-  for (const lost of [true, false]) {
-    await t.test(lost ? "without a reference" : "with a reference", async (t) => {
-      const f = await fixture(t);
-      if (lost) await f.lostStart();
-      else await f.start();
-      f.website.payments.length = 0;
-      f.at(placed + minutes(105));
-      f.website.refuse = { retrieve: "provider_unavailable", find: "provider_unavailable" };
-      await assert.rejects(f.reconcile(), { code: "payment_unavailable" }, "its test account may still answer");
-      f.website.account = { provider: "fixture", mode: "live", fingerprint: "live-key" };
-      f.at(placed + minutes(104));
-      await assert.rejects(f.reconcile());
-      f.at(placed + minutes(105));
-      assert.equal((await f.reconcile()).payment.status, "expired");
-      assert.equal(f.counts.released, 1);
-    });
-  }
-  const live = await fixture(t);
-  live.website.account.mode = "live";
-  await live.start();
-  live.at(placed + minutes(24 * 60));
-  live.website.refuse = { retrieve: "provider_unavailable" };
-  await assert.rejects(live.reconcile(), { code: "payment_unavailable" });
-  assert.equal(live.counts.released, 0, "a live payment is never given up without an answer");
 });
 
 test("a payment that arrives after its checkout ended is kept, and never becomes an order", async (t) => {

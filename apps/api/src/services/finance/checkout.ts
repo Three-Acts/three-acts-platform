@@ -8,22 +8,27 @@ import { getPaymentProvider } from "../shop/payments.js";
 import { ApiError } from "../http.js";
 import { isHosted, siteKey, workspaceEnv } from "../workspaces.js";
 import {
-  alreadyPaid, paymentStore, type AttemptStore, type CheckoutAttempt, type CheckoutPlan, type RefusedPayment
+  alreadyPaid, paymentStore, type AttemptStore, type CheckoutAttempt, type CheckoutPlan, type ClosedPayment, type RefusedPayment
 } from "./store.js";
 import { guestReceipt } from "./receipt.js";
 import {
   accountChanged, isPaymentReference, paymentUnavailable, websiteOrigin, websiteProvider, type HostedPaymentProvider
 } from "./website-provider.js";
 
-// One fixed cutoff keeps a repeated start identical and the stock hold bounded.
-// Stripe requires at least 30 minutes when creating a new Session.
-const creationRetryMs = 10 * 60 * 1000;
-const checkoutLifetimeSeconds = 45 * 60;
+/** How long a shopper has to pay, with every provider. One fixed cutoff keeps a repeated start identical. */
+const checkoutLifetimeSeconds = 30 * 60;
+const creationRetryMs = 2 * 60 * 1000;
 /**
- * How long after a checkout began money may still arrive for it. Nobody may pay
- * after `expiresAt`, which is 45 minutes. The rest is time for the provider to
- * report the last payment. Only after this does a missing payment prove anything.
- * A provider that still waits for an older payment gets this long from its answer.
+ * When the scheduled check ends a checkout that isn't paid, whatever the
+ * provider says, and frees its stock. The five minutes after `expiresAt` let a
+ * payment made at the last moment be reported, and let a provider close its
+ * page a little later. Stripe can't close one within 30 minutes of creating it.
+ */
+export const stockHoldMs = checkoutLifetimeSeconds * 1000 + 5 * 60 * 1000;
+/**
+ * How long after a checkout began the API still asks about one that was closed,
+ * in case money arrives for it. A provider that still waits for an older payment
+ * gets this long from its answer.
  */
 const paymentWindowMs = 60 * 60 * 1000;
 const providerClockMarginSecs = 60;
@@ -63,10 +68,6 @@ function isSameAccount(attempt: CheckoutAttempt, { provider, mode }: PaymentAcco
   return attempt.provider === provider && attempt.mode === storedModes[mode];
 }
 
-function requireSameAccount(attempt: CheckoutAttempt, account: PaymentAccount): void {
-  if (!isSameAccount(attempt, account)) throw accountChanged(attempt.id);
-}
-
 /** Null for a payment that is this attempt's own. */
 function refusal(
   attempt: CheckoutAttempt, account: PaymentAccount, payment: WebsitePayment, reference: string | null
@@ -86,7 +87,7 @@ function isOpen({ status }: CheckoutAttempt): boolean {
   return status === "reserved" || status === "pending";
 }
 
-/** Closed by hand, while the customer's payment page may still take money. */
+/** Closed without an answer, while the customer's payment page may still take money. */
 function isPayable({ payable_until }: CheckoutAttempt, now: number): boolean {
   return Boolean(payable_until) && Date.parse(payable_until!) > now;
 }
@@ -245,6 +246,52 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
     });
   }
 
+  /**
+   * Ends an open attempt and releases its stock, for a person or because its
+   * time is over. The website is asked first, and a payment it reports is
+   * settled instead. Money it reports that can't be accepted is left to a
+   * person. So is a payment that still arrives, which the scheduled check looks
+   * for until the provider rules it out or the payment window is over.
+   */
+  async function end(attempt: CheckoutAttempt, actor: string): Promise<CheckoutAttempt> {
+    // A notice may have just settled it. The database checks that.
+    const close = (found: ClosedPayment) => store.close(attempt, actor, found).catch(async (error: unknown) => {
+      if (!(error instanceof ApiError) || error.code !== "payment_paid") throw error;
+      return await store.getById(scope, attempt.id) ?? missingAttempt();
+    });
+    const { id: attemptId, provider_reference: reference } = attempt;
+    const reply = await (reference ? provider.retrieve({ attemptId, reference }) : find(attempt)).catch((error: unknown) => {
+      if (error instanceof ApiError && error.code === "payment_unavailable") return undefined;
+      throw error;
+    });
+    const until = (start: number) => new Date(start + paymentWindowMs).toISOString();
+    const payableUntil = until(Date.parse(attempt.created_at));
+    if (!reply?.payment || !concerns(attempt, reply.payment)) {
+      // An earlier check may have seen a wrong payment. Without an answer now, a person still has to look at it.
+      const issue = attempt.recovery_issue === "mismatch" ? "mismatch" : null;
+      return close({ reference: null, issue, payableUntil });
+    }
+    const { account, payment } = reply;
+    const { reference: found, status } = payment;
+    let issue = status === "paid" ? refusal(attempt, account, payment, reference) : null;
+    if (status === "paid" && !issue) {
+      try {
+        return await apply(attempt, { account, payment });
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.code !== "payment_mismatch") throw error;
+        issue = "mismatch";
+      }
+    } else if (issue) {
+      await store.flag({ ...payment, attemptId, siteKey: scope }, issue);
+    }
+    const answered = isSameAccount(attempt, account);
+    return close({
+      reference: found, issue,
+      // An old payment that the provider still waits for can be paid from now on too.
+      payableUntil: !answered ? payableUntil : status === "pending" ? until(now()) : null
+    });
+  }
+
   function operatorStatus(attempt: CheckoutAttempt): HostedCheckoutResponse {
     const result = publicStatus(attempt);
     delete result.payment.redirectUrl;
@@ -363,12 +410,8 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
       }
       const attempt = await store.getById(scope, attemptId);
       if (!attempt) missingAttempt();
-      const createdAt = Date.parse(attempt.created_at);
-      if (isOpen(attempt) && attempt.mode === "demo" && now() - createdAt >= checkoutLifetimeSeconds * 1000 + paymentWindowMs &&
-          (await provider.describe(true)).mode === "live") {
-        // The website launched, so its test keys are gone and nobody can answer
-        // for this payment. No money can be involved.
-        return operatorStatus(await store.releaseTest(attempt));
+      if (isOpen(attempt) && !providerReference && now() - Date.parse(attempt.created_at) >= stockHoldMs) {
+        return operatorStatus(await end(attempt, "time limit"));
       }
       const reference = attempt.provider_reference ?? providerReference;
       if (!reference) {
@@ -377,16 +420,8 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
           const { account, payment } = await find(attempt);
           return operatorStatus(payment ? await apply(attempt, { account, payment }) : attempt);
         }
-        if (attempt.status === "expired") return operatorStatus(attempt);
-        if (attempt.status !== "reserved" || !Number.isFinite(createdAt) || now() - createdAt < paymentWindowMs) {
-          throw new ApiError(400, "payment_reference_required", "Supply the provider reference, or retry after the discovery window.");
-        }
-        const { account, payment } = await find(attempt);
-        if (payment) return operatorStatus(await apply(attempt, { account, payment }));
-        // Only the account that would hold the payment can prove there is none.
-        requireSameAccount(attempt, account);
-        if (attempt.checkout_payload?.provider.credentialFingerprint !== account.fingerprint) throw accountChanged(attempt.id);
-        return operatorStatus(await store.releaseUncreated(attempt));
+        if (!isOpen(attempt)) return operatorStatus(attempt);
+        throw new ApiError(400, "payment_reference_required", "Supply the provider reference, or retry once the time to pay is over.");
       }
       if (providerReference && reference !== providerReference) {
         throw new ApiError(409, "payment_mismatch", "The supplied reference did not match this checkout.");
@@ -394,48 +429,11 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
       return operatorStatus(await apply(attempt, await provider.retrieve({ attemptId, reference }), reference));
     },
 
-    /**
-     * Ends an open attempt because a person decided so. The website is asked
-     * first, and a payment it reports is settled instead. Money it reports that
-     * can't be accepted is left to a person. So is a payment that still arrives,
-     * which the scheduled check looks for until the provider rules it out or the
-     * payment window is over.
-     */
+    /** Ends an open attempt because a person decided so. */
     async close(attemptId: string, actor: string): Promise<ResolvePaymentResponse> {
       const attempt = await store.getById(scope, attemptId);
       if (!attempt) missingAttempt();
-      if (!isOpen(attempt)) return unpaid(attempt);
-      const { provider_reference: reference } = attempt;
-      const reply = await (reference ? provider.retrieve({ attemptId, reference }) : find(attempt)).catch((error: unknown) => {
-        if (error instanceof ApiError && error.code === "payment_unavailable") return undefined;
-        throw error;
-      });
-      const until = (start: number) => new Date(start + paymentWindowMs).toISOString();
-      const payableUntil = until(Date.parse(attempt.created_at));
-      if (!reply?.payment || !concerns(attempt, reply.payment)) {
-        // An earlier check may have seen a wrong payment. Without an answer now, a person still has to look at it.
-        const issue = attempt.recovery_issue === "mismatch" ? "mismatch" : null;
-        return unpaid(await store.close(attempt, actor, { reference: null, issue, payableUntil }));
-      }
-      const { account, payment } = reply;
-      const { reference: found, status } = payment;
-      let issue = status === "paid" ? refusal(attempt, account, payment, reference) : null;
-      if (status === "paid" && !issue) {
-        try {
-          return unpaid(await apply(attempt, { account, payment }));
-        } catch (error) {
-          if (!(error instanceof ApiError) || error.code !== "payment_mismatch") throw error;
-          issue = "mismatch";
-        }
-      } else if (issue) {
-        await store.flag({ ...payment, attemptId, siteKey: scope }, issue);
-      }
-      const answered = isSameAccount(attempt, account);
-      return unpaid(await store.close(attempt, actor, {
-        reference: found, issue,
-        // An old payment that the provider still waits for can be paid from now on too.
-        payableUntil: !answered ? payableUntil : status === "pending" ? until(now()) : null
-      }));
+      return unpaid(isOpen(attempt) ? await end(attempt, actor) : attempt);
     },
 
     async handleLatePayment(attemptId: string, actor: string): Promise<ResolvePaymentResponse> {

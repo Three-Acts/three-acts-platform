@@ -15,7 +15,7 @@ begin
     if actor_id is not null or not coalesce(
       (operation='select' and input->>'table'='finance_checkout_attempts') or
       (operation='call' and input->>'name' in ('finance_claim_recovery','finance_defer_recovery','finance_record_session',
-        'finance_settle_checkout','finance_flag_payment','finance_record_refund')),false) then
+        'finance_settle_checkout','finance_close_checkout','finance_flag_payment','finance_record_refund')),false) then
       raise sqlstate 'PT403' using message='Operation denied';
     end if;
     select s.schema_name into shop from source_private.shops s where s.workspace=ws and s.site=website

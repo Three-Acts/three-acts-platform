@@ -102,7 +102,8 @@ race_sql -c "set role service_role; $(race_refund race_re3 failed); $(race_refun
 race_expect "select count(*) from public.finance_refunds where refund_reference = 'race_re3' and provider_status = 'succeeded'" 0
 
 # Two scheduled checks that overlap never take the same payment.
-for n in 31 32 33 34 35 36; do
+race_sql -c "update public.products set inventory = 20, published_data = published_data || '{\"inventory\":20}' where id = '$race_item'" >/dev/null
+for n in {31..45}; do
   race_sql -c "select public.race_reserve('$(race_id "$n")', 'due$n')" >/dev/null
 done
 race_sql -c "update public.finance_checkout_attempts set created_at = now() - interval '2 hours', recovery_after = null
@@ -111,13 +112,13 @@ race_sql -c "update public.finance_checkout_attempts set recovery_after = now() 
   where site_key = 'fixture/race' and order_number not like 'RACE-due%'" >/dev/null
 # The first keeps its claim uncommitted while the second claims.
 race_sql -c "begin; set local role service_role;
-  select attempt_id from public.finance_claim_recovery('fixture/race'); select pg_sleep(1); commit;" >"$scratch/claim-first" &
+  select attempt_id from public.finance_claim_recovery('fixture/race', interval '35 minutes'); select pg_sleep(1); commit;" >"$scratch/claim-first" &
 first=$!
 sleep 0.4
-race_sql -c "set role service_role; select attempt_id from public.finance_claim_recovery('fixture/race')" >"$scratch/claim-second"
+race_sql -c "set role service_role; select attempt_id from public.finance_claim_recovery('fixture/race', interval '35 minutes')" >"$scratch/claim-second"
 wait "$first"
 claimed="$(grep -h '^7a' "$scratch/claim-first" "$scratch/claim-second")"
-[[ "$(wc -l <<<"$claimed")" -eq 6 && "$(sort -u <<<"$claimed" | wc -l)" -eq 6 ]] || { printf 'Two checks shared a claim:\n%s\n' "$claimed" >&2; exit 1; }
+[[ "$(wc -l <<<"$claimed")" -eq 15 && "$(sort -u <<<"$claimed" | wc -l)" -eq 15 ]] || { printf 'Two checks shared a claim:\n%s\n' "$claimed" >&2; exit 1; }
 
 race_sql -c 'drop function public.race_reserve(uuid, text)' >/dev/null
 printf 'Verified duplicate, conflicting and out-of-order payment results and overlapping checks.\n'

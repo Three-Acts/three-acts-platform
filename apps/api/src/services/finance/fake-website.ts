@@ -11,7 +11,7 @@ import { setAgencyStoreForTests } from "../agency/service.js";
 import { MemoryAgencyStore } from "../agency/store.js";
 import { ApiError } from "../http.js";
 import { withWorkspace } from "../workspaces.js";
-import type { AttemptStore, CheckoutAttempt, RefusedPayment } from "./store.js";
+import { alreadyPaid, type AttemptStore, type CheckoutAttempt, type RefusedPayment } from "./store.js";
 
 /**
  * For tests. A website that takes payments, reached over real loopback HTTP
@@ -203,9 +203,8 @@ export function memoryAttempts(createdAt = () => new Date().toISOString()) {
       if (row.status !== "reserved" && row.status !== "pending") return row;
       return (attempt = { ...row, status: "pending", provider_reference: session.reference, redirect_url: session.redirectUrl ?? row.redirect_url });
     },
-    async releaseUncreated() { return settle("expired", null); },
-    async releaseTest(row) { return settle("expired", row.provider_reference); },
     async close(row, actor, found) {
+      if (current().status === "paid") throw alreadyPaid();
       closedBy.push(actor);
       settle("expired", row.provider_reference ?? free(found.reference));
       attempt = { ...current(), payable_until: found.payableUntil };

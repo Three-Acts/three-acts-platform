@@ -135,7 +135,7 @@ test("project stories cannot reserve the source's edition, stock or discount in 
     assert.deepEqual(order.items.map(({ slug, sku }) => [slug, sku]), lines.map(({ slug, sku }) => [slug, sku]));
     assert.equal(await uses(), 1);
     assert.deepEqual(await stock(), { solo: 0, team: 1 });
-    await assert.rejects(quote({ ...destination, lines: [solo] }), /not available/);
+    await assert.rejects(quote({ ...destination, lines: [solo] }), /out of stock/);
     await quote({ ...destination, lines: [team] });
     await updateSystemRecord("orders", order.id, { status: "refunded", paymentStatus: "refunded" });
     const refunded = toOrder(await getRecord("orders", order.id));

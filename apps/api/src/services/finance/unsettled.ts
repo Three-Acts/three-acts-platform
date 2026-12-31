@@ -16,7 +16,7 @@ export type Unsettled = {
   overdue: boolean;
   /** Ended, but money arrived for them and nobody has handled it. */
   review: number;
-  /** Closed by hand, but the customer's payment page may still take money. */
+  /** Closed without an answer, but the customer's payment page may still take money. */
   payable: number;
   /** When the last of those pages is certainly closed. */
   payableUntil: string | null;

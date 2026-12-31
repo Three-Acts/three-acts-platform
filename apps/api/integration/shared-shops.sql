@@ -123,8 +123,8 @@ begin
     ('shopper_orders','{"owner_id":null,"legacy_email":"same@example.test","requested_number":null}'),
     ('finance_reserve_checkout',jsonb_build_object('p_id',attempt,'p_site_key',site_key,'p_provider','stripe','p_key_hash',repeat('a',64),'p_request_hash',repeat('b',64),
       'p_principal','shop:44444444-4444-4444-8444-444444444444','p_amount_minor',5000,'p_currency','usd','p_order_number','A-1','p_checkout_payload',plan,'p_products',lines,'p_discount_id',null)),
-    ('finance_claim_recovery',jsonb_build_object('p_site_key',site_key)),
-    ('finance_defer_recovery',jsonb_build_object('p_site_key',site_key,'p_id',attempt,'p_lease',attempt,'p_issue',null)),
+    ('finance_claim_recovery',jsonb_build_object('p_site_key',site_key,'p_hold','2100 seconds')),
+    ('finance_defer_recovery',jsonb_build_object('p_site_key',site_key,'p_id',attempt,'p_lease',attempt,'p_issue',null,'p_hold','2100 seconds')),
     ('finance_record_session',jsonb_build_object('p_site_key',site_key,'p_id',attempt,'p_provider','stripe','p_reference','cs_a','p_amount_minor',5000,'p_currency','usd','p_redirect_url','https://pay.example.test/a')),
     ('finance_settle_checkout',jsonb_build_object('p_site_key',site_key,'p_id',attempt,'p_provider','stripe','p_reference','cs_a','p_amount_minor',5000,'p_currency','usd','p_status','paid')),
     ('finance_record_refund',jsonb_build_object('p_site_key',site_key,'p_id',attempt,'p_provider','stripe','p_reference','cs_a','p_amount_minor',5000,'p_currency','usd','p_refund_reference','re_a','p_refund_minor',1000,'p_refund_status','succeeded')),
@@ -167,12 +167,15 @@ begin
   perform shop_test.fails(format('select public.source_shop(''one'',''main'',''owner'',null,''select'',%L)',asked),'PT403');
   perform shop_test.fails(format('select public.source_shop(''one'',''main'',null,null,''select'',%L)',asked||'{"table":"orders"}'),'PT403');
   perform shop_test.fails(format('select public.source_shop(''one'',''main'',null,null,''update'',%L)',asked),'PT403');
-  perform public.source_shop('one','main',null,null,'call','{"archived":true,"name":"finance_claim_recovery","arguments":{"p_site_key":"one/main"}}');
-  -- Refunds are allowed too. This payment doesn't exist.
+  perform public.source_shop('one','main',null,null,'call','{"archived":true,"name":"finance_claim_recovery","arguments":{"p_site_key":"one/main","p_hold":"2100 seconds"}}');
+  -- Its time limit still ends a payment there. This one doesn't exist, and neither does the next.
+  perform shop_test.fails(format('select public.source_shop(''one'',''main'',null,null,''call'',%L)',jsonb_build_object('archived',true,'name','finance_close_checkout','arguments',
+    jsonb_build_object('p_site_key','one/main','p_id',gen_random_uuid(),'p_actor','time limit','p_reference',null,'p_issue',null,'p_payable_until',null))),'PT404');
+  -- Refunds are allowed too.
   perform shop_test.fails(format('select public.source_shop(''one'',''main'',null,null,''call'',%L)',jsonb_build_object('archived',true,'name','finance_record_refund','arguments',
     jsonb_build_object('p_site_key','one/main','p_id',gen_random_uuid(),'p_provider','stripe','p_reference','none','p_amount_minor',1,'p_currency','usd','p_refund_reference','none','p_refund_minor',1,'p_refund_status','succeeded'))),'PT404');
-  perform shop_test.fails($q$select public.source_shop('one','main','owner',null,'call','{"archived":true,"name":"finance_claim_recovery","arguments":{"p_site_key":"one/main"}}')$q$,'PT403');
-  foreach name in array array['finance_reserve_checkout','finance_close_checkout','finance_handle_late_payment','register_shop_customer','shopper_orders','commit_simulated_checkout'] loop
+  perform shop_test.fails($q$select public.source_shop('one','main','owner',null,'call','{"archived":true,"name":"finance_claim_recovery","arguments":{"p_site_key":"one/main","p_hold":"2100 seconds"}}')$q$,'PT403');
+  foreach name in array array['finance_reserve_checkout','finance_handle_late_payment','register_shop_customer','shopper_orders','commit_simulated_checkout'] loop
     perform shop_test.fails(format('select public.source_shop(''one'',''main'',null,null,''call'',%L)',jsonb_build_object('archived',true,'name',name,'arguments','{}'::jsonb)),'PT403');
   end loop;
   perform shop_test.fails($q$select public.source_shop('one','main',null,null,'call','{"archived":true}')$q$,'PT403');
