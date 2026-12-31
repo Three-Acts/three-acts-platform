@@ -62,7 +62,7 @@ export const goes = (details: PersonDetails, scope: DeleteScope) =>
 /** What no delete here can reach. */
 const elsewhere = (scope: DeleteScope): DetailRowCopy => ({ label: "Outside this website", value: `Emails, exports and other tools${scope === "details" ? ", for you to delete" : ""}` });
 
-const keptRow = (row: DetailRowCopy): DetailRowCopy => row.label.includes("review") ? { ...row, value: "On the product pages" } : row;
+const keptRow = (row: DetailRowCopy): DetailRowCopy => row.label.includes("review") ? { ...row, value: "Approved ones show on the product pages" } : row;
 
 export const stays = (details: PersonDetails, scope: DeleteScope) => [
   ...(scope === "sign-in" ? recordRows(details).map(keptRow) : []), ...otherRows(details), ...mentionRow(details), elsewhere(scope)
