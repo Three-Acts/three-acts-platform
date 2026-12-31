@@ -22,6 +22,8 @@ const query = sql => execFileSync("psql", ["-X", "-qAt", "-h", socket, "-U", "fi
 const literal = value => value == null ? "null" : "'" + String(value).replaceAll("'", "''") + "'";
 const realFetch = globalThis.fetch;
 const procedures = new Set(["source_cms", "source_forms", "source_history", "source_staging", "source_schema_guard", "source_shop", "source_members", "source_member_reserve", "source_shop_install", "source_shop_publish"]);
+/** What happens between a product being read and written, once. */
+let beforeProductWrite;
 globalThis.fetch = async (url, init) => {
   const target = new URL(url);
   if (target.hostname === "127.0.0.1") return realFetch(url, init);
@@ -37,7 +39,13 @@ globalThis.fetch = async (url, init) => {
   }
   const method = target.pathname.split("/").at(-1);
   assert.ok(target.pathname.startsWith("/rest/v1/rpc/") && procedures.has(method), target.pathname);
-  const args = Object.entries(JSON.parse(init.body)).map(([name, value]) =>
+  const sent = JSON.parse(init.body);
+  if (beforeProductWrite && sent.operation === "update" && sent.input.table === "products") {
+    const interrupt = beforeProductWrite;
+    beforeProductWrite = undefined;
+    await interrupt();
+  }
+  const args = Object.entries(sent).map(([name, value]) =>
     `${name}=>${literal(value && typeof value === "object" ? JSON.stringify(value) : value)}`);
   try {
     return json(query(`set role service_role; select to_json(public.${method}(${args.join(",")}));`));
@@ -204,6 +212,11 @@ try {
     expectedModifiedAt: (await call("GET", `${records("products")}/${made.id}`, { token: admin })).modifiedAt,
     record: { ...made, values: { ...made.values, title }, publishStatus: "draft" }
   } });
+  // A product without a price is stored without one, and can't go live.
+  const unpriced = await call("POST", records("products"), { token: admin, body: { values: { ...product, slug: "unpriced", sku: "TEA-0", price: "" } } });
+  assert.deepEqual([unpriced.values.price, query(`select price is null from ${a}.products where id='${unpriced.id}';`)], [null, "t"]);
+  assert.match((await call("POST", "/cms/collections/products/status", { token: admin, body: { recordIds: [unpriced.id], publishStatus: "queued_to_publish" }, status: 400 })).message, /Price is required/);
+  await call("DELETE", `${records("products")}/${unpriced.id}`, { token: admin });
   await renameTeapot("Unpublished teapot");
   const catalogue = () => query(`select md5(string_agg(t::text,'' order by id)) from ${a}.products t;`);
   const sold = catalogue();
@@ -224,6 +237,55 @@ try {
   assert.equal(catalogue(), sold);
   assert.equal((await call("GET", "/shop/products")).products[0].title, "Teapot");
   await renameTeapot("Teapot");
+
+  // A web address of a live product, which reviews name it by --------------------
+  const cup = await call("POST", records("products"), { token: admin, body: { values: { ...product, title: "Cup", slug: "cup", sku: "CUP-1" } } });
+  await call("POST", "/cms/publish", { token: admin, body: { collectionId: "products", reviewed: await queue("shop", [["products", cup.id], ["products", made.id]]) } });
+  for (const [slug, title] of [["teapot", "Pours well"], ["cup", "Holds tea"]]) {
+    await call("POST", records("product-reviews"), { token: admin, body: { values: { title, product: slug, customerName: "Ada", rating: "5", approved: true } } });
+  }
+  const reviewed2 = async (slug, status) => (await call("GET", `/shop/products/${slug}/reviews`, { status })).reviews?.map(({ title }) => title);
+  const move = async (id, slug) => {
+    const saved = await call("GET", `${records("products")}/${id}`, { token: admin });
+    await call("PUT", `${records("products")}/${id}`, { token: admin, body: { expectedModifiedAt: saved.modifiedAt, record: { ...saved, values: { ...saved.values, slug }, publishStatus: "draft" } } });
+  };
+  const publishBoth = async () => call("POST", "/cms/publish", { token: admin, body: { reviewed: await queue("shop", [["products", made.id], ["products", cup.id], ["custom-news", article.id]]) } });
+  await move(made.id, "tea-pot");
+  assert.deepEqual(await reviewed2("teapot"), ["Pours well"], "a saved address changes nothing on the website");
+  // A draft may use the address meanwhile. Its own rename leaves the live product's reviews alone.
+  const draft = await call("POST", records("products"), { token: admin, body: { values: { ...product, title: "Draft", slug: "teapot", sku: "DRAFT-1" } } });
+  await move(draft.id, "elsewhere");
+  assert.deepEqual(await reviewed2("teapot"), ["Pours well"]);
+  await call("DELETE", `${records("products")}/${draft.id}`, { token: admin });
+  assert.equal((await publishBoth()).published, 3, "it publishes, together with other items");
+  await call("GET", "/shop/products/teapot", { status: 404 });
+  assert.deepEqual(await reviewed2("tea-pot"), ["Pours well"]);
+  await move(made.id, "teapot");
+  await publishBoth();
+  // Its new address is still live on another product, so taking it down would mix their reviews. That one goes first.
+  const takeDown = (status) => call("POST", records("products").replace(/records$/, "status"), { token: admin, status, body: { recordIds: [cup.id], publishStatus: "not_published" } });
+  await move(made.id, "between");
+  await move(cup.id, "teapot");
+  await takeDown(400);
+  await call("POST", "/cms/publish", { token: admin, body: { reviewed: await queue("shop", [["products", made.id]]) } });
+  await takeDown(200);
+  assert.deepEqual([await reviewed2("between"), await reviewed2("teapot")], [["Pours well"], ["Holds tea"]]);
+  await move(cup.id, "cup");
+  await move(made.id, "teapot");
+  await publishBoth();
+  assert.deepEqual([await reviewed2("teapot"), await reviewed2("cup")], [["Pours well"], ["Holds tea"]]);
+  // Two products swap addresses in one publish.
+  await move(made.id, "between");
+  await move(cup.id, "teapot");
+  await move(made.id, "cup");
+  await publishBoth();
+  assert.deepEqual([await reviewed2("cup"), await reviewed2("teapot")], [["Pours well"], ["Holds tea"]]);
+  await move(made.id, "between");
+  await move(cup.id, "cup");
+  await move(made.id, "teapot");
+  await publishBoth();
+  assert.deepEqual([await reviewed2("teapot"), await reviewed2("cup")], [["Pours well"], ["Holds tea"]]);
+  query(`delete from ${a}.product_reviews; delete from ${a}.products where id='${cup.id}';`);
 
   // Shoppers ---------------------------------------------------------------------
   const other = contents(b);
@@ -251,6 +313,41 @@ try {
   await call("GET", `/shop/orders/${order.orderNumber}`, { token: account.token, site: "journal", status: 401 });
   assert.equal(query(`select inventory from ${a}.products;`), "3");
   assert.equal(contents(b), other, "a checkout left the other shop alone");
+
+  // Editing a product while it sells ------------------------------------------
+  {
+    const path = `${records("products")}/${made.id}`;
+    const read = () => call("GET", path, { token: admin });
+    const save = (from, values, more) => call("PUT", path, { token: admin, body: { expectedModifiedAt: from.modifiedAt, stockFrom: from.values.inventory,
+      record: { ...from, values: { ...from.values, ...values }, ...more } } });
+    // What a checkout does to stock, without an order.
+    const sell = quantity => query(`select ${a}.simulated_stock(${literal(JSON.stringify([{ id: made.id, slug: "teapot", price: 25, currency: "USD", quantity, preorder: false }]))}::jsonb, 5, false);`);
+    const live = async () => (await call("GET", "/shop/products")).products[0];
+    const opened = await read();
+    assert.deepEqual([opened.values.inventory, opened.publishStatus], [3, "published"]);
+    // The last units sell while the editor is open, and one more between the save's own read and write.
+    sell(2);
+    beforeProductWrite = () => sell(1);
+    const renamed = await save(opened, { title: "Tall teapot" });
+    assert.deepEqual([renamed.values.inventory, renamed.values.availability, renamed.publishStatus], [0, "out_of_stock", "draft"]);
+    assert.deepEqual([(await live()).title, (await live()).availability], ["Teapot", "out_of_stock"]);
+    // Ten arrive. They sell at once, and the new title still waits.
+    const restocked = await save(renamed, { inventory: 10 });
+    assert.deepEqual([(await live()).title, (await live()).inventory, (await live()).availability], ["Teapot", 10, "in_stock"]);
+    // Five more, typed over the 10, while one sells before the save and two during it.
+    sell(1);
+    beforeProductWrite = () => sell(2);
+    assert.equal((await save(restocked, { inventory: 15 })).values.inventory, 12);
+    const queued = await save(await read(), {}, { publishStatus: "queued_to_publish" });
+    sell(12);
+    await call("POST", "/cms/publish", { token: admin, body: { collectionId: "products", reviewed: [{ collectionId: "products", id: made.id, modifiedAt: queued.modifiedAt }] } });
+    assert.deepEqual([(await live()).title, (await live()).inventory, (await live()).availability], ["Tall teapot", 0, "out_of_stock"]);
+    // Without the count it was read with, the number is the new count.
+    const last = await read();
+    await call("PUT", path, { token: admin, body: { expectedModifiedAt: last.modifiedAt, record: { ...last, values: { ...last.values, title: "Teapot", inventory: 3 }, publishStatus: "queued_to_publish" } } });
+    await call("POST", "/cms/publish", { token: admin, body: { collectionId: "products" } });
+    assert.deepEqual([(await live()).title, (await live()).inventory], ["Teapot", 3]);
+  }
   assert.equal(query("select count(*) from source_private.records where collection in ('orders','customers','products');"), "0", "no shop record reaches the content store");
   assert.equal((await call("GET", records("orders"), { token: admin })).total, 1);
   assert.equal((await call("GET", records("orders"), { token: admin, site: "journal" })).total, 0);

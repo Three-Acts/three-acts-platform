@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { validateRouteChanges } from "../../domains/cms-schema/redirects.js";
 import { currentSite } from "../workspaces.js";
-import { CmsError, hasPublishWorkflow, resolveSavedStatus, sameRecordValues, validateUniqueFieldValues } from "../../domains/cms-schema/index.js";
+import { CmsError, hasPublishWorkflow, resolveSavedStatus, sameRecordValues, validateUniqueFieldValues, withStock } from "../../domains/cms-schema/index.js";
 import type { CmsCollection, CmsRecord, CmsRecordValue, ListRecordsOptions, ListRecordsResult, PublishStatus } from "../../domains/cms-schema/index.js";
 import { pageArticles } from "./article-page.js";
-import { articlePublicationTime, publicSnapshot, type NewRecordRow, type PublicationQueues } from "./store.js";
+import { articlePublicationTime, publicSnapshot, withStockChange, type NewRecordRow, type PublicationQueues, type UpdateRecordOptions } from "./store.js";
 import { supportsVersions, versionValues, type RecordVersion, type VersionQuery } from "./versions.js";
 
 /** Two writes in one clock tick must still produce distinct optimistic versions. */
@@ -108,7 +108,7 @@ export class RecordCollectionEngine {
     const live = this.records
       .filter((record) => LIVE_STATUSES.has(record.publishStatus) && record.liveValues)
       .map((record) => ({
-        ...publicSnapshot(this.collection, record),
+        ...publicSnapshot(record),
         modifiedAt: this.publicationTimes.get(record.id) ?? record.modifiedAt
       }));
     return this.query(live, {
@@ -193,7 +193,7 @@ export class RecordCollectionEngine {
   insert(rows: NewRecordRow[]): CmsRecord[] {
     const now = new Date().toISOString();
     const inserted = rows.map(
-      (row): StoredRecord => ({
+      (row): StoredRecord => withStock(this.collection, {
         id: row.id ?? randomUUID(),
         ...(row.briefData && { briefData: row.briefData }),
         publishStatus: row.publishStatus,
@@ -220,8 +220,8 @@ export class RecordCollectionEngine {
     return inserted.map(cloneRecord);
   }
 
-  update(record: CmsRecord, expectedModifiedAt?: string, liveValuesPatch?: Record<string, CmsRecordValue>): CmsRecord | "conflict" | null {
-    const index = this.records.findIndex((item) => item.id === record.id);
+  update(input: CmsRecord, expectedModifiedAt?: string, { liveValuesPatch, stockChange }: UpdateRecordOptions = {}): CmsRecord | "conflict" | null {
+    const index = this.records.findIndex((item) => item.id === input.id);
 
     if (index < 0) {
       return null;
@@ -232,16 +232,18 @@ export class RecordCollectionEngine {
     }
 
     const stored = this.records[index];
+    const record = withStockChange(input, stored, stockChange);
     // A live patch (site-driven stock changes) lands in the snapshot too, so
     // the publish model below compares against the patched snapshot and a
     // published record whose only change is that patch stays published.
     const base = liveValuesPatch && stored.liveValues ? { ...stored, liveValues: { ...stored.liveValues, ...liveValuesPatch } } : stored;
-    const updated: StoredRecord = {
+    const updated: StoredRecord = withStock(this.collection, {
       ...cloneRecord(record),
       ...(stored.briefData && { briefData: stored.briefData }),
       ...this.resolveSnapshot(base, record),
-      modifiedAt: nextModifiedAt(stored)
-    };
+      // A sale isn't an edit, so it can't make an open editor or a reviewed publish out of date.
+      modifiedAt: liveValuesPatch && this.onlyStockDiffers(stored, record) ? stored.modifiedAt : nextModifiedAt(stored)
+    });
     validateUniqueFieldValues(this.collection, [updated], this.records);
     this.checkRoutes([updated]);
     if (supportsVersions(this.collection)) {
@@ -261,6 +263,11 @@ export class RecordCollectionEngine {
   /** The shared publish model (`resolveSavedStatus` in the schema package). */
   private resolveSnapshot(stored: CmsRecord, next: CmsRecord): Pick<CmsRecord, "publishStatus" | "liveValues"> {
     return resolveSavedStatus(this.collection, stored, next.publishStatus, next.values);
+  }
+
+  private onlyStockDiffers(stored: CmsRecord, next: CmsRecord): boolean {
+    return this.collection.id === "products" && stored.publishStatus === next.publishStatus &&
+      sameRecordValues({ ...stored.values, inventory: 0, availability: 0 }, { ...next.values, inventory: 0, availability: 0 });
   }
 
   delete(recordId: string, expectedModifiedAt?: string): boolean {

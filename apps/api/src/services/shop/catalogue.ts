@@ -43,11 +43,11 @@ export async function listApprovedReviews(slug: string): Promise<ProductReview[]
   return records.map(toProductReview).sort((a, b) => (a.submittedAt < b.submittedAt ? 1 : a.submittedAt > b.submittedAt ? -1 : 0));
 }
 
-/** Only paid orders verify a new review. Full and partial refunds both
+/** Only paid orders verify a new review, also when the product had another address then. Full and partial refunds both
  * disqualify that order because refunds are not allocated to individual lines. */
-export async function hasVerifiedPurchase(slug: string, shopper: AuthUser): Promise<boolean> {
+export async function hasVerifiedPurchase({ slug, sku }: Pick<Product, "slug" | "sku">, shopper: AuthUser): Promise<boolean> {
   const orders = await listOrdersForShopper(shopper);
-  return orders.some((order) => order.paymentStatus === "paid" && !order.testPayment && order.items.some((item) => item.slug === slug));
+  return orders.some((order) => order.paymentStatus === "paid" && !order.testPayment && order.items.some((item) => item.slug === slug || (sku && item.sku === sku)));
 }
 
 function reviewFail(message: string): never {
@@ -95,9 +95,10 @@ export function validateSubmitReview(body: unknown): SubmitReviewRequest {
  */
 export async function submitReview(slug: string, body: unknown, reviewer: AuthUser | null = null): Promise<ProductReview> {
   const input = validateSubmitReview(body);
-  if (!await getLiveProduct(slug)) throw new ApiError(404, "not_found", "This product isn’t for sale, so it can’t be reviewed.");
+  const product = await getLiveProduct(slug);
+  if (!product) throw new ApiError(404, "not_found", "This product isn’t for sale, so it can’t be reviewed.");
   const accountEmail = reviewer?.scope === "shop" ? reviewer.email : undefined;
-  const verifiedPurchase = reviewer?.scope === "shop" ? await hasVerifiedPurchase(slug, reviewer) : false;
+  const verifiedPurchase = reviewer?.scope === "shop" ? await hasVerifiedPurchase(product, reviewer) : false;
 
   const record = await createSystemRecord("product-reviews", {
     title: input.title,

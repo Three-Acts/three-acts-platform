@@ -15,7 +15,9 @@ export type ResolvedReference =
   | { kind: "raw"; value: string };
 
 export function buildReferenceLabelIndex(collection: CmsCollection, records: CmsRecord[], valueField: string): ReferenceLabelIndex {
-  return new Map(referenceOptions(collection, records, valueField).map((option) => [option.value, option.label]));
+  // While a new name waits to go live, a value can hold the live one or the saved one.
+  const options = [true, false].flatMap((follows) => referenceOptions(collection, records, valueField, follows));
+  return new Map(options.map((option) => [option.value, option.label]));
 }
 
 export function resolveReferenceLabel(index: ReferenceLabelIndex | undefined, value: unknown, settled = index !== undefined): ResolvedReference {

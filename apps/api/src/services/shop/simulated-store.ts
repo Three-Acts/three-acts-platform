@@ -127,16 +127,6 @@ async function applyChanges<T>(store: CmsDataStore, commit: (change: Change, und
 }
 type Change = (collection: CmsCollection, current: CmsRecord, patch: Values, livePatch?: Values) => Promise<CmsRecord>;
 
-function stockPatch(values: Values, delta: number): Values {
-  const before = Number(values.inventory);
-  const inventory = before + delta;
-  if (!Number.isSafeInteger(before) || before < 0 || inventory < 0) cartChanged();
-  const status = values.availability;
-  const tracked = status === "in_stock" || status === "low_stock" || (delta > 0 && status === "out_of_stock" && before === 0);
-  const availability = inventory === 0 ? "out_of_stock" : inventory <= shopConfig.lowStockThreshold ? "low_stock" : "in_stock";
-  return { inventory, ...(tracked ? { availability } : {}) };
-}
-
 async function adjustStock(store: CmsDataStore, change: Change, lines: Line[], direction: 1 | -1) {
   for (const line of lines) {
     const product = await store.getRecord(products, line.id);
@@ -145,8 +135,9 @@ async function adjustStock(store: CmsDataStore, change: Change, lines: Line[], d
         (line.sku !== undefined && line.sku !== live.sku) ||
         (line.preorder ? live.availability !== "preorder" : !["in_stock", "low_stock"].includes(String(live.availability))))) cartChanged();
     if (!product || line.preorder) continue;
-    const delta = line.quantity * direction;
-    await change(products, product, stockPatch(product.values, delta), live ? stockPatch(live, delta) : undefined);
+    const inventory = Number(product.values.inventory) + line.quantity * direction;
+    if (!Number.isSafeInteger(inventory) || inventory < 0) cartChanged();
+    await change(products, product, { inventory }, {});
   }
 }
 

@@ -254,7 +254,7 @@ export class FileDataStore implements CmsDataStore {
     expectedModifiedAt?: string,
     options?: UpdateRecordOptions
   ): Promise<CmsRecord | "conflict" | null> {
-    return this.mutate(collection, (engine) => engine.update(record, expectedModifiedAt, options?.liveValuesPatch));
+    return this.mutate(collection, (engine) => engine.update(record, expectedModifiedAt, options));
   }
 
   async deleteRecord(collection: CmsCollection, recordId: string, expectedModifiedAt?: string): Promise<boolean> {

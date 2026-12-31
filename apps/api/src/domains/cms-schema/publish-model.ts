@@ -1,4 +1,5 @@
 import { readTranslations, TRANSLATIONS } from "../../contracts/cms/index.js";
+import { followsStock, stockState } from "../../contracts/commerce/index.js";
 import { hasPublishWorkflow, isComputedField } from "./columns.js";
 import type { CmsCollection, CmsField, CmsRecord, CmsRecordValue, PublishStatus } from "./types.js";
 import { parseMultipleValue, parseObjectValue } from "./structured.js";
@@ -16,9 +17,12 @@ export function sameRecordValues(a: Record<string, CmsRecordValue>, b: Record<st
  * A field's value in one form, so two copies of it can be compared. A field
  * added since the last publish has no live value, while a save writes its empty
  * default. The database returns a date with an offset, while a save writes it
- * in UTC. Lists and groups are compared by what their own fields hold.
+ * in UTC. Lists and groups are compared by what their own fields hold. A
+ * stock count, and the state that follows it, is never an unpublished change.
  */
 export function comparableFieldValue(field: CmsField, value: CmsRecordValue | undefined): CmsRecordValue {
+  if (field.type === "number" && field.commerce === "inventory") return 0;
+  if (field.type === "select" && field.commerce === "availability" && followsStock(value)) return "in_stock";
   try {
     if (field.cardinality === "multiple") {
       return JSON.stringify(parseMultipleValue(value).map((item) => comparableFieldValue({ ...field, cardinality: "single" }, item)));
@@ -49,6 +53,17 @@ function matchesLive(collection: CmsCollection, values: Record<string, CmsRecord
   return collection.fields.every((field) => isComputedField(field) || values[field.key] === live[field.key] ||
     comparableFieldValue(field, values[field.key]) === comparableFieldValue(field, live[field.key])) &&
     Object.keys(values).every((key) => known.has(key) || (values[key] ?? "") === (live[key] ?? ""));
+}
+
+/**
+ * A product's saved and live copy hold one stock count, and their state follows
+ * it. The database does the same in `cms_product_stock`.
+ */
+export function withStock<T extends Pick<CmsRecord, "values" | "liveValues">>(collection: CmsCollection, record: T): T {
+  if (collection.id !== "products") return record;
+  const inventory = record.values.inventory || 0;
+  const follow = (values: CmsRecord["values"]) => ({ ...values, inventory, availability: stockState(values.availability, inventory) });
+  return { ...record, values: follow(record.values), ...(record.liveValues && { liveValues: follow(record.liveValues) }) };
 }
 
 /**

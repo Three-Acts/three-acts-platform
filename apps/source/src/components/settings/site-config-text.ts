@@ -1,4 +1,5 @@
 import type { ShopPricing, SiteEmail } from "../../cms/site-config";
+import type { CmsRecord } from "../../cms/types";
 import { fieldRefusal } from "../dashboard/dialog-errors";
 
 /** The Shop and Emails pages as form values, with the wording around them, kept apart from the screens so they can be tested without rendering. */
@@ -21,13 +22,14 @@ export type ShopDraft = {
   pricesIncludeVat: boolean;
   country: string;
   delivery: boolean;
+  collection: boolean;
   domestic: string;
   international: string;
   freeOver: string;
 };
 
 /** What a shop charges until its first save, except the country, which nobody can guess. */
-const NEW_SHOP: ShopDraft = { currency: "USD", vat: "0%", pricesIncludeVat: true, country: "", delivery: false, domestic: "", international: "", freeOver: "" };
+const NEW_SHOP: ShopDraft = { currency: "USD", vat: "0%", pricesIncludeVat: true, country: "", delivery: false, collection: false, domestic: "", international: "", freeOver: "" };
 const AMOUNTS = ["domestic", "international", "freeOver"] as const;
 
 /** A number with up to two decimals. "79,50" is 79.50, and "1,000" a thousand. */
@@ -72,14 +74,14 @@ export function shopDraft(shop: ShopPricing | null): ShopDraft {
   return tidyShopDraft({
     // Rounded to undo floating-point noise.
     currency: shop.currency, vat: String(Math.round(shop.vatRate * 1_000_000) / 10_000), pricesIncludeVat: shop.pricesIncludeVat,
-    country: shipping.domesticCountry, delivery,
+    country: shipping.domesticCountry, delivery, collection: delivery && Boolean(shipping.offerCollection),
     domestic: amount(shipping.domestic), international: amount(shipping.international), freeOver: amount(shipping.freeOverInclVat)
   });
 }
 
-/** How an amount is written, and amounts hidden while delivery is off, don't count as a change. */
+/** How an amount is written, and what is hidden while delivery is off, don't count as a change. */
 export function sameShopDraft(left: ShopDraft, right: ShopDraft): boolean {
-  const shown = (draft: ShopDraft) => JSON.stringify(draft.delivery ? tidyShopDraft(draft) : { ...tidyShopDraft(draft), domestic: "", international: "", freeOver: "" });
+  const shown = (draft: ShopDraft) => JSON.stringify(draft.delivery ? tidyShopDraft(draft) : { ...tidyShopDraft(draft), collection: false, domestic: "", international: "", freeOver: "" });
   return shown(left) === shown(right);
 }
 
@@ -101,21 +103,28 @@ export function validateShop(draft: ShopDraft): ConfigErrors {
 export function shopFromDraft(draft: ShopDraft, saved: ShopPricing | null): ShopPricing {
   // With delivery off the fees are hidden, so they're saved as zeros: the API would charge them.
   const fee = (text: string) => draft.delivery ? amountValue(text, draft.currency) ?? 0 : 0;
+  const shipping: ShopPricing["shipping"] = {
+    ...saved?.shipping,
+    domesticCountry: draft.country,
+    delivery: draft.delivery,
+    offerCollection: true,
+    domestic: fee(draft.domestic),
+    international: fee(draft.international),
+    freeOverInclVat: draft.delivery && !draft.freeOver.trim() ? null : fee(draft.freeOver),
+    collection: 0
+  };
+  if (!draft.delivery || !draft.collection) delete shipping.offerCollection;
   return {
     currency: draft.currency,
     vatRate: Math.round((percentValue(draft.vat) ?? 0) * 100) / 10_000,
     pricesIncludeVat: draft.pricesIncludeVat,
-    shipping: {
-      ...saved?.shipping,
-      domesticCountry: draft.country,
-      delivery: draft.delivery,
-      domestic: fee(draft.domestic),
-      international: fee(draft.international),
-      freeOverInclVat: draft.delivery && !draft.freeOver.trim() ? null : fee(draft.freeOver),
-      collection: 0
-    }
+    shipping
   };
 }
+
+/** Live products that stop selling when the shop's currency becomes this one. */
+export const stoppedByCurrency = (products: readonly CmsRecord[], currency: string) =>
+  products.filter(({ liveValues }) => liveValues && liveValues.availability !== "discontinued" && liveValues.currency !== currency).length;
 
 const COMMON_CURRENCIES = ["ZAR", "USD", "EUR", "GBP", "AUD", "CAD", "NZD", "CHF", "AED", "BWP", "NAD", "KES", "NGN"];
 

@@ -21,7 +21,7 @@ type ReferenceControlProps = {
 export function ReferenceControl({ error, field, label = field.label, onChange, value, readOnly }: ReferenceControlProps) {
   const collectionId = field.type === "reference" ? field.collectionId : field.reference.collectionId;
   const valueField = field.type === "reference" ? undefined : field.reference.valueField;
-  const { choices, collectionLabel, error: loadError, loading, retry } = useReferenceChoices(collectionId, valueField);
+  const { choices, collectionLabel, error: loadError, loading, retry } = useReferenceChoices(collectionId, valueField, field.type !== "reference" && field.reference.follows);
   const state = loading ? null : {
     error: loadError,
     collectionLabel,

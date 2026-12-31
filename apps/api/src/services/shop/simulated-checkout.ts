@@ -25,6 +25,23 @@ function unavailable(): never {
   throw new ApiError(503, "simulation_unavailable", "We couldn’t confirm the demo order. Retry the same order.");
 }
 
+/** A collected order keeps the buyer's address for billing, and has nowhere to ship to. */
+export function orderAddresses({ shipping, billing }: CheckoutRequest, collected: boolean): Values {
+  const payer = collected ? shipping : billing;
+  return {
+    ...(collected ? {
+      shippingName: "Collection", shippingAddress: "", shippingCity: "", shippingPostalCode: "", shippingCountry: ""
+    } : {
+      shippingName: shipping.name, shippingAddress: shipping.address, shippingCity: shipping.city,
+      shippingPostalCode: shipping.postalCode, shippingCountry: shipping.country
+    }),
+    ...(payer ? {
+      billingName: payer.name, billingAddress: payer.address, billingCity: payer.city,
+      billingPostalCode: payer.postalCode, billingCountry: payer.country
+    } : {})
+  };
+}
+
 // Keep only the receipt facts that cannot be reconstructed from an identical
 // request. No second copy of contact details, notes or billing information.
 function receiptFacts(id: string, values: Values): Values {
@@ -33,22 +50,18 @@ function receiptFacts(id: string, values: Values): Values {
     "orderNumber", "placedAt", "status", "paymentStatus", "paymentMethod", "itemCount", "items",
     "subtotal", "discountTotal", "discountCode", "taxTotal", "shippingTotal", "total", "currency"
   ]) facts[field] = values[field];
+  if (!values.shippingAddress) facts.collection = true;
   return facts;
 }
 
 function response(facts: Values, request: CheckoutRequest): CheckoutResponse {
-  const { customer, shipping, billing } = request;
+  const { customer } = request;
   const at = String(facts.placedAt);
   const order = toOrder({
     id: String(facts.id), createdAt: at, modifiedAt: at, publishStatus: "not_published",
     values: {
       ...facts, customerEmail: customer.email, customerName: customer.name,
-      shippingName: shipping.name, shippingAddress: shipping.address, shippingCity: shipping.city,
-      shippingPostalCode: shipping.postalCode, shippingCountry: shipping.country,
-      ...(billing ? {
-        billingName: billing.name, billingAddress: billing.address, billingCity: billing.city,
-        billingPostalCode: billing.postalCode, billingCountry: billing.country
-      } : {})
+      ...orderAddresses(request, facts.collection === true)
     }
   });
   return { order: { ...order, simulated: true } };

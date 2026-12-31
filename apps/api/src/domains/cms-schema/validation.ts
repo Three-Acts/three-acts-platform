@@ -52,13 +52,6 @@ export function validateIndexedLength(collection: CmsCollection, values: CmsReco
   }
 }
 
-/** A zero count is a valid draft. Only an explicit preorder can sell without units. */
-export function validateStockAvailability(collection: CmsCollection, values: CmsRecord["values"]): void {
-  if (collection.id === "products" && values.inventory === 0 && (values.availability === "in_stock" || values.availability === "low_stock")) {
-    throw new CmsError("validation", "Enter available units or choose Out of stock or Pre-order.", { details: { field: "inventory" } });
-  }
-}
-
 /** One field's refusal, as listed in a combined validation error's `details.fields`. */
 export type FieldValidationIssue = { field?: string; message: string };
 
@@ -180,10 +173,15 @@ export function validateCanonicalUrl(collection: CmsCollection, values: CmsRecor
   }
 }
 
+/** An amount nobody typed is 0, but a selling price stays empty: 0 would give the product away. */
+export function emptyNumber(field: CmsField): number | null {
+  return "commerce" in field && field.commerce === "selling-price" ? null : 0;
+}
+
 export function defaultValueForField(field: CmsField): CmsRecordValue {
   if (field.cardinality === "multiple") return "[]";
   if (field.type === "boolean") return false;
-  if (field.type === "number") return 0;
+  if (field.type === "number") return emptyNumber(field);
   if (field.type === "image-gallery") return "[]";
   return "";
 }
@@ -421,7 +419,7 @@ export function validateFieldValue(
         if (enforceRequired && field.required) {
           throw validationError(field, `${field.label} is required.`);
         }
-        return 0;
+        return emptyNumber(field);
       }
       const num = typeof raw === "number" ? raw : Number(raw);
       // Number() would also read "0x10" as 16.

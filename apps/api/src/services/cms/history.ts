@@ -62,5 +62,5 @@ async function restoreOnce(
   // working values become the next version, so a restore can itself be undone.
   return saveRecord(collectionId, recordId, {
     ...current, values, publishStatus: hasPublishWorkflow(collection) ? "draft" : current.publishStatus
-  }, expectedModifiedAt);
+  }, expectedModifiedAt, undefined, current.values.inventory);
 }

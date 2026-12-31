@@ -1,5 +1,6 @@
--- A product edited down from five units can sell one. Releasing restores
--- the independent counts. A stale editor must not put reserved stock back.
+-- A product has one count, on the live copy too. A sale and its release change
+-- it at once and leave the edit time alone. A write based on an earlier count
+-- must not put reserved stock back.
 begin;
 set local role service_role;
 do $$
@@ -36,9 +37,10 @@ begin
   end;
   perform public.finance_reserve_checkout(attempt_id, 'fixture/inventory', 'stripe', repeat('1',64), repeat('a',64),
     'guest', 34999, 'usd', 'INV-HOLD', plan, jsonb_build_array(item), null);
-  update public.products set inventory = 1 where id = product_id and updated_at = stale;
-  if found or not exists (select from public.products where id = product_id and inventory = 0 and published_data->>'inventory' = '4')
-  then raise exception 'Stale editor overwrote reserved inventory'; end if;
+  update public.products set inventory = 1 where id = product_id and updated_at = stale and inventory = 1;
+  if found or not exists (select from public.products where id = product_id and inventory = 0 and availability = 'out_of_stock'
+      and published_data->>'inventory' = '0' and published_data->>'availability' = 'out_of_stock' and updated_at = stale)
+  then raise exception 'A sale must change both copies and not the edit time, and an earlier count must not return'; end if;
   begin
     perform public.finance_reserve_checkout(gen_random_uuid(), 'fixture/inventory', 'stripe', repeat('2',64), repeat('b',64),
       'guest', 34999, 'usd', 'INV-HOLD', plan, jsonb_build_array(item), null);
@@ -47,8 +49,18 @@ begin
   end;
   perform public.finance_settle_checkout('fixture/inventory', attempt_id, 'stripe', 'cs_inventory', 34999, 'usd', 'expired');
   perform public.finance_settle_checkout('fixture/inventory', attempt_id, 'stripe', 'cs_inventory', 34999, 'usd', 'expired');
-  if not exists (select from public.products where id = product_id and inventory = 1 and published_data->>'inventory' = '5' and published_data->>'title' = 'Live')
-  then raise exception 'Release failed to restore the independent counts'; end if;
+  if not exists (select from public.products where id = product_id and inventory = 1 and availability = 'low_stock' and updated_at = stale
+      and published_data->>'inventory' = '1' and published_data->>'availability' = 'low_stock' and published_data->>'title' = 'Live')
+  then raise exception 'Release failed to restore the count'; end if;
+  -- Restocked while other edits wait, with a state that doesn't match and a blank count.
+  update public.products set inventory = 6, availability = 'out_of_stock', updated_at = now() where id = product_id;
+  if not exists (select from public.products where id = product_id and availability = 'in_stock' and updated_at = now()
+      and published_data->>'inventory' = '6' and published_data->>'availability' = 'in_stock' and published_data->>'title' = 'Live')
+  then raise exception 'A restock must sell at once'; end if;
+  update public.products set inventory = null, availability = 'preorder' where id = product_id;
+  if not exists (select from public.products where id = product_id and inventory = 0 and availability = 'preorder' and published_data->>'availability' = 'out_of_stock')
+  then raise exception 'Pre-order must wait for a publish'; end if;
+  update public.products set inventory = 1, availability = '' where id = product_id;
   update public.products set publish_status = 'queued_to_publish' where id = product_id;
   perform public.cms_publish_products();
   if not exists (select from public.products where id = product_id and inventory = 1 and published_data->>'inventory' = '1' and published_data->>'title' = 'New draft')

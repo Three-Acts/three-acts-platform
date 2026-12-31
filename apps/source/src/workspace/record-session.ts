@@ -34,7 +34,7 @@ import { editValues, fieldLanguage, inLanguage, keepCleared, languageName, ownWo
 import { mergeRecordResponse } from "../lib/merge-record-response";
 import { canCreate, createDefaultsFor, hasPublishWorkflow, isEditable } from "../lib/records";
 import { invalidateReferenceLabels } from "../hooks/use-reference-labels";
-import { invalidateReferenceUses, isReferencedCollection, loadReferenceUses, recordReferenceUses, referencedValueFields, referenceUsesOf, reloadReferenceUses } from "../lib/reference-uses";
+import { invalidateReferenceUses, isReferencedCollection, loadReferenceUses, recordReferenceUses, referencedValueFields, referenceUsesOf, reloadReferenceUses, usesHolding } from "../lib/reference-uses";
 import type { ReferenceUse } from "@three-acts/authoring/cms";
 import { createAutosaveQueue, idleAutosave, type AutosaveQueue, type SaveOutcome } from "./autosave-queue";
 import { editorGeneration, isEditorLocked } from "../auth/editor-lock";
@@ -453,7 +453,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
     if (!saved || !slugField || !referencedValueFields(collection.id).includes(slugField.key)) return false;
     const value = saved.values[slugField.key];
     const uses = referenceUsesOf(data, collection.id, slugField.key, value);
-    return uses === null ? String(value ?? "") !== "" : uses.length > 0;
+    return uses === null ? String(value ?? "") !== "" : usesHolding(collection.id, uses).length > 0;
   }
 
   const sameUses = (a: ReferenceUse[] | null, b: ReferenceUse[] | null) =>
@@ -639,12 +639,15 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
     }));
 
     try {
+      const stockOf = (record: CmsRecord | null) => collectionId === "products" ? Number(record?.values.inventory) : undefined;
       const request = ownSaves.send(collection, recordToSave, lastSavedRecord?.modifiedAt, {
-        save: (expectedModifiedAt) => data.saveRecord(collectionId, recordToSave, {
+        save: (expectedModifiedAt, earlier) => data.saveRecord(collectionId, recordToSave, {
           expectedModifiedAt,
+          stockFrom: stockOf(earlier ?? lastSavedRecord),
           onJournalRebuildFailure: (journalRebuildFailures) => deps.setNotice({ journalRebuildFailures })
         }),
-        isOpen: () => isCurrentTarget(target)
+        isOpen: () => isCurrentTarget(target),
+        stockFrom: stockOf(lastSavedRecord)
       });
       trackSave(target, request);
       const stored = await request;
@@ -662,7 +665,10 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
       if (isCurrentTarget(target) && savedRecord.id === target.recordId) {
         setSession((session) => ({
           draft: session.draft?.id === savedRecord.id ? mergeRecordResponse(options.values ? recordToSave : draftRecord, session.draft, savedRecord, { preserveConcurrentStatus: !status }) : session.draft,
-          lastSaved: session.lastSaved?.id === savedRecord.id ? savedRecord : session.lastSaved,
+          lastSaved: session.lastSaved?.id !== savedRecord.id ? session.lastSaved
+            // A count typed while this was saving was typed over the number sent, not over what has sold since.
+            : collectionId === "products" && session.draft && session.draft.values.inventory !== draftRecord.values.inventory
+              ? { ...savedRecord, values: { ...savedRecord.values, inventory: draftRecord.values.inventory } } : savedRecord,
           // A status change that went through settles any earlier refusal.
           ...(options.asStatusAction ? { statusIssue: null } : {})
         }));

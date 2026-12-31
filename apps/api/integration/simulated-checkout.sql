@@ -25,14 +25,14 @@ begin
   then raise exception 'Demo checkout grants are too wide'; end if;
   insert into public.products (id, title, slug, price, currency, inventory, availability, publish_status, published_data)
     values (stock, 'Demo', 'demo-stock', 2, 'USD', 2, 'low_stock', 'draft',
-      '{"slug":"demo-stock","price":2,"currency":"USD","availability":"low_stock","inventory":4}');
+      '{"slug":"demo-stock","price":2,"currency":"USD","availability":"low_stock","inventory":2}');
   insert into public.discount_codes (id, code, discount_type, amount, active, usage_limit, times_used)
     values (promo, 'SIM100', 'percentage', 100, true, 1, 0);
   original := public.commit_simulated_checkout('demo/shop', repeat('1',64), repeat('a',64), details, receipt, lines, code, true, 5);
   if original is distinct from receipt or original is distinct from
     public.commit_simulated_checkout('demo/shop', repeat('1',64), repeat('a',64), null, null, null, null, true, 5)
     or (select inventory from public.products where id = stock) <> 0
-    or (select published_data->>'inventory' from public.products where id = stock) <> '2'
+    or (select published_data->>'inventory' from public.products where id = stock) <> '0'
     or (select times_used from public.discount_codes where id = promo) <> 1
     or exists (select from public.customers where email = 'demo@fixture.test')
   then raise exception 'Guest replay duplicated an effect'; end if;
@@ -55,7 +55,7 @@ begin
     raise exception 'Released order reopened';
   exception when sqlstate 'PT409' then null; end;
   if (select inventory from public.products where id = stock) <> 2
-    or (select published_data->>'inventory' from public.products where id = stock) <> '4'
+    or (select published_data->>'inventory' from public.products where id = stock) <> '2'
     or (select times_used from public.discount_codes where id = promo) <> 0
   then raise exception 'Incorrect release'; end if;
 

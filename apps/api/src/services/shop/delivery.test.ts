@@ -4,7 +4,8 @@ import { cloneSeedCollections } from "../../domains/cms-schema/seed/index.js";
 import { MemoryDataStore } from "../cms/memory-store.js";
 import { setDataStoreForTests } from "../cms/resolve-store.js";
 import { findRecords } from "../cms/service.js";
-import { checkout, prepareHostedCheckout, quote, validateCheckout } from "./checkout.js";
+import { toOrder } from "../../domains/ecommerce/index.js";
+import { checkout, prepareHostedCheckout, quote, quoteDestination, validateCheckout } from "./checkout.js";
 
 const shipping = { name: "Recipient", address: "1 Delivery Road", city: "London", country: "GB", postalCode: "E1", method: "domestic" };
 const billing = { name: "Buyer", address: "4 Billing Way", city: "Cape Town", country: "ZA", postalCode: "8001" };
@@ -102,4 +103,51 @@ test("quote, hosted plan, staff order and receipt use the recipient destination 
   const [staff] = await findRecords("orders", ({ id }) => id === order.id);
   assert.equal(staff.values.shippingAddress, shipping.address);
   assert.equal(staff.values.billingAddress, billing.address);
+});
+
+test("a shop that offers both hands a collected order over without a fee, a shipping address or a VAT escape", async (context) => {
+  fixture(context);
+  function mode(settings: Record<string, unknown>) {
+    process.env.SHOP_PRICING = JSON.stringify({
+      currency: "ZAR", vatRate: 0.15, pricesIncludeVat: false,
+      shipping: { delivery: true, domesticCountry: "ZA", domestic: 115, international: 250, freeOverInclVat: null, ...settings }
+    });
+  }
+  mode({ offerCollection: true });
+  assert.deepEqual(quoteDestination(), { defaultCountry: "ZA", delivery: true, collection: true });
+
+  // The buyer lives abroad. Delivered, the order leaves the country without VAT. Collected, it doesn't.
+  const estimate = (shippingMethod: string, country = billing.country) => quote({ lines: request.lines, country, shippingMethod });
+  const delivered = await estimate("domestic", "GB");
+  assert.deepEqual([delivered.breakdown.taxTotal, delivered.breakdown.shippingTotal, delivered.breakdown.total], [0, 250, 350]);
+  const collected = await estimate("collection", "GB");
+  assert.deepEqual([collected.breakdown.taxTotal, collected.breakdown.shippingTotal, collected.breakdown.total], [15, 0, 115]);
+
+  const acceptedQuote = { revision: collected.revision, currency: "ZAR", totalMinor: 11500 };
+  const buyer = { name: "Buyer", address: "4 Billing Way", city: "London", country: "GB", postalCode: "E1" };
+  const input = validateCheckout({ ...request, shipping: { ...buyer, method: "collection" }, acceptedQuote });
+  const key = "simulated:5b1f1c9e-6a52-4d0e-9a55-0d3c2f4a7b10";
+  const placed = await checkout(input, null, key);
+  assert.equal(placed.order.collection, true);
+  assert.deepEqual(placed.order.billing, buyer);
+  assert.equal(placed.order.total, 115);
+  const [staff] = await findRecords("orders", ({ id }) => id === placed.order.id);
+  assert.deepEqual([staff.values.shippingName, staff.values.shippingAddress, staff.values.shippingCountry], ["Collection", "", ""]);
+  assert.equal(staff.values.billingAddress, buyer.address);
+  assert.equal(toOrder(staff).collection, true);
+
+  const attempt = "9b39222d-9414-44a6-ab59-74c5ad1d71c0";
+  const plan = await prepareHostedCheckout(input, null, attempt);
+  assert.deepEqual([plan.amountMinor, plan.snapshot.order.shipping_name, plan.snapshot.order.shipping_address, plan.snapshot.order.billing_city],
+    [11500, "Collection", "", "London"]);
+
+  // Delivery in the same shop still asks for both addresses, and is never marked as collected.
+  await assert.rejects(checkout(validateCheckout(request), null), { code: "fulfillment_changed" });
+  assert.equal((await checkout(validateCheckout({ ...request, billing }), null)).order.collection, undefined);
+
+  // Once collection is off, a page still offering it is refused, and a retry of the placed order is not.
+  mode({});
+  await assert.rejects(estimate("collection"), /Collection is unavailable/);
+  await assert.rejects(checkout(input, null), { code: "fulfillment_changed" });
+  assert.deepEqual(await checkout(input, null, key), placed);
 });

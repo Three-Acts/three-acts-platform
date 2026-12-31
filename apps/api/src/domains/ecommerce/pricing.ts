@@ -78,13 +78,18 @@ export function priceCart(
   // from the rounded ex-VAT subtotal could otherwise change it by a cent.
   const vatMinor = pricing.pricesIncludeVat && discountMinor === 0
     ? merchandiseMinor - subtotalMinor : Math.round(vatBasisPoints * taxableMinor / 10_000);
-  const taxMinor = options.country === pricing.shipping.domesticCountry ? vatMinor : 0;
+  // A collected order is handed over in the shop's own country, wherever the buyer lives.
+  const vatApplies = options.country === pricing.shipping.domesticCountry ||
+    (options.shippingMethod === "collection" && options.pricing?.shipping.delivery === true);
   const freeShippingDiscount = discount?.kind === "free_shipping";
-  const shippingTotal = shippingFor({
+  const feeMinor = Math.round(100 * shippingFor({
     shippingMethod: options.shippingMethod,
     discountedMerchandiseInclVat: (taxableMinor + vatMinor) / 100,
     freeShippingDiscount
-  }, pricing.shipping);
+  }, pricing.shipping));
+  // The fee is what the buyer pays, so its VAT comes out of it, as with a price that includes VAT.
+  const shippingMinor = vatApplies ? Math.round(feeMinor * 10_000 / (10_000 + vatBasisPoints)) : feeMinor;
+  const taxMinor = vatApplies ? vatMinor + feeMinor - shippingMinor : 0;
 
   return {
     currency,
@@ -93,9 +98,9 @@ export function priceCart(
     subtotal,
     discountTotal: discountMinor / 100,
     taxTotal: taxMinor / 100,
-    shippingTotal,
-    total: (taxableMinor + taxMinor + Math.round(shippingTotal * 100)) / 100,
-    freeShipping: shippingTotal === 0
+    shippingTotal: shippingMinor / 100,
+    total: (taxableMinor + taxMinor + shippingMinor) / 100,
+    freeShipping: feeMinor === 0
   };
 }
 
