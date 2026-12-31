@@ -40,7 +40,7 @@ async page => {
     await editor.keyboard.press('Enter');
     await dialog.getByRole('heading', { name: 'Delete Asa Kern’s details' }).waitFor();
     check(await dialog.getByRole('radio', { name: 'Delete everything' }).isChecked(), 'everything comes first');
-    check(await dialog.getByText('2 form submissions').isVisible() && await dialog.getByText('1 other message').isVisible(), 'the list says what goes and what stays');
+    check(await dialog.getByText('2 form submissions').isVisible() && await dialog.getByText('1 message mentioning them').isVisible(), 'the list says what goes and what stays');
 
     // A message that arrives meanwhile stops the delete, and shows up in the list.
     await send(asker, 'One more thing');

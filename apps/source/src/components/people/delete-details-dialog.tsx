@@ -6,7 +6,7 @@ import { describeCmsError } from "../../cms/errors";
 import { isCmsError, type CmsPeopleAdapter, type PersonDetails } from "../../cms/types";
 import { buttonVariants, Button, DetailList, DetailRow, FormField, Input, Modal } from "../atoms";
 import { FORM_SUBMISSIONS_ID, itemHash } from "../site/site-areas";
-import { alreadyCancelled, alreadyGone, cancels, doneTitle, goes, gone, hasDetails, left, removed, stays, todo, together, type DeleteScope, type DetailRowCopy, type TodoCopy } from "./delete-details";
+import { alreadyGone, cancels, doneTitle, goes, gone, hasDetails, left, removed, stays, todo, together, type DeleteScope, type DetailRowCopy, type TodoCopy } from "./delete-details";
 
 export type DeleteDetailsAdapter = Required<Pick<CmsPeopleAdapter, "personDetails" | "deletePersonDetails" | "deletePerson">>;
 
@@ -135,15 +135,15 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
   if (step.kind === "done") {
     const next = todo(details, step.scope, (recordId) => itemHash("forms", { collectionId: FORM_SUBMISSIONS_ID, recordId }));
     return (
-      <Modal className={place} bodyClassName={body} finalFocus={finalFocus} footer={<>{known ? null : <Button onClick={another}>Look up someone else</Button>}<Button onClick={onClose}>Close</Button></>} onClose={onClose} open title={doneTitle(details, step.scope)}>
+      <Modal className={place} bodyClassName={body} finalFocus={finalFocus} footer={<>{known ? null : <Button onClick={another}>Look up another address</Button>}<Button onClick={onClose}>Close</Button></>} onClose={onClose} open title={doneTitle(details, step.scope)}>
         {intro(
           <span className="flex items-start gap-2">
             <CheckCircleIcon aria-hidden="true" className="mt-px shrink-0 text-cms-success" size={14} />
             {gone(details, step.scope, site)}
           </span>
         )}
-        <Group icon={<WarningIcon aria-hidden="true" className="text-cms-draft" size={14} />} title="Still to do">
-          {next.length > 1 ? <CopyList next={next} /> : null}
+        <Group action={next.length > 1 ? <CopyList email={details.email} next={next} /> : null} icon={<WarningIcon aria-hidden="true" className="text-cms-draft" size={14} />} title="Still to do">
+          {next.length > 1 ? <p className="m-0 mb-4 text-cms-muted">Finish this or copy it before you close. It isn’t shown again.</p> : null}
           <ul className="m-0 grid list-none gap-3 p-0">
             {next.map(({ action, text }, index) => (
               <li className="flex items-start justify-between gap-4" key={index}>
@@ -174,8 +174,11 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
   const { went } = step;
   const choice = details.signInOnly && !went;
   const chosen = choice ? scope : "details";
-  const untold = went && alreadyCancelled(went);
   const name = details.name || went?.name;
+  const leave = () => {
+    if (went) onDeleted({ email: details.email, accountId: went.accountId, scope: "details" });
+    onClose();
+  };
   const warning = chosen === "details" && cancels(details);
   return (
     <Modal
@@ -184,7 +187,7 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
       footer={
         <>
           <span className="mr-1.5 text-ui text-cms-text">You can’t undo this.</span>
-          <Button disabled={step.busy} onClick={onClose}>{went ? "Close" : "Cancel"}</Button>
+          <Button disabled={step.busy} onClick={leave}>{went ? "Close" : "Cancel"}</Button>
           <Button disabled={step.busy} focusableWhenDisabled onClick={() => void remove(details, chosen, went)} variant="danger">
             {step.busy ? "Deleting…" : chosen === "sign-in" ? "Delete sign-in" : went ? "Delete the rest" : "Delete details"}
           </Button>
@@ -192,13 +195,12 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
       }
       footerStart={known ? undefined : <Button disabled={step.busy} onClick={another}>Back</Button>}
       // A delete that has started finishes, so its result has to stay on screen.
-      onClose={step.busy ? () => {} : onClose}
+      onClose={step.busy ? () => {} : leave}
       open
       title={name ? `Delete ${name}’s details` : lookupTitle}
     >
       {intro(<><span className="text-cms-text">{details.email}</span> on {site}{details.accountId || details.orders || details.accountsAt ? "" : ". They have no account or orders."}</>)}
       {step.notice ? <Notice tone="problem">{step.notice}</Notice> : null}
-      {untold ? <Notice action={untold.action} tone="warning">{untold.text}</Notice> : null}
       {choice ? (
         <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0" disabled={step.busy}>
           <legend className="sr-only">What to delete</legend>
@@ -225,10 +227,10 @@ export function DeleteDetailsDialog({ adapter, email: known, finalFocus, onClose
   );
 }
 
-function Group({ children, danger, icon, title }: { children: ReactNode; danger?: boolean; icon: ReactNode; title: string }) {
+function Group({ action, children, danger, icon, title }: { action?: ReactNode; children: ReactNode; danger?: boolean; icon: ReactNode; title: string }) {
   return (
     <section className="border-t border-cms-line pt-4">
-      <h4 className="m-0 mb-2.5 flex items-center gap-2 text-ui font-semibold text-cms-text"><span className={cn("shrink-0", danger && "text-cms-danger")}>{icon}</span>{title}</h4>
+      <h4 className="m-0 mb-2.5 flex items-center gap-2 text-ui font-semibold text-cms-text"><span className={cn("shrink-0", danger && "text-cms-danger")}>{icon}</span>{title}{action}</h4>
       {/* In line with the heading, past its icon. */}
       <div className="pl-5.5">{children}</div>
     </section>
@@ -248,29 +250,25 @@ function Rows({ rows, ...group }: { danger?: boolean; icon: ReactNode; rows: Det
   );
 }
 
-function Notice({ action, children, tone }: { action?: TodoCopy["action"]; children: string; tone: "warning" | "problem" }) {
+function Notice({ children, tone }: { children: string; tone: "warning" | "problem" }) {
   return (
     <p className={cn("m-0 flex items-start gap-2 rounded-cms-sm border p-3", tone === "problem" ? "border-cms-danger-line bg-cms-danger-surface text-cms-danger" : "border-cms-draft-line bg-cms-draft-surface text-cms-draft")} role={tone === "problem" ? "alert" : undefined}>
       <WarningIcon aria-hidden="true" className="mt-px shrink-0" size={14} />
-      <span className="min-w-0 flex-1 whitespace-pre-line">{children}</span>
-      {action ? <Action {...action} /> : null}
+      <span className="min-w-0">{children}</span>
     </p>
   );
 }
 
 /** Opens beside this dialog, so that the list stays. */
-const Action = ({ href, label }: { href: string; label: string }) => <a className={cn(buttonVariants({ size: "sm", variant: "normal" }), "shrink-0")} href={href} rel="noreferrer" target="_blank">{label}</a>;
+const Action = ({ href, label }: { href: string; label: string }) => <a className={cn(buttonVariants({ size: "sm", variant: "normal" }), "-mt-1.5 shrink-0")} href={href} rel="noreferrer" target="_blank">{label}</a>;
 
 /** The list goes with the dialog, and some of it takes longer than that. */
-function CopyList({ next }: { next: TodoCopy[] }) {
+function CopyList({ email, next }: { email: string; next: TodoCopy[] }) {
   const [copied, setCopied] = useState<boolean>();
   return (
-    <div className="mb-3 flex items-start justify-between gap-4">
-      <p className="m-0 text-cms-text">Finish this or copy it before you close. It isn’t shown again.</p>
-      <Button className="shrink-0" onClick={() => void copyText(next.map(({ text }) => `- ${text}`).join("\n")).then(setCopied)} size="sm">
-        <span aria-live="polite">{copied === undefined ? "Copy list" : copied ? "Copied" : "Couldn’t copy"}</span>
-      </Button>
-    </div>
+    <Button className="-my-1.5 ml-auto shrink-0" onClick={() => void copyText([email, ...next.map(({ text }) => `- ${text}`)].join("\n")).then(setCopied)} size="sm">
+      <span aria-live="polite">{copied === undefined ? "Copy list" : copied ? "Copied" : "Couldn’t copy"}</span>
+    </Button>
   );
 }
 
