@@ -31,6 +31,7 @@ import {
 import { rememberAssetMeta } from "../components/atoms/asset-meta";
 import { assertShowableImage, getImageDimensions } from "../lib/image-dimensions";
 import { editValues, fieldLanguage, inLanguage, keepCleared, languageName, ownWords } from "../lib/languages";
+import { stockChanged } from "../lib/stock-changed";
 import { mergeRecordResponse } from "../lib/merge-record-response";
 import { canCreate, createDefaultsFor, hasPublishWorkflow, isEditable } from "../lib/records";
 import { invalidateReferenceLabels } from "../hooks/use-reference-labels";
@@ -661,7 +662,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
       }
 
       if (stockFrom !== undefined && recordToSave.values.inventory !== lastSavedRecord?.values.inventory && savedRecord.values.inventory !== recordToSave.values.inventory) {
-        deps.setNotice({ title: "Stock changed while you were editing", description: `${savedRecord.values.inventory} left, not ${recordToSave.values.inventory}.` });
+        deps.setNotice(stockChanged(Number(recordToSave.values.inventory), Number(savedRecord.values.inventory)));
       }
       // Merged only into the session that sent it: after a switch (even back to
       // the same record) the reopened session reads its own, newer copy.

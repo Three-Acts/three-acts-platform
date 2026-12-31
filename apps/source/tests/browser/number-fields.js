@@ -66,6 +66,12 @@ async page => {
       await stock.press('Tab');
       check(await stock.inputValue() === '991' && await becomes('inventory', 991), 'the arrow keys step by 1, and by 10 with Shift');
 
+      let asked = false;
+      page.once('dialog', (dialog) => { asked = true; return dialog.dismiss(); });
+      await stock.fill('77');
+      await page.reload({ timeout: 3000 }).catch(() => undefined);
+      check(asked && await becomes('inventory', 77), 'a reload asks first and keeps a count that is still being typed');
+
       await price.fill('12 apples');
       await price.press('Tab');
       const reason = await page.getByText('Price must be a number.', { exact: true }).first().waitFor({ timeout: 8000 }).then(() => true, () => false);
