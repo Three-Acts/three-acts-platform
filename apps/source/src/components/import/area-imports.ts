@@ -1,7 +1,6 @@
 import { imageSrc, importedPastDate, isEmailAddress, normalizePagePath, redirectSourcePath, redirectStatusCode, slugify } from "@three-acts/authoring/cms";
 import { isCustomFormId } from "@three-acts/sdk/forms";
 import type { CmsCollectionSummary, CmsRecord, CmsRecordValue, SitePerson } from "../../cms/types";
-import { formatDateTime } from "../../lib/format";
 import { formatCellMoney } from "../../lib/table-values";
 import type { ImportFieldCopy, ImportFixedField } from "./import-screen";
 import { plural } from "../../lib/plural";
@@ -122,7 +121,7 @@ export function submissionImport(formName: string, formId: string) {
       phone: { help: "Optional on the form." },
       consent: { label: "Legacy consent", help: "Empty means consent was not recorded." },
       customFields: { type: "Answer snapshot", help: "Use the Configured answers column from the original export." },
-      submittedAt: { label: "Received", type: "Date", help: "Kept as the original date. Empty uses the time of the import.", display: (value: string) => formatDateTime(value) }
+      submittedAt: { label: "Received", type: "Date", help: "Kept as the original date. Empty uses the time of the import." }
     } satisfies Record<string, ImportFieldCopy>,
     checkRow: (row: Record<string, CmsRecordValue>) => {
       if (row.customFields && !isCustomFormId(row.form || formId)) {
@@ -194,7 +193,7 @@ export const peopleImport = {
   fieldCopy: {
     email: { type: "Email" },
     phone: { type: "Phone" },
-    joinedAt: { type: "Date", display: (value: string) => formatDateTime(value, { dateOnly: true }) }
+    joinedAt: { type: "Date" }
   } satisfies Record<string, ImportFieldCopy>,
   fixedFields: [{ label: "Status", type: "Set by the import", help: "Imported people stay Invited until they claim their account.", value: "Invited" }] satisfies ImportFixedField[],
   // Emails are compared without case, as the API does, so a repeat or an existing person shows before importing.

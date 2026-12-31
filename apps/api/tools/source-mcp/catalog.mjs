@@ -10,6 +10,7 @@ export const serverInfo = { name: "three_acts_source", title: "Three Acts Source
 export const serverOptions = {
   instructions: "Source manages website content. Layout and design live in the website's code. " + richText +
     " Long values in list_items and review_queue are previews: read get_item before changing one." +
+    " Write dates year first, such as 2027-02-01 or 2027-02-01T19:30:00Z. 01/02/2027 is refused: ask which part is the day." +
     " A site’s languages are in its settings, such as languages: \"es, ar\". An item’s translations field holds them all as JSON text by language and field key," +
     " such as {\"es\":{\"title\":\"Hola\"}}, and is replaced as a whole, so keep the languages already there." +
     " Words that aren’t in Source are in the website’s code, in src/text."
