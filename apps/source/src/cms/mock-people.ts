@@ -72,7 +72,7 @@ export function createMockPeople(records: Record<string, CmsRecord[]>, forms: ()
     const email = query.email.trim().toLowerCase();
     const holding = (id: string) => (records[id] ?? []).filter(({ values }) => JSON.stringify(values).toLowerCase().includes(email));
     return findPerson(query, {
-      accounts: all().map(({ id, email, customerId = "" }) => ({ id, email, customerId })), customers: holding("customers"), submissions: holding("form-submissions"), reviews: holding("product-reviews"), orders: holding("orders"), checkouts: { ended: 0, open: 0 }
+      accounts: all().map(({ id, email, customerId = "" }) => ({ id, email, customerId })), customers: holding("customers"), submissions: holding("form-submissions"), reviews: holding("product-reviews"), orders: holding("orders"), checkouts: { ended: 0, open: 0, broughtBy: false }
     }, {
       managesAccounts: true,
       forms: forms(),
@@ -99,11 +99,12 @@ export function createMockPeople(records: Record<string, CmsRecord[]>, forms: ()
     },
     personDetails: async (query) => delay(look(query).details, 420),
     async deletePersonDetails(request) {
-      const { details, accounts, profiles, submissions, reviews } = look(request);
+      const { details, accounts, profiles, submissions, reviews, orders } = look(request);
       if (details.revision !== request.revision) throw new CmsError("conflict", "These details changed. Check them again before deleting.");
       const gone = new Set([...accounts, ...profiles, ...submissions, ...reviews].map(({ id }) => id));
       people = all().filter(({ id }) => !gone.has(id));
       for (const id of ["customers", "form-submissions", "product-reviews"]) records[id] = (records[id] ?? []).filter((record) => !gone.has(record.id));
+      for (const order of orders) order.values.visitSource = "";
       return delay(undefined, 420);
     },
     async deletePerson(personId) {

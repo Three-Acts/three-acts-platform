@@ -17,13 +17,13 @@ returns void language sql security definer set search_path = '' as $$
     where visit_source is not null and lower(btrim(customer_email)) = lower(btrim(p_email));
 $$;
 
--- What brought the buyer is no part of the sale, so a paid order can lose it. Anything else still meets the guard.
+-- What brought the buyer is no part of the sale, so a paid order can lose it. Any other change still meets the guard.
 drop trigger if exists finance_guard_paid_order on public.orders;
 create trigger finance_guard_paid_order before insert or delete on public.orders
   for each row execute function public.finance_guard_paid_order();
 drop trigger if exists finance_guard_paid_order_update on public.orders;
 create trigger finance_guard_paid_order_update before update on public.orders
-  for each row when ((to_jsonb(new) - 'visit_source') is distinct from (to_jsonb(old) - 'visit_source'))
+  for each row when (new.visit_source is not null or (to_jsonb(new) - 'visit_source') is distinct from (to_jsonb(old) - 'visit_source'))
   execute function public.finance_guard_paid_order();
 
 revoke all on function public.finance_forget_person(text, text) from public, anon, authenticated;

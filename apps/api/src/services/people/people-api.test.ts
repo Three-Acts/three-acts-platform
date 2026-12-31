@@ -413,7 +413,7 @@ test("deleting someone's details removes all but their orders, exactly as shown"
   assert.deepEqual((await getIdentityStore().list()).map((identity) => identity.email), ["sam@example.com"]);
   refused(await call(account, { token: session.token }), 401);
   const empty = data(await read());
-  assert.deepEqual({ ...empty, revision: "" }, { email, revision: "", name: "", accountId: null, profile: null, submissions: [], reviews: 0, orders: 1, checkouts: 0, payments: 0, mentions: shown.mentions, signInOnly: false });
+  assert.deepEqual({ ...empty, revision: "" }, { email, revision: "", name: "", accountId: null, profile: null, submissions: [], reviews: 0, orders: 1, checkouts: 0, payments: 0, broughtBy: false, mentions: shown.mentions, signInOnly: false });
   assert.ok((await signUp({ name: "Nia Roast", email, password: PASSWORD })).token, "they can join again");
 });
 

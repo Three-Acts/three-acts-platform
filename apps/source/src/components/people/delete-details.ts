@@ -24,13 +24,13 @@ const bookingsOf = ({ submissions }: PersonDetails) => submissions.flatMap(({ fo
 /** A past one with its year, one to come with its time. Its start is already the time at the business. */
 const when = (booking: Booking) => booking.ahead ? formatBooking(booking) : day(booking.start);
 
-export const hasDetails = ({ accountId, profile, submissions, reviews, checkouts }: PersonDetails) =>
-  Boolean(accountId || profile || submissions.length || reviews || checkouts);
+export const hasDetails = ({ accountId, profile, submissions, reviews, checkouts, broughtBy }: PersonDetails) =>
+  Boolean(accountId || profile || submissions.length || reviews || checkouts || broughtBy);
 
 const signInRow = ({ accountId }: PersonDetails): DetailRowCopy[] => accountId ? [{ label: "Sign-in", value: "With their saved cart, if they have one" }] : [];
 
 function recordRows(details: PersonDetails, timeZone?: string): DetailRowCopy[] {
-  const { profile, submissions, reviews, checkouts } = details;
+  const { profile, submissions, reviews, checkouts, broughtBy } = details;
   const messages = submissions.filter(({ booking }) => !booking);
   const bookings = bookingsOf(details);
   return [
@@ -38,7 +38,8 @@ function recordRows(details: PersonDetails, timeZone?: string): DetailRowCopy[] 
     ...(messages.length ? [{ label: count(messages.length, "form submission"), value: listed(messages.map(({ form, submittedAt }) => `${form}, ${day(submittedAt, timeZone)}`)) }] : []),
     ...(bookings.length ? [{ label: count(bookings.length, "booking"), value: listed(bookings.map((booking) => `${booking.form}, ${when(booking)}`)) }] : []),
     ...(reviews ? [{ label: count(reviews, "review"), value: "Taken off the product pages" }] : []),
-    ...(checkouts ? [{ label: count(checkouts, "unpaid checkout"), value: "The name, email address and items" }] : [])
+    ...(checkouts ? [{ label: count(checkouts, "unpaid checkout"), value: "The name, email address and items" }] : []),
+    ...(broughtBy ? [{ label: "Ads and pages that brought them", value: "On their orders and open payments" }] : [])
   ];
 }
 
@@ -122,7 +123,8 @@ export const together = (earlier: PersonDetails, latest: PersonDetails): PersonD
   profile: latest.profile ?? earlier.profile,
   submissions: [...earlier.submissions, ...latest.submissions],
   reviews: earlier.reviews + latest.reviews,
-  checkouts: earlier.checkouts + latest.checkouts
+  checkouts: earlier.checkouts + latest.checkouts,
+  broughtBy: earlier.broughtBy || latest.broughtBy
 });
 
 /** What a delete that stopped halfway had removed. Something may have arrived since, so each kind is compared by itself. */
@@ -141,7 +143,8 @@ export function removed(before: PersonDetails, now: PersonDetails): PersonDetail
       return at < 0;
     }),
     reviews: Math.max(0, before.reviews - now.reviews),
-    checkouts: Math.max(0, before.checkouts - now.checkouts)
+    checkouts: Math.max(0, before.checkouts - now.checkouts),
+    broughtBy: before.broughtBy && !now.broughtBy
   };
 }
 

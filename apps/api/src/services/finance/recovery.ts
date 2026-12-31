@@ -86,7 +86,7 @@ type AttemptRow = {
   checkout_payload: { order?: StoredOrder } | null; unpaid_order: StoredOrder | null;
   recovery_count: number; recovery_after: string | null; recovery_issue: RecoveryAttempt["issue"];
 };
-type StoredOrder = { customer_name?: string | null; customer_email?: string | null; items?: unknown };
+type StoredOrder = { customer_name?: string | null; customer_email?: string | null; items?: unknown; visit_source?: string | null };
 
 const hasEnded = ({ status }: Pick<RecoveryAttempt, "status">) => status === "failed" || status === "expired";
 
@@ -130,8 +130,8 @@ export async function recoveryQueue(): Promise<RecoveryQueueResponse> {
 }
 
 /** Checkouts under an address: `ended` ones keep a name, email and items for 30 days, `open` ones until they end or somebody handles them. */
-export async function checkoutsOf(email: string): Promise<{ ended: number; open: number }> {
-  const found = { ended: 0, open: 0 };
+export async function checkoutsOf(email: string): Promise<{ ended: number; open: number; broughtBy: boolean }> {
+  const found = { ended: 0, open: 0, broughtBy: false };
   const client = getServiceClient();
   if (!client) return found;
   for (let offset = 0; ; offset += 500) {
@@ -143,6 +143,7 @@ export async function checkoutsOf(email: string): Promise<{ ended: number; open:
     for (const row of data as Pick<AttemptRow, "status" | "checkout_payload" | "unpaid_order" | "recovery_issue">[]) {
       const address = (row.unpaid_order ?? row.checkout_payload?.order)?.customer_email;
       if (address?.trim().toLowerCase() !== email) continue;
+      if (row.checkout_payload?.order?.visit_source) found.broughtBy = true;
       if (hasEnded(row) && !row.recovery_issue) found.ended += 1;
       else found.open += 1;
     }

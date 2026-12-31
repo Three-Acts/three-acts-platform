@@ -12,6 +12,7 @@ There are two deletes.
 | Form submissions with their files, and bookings | Deleted. A booking's time opens up again, and nobody is emailed | Stay |
 | Product reviews | Deleted | Stay |
 | The name, email and items of an unpaid checkout | Deleted | Cleared 30 days after it ended |
+| The ads and pages that brought them, on orders and open payments | Deleted | Stay |
 | Notifications that still had to send those details | Never sent. Emails about a paid order still are | Sent as usual |
 | Orders | Stay, with the name, contact details and address on them | Stay |
 | Signing up again with the same address | Possible, unless an older order isn't linked to a verified account | Not possible |

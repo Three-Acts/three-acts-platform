@@ -30,7 +30,7 @@ async function find(query: PersonDetailsQuery) {
   const email = reviewEmail(query);
   const [accounts, checkouts, customers, submissions, reviews, orders] = await Promise.all([
     hasAccounts() ? getIdentityStore().list() : [],
-    hasAccounts() ? checkoutsOf(email) : { ended: 0, open: 0 },
+    hasAccounts() ? checkoutsOf(email) : { ended: 0, open: 0, broughtBy: false },
     search("customers", email), search("form-submissions", email), search("product-reviews", email), search("orders", email)
   ]);
   const now = siteNow();
@@ -73,8 +73,7 @@ export async function deletePersonDetails(request: DeletePersonDetails): Promise
   };
   try {
     // First, because a database without this function has to say so before anything goes.
-    const { checkouts, orders, payments } = person.details;
-    if (checkouts || orders || payments) await step(async () => {
+    if (person.details.checkouts || person.details.broughtBy) await step(async () => {
       const { error } = await forgetPerson(person.details.email);
       confirmDeleted({ data: { deleted: !error }, error });
     });

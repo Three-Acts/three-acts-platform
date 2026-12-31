@@ -250,7 +250,8 @@ begin
   if (select count(*) from public.orders where payment_attempt_id in (paid, open_payment) and visit_source is null and total = 25
     and customer_name = 'Late' and customer_phone = '555') <> 2
   then raise exception 'Forgetting a person kept what brought them, or changed a sale'; end if;
-  perform pg_temp.refused(format('update public.orders set visit_source = ''x'', total = 1 where payment_attempt_id = %L', paid), 'PT409');
+  perform pg_temp.refused(format('update public.orders set visit_source = null, total = 1 where payment_attempt_id = %L', paid), 'PT409');
+  perform pg_temp.refused(format('update public.orders set visit_source = ''x'' where payment_attempt_id = %L', paid), 'PT409');
 end $$;
 
 reset role;

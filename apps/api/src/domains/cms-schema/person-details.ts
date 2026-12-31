@@ -14,7 +14,8 @@ export type PersonRecords = {
   submissions: CmsRecord[];
   reviews: CmsRecord[];
   orders: CmsRecord[];
-  checkouts: { ended: number; open: number };
+  /** `broughtBy` when an open one says what brought the buyer. */
+  checkouts: { ended: number; open: number; broughtBy: boolean };
 };
 
 /** What the forms store when nobody gave a name. */
@@ -48,6 +49,7 @@ export function findPerson(query: PersonDetailsQuery, found: PersonRecords, { fo
   }
   const submissions = found.submissions.filter(has("email")).sort(byId);
   const reviews = found.reviews.filter(has("customerEmail")).sort(byId);
+  const orders = found.orders.filter(has("customerEmail"));
 
   const form = forms?.fields.find(({ key }) => key === "form");
   const labels = form?.type === "select" ? form.options : [];
@@ -73,12 +75,13 @@ export function findPerson(query: PersonDetailsQuery, found: PersonRecords, { fo
       return { ...sent(record), ...(booking && { booking }) };
     }).sort(newest),
     reviews: reviews.length,
-    orders: found.orders.filter(has("customerEmail")).length,
+    orders: orders.length,
     checkouts: found.checkouts.ended,
     payments: found.checkouts.open,
+    broughtBy: found.checkouts.broughtBy || orders.some((order) => filled(order, "visitSource")),
     mentions: found.submissions.filter((record) => !submissions.includes(record) && names(record, email))
       .map((record) => ({ id: record.id, ...sent(record), from: signed(record) || text(record.values.email) })).sort(newest),
     signInOnly: managesAccounts && accounts.length > 0
   };
-  return { details, accounts, profiles, submissions, reviews };
+  return { details, accounts, profiles, submissions, reviews, orders };
 }

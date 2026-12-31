@@ -579,7 +579,8 @@ try {
   const orderRows = () => query(`select md5(string_agg((to_jsonb(o) - 'shop_customer_id' - 'updated_at' - 'visit_source')::text,'' order by id)) from ${a}.orders o;`);
   const ordersBefore = orderRows();
   // Each order remembers what brought the buyer, and so does a payment that isn't settled yet.
-  query(`update ${a}.orders set visit_source='{"pages":["/"]}';`);
+  query(`alter table ${a}.orders disable trigger finance_guard_paid_order_update; update ${a}.orders set visit_source='{"pages":["/"]}'; alter table ${a}.orders enable trigger finance_guard_paid_order_update;`);
+  assert.equal((await details({ email: shopper.email })).broughtBy, true);
   const waiting = query(`update ${a}.finance_checkout_attempts set checkout_payload='{"order":{"customer_email":"ADA@example.test ","total":1,"visit_source":"private"}}'
     where id=(select id from ${a}.finance_checkout_attempts where status='paid' order by id limit 1) returning id;`).split("\n")[0];
   await contact(shopper.email);
@@ -593,7 +594,7 @@ try {
   assert.equal((await details({ email: shopper.email })).revision, latest.revision);
   await erase({ email: shopper.email, revision: latest.revision });
   const after = await details({ email: shopper.email });
-  assert.deepEqual([after.name, after.accountId, after.profile, after.submissions, after.orders, after.mentions.length, after.checkouts, after.payments], ["", null, null, [], seen.orders, 1, 0, 1]);
+  assert.deepEqual([after.name, after.accountId, after.profile, after.submissions, after.orders, after.mentions.length, after.checkouts, after.payments, after.broughtBy], ["", null, null, [], seen.orders, 1, 0, 1, false]);
   // Somebody handles that payment, and its details go too.
   query(`update ${a}.finance_checkout_attempts set recovery_issue=null, unpaid_order=null where recovery_issue='late_payment' and unpaid_order->>'customer_email'='ADA@example.test';`);
   assert.equal(orderRows(), ordersBefore, "orders only lose the link to the profile and what brought her");

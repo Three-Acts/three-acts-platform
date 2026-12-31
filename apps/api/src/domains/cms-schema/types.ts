@@ -532,6 +532,8 @@ export type PersonDetails = {
   checkouts: number;
   /** Payments that are still open, or that somebody has to look at. They stay. */
   payments: number;
+  /** Whether those orders or payments still say which ads and pages brought the buyer. That goes. */
+  broughtBy: boolean;
   /** Other submissions with this address in the text, newest first. They stay. `from` is empty when nobody signed. */
   mentions: { id: string; form: string; submittedAt: string; from: string }[];
   /** Whether the sign-in can go by itself here. */
