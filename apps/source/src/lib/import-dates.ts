@@ -79,7 +79,8 @@ export function importDateColumns(
     const header = field.type === "datetime" ? table.headers[Number(mapping[field.key] ?? IGNORE_COLUMN)] : undefined;
     if (header === undefined) return [];
     const dates = table.rows.flatMap((row, index) => cellDates(field, row[header] ?? "").flatMap((value) => {
-      const orders = possibleDateOrders(value);
+      // A cell that can't be read in an order, such as a range of days, is no proof of it.
+      const orders = possibleDateOrders(value)?.filter((order) => "iso" in readDateTime(value, { order }));
       return orders ? [{ value: value.trim(), row: table.rowNumbers[index], orders }] : [];
     }));
     if (!dates.length) return [];

@@ -83,6 +83,14 @@ describe("dates in an import", () => {
     assert.deepEqual(preview.rows.map(({ starts }) => starts), ["2027-02-01T00:00:00.000Z", "2027-02-01T00:00:00.000Z", ""]);
   });
 
+  it("takes no answer from a cell that can't be read", () => {
+    for (const range of ["10-14/02/2027", "13/02/2027 to 15/02/2027", "13/02/2027 19:30-21:00"]) {
+      const { columns: [column], preview } = open(`title,starts\nA,01/02/2027\nB,${range}\n`);
+      assert.equal(column.order, undefined, range);
+      assert.equal(preview.issues[0].message, DATE_ORDER_NEEDED);
+    }
+  });
+
   it("reads lists of dates the same way", () => {
     const csv = 'title,days\nA,"[""01/02/2027"",""02/02/2027""]"\n';
     assert.equal(open(csv).columns[0].order, undefined);

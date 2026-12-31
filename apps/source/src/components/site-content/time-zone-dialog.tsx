@@ -35,7 +35,7 @@ export default function TimeZoneDialog({ content, onChanged, onClose }: Props) {
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!settings || busy) return;
-    if (zone === saved) return onClose();
+    if (zone === settings.timeZone) return onClose();
     setBusy(true);
     try {
       await content.updateForms({ expectedVersion: settings.version, timeZone: zone });

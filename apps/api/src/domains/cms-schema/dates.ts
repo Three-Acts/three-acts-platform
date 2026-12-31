@@ -24,7 +24,7 @@ const UNORDERED = new RegExp(`(?<![\\d:])(\\d{1,2})${BETWEEN}(\\d{1,2})${BETWEEN
 /** March 2027, or only a year. They start on their first day. */
 const PERIOD = new RegExp(`^(?:${MONTH}${BETWEEN}(\\d{4})|(\\d{4})(?:-(\\d{2}))?)$`, "i");
 const WEEKDAY = /(?<![a-z])(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?(?![a-z])/i;
-const TIME = /^(?:T|at )?\s*(\d{1,2}(?::\d{2}(?::\d{2}(?:\.\d+)?)?)?(?:\s*[ap]\.?m\.?)?)\s*((?:Z|[A-Z]{3,4})?\s*(?:[+-]\d{2}:?\d{2})?)$/i;
+const TIME = /^(T|at )?\s*(\d{1,2}(?::\d{2}(?::\d{2}(?:\.\d+)?)?)?(?:\s*[ap]\.?m\.?)?)\s*((?:Z|UTC|GMT|[ECMP][SD]T)?)\s*((?:[+-]\d{2}:?\d{2})?)$/i;
 const MIDNIGHT = /^(?:0?0:00(?::00(?:\.0+)?)?|12(?::00(?::00)?)?\s*a\.?m\.?)$/i;
 
 /** Two digits as browsers read them: 27 is 2027 and 98 is 1998. */
@@ -37,7 +37,11 @@ const isRealDay = (date: Day) => date[1] >= 1 && date[1] <= 12 && date[2] >= 1 &
 const isoDay = ([year, month, day]: Day) => [String(year).padStart(4, "0"), ...[month, day].map((part) => String(part).padStart(2, "0"))].join("-");
 const monthNumber = (name: string) => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
 
+/** Longer than any date, with its weekday, time and the name of its time zone. */
+const LONGEST = 100;
+
 function findDate(text: string): Found | null {
+  if (text.length > LONGEST) return null;
   const without = (match: RegExpExecArray) => text.slice(0, match.index) + " " + text.slice(match.index + match[0].length);
   let match = YEAR_FIRST.exec(text);
   if (match) return { day: [Number(match[1]), Number(match[2]), Number(match[3])], rest: without(match) };
@@ -87,11 +91,17 @@ function readTime(rest: string): { clock: string; zone: string } | null {
   // A time zone's name in brackets repeats the offset before it.
   const text = rest.replace(/([+-]\d{2}:?\d{2})\s*\([^)\d]*\)/, "$1").replace(WEEKDAY, " ").replace(/^[\s,.()]+|[\s,.()]+$/g, "");
   if (!text) return { clock: "", zone: "" };
-  const [, clock, zone] = TIME.exec(text) ?? [];
+  const [, mark = "", clock, name, offset] = TIME.exec(text) ?? [];
   // "7" is no time without a.m. or p.m.
   if (!clock || !/:|m/i.test(clock)) return null;
+  if (offset) {
+    // "19:30-21:00" is from half past seven to nine, not a time zone. One is written after a T, seconds or GMT.
+    if (name ? !/^(?:UTC|GMT)$/i.test(name) : !/^T$/i.test(mark) && !/:\d+:/.test(clock)) return null;
+    const [hours, minutes] = [Number(offset.slice(0, 3)), Number(offset.slice(-2))];
+    if (minutes > 59 || hours < -12 || hours > 14) return null;
+  }
   // Spreadsheets write midnight behind a plain date.
-  return { clock: MIDNIGHT.test(clock) && !zone.trim() ? "" : clock, zone: zone.trim() };
+  return { clock: MIDNIGHT.test(clock) && !name && !offset ? "" : clock, zone: name + offset };
 }
 
 /** Whether a date's text gives a time as well as a day. Midnight is how spreadsheets write a day. */
