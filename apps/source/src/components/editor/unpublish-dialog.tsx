@@ -48,8 +48,11 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
   const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState<{ target: string; message: string; allowed: boolean }>();
   const key = JSON.stringify(ids);
+  // The address is what needs a look, and its message is read out with it.
+  useEffect(() => { if (problem) input.current?.focus(); }, [problem]);
   // Closing it while the redirect is checked calls the whole thing off.
   const open = useRef(true);
+  const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     open.current = true;
     return () => { open.current = false; };
@@ -65,7 +68,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
   }, [attempt, collectionId, data, key]);
 
   const paths = review?.items.flatMap(({ path }) => path ?? []) ?? [];
-  const choice = picked ?? review?.chosen?.statusCode ?? "302";
+  const choice = picked ?? (review?.chosen === null ? "none" : review?.chosen?.statusCode ?? "302");
   const target = typed ?? review?.chosen?.targetUrl ?? review?.redirectTo ?? "/";
   // Without the check, only the collection says whether its items have a page.
   const held = useHeldCollections()().find(({ id }) => id === collectionId);
@@ -101,7 +104,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button disabled={review === undefined || checking} onClick={() => void confirm()} variant={review === null || shown?.allowed ? "normal" : "primary"}>
+          <Button disabled={review === undefined || checking} focusableWhenDisabled onClick={() => void confirm()} variant={review === null || shown?.allowed ? "normal" : "primary"}>
             {review === null ? "Queue without checking" : shown?.allowed ? "Queue anyway" : "Queue to unpublish"}
           </Button>
         </>
@@ -110,12 +113,12 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
       open
       title={title}
     >
-      <p className="m-0 text-cms-text">{note ? `${note} ` : ""}{names ? `${names} stay` : ids.length === 1 ? "It stays" : "They stay"} live until you publish to Production.</p>
+      <p className="m-0 text-cms-text">{note ? `${note} ` : ""}{names ? `${names} stay` : ids.length === 1 ? "It stays" : "They stay"} live until the next publish to Production.</p>
       {review === undefined ? <p className="m-0 text-cms-muted" role="status">Checking what links here…</p> : review === null ? (
         <div className="flex items-center justify-between gap-2">
           <p className="m-0 flex gap-2 text-cms-danger" role="alert">
             <WarningCircleIcon aria-hidden="true" className="mt-0.5 shrink-0" size={14} />
-            <span>Couldn’t check what links to {ids.length === 1 ? "it" : "them"}. Other pages may still do.</span>
+            <span>Couldn’t check what links to {ids.length === 1 ? "it" : "them"}. Other pages may still link to {ids.length === 1 ? "it" : "them"}.</span>
           </p>
           <Button className="shrink-0" variant="primary" onClick={() => { setReview(undefined); setAttempt((count) => count + 1); }}>Try again</Button>
         </div>
@@ -124,7 +127,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
       )}
       {pageCount ? (
         <section className="grid gap-3">
-          <SectionTitle>{pageCount > 1 ? `Where visitors to these ${pageCount} pages go` : <>Where visitors to <span className={cn("break-all", paths[0] && "font-mono")}>{paths[0] ?? "its page"}</span> go</>}</SectionTitle>
+          <SectionTitle>{pageCount > 1 ? `Where should visitors to these ${pageCount} pages go?` : <>Where should visitors to <span className={cn("break-all", paths[0] && "font-mono")}>{paths[0] ?? "its page"}</span> go?</>}</SectionTitle>
           <div className="grid justify-items-start gap-1.5">
             <SegmentedControl<Choice> aria-label="What happens to visitors" onValueChange={setChoice} value={choice}>
               {(["302", "301", "none"] as const).map((value) => <SegmentedControlText key={value} value={value}>{choices[value].label}</SegmentedControlText>)}
@@ -133,7 +136,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
           </div>
           {choice === "none" ? null : (
             <FormField error={shown?.message} label="Send them to">
-              <PagePathInput onChange={setTyped} pages={review?.targets ?? [{ path: "/", title: "Home" }]} value={target} />
+              <PagePathInput inputRef={input} onChange={setTyped} pages={review?.targets ?? [{ path: "/", title: "Home" }]} value={target} />
             </FormField>
           )}
         </section>
@@ -168,7 +171,7 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
   }
   const more = items.reduce((total, item) => total + item.pageCount - item.pages.length, 0);
   const onPages = pages.size + more;
-  const sources = [uses.size && `${uses.size} ${uses.size === 1 ? "item" : "items"}`, onPages && `${onPages} website ${onPages === 1 ? "page" : "pages"}`, !uses.size && !onPages && "the menu"].filter(Boolean);
+  const sources = [uses.size && `${uses.size} ${uses.size === 1 ? "item" : "items"}`, onPages && `${several && more ? "up to " : ""}${onPages} website ${onPages === 1 ? "page" : "pages"}`, !uses.size && !onPages && "the menu"].filter(Boolean);
   const inMenu = items.filter(({ menu }) => menu);
   const linksTo = (to: string[]) => several ? ` → ${to.join(", ")}` : "";
   // Only the live website knows what its own code links to, and only pages of its code are asked about.
@@ -182,7 +185,7 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
         <SectionTitle id={headingId}>Still linked from {sources.join(" and ")}</SectionTitle>
         <p className="m-0 text-cms-muted">
           {[
-            collectionId !== "page-settings" && uses.size && `${uses.size === 1 ? "This stays" : "These stay"} live but no longer ${uses.size === 1 ? "shows" : "show"} ${them}.`,
+            collectionId !== "page-settings" && uses.size && `${uses.size === 1 ? "This stays" : "These stay"} live but no longer ${uses.size === 1 ? "shows" : "show"} ${several ? them : `“${items[0].title}”`}.`,
             sentOn !== undefined && `Links to ${several ? "their pages" : collectionId === "page-settings" ? "it" : "its page"} go to ${end}.`,
             inMenu.length && `The menu drops ${them} automatically.`
           ].filter(Boolean).join(" ")}
@@ -204,7 +207,7 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
       {pages.size || more ? (
         <div className="grid">
           <span className="wrap-anywhere">{new Intl.ListFormat("en-GB").format([...[...pages].map(([path, title]) => title || path), ...(more ? [`${more} more`] : [])])}</span>
-          <span className="text-cms-muted">Website pages · To remove these links, ask a developer</span>
+          <span className="text-cms-muted">Website pages · Only a developer can remove these links, if you want that</span>
         </div>
       ) : null}
       {unsure ? <p className="m-0 text-cms-muted">The website’s own pages couldn’t be checked.</p> : null}

@@ -96,10 +96,12 @@ async page => {
     check(await isPublic('article-categories', one.id), 'the item stays public until the next publish');
     check((await redirects()).some(({ values }) => values.sourcePath === `/blog/category/${one.values.slug}` && values.targetUrl === '/' && values.statusCode === '302'), 'its redirect is ready');
     await shot('waiting');
-    await page.getByText(/^Live until you publish to Production\. Then visitors go to (Home|\/) for now\./).getByRole('button', { name: 'Change', exact: true }).click();
+    await page.getByText(/^Live until the next publish to Production\. Then visitors go to (Home|\/) for now\./).getByRole('button', { name: 'Change', exact: true }).click();
     await dialog.getByRole('combobox', { name: 'Send them to', exact: true }).fill('https://elsewhere.example/new');
     await dialog.getByRole('button', { name: 'Queue to unpublish', exact: true }).click();
     await page.getByText(/visitors go to https:\/\/elsewhere\.example\/new/).waitFor();
+    await page.waitForTimeout(300);
+    check(await page.evaluate(() => document.activeElement.textContent === 'Change'), 'focus goes back to Change');
     check((await redirects()).map(({ values }) => values.targetUrl).join() === 'https://elsewhere.example/new', 'the page chosen for visitors can be changed while the item waits');
     await page.getByRole('button', { name: 'Cancel unpublish', exact: true }).click();
     await header('Published').waitFor();

@@ -63,7 +63,7 @@ async page => {
     check(!(await back.isChecked()), 'an item deleted since only comes back when it is ticked');
     await back.check();
     await page.screenshot({ path: `${env.out}/builders-restore.png` });
-    await restore.getByRole('button', { name: 'Queue to restore', exact: true }).click();
+    await restore.getByRole('button', { name: 'Restore', exact: true }).click();
     await env.toast(page, /^Restored / ).getByText('Publish to put it on the website.').waitFor();
     await page.getByRole('button', { name: 'Publish site', exact: true }).click();
     const queue = page.getByRole('dialog', { name: 'Publish site', exact: true });

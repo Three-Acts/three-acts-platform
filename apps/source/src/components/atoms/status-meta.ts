@@ -1,4 +1,4 @@
-import { ArrowCircleDownIcon, CheckCircleIcon, ClockIcon, EyeSlashIcon, MinusCircleIcon, PencilLineIcon, RadioButtonIcon, XCircleIcon, type Icon as PhosphorIcon } from "@phosphor-icons/react";
+import { MinusCircleIcon, CheckCircleIcon, ClockIcon, EyeSlashIcon, PencilLineIcon, RadioButtonIcon, XCircleIcon, type Icon as PhosphorIcon } from "@phosphor-icons/react";
 import type { ListColumnTone, PublishStatus } from "../../cms/types";
 
 /**
@@ -30,14 +30,14 @@ export const statusDescriptions: Record<PublishStatus, string> = {
 };
 
 /**
- * Shape as well as colour: check, pencil, clock, arrow and slashed eye stay distinct
+ * Shape as well as colour: check, pencil, clock, minus and slashed eye stay distinct
  * without colour and in forced-colors mode, where fills and borders flatten.
  */
 export const statusGlyphs: Record<PublishStatus, PhosphorIcon> = {
   published: CheckCircleIcon,
   draft: PencilLineIcon,
   queued_to_publish: ClockIcon,
-  queued_to_unpublish: ArrowCircleDownIcon,
+  queued_to_unpublish: MinusCircleIcon,
   not_published: EyeSlashIcon
 };
 

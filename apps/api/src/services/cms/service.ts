@@ -1979,7 +1979,7 @@ export async function reviewUnpublish(
   const offline = new Set(settings.filter((page) => ["not_published", "queued_to_unpublish"].includes(shownStatus("page-settings", page))).map(({ values }) => values.pagePath));
   const pages = new Map([
     ...[...live?.links ?? []].map(([path, { title }]) => [path, title] as const),
-    ...settings.map(({ values }) => [String(values.pagePath), String(values.pageName ?? "")] as const)
+    ...settings.map(({ values }) => [String(values.pagePath), String(values.pageName || live?.links.get(String(values.pagePath))?.title || "")] as const)
   ].filter(([path]) => !offline.has(path) && !leaving.has(path)));
   const target = redirect ? localTarget(redirect.targetUrl) : null;
   const isFound = async (path: string) => pages.has(path) || await isLiveItem(path, live);
@@ -1991,7 +1991,7 @@ export async function reviewUnpublish(
     pagesChecked: Boolean(live),
     redirectTo: nearestPage([...leaving][0], pages),
     targets: [...pages].map(([path, title]) => ({ path, title: title || path })).sort((a, b) => Number(b.path === "/") - Number(a.path === "/") || a.title.localeCompare(b.title)),
-    ...(chosen && { chosen }),
+    ...(chosen !== undefined && { chosen }),
     ...(redirect && { targetFound: target === null || await isFound(target) || (!offline.has(target) && await isFound(withoutLanguage(target))) }),
     items: records.map((record) => {
       const [path] = isOnSite(collection.id, record) ? liveAddresses(collection, record, prefix) : [];

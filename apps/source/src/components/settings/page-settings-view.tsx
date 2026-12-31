@@ -204,7 +204,8 @@ export function PageSettingsView({
             <LeavingNote
               collectionId={collection.id}
               id={draft.id}
-              key={`${draft.id}/${settings.lastSaved.modifiedAt}`}
+              key={draft.id}
+              modifiedAt={settings.lastSaved.modifiedAt}
               onChange={editable ? () => setUnpublishing(draft.id) : undefined}
             />
           ) : null}

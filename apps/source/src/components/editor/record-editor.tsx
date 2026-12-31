@@ -377,7 +377,7 @@ function useEditorUiController(rootRef: RefObject<HTMLElement | null>) {
         window.setTimeout(ui.restoreFocus, 220);
       }}
       onOpen={actions.openReference}
-      onUnpublish={(redirect) => void actions.changeStatus("not_published", redirect)}
+      onUnpublish={(redirect) => void Promise.resolve(actions.changeStatus("not_published", redirect)).finally(ui.restoreFocus)}
       title={`Unpublish “${title}”`}
     />
   ) : null : confirmation.open && confirmation.kind === "delete" && actions.openReference && collectionId && recordId ? (
@@ -524,7 +524,7 @@ export function Leaving() {
   const leaving = useEditor(selectPublishStatus) === "queued_to_unpublish";
   const { confirm } = useEditorUi();
   if (!leaving || !collection || !id) return null;
-  return <LeavingNote collectionId={collection.id} id={id} key={`${id}/${modifiedAt}`} onChange={editable ? () => confirm("unpublish") : undefined} />;
+  return <LeavingNote collectionId={collection.id} id={id} key={id} modifiedAt={modifiedAt} onChange={editable ? () => confirm("unpublish") : undefined} />;
 }
 
 /** Duplicate/Delete row at the foot of the editor. */
@@ -598,7 +598,7 @@ const selectLiveState = (view: RecordSessionView) => {
   const onSite = isOnSite(view.collection.id, view.record);
   const plan = planPublishActions(shownStatus(view.collection.id, view.record), onSite, view.differsFromLive);
   const canRevert = Boolean(view.record.liveValues) && view.differsFromLive;
-  if (plan.effectiveStatus === "queued_to_unpublish") return { text: "Live until you publish to Production", canRevert: false };
+  if (plan.effectiveStatus === "queued_to_unpublish") return { text: "Live until the next publish to Production", canRevert: false };
   if (plan.effectiveStatus === "queued_to_publish") return { text: onSite ? "Queued — the live site updates at the next publish" : "Queued — goes live at the next publish", canRevert };
   if (plan.effectiveStatus === "published") return { text: "Live site is up to date", canRevert: false };
   if (onSite) return { text: "Draft changes — live site unchanged", canRevert };

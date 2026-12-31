@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { CaretDownIcon } from "@phosphor-icons/react";
 import { cn } from "../../lib/class-names";
@@ -7,7 +7,7 @@ import { inputVariants, menuItemClass, popupClass } from "../atoms";
 type Page = { path: string; title: string };
 
 /** An address: one of these pages by name, or anything typed. Its label comes from the surrounding `FormField`. */
-export function PagePathInput({ onChange, pages, value }: { onChange: (path: string) => void; pages: readonly Page[]; value: string }) {
+export function PagePathInput({ inputRef, onChange, pages, value }: { inputRef?: Ref<HTMLInputElement>; onChange: (path: string) => void; pages: readonly Page[]; value: string }) {
   const [open, setOpen] = useState(false);
   // Opening the list offers every page. Typing narrows it, until the address is complete.
   const [typing, setTyping] = useState(false);
@@ -19,7 +19,7 @@ export function PagePathInput({ onChange, pages, value }: { onChange: (path: str
   return (
     <Autocomplete.Root filter={null} itemToStringValue={({ path }: Page) => path} items={found} onOpenChange={(next) => { setOpen(next); if (!next) setTyping(false); }} onValueChange={(next, { reason }) => { setTyping(reason !== "item-press"); onChange(next); }} open={open && found.length > 0} openOnInputClick value={page?.title ?? value}>
       <div className="relative">
-        <Autocomplete.Input className={cn(inputVariants(), "h-control-sm", pages.length > 0 && "pr-7", page && "pr-1/2")}
+        <Autocomplete.Input ref={inputRef} className={cn(inputVariants(), "h-control-sm", pages.length > 0 && "pr-7", page && "pr-[50%]")}
           onBlur={() => { setOpen(false); setTyping(false); }}
           onFocus={(event) => event.currentTarget.select()}
           placeholder="Choose a page, or type an address" />
