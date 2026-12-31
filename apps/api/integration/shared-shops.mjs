@@ -383,7 +383,7 @@ try {
     assert.equal((await call("POST", "/shop/checkout", { key: randomUUID(), body, status: 401 })).code, "membership_signin_required");
     for (const { slug, pay } of websites) {
       const token = slug === "shop" ? account.token : undefined;
-      const { payment } = await call("POST", "/shop/checkout", { site: slug, token, key: randomUUID(), body, status: 201, headers: { "X-Visit-Source": JSON.stringify({ pages: ["/" + slug] }) } });
+      const { payment } = await call("POST", "/shop/checkout", { site: slug, token, key: randomUUID(), body, status: 201, headers: { "X-Visit-Source": JSON.stringify({ ads: [], pages: ["/" + slug] }) } });
       assert.equal(payment.redirectUrl, "https://pay.example.test/" + slug);
       pay();
     }
@@ -395,7 +395,7 @@ try {
     assert.deepEqual({ checked, paid, review }, { checked: 2, paid: 2, review: [] });
     assert.deepEqual((await access()).roles, ["paid"], "recovered payment honors the role at reservation");
     for (const [shop, reference] of [[a, "pay_shop"], [b, "pay_journal"]]) {
-      assert.equal(query(`select o.payment_status || '|' || t.provider_reference || '|' || o.visit_source from ${shop}.orders o join ${shop}.finance_checkout_attempts t on t.id = o.payment_attempt_id;`), `paid|${reference}|{"pages":["/${reference.slice(4)}"]}`);
+      assert.equal(query(`select o.payment_status || '|' || t.provider_reference || '|' || o.visit_source from ${shop}.orders o join ${shop}.finance_checkout_attempts t on t.id = o.payment_attempt_id;`), `paid|${reference}|{"ads":[],"pages":["/${reference.slice(4)}"]}`);
     }
     assert.equal((await recover()).checked, 0);
 
