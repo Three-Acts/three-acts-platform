@@ -80,7 +80,7 @@ export function possibleDateOrders(text: string): DateOrder[] | null {
 }
 
 /** Whether a text names a month or a year but no day, such as "December 2027". */
-export const namesNoDay = (text: string): boolean => PERIOD.test(text.trim());
+export const namesNoDay = (text: string): boolean => text.length <= LONGEST && PERIOD.test(text.trim());
 
 /** Why a date like 31 June can't be one: the month it names and how many days that has. */
 export function daysInMonthOf(text: string, order?: DateOrder): { year: number; month: number; days: number } | null {

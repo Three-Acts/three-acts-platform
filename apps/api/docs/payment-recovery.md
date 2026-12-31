@@ -25,11 +25,7 @@ Runs may overlap. Each payment and each delivery is claimed by one run.
 
 Vercel's scheduler keeps the status of each run, not its answer. In Vercel, watch for a run that is missing or doesn't answer with 200. `503 payment_check_failed` means that at least one site couldn't be checked. The others were. The API log names the site.
 
-To see the answer, call the route yourself with the secret. Someone has to look when:
-
-- `credentials`, `mismatch` or `unavailable` isn't zero.
-- `actions.errors` isn't zero. On that many sites, order emails or other actions couldn't be sent or checked.
-- `review` isn't empty. It names the sites where a payment has been open for two hours, or where money arrived after a checkout ended and needs a decision. If the site is archived, restore it to look at the payment.
+To see the answer, call the route yourself with the secret. Its counts are for that call alone, so they can be zero while a payment has a problem. Someone has to look when `review` isn't empty. It names the sites where a payment has been open for two hours, or where money arrived after a checkout ended and needs a decision. If the site is archived, restore it to look at the payment. The payments, and what is wrong with each, are in Source under **Ecommerce → Orders**.
 
 ### What each run does
 
