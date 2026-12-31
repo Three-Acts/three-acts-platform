@@ -1,3 +1,4 @@
+import { isTimeZone } from "../../contracts/forms/bookings.js";
 import { LEGACY_SITE_FEATURES, SHOP_FEATURES, SITE_FEATURES, parseSiteFeatures, type SiteFeature, type SiteFeatureSettings } from "../../contracts/site-contract.js";
 import {
   adminMembers,
@@ -562,7 +563,7 @@ export const deleteProject: Command<{
   return project;
 };
 
-export type CreateSiteInput = { key: unknown; name: unknown; slug: unknown; siteUrl?: unknown; projectKey?: unknown };
+export type CreateSiteInput = { key: unknown; name: unknown; slug: unknown; siteUrl?: unknown; projectKey?: unknown; timeZone?: unknown };
 
 export const createSite: Command<CreateSiteInput, Site> = (doc, context, input) => {
   const workspace = workspaceFor(doc, context, input.key);
@@ -583,7 +584,8 @@ export const createSite: Command<CreateSiteInput, Site> = (doc, context, input) 
     throw conflict("address_taken", "A project already uses this address. Choose the project or another address.", "slug");
   }
   const siteUrl = requireWebsiteOrigin("siteUrl", input.siteUrl, Boolean(context.allowLocalHttp));
-  const site: Site = { slug, name, features: [], ...(siteUrl ? { siteUrl } : {}), ...(project ? { projectKey: project.key } : {}), createdAt: context.now };
+  if (input.timeZone !== undefined && !isTimeZone(input.timeZone)) throw invalid("timeZone", "Choose a time zone, such as Africa/Johannesburg.");
+  const site: Site = { slug, name, features: [], ...(input.timeZone !== undefined ? { forms: { version: 1, timeZone: input.timeZone } } : {}), ...(siteUrl ? { siteUrl } : {}), ...(project ? { projectKey: project.key } : {}), createdAt: context.now };
   workspace.sites.push(site);
   recordActivity(doc, context, { kind: "site_added", workspaceKey: workspace.key, siteSlug: slug });
   return site;

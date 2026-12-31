@@ -1,3 +1,5 @@
+import { momentAt } from "./site-time.js";
+
 /**
  * Which part of a date like 01/02/2027 comes first. The text can't say, so a
  * person importing a file chooses, and nothing here ever assumes one.
@@ -95,15 +97,26 @@ function readTime(rest: string): { clock: string; zone: string } | null {
 /** Whether a date's text gives a time as well as a day. Midnight is how spreadsheets write a day. */
 export const writesTime = (text: string): boolean => Boolean(readTime(findDate(text.trim())?.rest ?? "")?.clock);
 
+/** "7:30 pm" as milliseconds into its day, or null for a time no clock shows. */
+function clockTime(text: string): number | null {
+  const [, hour, minute = "0", second = "0", fraction = "", half] = /^(\d{1,2})(?::(\d{2})(?::(\d{2})(\.\d+)?)?)?(?:\s*([ap])\.?m\.?)?$/i.exec(text) ?? [];
+  if (!hour || Number(minute) > 59 || Number(second) > 59) return null;
+  if (half ? Number(hour) < 1 || Number(hour) > 12 : Number(hour) > 23) return null;
+  const hours = half ? (Number(hour) % 12) + (half.toLowerCase() === "p" ? 12 : 0) : Number(hour);
+  return ((hours * 60 + Number(minute)) * 60 + Number(second)) * 1000 + Number(fraction.slice(1, 4).padEnd(3, "0"));
+}
+
+/** How to read a date's text: which part of 01/02/2027 comes first, and whose clock a time without a zone is on. */
+export type DateReading = { order?: DateOrder; timeZone?: string };
+
 /**
  * A date as ISO UTC. `unclear` is a date that needs an order and has none.
  * Everything in the text has to be understood, so nothing is ever read as some
  * other day: `Date.parse` alone rolls 30 February into March and takes the
- * month first. A day without a time is that day in UTC, because websites show
- * dates in UTC, where midnight anywhere east of it is still the day before. A
- * time without a zone is in the reader's own.
+ * month first. A day without a time starts at midnight on the site's clock, and
+ * a time without a zone is on that clock too, because websites show dates on it.
  */
-export function readDateTime(raw: string, order?: DateOrder): { iso: string } | { problem: "unclear" | "invalid" } {
+export function readDateTime(raw: string, { order, timeZone = "UTC" }: DateReading = {}): { iso: string } | { problem: "unclear" | "invalid" } {
   const invalid = { problem: "invalid" } as const;
   const found = findDate(raw.trim());
   if (!found) return invalid;
@@ -112,10 +125,12 @@ export function readDateTime(raw: string, order?: DateOrder): { iso: string } | 
   const time = readTime(found.rest);
   // The database stores years 0001 to 9999.
   if (!day || !day[0] || !isRealDay(day) || !time) return invalid;
-  if (!time.clock) return { iso: `${isoDay(day)}T00:00:00.000Z` };
-  const clock = time.clock.replace(/^(\d{1,2})(?=\s*[ap])/i, "$1:00").replace(/\s*([ap])\.?m\.?$/i, " $1m");
+  const clock = time.clock ? clockTime(time.clock) : 0;
+  if (clock === null) return invalid;
+  const shown = Date.parse(`${isoDay(day)}T00:00:00Z`) + clock;
+  // Date.parse knows the zones a text can name, such as Z, EST or +0200. Read any day with it for the difference.
   const zone = time.zone.replace(/^Z$/i, "UTC").replace(/^(?=[+-])/, "GMT");
-  const at = Date.parse(`${isoDay(day).replaceAll("-", "/")} ${clock} ${zone}`.trim());
+  const at = zone ? shown + Date.parse(`2000/01/01 00:00 ${zone}`) - Date.UTC(2000, 0, 1) : momentAt(shown, timeZone);
   const iso = Number.isNaN(at) ? "" : new Date(at).toISOString();
   return /^(?!0000)\d{4}-/.test(iso) ? { iso } : invalid;
 }

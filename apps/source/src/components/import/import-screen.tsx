@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import type { ChangeEvent, ReactNode } from "react";
 import { ArrowRightIcon, CaretLeftIcon, CaretRightIcon, FileTextIcon, ProhibitIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import type { CmsCollectionSummary, CmsField, CmsRecord, CmsRecordValue } from "../../cms/types";
-import { useCmsBackend } from "../../cms/backend-context";
+import { useCmsBackend, useSiteTimeZone } from "../../cms/backend-context";
 import { decodeCsv, readCsvRecords, tableFromRecords, UNREADABLE, unsplitHeader, withoutFormulaGuards, type CsvRecords } from "../../lib/csv";
 import { readSubmissionBackup } from "../../lib/submission-backup";
 import { supportsTransfer, transferLabel, type ReferenceTransfer } from "../../lib/reference-transfer";
@@ -233,6 +233,7 @@ export function ImportScreen({
   const fields = useMemo(() => importableFields(collection), [collection]);
   const publishable = hasPublishWorkflow(collection);
   const { data } = useCmsBackend();
+  const timeZone = useSiteTimeZone();
   const toasts = useScreenToasts();
   const { clearAll } = toasts;
   // Current records, so the preview can flag unique values (slugs) already in
@@ -251,8 +252,8 @@ export function ImportScreen({
   const dateColumns = useMemo(() => (table ? importDateColumns(table, fields, mapping, dateOrders) : []), [dateOrders, fields, mapping, table]);
   const options = useMemo<ImportPreviewOptions>(() => ({
     transforms, createReferences, checkRow, imageLinks, transfer,
-    dateOrders: Object.fromEntries(dateColumns.map(({ fieldKey, order }) => [fieldKey, order]))
-  }), [checkRow, createReferences, dateColumns, imageLinks, transforms, transfer]);
+    dateOrders: Object.fromEntries(dateColumns.map(({ fieldKey, order }) => [fieldKey, order])), timeZone
+  }), [checkRow, createReferences, dateColumns, imageLinks, timeZone, transforms, transfer]);
   // Every row as it would import (for the row preview), and the rows that will
   // import (skips removed: their values, the issues that block, the count).
   const shown = useMemo(() => (table ? previewImport(table, collection, mapping, uniqueAgainst, referenceIndexes, options) : null), [table, collection, mapping, uniqueAgainst, referenceIndexes, options]);
@@ -449,7 +450,7 @@ export function ImportScreen({
       return;
     }
     if (undecided) {
-      const [one, other] = undecided.orders.map((order) => dateInOrder(undecided.sample, order));
+      const [one, other] = undecided.orders.map((order) => dateInOrder(undecided.sample, order, timeZone));
       toasts.notify("problems", {
         tone: "error",
         emphasis: "tinted",
@@ -719,6 +720,7 @@ export function ImportScreen({
               disabled={isImporting}
               id={`${id}-dates`}
               replaceFile={replaceFile("normal")}
+              timeZone={timeZone}
               onChoose={(header, order) => setDateOrders((previous) => ({ ...previous, [header]: order }))}
             />
             <ul aria-label="Columns" className="m-0 list-none p-0">
@@ -729,7 +731,7 @@ export function ImportScreen({
                 const issue = fieldLabel ? rowIssues.find((item) => item.field === fieldLabel) : undefined;
                 const dateField = fields.find((field) => field.key === fieldKey && field.type === "datetime");
                 const clash = dateField && dateColumns.some((item) => item.clash && item.header === name);
-                const date = dateField && !issue ? importedDates(dateField, displayValue(shownRow?.[dateField.key]), sample) : "";
+                const date = dateField && !issue ? importedDates(dateField, displayValue(shownRow?.[dateField.key]), sample, timeZone) : "";
                 if (backup) return (
                   <li className="flex items-center gap-2 border-b border-cms-line px-3 py-2" key={name}>
                     <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", issue ? "bg-cms-danger" : "bg-cms-success")} />
@@ -802,7 +804,7 @@ export function ImportScreen({
                 const invalidPrice = field.type === "number" && field.commerce === "selling-price" && typeof shownRow?.[field.key] === "string";
                 const value = transfer && field.type === "reference" && !issue
                   ? transferLabel(field, raw, referenceIndexes?.get(field.key))
-                  : field.type === "datetime" && mapped && raw && !issue ? importedDates(field, raw, table.rows[current]?.[columnOf(field.key) ?? ""] ?? "")
+                  : field.type === "datetime" && mapped && raw && !issue ? importedDates(field, raw, table.rows[current]?.[columnOf(field.key) ?? ""] ?? "", timeZone)
                   : display && raw && !invalidPrice ? display(raw) : issue ? raw : importedText(field, raw);
                 const isMatchField = match?.field === field.key;
                 const matchedRecord = isMatchField ? matchedRecords?.[current] : undefined;

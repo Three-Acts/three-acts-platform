@@ -17,7 +17,7 @@ import { getIdentityStore, type Identity } from "../auth/identity-store.js";
 import { linkMatchesPassword, readAccountLink, signAccountLink, type AccountLinkPurpose } from "../auth/account-links.js";
 import { escapeHtml, sendSiteEmail, siteEmailConfigured } from "../email.js";
 import { ApiError } from "../http.js";
-import { currentSite, currentWorkspace, isHosted, requireWorkspace, siteKey, workspacesEnabled } from "../workspaces.js";
+import { currentSite, currentWorkspace, isHosted, requireWorkspace, siteKey, siteTimeZone, workspacesEnabled } from "../workspaces.js";
 
 /**
  * A site's people are its shop accounts (`shop_identities`), shown with the
@@ -122,7 +122,7 @@ export async function importPeople(rows: unknown): Promise<ImportPeopleResult> {
     const source = (row && typeof row === "object" ? row : {}) as Record<string, unknown>;
     const problem = personImportProblem(source);
     if (problem) throw new CmsError("validation", `Import row ${index + 1}: ${problem.message}`, { details: { field: problem.field, row: index + 1 } });
-    const joined = importedPastDate(source.joinedAt);
+    const joined = importedPastDate(source.joinedAt, siteTimeZone());
     if (joined && "problem" in joined) {
       throw new CmsError("validation", `Import row ${index + 1}: Joined ${joined.problem}.`, { details: { field: "joinedAt", row: index + 1 } });
     }

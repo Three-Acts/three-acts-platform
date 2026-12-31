@@ -53,7 +53,7 @@ Run `npm ci --ignore-scripts --prefix tools/source-mcp`. Register `node /absolut
    | Field `type` | Stored value |
    | --- | --- |
    | `text`, `textarea`, `number`, `boolean` | The value itself. A textarea can set `"format": "rich-text"`. |
-   | `datetime` | ISO 8601 in UTC. Write the year first: `2027-02-01` is that day, and `2027-02-01T19:30:00Z` that moment. Months can be words. `01/02/2027` is refused with `400 validation`, because it doesn't say which part is the day. |
+   | `datetime` | ISO 8601 in UTC. Write the year first: `2027-02-01` is that day and `2027-02-01T19:30` that time, both on the clock of the site's `timeZone`. `2027-02-01T19:30:00Z` is that moment in UTC. Months can be words. `01/02/2027` is refused with `400 validation`, because it doesn't say which part is the day. |
    | `image`, `video`, `file` | An uploaded file from the site's media storage. |
    | `link` | An `https`, `http`, `mailto` or `tel` address, or a path on the site such as `/contact`. Other schemes, `//host` and bare `#fragment` values are refused. |
    | `select` | One value from `options`, a list of 1 to 24 `{"value", "label"}` pairs. A value has 1 to 40 lowercase letters, digits and hyphens. |
@@ -104,7 +104,7 @@ A form with `availability` also books a time. There are four kinds: `appointment
 
 A booking is an ordinary submission with its time in `booking`. A trigger copies the taken time to `source_private.form_bookings`, so deleting or restoring a submission also frees or takes its time. Each booking is checked against the others while the database holds a lock for that form.
 
-- Times are the business's own clock without an offset. The site's `timeZone` decides what time it is now. It is UTC until someone saves one.
+- Times are the business's own clock without an offset. The site's `timeZone` decides what time it is now, and is the clock of every date in its content too. It is UTC until someone saves one. The published `site-settings` record carries it as `values.timeZone`, which only the site's forms route can change.
 - Site administrators add, move and cancel bookings. They aren't held to how far ahead visitors can book. Everyone who reads the inbox sees them.
 - The person who booked gets an email when it is made, moved or cancelled, if they gave an address and the site can send email. A site sends at most 60 of these in 10 minutes. The booking stands either way.
 - Closing a date or changing the times leaves existing bookings as they are.

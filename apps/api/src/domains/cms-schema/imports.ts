@@ -89,14 +89,13 @@ export function personImportProblem(person: { name?: unknown; email?: unknown })
 }
 
 /** A date an import keeps (when someone joined, when a form was sent): readable, since 1900 and not in the future. */
-export function importedPastDate(value: unknown, now = Date.now()): { iso: string } | { problem: string } | null {
+export function importedPastDate(value: unknown, timeZone = "UTC", now = Date.now()): { iso: string } | { problem: string } | null {
   if (value === undefined || value === null || (typeof value === "string" && !value.trim())) return null;
-  const read = typeof value === "string" ? readDateTime(value) : { problem: "invalid" as const };
+  const read = typeof value === "string" ? readDateTime(value, { timeZone }) : { problem: "invalid" as const };
   if (!("iso" in read)) return { problem: read.problem === "unclear" ? "must be written year first, such as 2027-02-01" : "must be a date" };
   const time = Date.parse(read.iso);
-  // A day without a time starts at midnight UTC, and east of there today has begun before that.
-  const latest = read.iso.endsWith("T00:00:00.000Z") ? now + 14 * 60 * 60_000 : now;
-  if (time > latest) return { problem: "can’t be in the future" };
+  // Today may have begun already where the person is, but not on the site's clock.
+  if (time > now + 14 * 60 * 60_000) return { problem: "can’t be in the future" };
   if (time < Date.UTC(1900, 0, 1)) return { problem: "must be after 1900" };
   return { iso: read.iso };
 }

@@ -66,9 +66,13 @@ Select **+** beside **Collections** to make one. Name it and add its fields; the
 
 In **Forms**, select **+** beside **Form submissions** to make a form: its questions, who gets an email and whether it accepts messages. The website shows it once a developer adds the form by its ID, and later changes to its questions reach the website without a new build. Right-click a form to edit it. Forms the website sets up itself only let you choose who gets an email. **••• → Default email recipients…** sets who hears about every form without its own addresses. A form that still has messages can’t be deleted. Switch off **Accept new messages** to stop it instead.
 
+## Set the time zone
+
+A site has one time zone. A time typed in a date field is a time there, and the website shows that same time. Bookings use it too. A new site takes the time zone of the device it's created on. Change it under **Settings → General → Time zone**, then publish the site. Dates that are already entered keep their moment, so they read differently afterwards. When your device's clock differs from the site's, date fields name the site's time zone. When something was saved, uploaded or scheduled shows on your own clock.
+
 ## Import dates
 
-An import never guesses what 01/02/2027 means. When a CSV has dates like that, **Field mapping** asks whether the day or the month comes first, and shows one of the file's dates read each way. If a date such as 13/02/2027 settles it, that answer is already chosen and the date is named. The row preview writes each date out in words. A date that isn't real in the chosen order is a problem on its row. Dates with the year first, or with the month as a word, need no answer.
+An import never guesses what 01/02/2027 means. When a CSV has dates like that, **Field mapping** asks whether the day or the month comes first, and shows one of the file's dates read each way. If a date such as 13/02/2027 settles it, that answer is already chosen and the date is named. The row preview writes each date out in words. A date that isn't real in the chosen order is a problem on its row. Dates with the year first, or with the month as a word, need no answer. A time in the file is on the site's clock, unless it names a time zone itself.
 
 ## Work in several languages
 

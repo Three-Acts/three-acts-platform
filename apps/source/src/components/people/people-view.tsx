@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeftIcon, CheckCircleIcon, ClipboardTextIcon, EnvelopeIcon, KeyIcon, PaperPlaneTiltIcon, ProhibitIcon, TrashIcon, XIcon } from "@phosphor-icons/react";
 import { cn } from "../../lib/class-names";
-import { useCmsConnection } from "../../cms/backend-context";
+import { useCmsConnection, useSiteTimeZone } from "../../cms/backend-context";
 import { describeCmsError } from "../../cms/errors";
 import { isCmsError, type CmsPeopleAdapter, type CmsRecordValue, type CustomerReviewQuery, type SitePerson, type SitePersonAction, type SitePersonImport } from "../../cms/types";
 import { CustomerReviewDialog } from "./customer-review-dialog";
@@ -153,7 +153,8 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
 
   const counts = useMemo(() => countPeople(people ?? []), [people]);
   const shown = useMemo(() => viewPeople(people ?? [], { filter, query, sort }), [filter, people, query, sort]);
-  const rows = useMemo(() => shown.map(toPersonRecord), [shown]);
+  const timeZone = useSiteTimeZone();
+  const rows = useMemo(() => shown.map((person) => toPersonRecord(person, timeZone)), [shown, timeZone]);
   const open = people?.find((person) => person.id === openId) ?? null;
   const loaded = people !== null;
   useEffect(() => {
@@ -287,7 +288,7 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
         toast.update(pending, { tone: "warning", title: "People changed", description: "Check the refreshed list before exporting again." });
         return;
       }
-      const fileName = exportRecords(PEOPLE_COLLECTION, records.map(toPersonRecord));
+      const fileName = exportRecords(PEOPLE_COLLECTION, records.map((person) => toPersonRecord(person, timeZone)));
       toast.update(pending, { tone: "success", title: `Exported ${records.length} ${records.length === 1 ? "person" : "people"}`, description: `${fileName} is in your downloads.`, duration: 6000 });
     } catch (error) {
       if (!active.current || refused(error)) return;
@@ -527,6 +528,7 @@ function PersonDetail({
   onReview?: () => void;
   person: SitePerson;
 }) {
+  const timeZone = useSiteTimeZone();
   const rootRef = useRef<HTMLElement>(null);
   const [confirmEnable, setConfirmEnable] = useState(false);
   useEffect(() => {
@@ -568,7 +570,7 @@ function PersonDetail({
             <DetailRow label="Name">{person.name}</DetailRow>
             <DetailRow label="Email">{person.email}</DetailRow>
             {person.phone ? <DetailRow label="Phone">{person.phone}</DetailRow> : null}
-            <DetailRow label="Joined">{formatDate(person.createdAt)}</DetailRow>
+            <DetailRow label="Joined">{formatDateTime(person.createdAt, { dateOnly: true, timeZone }) || "—"}</DetailRow>
           </DetailList>
         </Section>
         <Section title="Sign-in">
@@ -662,7 +664,6 @@ function AccessHistory({ adapter, personId, refused }: {
   );
 }
 
-const formatDate = (value: string) => formatDateTime(value, { dateOnly: true }) || "—";
 
 function actionToast(person: SitePerson, action: SitePersonAction, delivery: "email" | "none" | undefined) {
   if ((action === "password-reset" || action === "invite") && delivery === "none") {

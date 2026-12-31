@@ -304,7 +304,8 @@ route("POST", "workspaces/:key/sites", async (context) => {
     name: context.body.name,
     slug: context.body.slug,
     siteUrl: context.body.siteUrl,
-    projectKey: context.body.projectKey
+    projectKey: context.body.projectKey,
+    timeZone: context.body.timeZone
   });
   await writeInitialSiteSettings(context.params.key, result.slug, context.person.id);
   return workspaceDetailView(doc, context.person.id, context.params.key);

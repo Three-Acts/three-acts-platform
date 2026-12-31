@@ -73,7 +73,8 @@ import { hasSharedInbox } from "../forms/inbox-rules.js";
 import { formsNotInstalled } from "../forms/shared-submissions.js";
 import { requirePageRoute } from "./page-routes.js";
 import { deployHookConfigured, vercelProject } from "../vercel.js";
-import { currentSite, sharedCms, workspacesEnabled } from "../workspaces.js";
+import { withSiteTimeZone } from "./build-record.js";
+import { currentSite, sharedCms, siteTimeZone, workspacesEnabled } from "../workspaces.js";
 import { getBlobStore, getDataStore } from "./resolve-store.js";
 import { siteWrite } from "./shared-store.js";
 import { confirmAsset, createLibraryAsset, replacementReceipt, stageAsset } from "./staged-assets.js";
@@ -241,7 +242,7 @@ async function buildRecordValues(
 
     if (field.type === "translations") {
       values[field.key] = issues.attempt(() => validateTranslations(collection, { [field.key]: raw }, {
-        previous: existingValues, live: liveValues, publishing: enforceRequired
+        previous: existingValues, live: liveValues, publishing: enforceRequired, timeZone: siteTimeZone()
       }), raw);
       continue;
     }
@@ -254,7 +255,7 @@ async function buildRecordValues(
     }
     const protectedRaw = allowReadOnlyInput ? raw : preserveReadOnlyChildren(field, raw, existingValues?.[field.key]);
     const unchanged = existingValues !== undefined && raw === existingValues[field.key];
-    values[field.key] = issues.attempt(() => validateFieldValue(field, protectedRaw, enforceRequired, unchanged), protectedRaw);
+    values[field.key] = issues.attempt(() => validateFieldValue(field, protectedRaw, enforceRequired, unchanged, { timeZone: siteTimeZone() }), protectedRaw);
   }
 
   if (enforceRequired && !allowReadOnlyInput) {
@@ -386,6 +387,7 @@ export async function listPublishedRecords(
       const published: CmsRecord = { ...record, publishStatus: "published" };
       // Older site builds don't know this choice. Withhold the provider and
       // its ID from them too, based only on this published snapshot.
+      if (collectionId === "site-settings") published.values = withSiteTimeZone(published.values);
       if (!analyticsDisabled && !(collectionId === "site-settings" && published.values.analyticsTracking === "off")) return published;
       return {
         ...published,

@@ -1,4 +1,4 @@
-import { daysInMonthOf, defaultValueForField, hasPublishWorkflow, isReadOnlyField, parseMultipleValue, possibleDateOrders, readDateTime, uniqueFieldValue, type DateOrder } from "@three-acts/authoring/cms";
+import { daysInMonthOf, defaultValueForField, hasPublishWorkflow, isReadOnlyField, parseMultipleValue, possibleDateOrders, readDateTime, uniqueFieldValue, type DateOrder, type DateReading } from "@three-acts/authoring/cms";
 import { isCustomFormId } from "@three-acts/sdk/forms";
 import { numberFromText } from "./number-text";
 import { normalizeLinkHref, serializeLinkValue, validateFieldValue, type CmsCollection, type CmsField, type CmsRecord, type CmsRecordValue } from "../cms/types";
@@ -191,7 +191,7 @@ const monthAndYear = new Intl.DateTimeFormat("en-GB", { month: "long", year: "nu
 function dateProblem(value: string, order: DateOrder | undefined): string | null {
   const orders = possibleDateOrders(value);
   if (orders && !order) return DATE_ORDER_NEEDED;
-  if (!value.trim() || "iso" in readDateTime(value, order)) return null;
+  if (!value.trim() || "iso" in readDateTime(value, { order })) return null;
   const short = daysInMonthOf(value, order);
   const reason = short ? `doesn’t exist: ${monthAndYear.format(new Date(short.year, short.month - 1))} has ${short.days} days`
     : orders?.length && !orders.includes(order!) ? `isn’t a real date with the ${order!.replace("-first", "")} first`
@@ -199,9 +199,9 @@ function dateProblem(value: string, order: DateOrder | undefined): string | null
   return `“${value.trim()}” ${reason}. Correct it in your spreadsheet and replace the file, or turn on “Skip this row”.`;
 }
 
-function validateImportField(collection: CmsCollection, field: CmsField, value: CmsRecordValue, required: boolean, dateOrder?: DateOrder): CmsRecordValue {
+function validateImportField(collection: CmsCollection, field: CmsField, value: CmsRecordValue, required: boolean, dates?: DateReading): CmsRecordValue {
   if (field.type === "datetime" && field.cardinality !== "multiple" && typeof value === "string") {
-    const problem = dateProblem(value, dateOrder);
+    const problem = dateProblem(value, dates?.order);
     if (problem) throw new Error(problem);
   }
   // A restored custom form may have been retired and be absent from current site options.
@@ -209,7 +209,7 @@ function validateImportField(collection: CmsCollection, field: CmsField, value: 
     const form = value.trim();
     if (isCustomFormId(form)) return form;
   }
-  return validateFieldValue(field, value, required, false, dateOrder);
+  return validateFieldValue(field, value, required, false, dates);
 }
 
 /**
@@ -236,6 +236,8 @@ export type ImportPreviewOptions = {
   checkRow?: (row: Record<string, CmsRecordValue>) => Array<{ field: string; message: string }>;
   /** How each date field's column is written, by field key (`importDateColumns`). A date that needs it and has none is a problem. */
   dateOrders?: Readonly<Record<string, DateOrder | undefined>>;
+  /** The site's own, for dates and times that name none. UTC without it. */
+  timeZone?: string;
 };
 
 export function previewImport(
@@ -285,7 +287,7 @@ export function previewImport(
         const input = options.transfer && field.type === "reference"
           ? transferValue(field, cell, options.transfer, references?.get(field.key))
           : raw;
-        row[field.key] = validateImportField(collection, field, input, false, options.dateOrders?.[field.key]);
+        row[field.key] = validateImportField(collection, field, input, false, { order: options.dateOrders?.[field.key], timeZone: options.timeZone });
       } catch (error) {
         row[field.key] = raw;
         issues.push({ row: rowNumber, field: field.label, message: error instanceof Error ? error.message : "Invalid value." });

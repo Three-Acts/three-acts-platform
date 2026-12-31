@@ -2,6 +2,8 @@ import { Fragment, memo, useCallback, useDeferredValue, useEffect, useId, useLay
 import { shopConfig } from "@three-acts/authoring/commerce";
 import { CaretLeftIcon, CaretRightIcon, CheckIcon, ImageIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { articlePageSize, type ArticlePage } from "../../workspace/article-pages";
+import { useSiteTimeZone } from "../../cms/backend-context";
+import { FORM_SUBMISSIONS_ID } from "../site/site-areas";
 import { cn } from "../../lib/class-names";
 import { discountStatus, discountStatusLabels, discountStatusTones, formatDiscountAmount, parseFileValue, parseImageValue, parseVideoValue, type CmsCollectionSummary, type CmsField, type CmsRecord, type ListColumn } from "../../cms/types";
 import { formatDateTime, inSentence, recordNoun } from "../../lib/format";
@@ -215,6 +217,7 @@ function RecordGrid({
   const gridRef = useRef<HTMLDivElement>(null);
   const appliedFocusIdRef = useRef<string | null>(null);
   const { choices, columns, hidden, toggle } = useTableColumns(collection, columnsId);
+  const timeZone = useSiteTimeZone();
   const references = useReferenceLabels(useMemo(() => ({ ...collection, listColumns: columns }), [collection, columns]));
   const instructionsId = useId();
   // Leading rows can't be selected, so the keyboard passes them by while selecting.
@@ -371,6 +374,7 @@ function RecordGrid({
                 onFocus={setFocusedId}
                 record={record}
                 references={references}
+                timeZone={timeZone}
                 rowIndex={page ? page.offset + index + 2 : undefined}
                 selected={selectedIds.has(record.id)}
                 selectionMode={selectionMode}
@@ -438,10 +442,11 @@ type RecordRowProps = {
   selected: boolean;
   selectionMode: boolean;
   tabStop: boolean;
+  timeZone: string;
 };
 
 const RecordRow = memo(function RecordRow({
-  activate, collection, columns, fieldsByKey, gridTemplateColumns, handlers, onFocus, record, references, rowIndex, selected, selectionMode, tabStop
+  activate, collection, columns, fieldsByKey, gridTemplateColumns, handlers, onFocus, record, references, rowIndex, selected, selectionMode, tabStop, timeZone
 }: RecordRowProps) {
   return (
     <div
@@ -473,7 +478,7 @@ const RecordRow = memo(function RecordRow({
       ) : null}
       {columns.map((column) => (
         <Cell column={column} key={column.key}>
-          {renderColumnValue(collection, record, column, fieldsByKey.get(column.key), references)}
+          {renderColumnValue(collection, record, column, fieldsByKey.get(column.key), references, timeZone)}
         </Cell>
       ))}
     </div>
@@ -521,19 +526,22 @@ function revealTruncatedText(event: MouseEvent<HTMLElement>) {
   }
 }
 
-function renderColumnValue(collection: CmsCollectionSummary, record: CmsRecord, column: ListColumn, field: CmsField | undefined, references: ReferenceLabels) {
+function renderColumnValue(collection: CmsCollectionSummary, record: CmsRecord, column: ListColumn, field: CmsField | undefined, references: ReferenceLabels, timeZone: string) {
   const { key, valueType } = column;
 
   if (key === "publishStatus" || valueType === "status") {
     return <StatusBadge live={Boolean(record.liveValues)} status={record.publishStatus} />;
   }
 
-  const value = key === "createdAt" || key === "modifiedAt" ? record[key] : record.values[key];
+  const stamped = key === "createdAt" || key === "modifiedAt";
+  const value = stamped ? record[key] : record.values[key];
 
   if (valueType === "datetime") {
     const at = String(value ?? "");
-    const shown = formatDateTime(at, { dateOnly: column.dateOnly }) || column.emptyLabel || "";
-    return column.dateOnly && at ? <time dateTime={at} title={formatDateTime(at)}>{shown}</time> : shown;
+    // When someone here saved an item is on their own clock. Every other date is the site's.
+    const clock = stamped && collection.id !== FORM_SUBMISSIONS_ID ? {} : { timeZone };
+    const shown = formatDateTime(at, { ...clock, dateOnly: column.dateOnly }) || column.emptyLabel || "";
+    return column.dateOnly && at ? <time dateTime={at} title={formatDateTime(at, clock)}>{shown}</time> : shown;
   }
 
   if (valueType === "discount-amount") {

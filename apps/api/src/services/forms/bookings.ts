@@ -7,13 +7,11 @@ import { capturePlan } from "../automation/config.js";
 import { escapeHtml, sendSiteEmail } from "../email.js";
 import { ApiError } from "../http.js";
 import { consumeSiteBudget } from "../request-limit.js";
-import { currentSite, requestScope, sharedCms } from "../workspaces.js";
+import { currentSite, requestScope, sharedCms, siteTimeZone } from "../workspaces.js";
 import { bookingForms, definedFormIds, isObject, requireFormDefinition } from "./definitions.js";
 import type { AnswerSnapshot } from "./open-forms.js";
 import { bookingRpc, sharedSubmissions } from "./shared-submissions.js";
 
-/** A site that hasn't chosen one is on UTC. Source saves the editor's own with the first form that takes bookings. */
-const siteTimeZone = () => currentSite()?.forms?.timeZone ?? "UTC";
 export const siteNow = () => localNow(siteTimeZone());
 
 /** What Source needs to show bookings. Everyone who reads the inbox gets it. */

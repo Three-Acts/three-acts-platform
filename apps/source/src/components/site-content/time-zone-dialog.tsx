@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
 import type { SiteAdministration } from "../../cms/backend-context";
 import { useSiteContent } from "../../hooks/use-site-content";
-import { deviceTimeZone } from "../../lib/time-zone";
+import { deviceTimeZone, zoneName } from "../../lib/time-zone";
 import { Button, FormField, Modal, Select, useToast } from "../atoms";
 import { contentFailure } from "./content-errors";
 import { ContentStatus } from "./content-status";
@@ -19,7 +19,7 @@ type Props = {
   onClose: () => void;
 };
 
-/** Where the business is. Every time in a booking is a time there. */
+/** Where the business is. Every date in its content, on its website and in its bookings is on this clock. */
 export default function TimeZoneDialog({ content, onChanged, onClose }: Props) {
   const id = useId();
   const toast = useToast();
@@ -27,18 +27,19 @@ export default function TimeZoneDialog({ content, onChanged, onClose }: Props) {
   const { failure, reload, value: settings } = useSiteContent(content.forms, "The time zone couldn’t be loaded. Check your connection and try again.");
   const [chosen, setChosen] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const zone = chosen ?? settings?.timeZone ?? deviceTimeZone();
+  const saved = settings?.timeZone ?? "UTC";
+  const zone = chosen ?? saved;
   const [options] = useState(() => [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone"), deviceTimeZone()])].map(zoneOption));
   const listed = options.some(({ value }) => value === zone) ? options : [zoneOption(zone), ...options];
 
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!settings || busy) return;
-    if (zone === settings.timeZone) return onClose();
+    if (zone === saved) return onClose();
     setBusy(true);
     try {
       await content.updateForms({ expectedVersion: settings.version, timeZone: zone });
-      toast.push({ tone: "success", title: "Saved the time zone", duration: 4000 });
+      toast.push({ tone: "success", title: "Saved the time zone", description: "The website uses it after the next publish.", duration: 6000 });
       onChanged();
       onClose();
     } catch (error) {
@@ -63,7 +64,7 @@ export default function TimeZoneDialog({ content, onChanged, onClose }: Props) {
     >
       {settings ? (
         <form aria-busy={busy || undefined} className="p-1" id={id} noValidate onSubmit={(event) => void save(event)}>
-          <FormField label="Time zone">
+          <FormField description={zone === saved ? "Dates and times in your content, on the website and in bookings are on this clock." : `Dates that are already entered will switch to the time in ${zoneName(zone)}. Check the ones that matter.`} label="Time zone">
             <Select disabled={busy} onValueChange={setChosen} options={listed} size="sm" value={zone} />
           </FormField>
         </form>

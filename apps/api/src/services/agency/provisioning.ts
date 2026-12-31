@@ -103,7 +103,7 @@ export async function provision(request: Request, retry = false, source?: string
     const bindings = doc.hosting ??= {};
     if (!retry) {
       if (reserved(doc, slug)) throw conflict("address_taken", "This address is reserved.", "slug");
-      if (source === undefined) createSite(doc, context, { key, slug, name: body.name, projectKey: body.projectKey });
+      if (source === undefined) createSite(doc, context, { key, slug, name: body.name, projectKey: body.projectKey, timeZone: body.timeZone });
       else duplicateSite(doc, context, { key, siteSlug: source, slug, name: body.name, inherited: () => inheritedSiteFeatures(key, source) });
       bindings[identity] = { org, team, visibility, repo: slug, state: "working", step: "repository" };
     }

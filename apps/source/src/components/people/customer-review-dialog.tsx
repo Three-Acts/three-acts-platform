@@ -1,5 +1,6 @@
 import { ClipboardTextIcon, CopyIcon } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useSiteTimeZone } from "../../cms/backend-context";
 import { isCmsError, type CmsPeopleAdapter, type CustomerDataReview, type CustomerReviewQuery } from "../../cms/types";
 import { copyText } from "../../lib/copy-text";
 import { formatDateTime } from "../../lib/format";
@@ -52,6 +53,7 @@ function reviewError(error: unknown): ReviewError {
 }
 
 export function CustomerReviewDialog({ initial, onClose, onDenied, read, site }: Props) {
+  const timeZone = useSiteTimeZone();
   const [email, setEmail] = useState(initial?.email ?? "");
   const [request, setRequest] = useState<Request | null>(initial && { query: initial });
   const [review, setReview] = useState<CustomerDataReview | null>(null);
@@ -212,7 +214,7 @@ export function CustomerReviewDialog({ initial, onClose, onDenied, read, site }:
                   <p className="m-0 mt-1 text-cms-muted">Check the sender in Forms before acting on an email match.</p>
                   {submissions.map((entry) => (
                     <div className="mt-2 break-words text-cms-muted" key={entry.id}>
-                      <p className="m-0 font-medium text-cms-text">{entry.form} · {formatDateTime(entry.submittedAt)}</p>
+                      <p className="m-0 font-medium text-cms-text">{entry.form} · {formatDateTime(entry.submittedAt, { timeZone })}</p>
                       <p className="m-0">{entry.fields.join(", ")}</p>
                       <p className="m-0 text-cms-subtle">Reference {entry.id}</p>
                     </div>

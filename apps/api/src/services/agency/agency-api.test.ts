@@ -36,6 +36,9 @@ import { FileDataStore } from "../cms/file-store.js";
 import { INITIAL_SETTINGS_ID, writeInitialSiteSettings } from "../cms/initial-settings.js";
 import { MemoryDataStore } from "../cms/memory-store.js";
 import { setDataStoreForTests } from "../cms/resolve-store.js";
+import { buildRecord } from "../cms/build-record.js";
+import { createRecord as createItem, getCollectionOrThrow, listRecords, saveRecord } from "../cms/service.js";
+import { withWorkspace } from "../workspaces.js";
 import { importAgencyFromEnvironment } from "./import.js";
 import { invitationMessage } from "./mailer.js";
 import { loadAgency, setAgencyStoreForTests } from "./service.js";
@@ -1243,6 +1246,49 @@ test("a new shared site starts with one published settings record, and setup nev
   assert.ok(view.sites.some(({ slug }) => slug === "later"));
   assert.match(JSON.stringify(logged), /cedar-house\/later will be created on first save/);
   assert.doesNotMatch(JSON.stringify(logged), /fixture-database-key|refused/);
+});
+
+test("a site's time zone reaches its website and Source, and dates are read on its clock", async t => {
+  await useAgency(t);
+  setEnv(t, { SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://db.example.test", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture-database-key" });
+  setDataStoreForTests(new MemoryDataStore(() => ({})));
+  t.after(() => setDataStoreForTests(undefined));
+  const sites = "workspaces/cedar-house/sites";
+  const settings = async (site: string) => data(await call<ListRecordsResult>(readSiteContent, {
+    workspace: "cedar-house", site, query: { collectionId: "site-settings" }
+  })).records[0]?.values;
+  const zoneOf = (view: WorkspaceView, site: string) => view.sites.find(({ slug }) => slug === site)?.timeZone;
+
+  refused(await api("POST", sites, hannah, { name: "Mars", slug: "mars", timeZone: "Mars/Base" }), 422);
+  const view = data(await api<WorkspaceView>("POST", sites, hannah, { name: "Harbour", slug: "harbour", timeZone: "Africa/Johannesburg" }));
+  assert.equal(zoneOf(view, "harbour"), "Africa/Johannesburg");
+  assert.equal((await settings("harbour")).timeZone, "Africa/Johannesburg");
+  // Not one of the settings a person or an agent can write.
+  const inHarbour = <T>(run: () => Promise<T>) => withWorkspace({ headers: { "x-workspace": "cedar-house", "x-site": "harbour" } }, true, run);
+  await inHarbour(async () => {
+    const { records: [own] } = await listRecords("site-settings", {});
+    assert.equal(own.values.timeZone, undefined);
+    const saved = await saveRecord("site-settings", own.id, { ...own, values: { ...own.values, timeZone: "UTC" } });
+    assert.equal(saved.values.timeZone, undefined);
+    assert.equal(buildRecord(getCollectionOrThrow("site-settings"), saved).values.timeZone, "Africa/Johannesburg");
+  });
+  assert.equal((await settings("harbour")).timeZone, "Africa/Johannesburg");
+  // A day and a time without a zone are on its clock.
+  const events = { id: "custom-events", label: "Events", fields: [{ key: "startsAt", label: "Starts at", type: "datetime" }] };
+  data(await api("PATCH", `${sites}/harbour/schema`, ama, { expectedVersion: 0, collections: [events] }));
+  const dates = await inHarbour(async () => {
+    const event = await createItem("custom-events", { title: "Opening", slug: "opening", startsAt: "2027-02-01" });
+    const later = await saveRecord("custom-events", event.id, { ...event, values: { ...event.values, startsAt: "2027-02-01T19:30" } });
+    return [event.values.startsAt, later.values.startsAt];
+  });
+  assert.deepEqual(dates, ["2027-01-31T22:00:00.000Z", "2027-02-01T17:30:00.000Z"]);
+
+  // Without one it is on UTC, and its website is told nothing. Choosing one later creates the settings that carry it.
+  const plain = data(await api<WorkspaceView>("POST", sites, hannah, { name: "Plain", slug: "plain" }));
+  assert.equal(zoneOf(plain, "plain"), undefined);
+  assert.equal(Object.hasOwn(await settings("plain"), "timeZone"), false);
+  data(await api("PATCH", `${sites}/plain/forms`, hannah, { expectedVersion: 0, timeZone: "America/New_York" }));
+  assert.equal((await settings("plain")).timeZone, "America/New_York");
 });
 
 test("managed hosting checks all names, requires agency consent and resumes only proven Git links", async t => {

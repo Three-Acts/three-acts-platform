@@ -24,6 +24,8 @@ export type ClientSite = {
   siteUrl?: string;
   previewImageUrl?: string;
   projectKey?: SiteView["projectKey"];
+  /** Where the business is. Without one the site is on UTC. */
+  timeZone?: SiteView["timeZone"];
 };
 
 export type ClientWorkspace = {

@@ -12,6 +12,7 @@ type Props = {
   columns: readonly ImportDateColumn[];
   disabled: boolean;
   id: string;
+  timeZone: string;
   /** Offered when the file has to be corrected. */
   replaceFile: ReactNode;
   onChoose: (header: string, order: DateOrder) => void;
@@ -24,7 +25,7 @@ const names: Record<DateOrder, string> = { "day-first": "Day first", "month-firs
  * dates read each way. A file whose dates can only be read one way comes with
  * that answer and says which date gave it. Files without such dates show nothing.
  */
-export function DateFormats({ asked, columns, disabled, id, onChoose, replaceFile }: Props) {
+export function DateFormats({ asked, columns, disabled, id, onChoose, replaceFile, timeZone }: Props) {
   if (!columns.length) return null;
   return (
     <div className="grid border-b border-cms-line bg-cms-surface" id={id}>
@@ -52,7 +53,7 @@ export function DateFormats({ asked, columns, disabled, id, onChoose, replaceFil
                 key={order}
                 label={<span className="flex min-w-0 flex-wrap gap-x-2">
                   <span className="w-20 shrink-0">{names[order]}</span>
-                  <span className="text-cms-muted">{example(column, order)}</span>
+                  <span className="text-cms-muted">{example(column, order, timeZone)}</span>
                 </span>}
                 name={`${id}-${column.header}`}
                 onSelect={() => onChoose(column.header, order)}
@@ -65,8 +66,8 @@ export function DateFormats({ asked, columns, disabled, id, onChoose, replaceFil
   );
 }
 
-function example({ sample, unread }: ImportDateColumn, order: DateOrder) {
-  const date = dateInOrder(sample, order);
+function example({ sample, unread }: ImportDateColumn, order: DateOrder, timeZone: string) {
+  const date = dateInOrder(sample, order, timeZone);
   const wrong = unread[order] ? ` · ${plural(unread[order], "date")} can’t be read` : "";
   return `${date ? `${sample} is ${date}` : `${sample} isn’t a date this way`}${wrong}`;
 }

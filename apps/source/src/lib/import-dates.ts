@@ -23,32 +23,29 @@ export type ImportDateColumn = {
   clash?: Array<{ value: string; row: number; order: DateOrder }>;
 };
 
-const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", weekday: "short" });
-const dayInUtc = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", weekday: "short", timeZone: "UTC" });
-const time = new Intl.DateTimeFormat("en-GB", { timeStyle: "short" });
-
 /**
  * An imported date in words, "Mon, 1 February 2027", so a swapped day and
- * month can be seen. `cell` is what the file says: without a time the date is
- * a day, the same one everywhere.
+ * month can be seen, on the site's clock, as the website shows it. `cell` is
+ * what the file says: without a time only its day matters.
  */
-export function importedDateText(iso: string, cell: string): string {
+export function importedDateText(iso: string, cell: string, timeZone: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return writesTime(cell) ? `${day.format(date)} at ${time.format(date)}` : dayInUtc.format(date);
+  const day = new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "long", year: "numeric", weekday: "short" }).format(date);
+  return writesTime(cell) ? `${day} at ${new Intl.DateTimeFormat("en-GB", { timeZone, timeStyle: "short" }).format(date)}` : day;
 }
 
 /** The dates of an imported field in words. `value` is what will be stored for `cell`. */
-export function importedDates(field: CmsField, value: string, cell: string): string {
-  if (field.cardinality !== "multiple") return importedDateText(value, cell);
+export function importedDates(field: CmsField, value: string, cell: string, timeZone: string): string {
+  if (field.cardinality !== "multiple") return importedDateText(value, cell, timeZone);
   const cells = cellDates(field, cell);
-  return cellDates(field, value).map((iso, index) => importedDateText(iso, cells[index] ?? "")).join(" · ");
+  return cellDates(field, value).map((iso, index) => importedDateText(iso, cells[index] ?? "", timeZone)).join(" · ");
 }
 
 /** What a date from the file becomes in this order, in words, or null when it isn't a date that way. */
-export function dateInOrder(value: string, order: DateOrder): string | null {
-  const read = readDateTime(value, order);
-  return "iso" in read ? importedDateText(read.iso, value) : null;
+export function dateInOrder(value: string, order: DateOrder, timeZone = "UTC"): string | null {
+  const read = readDateTime(value, { order, timeZone });
+  return "iso" in read ? importedDateText(read.iso, value, timeZone) : null;
 }
 
 /** Every date a cell holds. */

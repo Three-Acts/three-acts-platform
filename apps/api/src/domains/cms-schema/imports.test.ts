@@ -98,16 +98,17 @@ describe("people and product imports", () => {
 
   it("keeps a past date from 1900 on, and says why another isn't kept", () => {
     const now = Date.UTC(2026, 11, 9);
-    assert.equal(importedPastDate("", now), null);
-    assert.deepEqual(importedPastDate("2024-05-01", now), { iso: "2024-05-01T00:00:00.000Z" });
-    assert.deepEqual(importedPastDate("soon", now), { problem: "must be a date" });
+    assert.equal(importedPastDate("", "UTC", now), null);
+    assert.deepEqual(importedPastDate("2024-05-01", "UTC", now), { iso: "2024-05-01T00:00:00.000Z" });
+    assert.deepEqual(importedPastDate("2024-05-01", "Africa/Johannesburg", now), { iso: "2024-04-30T22:00:00.000Z" });
+    assert.deepEqual(importedPastDate("soon", "UTC", now), { problem: "must be a date" });
     // Today, in a country where it is already tomorrow in UTC terms.
-    assert.deepEqual(importedPastDate("2026-12-10", now + 23 * 60 * 60_000), { iso: "2026-12-10T00:00:00.000Z" });
-    assert.deepEqual(importedPastDate("2027-01-01", now), { problem: "can’t be in the future" });
-    assert.deepEqual(importedPastDate("1899-12-31", now), { problem: "must be after 1900" });
-    assert.deepEqual(importedPastDate("0000-01-01", now), { problem: "must be a date" });
-    assert.deepEqual(importedPastDate("2024-02-30", now), { problem: "must be a date" });
-    assert.deepEqual(importedPastDate("01/02/2024", now), { problem: "must be written year first, such as 2027-02-01" });
+    assert.deepEqual(importedPastDate("2026-12-10", "UTC", now + 23 * 60 * 60_000), { iso: "2026-12-10T00:00:00.000Z" });
+    assert.deepEqual(importedPastDate("2027-01-01", "UTC", now), { problem: "can’t be in the future" });
+    assert.deepEqual(importedPastDate("1899-12-31", "UTC", now), { problem: "must be after 1900" });
+    assert.deepEqual(importedPastDate("0000-01-01", "UTC", now), { problem: "must be a date" });
+    assert.deepEqual(importedPastDate("2024-02-30", "UTC", now), { problem: "must be a date" });
+    assert.deepEqual(importedPastDate("01/02/2024", "UTC", now), { problem: "must be written year first, such as 2027-02-01" });
   });
 
   it("slugs a new category's name", () => {

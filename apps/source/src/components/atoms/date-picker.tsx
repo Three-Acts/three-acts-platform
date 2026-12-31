@@ -150,6 +150,7 @@ export function DatePickerBody({ draft, labels, onEnter }: DatePickerBodyProps) 
           month={draft.month}
           onMonthChange={draft.setMonth}
           onPick={draft.pickDay}
+          today={draft.today}
           to={value.to && dayOf(value.to)}
         />
         {hasTime ? <TimeColumns draft={draft} /> : null}
