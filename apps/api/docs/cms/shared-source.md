@@ -97,7 +97,7 @@ Site administrators set up to five default addresses and up to five per form. A 
 
 A message whose hidden `website` field was filled in is kept with `spam: "yes"`. Robots fill that field, and so do some browsers and password managers. Source lists these messages together under Spam, outside their forms' tables and counts. They are never unread, send no email and start no automation. Anyone who reads the inbox can choose Not spam, which moves the message to its form and does nothing else. That needs [018](../../schema/shared/018_possible_spam.sql). They can also mark a message as spam themselves, and whoever manages submissions can mark several at once, which needs [019](../../schema/shared/019_submission_counts.sql). [Analytics](../analytics.md#count-form-submissions) leaves spam out of the number of submissions and shows it apart. A booking is taken as a booking either way.
 
-What brought the visitor is kept beside the answers as `visitSource`, when the website sends [`X-Visit-Source`](../http-contract.md#scopes-and-responses). It is not kept for possible spam. Source shows it under **What brought them** on messages, bookings and orders, and offers it as a column.
+What brought the visitor is kept beside the answers as `visitSource`, when the website sends [`X-Visit-Source`](../http-contract.md#scopes-and-responses). It is not kept for possible spam. Source shows it under **What brought them** on messages, bookings and orders. The table of a form's messages offers it as a column.
 
 A form that still has messages can't be deleted (`409 form_in_use`). Delete its messages first.
 
