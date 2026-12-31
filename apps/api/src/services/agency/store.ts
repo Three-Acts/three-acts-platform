@@ -14,7 +14,8 @@ export type StoredAgency = { doc: AgencyDocument; version: number };
  */
 export interface AgencyStore {
   readonly kind: "file" | "memory" | "supabase";
-  read(): Promise<StoredAgency | null>;
+  /** `known` is a copy read earlier. It comes back when it is still the stored version, so the document isn't sent again. */
+  read(known?: StoredAgency): Promise<StoredAgency | null>;
   /**
    * Stores `doc` when the stored version is still `expected` (`null` creates
    * it only if absent). Returns the new version, or `null` when another
@@ -111,10 +112,13 @@ export class SupabaseAgencyStore implements AgencyStore {
     return !error && data === SHARED_SCHEMA;
   }
 
-  async read(): Promise<StoredAgency | null> {
-    const { data, error } = await this.client.from("agency_documents").select("version, document").eq("id", ROW_ID).abortSignal(AbortSignal.timeout(4000)).maybeSingle();
+  async read(known?: StoredAgency): Promise<StoredAgency | null> {
+    const rows = this.client.from("agency_documents").select("version, document").eq("id", ROW_ID);
+    // Almost every request asks, and the document holds every client.
+    const { data, error } = await (known ? rows.neq("version", known.version) : rows).abortSignal(AbortSignal.timeout(4000)).maybeSingle();
     if (error) throw new Error(`Agency store read failed: ${error.message}`);
-    if (!data) return null;
+    // The row is never deleted, so no answer means that nothing changed.
+    if (!data) return known ?? null;
     return { version: Number(data.version), doc: data.document as AgencyDocument };
   }
 

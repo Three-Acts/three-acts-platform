@@ -63,6 +63,7 @@ export function mockRegistry(): CmsCollection[] {
       ...collection,
       fields: collection.fields.flatMap((field) => {
         if (field.key === "email") return [{ ...field, required: false }];
+        if (field.key === "unread") return [field, { key: "spam", label: "Possible spam", type: "readonly" as const }];
         if (field.key !== "form" || field.type !== "select") return [field];
         return [{ ...field, options: [...field.options, ...forms] }, { key: "originalForm", label: "Original form ID", type: "readonly" as const }];
       })

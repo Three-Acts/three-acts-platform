@@ -1,6 +1,6 @@
 import { parseTarget, stagingLive } from "../services/publishing/targets.js";
 import { requireDestination } from "../services/publishing/service.js";
-import { verifiedLiveSince, verifyDeployments } from "../services/publishing/revision.js";
+import { replacedByNewerBuild, verifiedLiveSince, verifyDeployments } from "../services/publishing/revision.js";
 import { ApiError, ok, withApi } from "../services/http.js";
 import { requireAuth } from "../services/auth.js";
 import { getDeploymentStatus, getLiveDeploymentCreatedAt } from "../services/vercel.js";
@@ -54,12 +54,14 @@ export default withApi(["GET"], async (request, response) => {
   }
   if (status.state === "READY") {
     const verify = verifyDeployments();
-    const liveSince = verify
-      ? await verifiedLiveSince(status.id, readStringParam(request.query.revision), {
-          address: target ? await requireDestination(target) : undefined
-        })
-      : await getLiveDeploymentCreatedAt();
+    const revision = readStringParam(request.query.revision);
+    const address = verify && target ? await requireDestination(target) : undefined;
+    const liveSince = verify ? await verifiedLiveSince(status.id, revision, { address }) : await getLiveDeploymentCreatedAt();
     if (verify && !liveSince) {
+      if (await replacedByNewerBuild(revision, status.createdAt, { address })) {
+        ok(response, status);
+        return;
+      }
       ok(response, { state: "pending", id: status.id, message: "Waiting to confirm the published revision on the live site." });
       return;
     }

@@ -12,8 +12,8 @@ import { inboxRule } from "./inbox-rules.js";
 
 /**
  * How long the first person past the limit waits for others before one email
- * lists them all. The API stays up for it after answering the visitor, and
- * Vercel stops it after 300 seconds, so this leaves two minutes to send.
+ * lists them all. The API stays up for it after answering the visitor, for
+ * `maxDuration` in api/index.ts at most, so this leaves two minutes to send.
  */
 export const GATHER_SECONDS = 180;
 

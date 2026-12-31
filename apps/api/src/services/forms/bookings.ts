@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   formatBooking, formatClock, formatDay, isCustomFormId, localNow, parseBooking, placeBooking, validateConfiguredSubmission,
   type AddBookingRequest, type Availability, type Booking, type BookingAvailability, type BookingPlacement, type BusyTime, type ChangeBookingRequest
@@ -117,10 +118,13 @@ export async function notifyVisitor(change: keyof typeof notice, { values }: Pic
 
 /** A booking made by phone or at the desk. */
 export async function addBooking(input: unknown): Promise<CmsRecord> {
-  if (!isObject(input) || !isCustomFormId(input.form) || Object.keys(input).some((key) => !["form", "name", "email", "fields", "booking"].includes(key))) {
+  if (!isObject(input) || !isCustomFormId(input.form) || Object.keys(input).some((key) => !["id", "form", "name", "email", "fields", "booking"].includes(key))) {
     throw new ApiError(400, "validation_error", "Choose a form that takes bookings.");
   }
-  const { booking, email = "", fields, form, name } = input as AddBookingRequest;
+  const { booking, email = "", fields, form, id: supplied, name } = input as AddBookingRequest;
+  if (supplied !== undefined && !(typeof supplied === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(supplied))) {
+    throw new ApiError(400, "invalid_key", "Use a UUID v4 for the booking.");
+  }
   const definition = requireFormDefinition(form);
   if (!definition.availability) throw new ApiError(400, "validation_error", "This form doesn't take bookings.");
   // The person at the desk may not have an email address or every answer.
@@ -130,15 +134,20 @@ export async function addBooking(input: unknown): Promise<CmsRecord> {
   });
   if (!checked.ok) throw new ApiError(400, "validation_error", Object.values(checked.errors)[0], checked.errors);
   const placement = requirePlacement(definition.availability, booking, true);
-  const id = crypto.randomUUID();
+  const id = supplied?.toLowerCase() ?? crypto.randomUUID();
+  // The same booking sent again has the same receipt. Another booking under a used id is refused.
+  const receipt = `sub_${supplied ? createHash("sha256").update(JSON.stringify([id, form, name, email, fields, booking])).digest("hex").slice(0, 32) : id}`;
   const snapshot: AnswerSnapshot = { formLabel: definition.label, fields: checked.value.answers };
-  const { record } = await storeBooking({
-    id, receipt: `sub_${id}`, placement, staff: true,
+  const { record, result } = await storeBooking({
+    id, receipt, placement, staff: true,
     values: {
       form, formRevision: definition.revision, submittedBy: checked.value.name ?? "", email: email ? checked.value.email : "",
       customFields: JSON.stringify(snapshot), unread: ""
     }
   });
+  if (result === "conflict") throw new ApiError(409, "booking_exists", "This booking was already added with other details. Check the calendar.");
+  const earlier = result === "duplicate" ? await sharedSubmissions.get(id) : null;
+  if (earlier) return earlier;
   if (!record) throw new ApiError(503, "forms_unavailable", "The booking could not be saved. Try again in a few minutes.");
   await notifyVisitor("made", record);
   return record;

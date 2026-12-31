@@ -1,5 +1,6 @@
 import type { CmsCollectionSummary, CmsField, CmsRecord, CmsRecordValue, PublishStatus } from "../cms/types";
 import { localNow } from "@three-acts/sdk/forms";
+import { submissionList } from "./form-submission";
 import { bookingForm, bookingOf, compareBookings } from "./bookings";
 import { getRecordTitle } from "./records";
 
@@ -50,6 +51,11 @@ function recordMatchesSearch(collection: CmsCollectionSummary, record: CmsRecord
   );
 }
 
+/** Forms lists possible spam apart from every form's own messages. */
+export function matchesField(record: CmsRecord, { key, value }: RecordFieldFilter): boolean {
+  return (key === "form" ? submissionList(record) : String(record.values[key] ?? "")) === value;
+}
+
 function hasStatus(record: CmsRecord, status: RecordStatusFilter): boolean {
   const booking = bookingOf(record);
   if (status === "everything") return true;
@@ -70,7 +76,7 @@ export function queryRecords(collection: CmsCollectionSummary, records: readonly
   const field = query.field;
   const matches = records.filter((record) =>
     hasStatus(record, query.status) &&
-    (!field || String(record.values[field.key] ?? "") === field.value) &&
+    (!field || matchesField(record, field)) &&
     recordMatchesSearch(collection, record, search, resolveReference)
   );
 

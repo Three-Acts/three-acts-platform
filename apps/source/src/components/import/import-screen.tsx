@@ -5,6 +5,7 @@ import type { CmsCollectionSummary, CmsField, CmsRecord, CmsRecordValue } from "
 import { useCmsBackend } from "../../cms/backend-context";
 import { decodeCsv, readCsvRecords, tableFromRecords, UNREADABLE, unsplitHeader, withoutFormulaGuards, type CsvRecords } from "../../lib/csv";
 import { readSubmissionBackup } from "../../lib/submission-backup";
+import { ImportFailedError } from "../../workspace/record-list";
 import { supportsTransfer, transferLabel, type ReferenceTransfer } from "../../lib/reference-transfer";
 import { ReferenceTransferPanel } from "./reference-transfer";
 import {
@@ -448,7 +449,8 @@ export function ImportScreen({
         emphasis: "tinted",
         title: "Import failed",
         description: error instanceof Error ? error.message : "Check the mapped values and try again.",
-        actions: !restoring && !transfer ? [{ label: "Try again", onClick: () => void handleImport() }] : undefined
+        // Without an answer the rows may already be there, and one click would add them all again.
+        actions: !restoring && !transfer && !(error instanceof ImportFailedError && !error.refused) ? [{ label: "Try again", onClick: () => void handleImport() }] : undefined
       });
     } finally {
       importInFlight.current = false;

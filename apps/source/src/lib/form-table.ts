@@ -67,6 +67,14 @@ export function formTable(collection: CmsCollectionSummary, questions: readonly 
   };
 }
 
+/** Possible spam comes from every form, so its table says which. */
+export const spamQuestions: Question[] = [{ key: "form", label: "Form", type: "text" }, { key: "message", label: "Message", type: "textarea" }];
+
+export function spamRow(record: CmsRecord, form: string): CmsRecord {
+  const row = formRow(record);
+  return { ...row, values: { ...row.values, [answerKey("form")]: form } };
+}
+
 const rows = new WeakMap<CmsRecord, CmsRecord>();
 
 /** A submission with its answers side by side. The same one each time, so a row that hasn't changed isn't drawn again. */

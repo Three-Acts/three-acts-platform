@@ -2,7 +2,7 @@ import { getAuthSecret } from "../../services/auth/config.js";
 import { submissionPermissions } from "../../domains/forms/permissions.js";
 import { inboxRule } from "../../services/forms/inbox-rules.js";
 import { notifyRecipients, notifyResponder } from "../../services/forms/inbox.js";
-import { limitOpenForms } from "../../services/forms/open-forms.js";
+import { limitPossibleSpam } from "../../services/forms/open-forms.js";
 import { notifyVisitor, storeBooking } from "../../services/forms/bookings.js";
 import { sharedReceipt } from "../../services/forms/shared-submissions.js";
 import { limitRequest } from "../../services/request-limit.js";
@@ -106,22 +106,26 @@ async function hasReceipt(id: string, submissionId: string): Promise<boolean> {
  * page, footer newsletter signup, wholesale/inquiry page). Replaces the
  * retired `/api/contact`.
  *
- * - Honeypot (`website` filled in): responds like a normal success —
- *   `{ received: true, submissionId: "" }`, 200 — without validating or
- *   storing anything, so a bot never learns it was caught.
+ * - Honeypot (`website` filled in): browsers and password managers fill it for
+ *   real people too, so a shared site keeps the message, marked `spam`. It is
+ *   answered like any other, but sends no email, starts no automation and has
+ *   its own small allowance. A booking is a booking either way: it holds a time.
+ *   A site with its own database has nowhere to mark it. It answers
+ *   `{ received: true, submissionId: "" }`, 200, and stores nothing.
  * - Validation failure: 400 `validation_error`, `error.message` is the first
  *   field error, `error.details` carries the full `Record<field, message>`
  *   map from `validateSubmission` for a client to show inline.
  * - Rate limit: more than 5 submissions from the same email within a rolling
  *   10-minute window -> 429 `rate_limited`.
  * - A site in the shared database also accepts custom forms with no stored
- *   definition, under tighter limits (see `services/forms/open-forms.ts`).
+ *   definition, under the same request limits (see `services/forms/open-forms.ts`).
  * - A client-generated UUID identifies one submission. The database primary
  *   key arbitrates concurrent retries. The receipt binds the original body.
  */
 export default withApi(["POST"], async (request, response) => {
   const body = readJsonBody<unknown>(request);
-  if (isObject(body) && isHoneypotTripped(body as Partial<FormSubmission>)) {
+  const tripped = isObject(body) && isHoneypotTripped(body as Partial<FormSubmission>);
+  if (tripped && !sharedCms()) {
     ok(response, { received: true, submissionId: "" });
     return;
   }
@@ -135,14 +139,17 @@ export default withApi(["POST"], async (request, response) => {
 
   const received = () => json(response, 201, { ok: true, data: { received: true, submissionId } });
 
+  // Robots must not use up the allowances of the people who write.
+  if (tripped) await limitPossibleSpam(request);
+
   // Check for a lost receipt before validating against today's definition. Apply the
   // address and site limits here, charging the email budget only for new submissions.
   if (supplied) {
-    await limitRequest(request, "forms-receipts", undefined, RATE_LIMIT_MAX_PER_WINDOW);
+    if (!tripped) await limitRequest(request, "forms-receipts", undefined, RATE_LIMIT_MAX_PER_WINDOW);
     if (await storeSubmission(() => hasReceipt(id, submissionId))) return received();
   }
 
-  async function save(email: string, values: Parameters<typeof createSystemRecord>[1], options: { briefData?: string; open?: boolean; placement?: BookingPlacement } = {}) {
+  async function save(email: string, values: Parameters<typeof createSystemRecord>[1], options: { briefData?: string; placement?: BookingPlacement } = {}) {
     // The database refuses these, which would read as an outage to try again later.
     for (const [field, key, label] of typedFields) {
       if (typedTextProblem(String(values[key] ?? ""))) {
@@ -150,10 +157,12 @@ export default withApi(["POST"], async (request, response) => {
         throw new ApiError(400, "validation_error", message, { [field]: message });
       }
     }
-    if (options.open) await limitOpenForms(request);
-    await limitRequest(request, "forms", email, 5);
-    assertRateLimit(email);
-    const rule = inboxRule(values.form);
+    const spam = tripped && !options.placement;
+    if (!spam) {
+      await limitRequest(request, "forms", email, 5);
+      assertRateLimit(email);
+    }
+    const rule = spam ? undefined : inboxRule(values.form);
     let booked: CmsRecord | undefined;
     const created = await storeSubmission(async () => {
       if (options.placement) {
@@ -166,7 +175,7 @@ export default withApi(["POST"], async (request, response) => {
         return stored.result === "created";
       }
       try {
-        await createSystemRecord("form-submissions", { ...values, submissionId, unread: rule ? "yes" : "" }, "not_published", id, options.briefData);
+        await createSystemRecord("form-submissions", { ...values, submissionId, unread: rule ? "yes" : "", ...(spam && { spam: "yes" }) }, "not_published", id, options.briefData);
         return true;
       } catch (error) {
         if (!supplied || !(await hasReceipt(id, submissionId))) throw error;
@@ -192,7 +201,7 @@ export default withApi(["POST"], async (request, response) => {
       email: submission.email ?? "",
       customFields: submission.snapshot,
       submittedAt: new Date().toISOString()
-    }, { open: submission.open, placement: submission.placement });
+    }, { placement: submission.placement });
     return;
   }
 

@@ -63,7 +63,11 @@ const server = createServer(dispatch);
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 const url = `http://127.0.0.1:${server.address().port}/api`;
-const enquiry = index => ({ form: "contact", name: `Visitor ${index}`, email: `visitor${index}@people.example`, phone: `+27 82 555 ${index}`, message: `Can I book for ${index} people?` });
+// Every other person uses a form nobody set up in the platform.
+const enquiry = index => index % 2
+  ? { form: "custom-enrolment", name: `Visitor ${index}`, email: `visitor${index}@people.example`, fields: { phone: `+27 82 555 ${index}`, message: `Can I book for ${index} people?` } }
+  : contact(index);
+const contact = index => ({ form: "contact", name: `Visitor ${index}`, email: `visitor${index}@people.example`, phone: `+27 82 555 ${index}`, message: `Can I book for ${index} people?` });
 async function submit(body) {
   const response = await realFetch(url + "/forms/submit", {
     method: "POST", headers: { "Content-Type": "application/json", "x-workspace": "cedar-house", "x-site": "journal", "Idempotency-Key": randomUUID() }, body: JSON.stringify(body)
@@ -110,7 +114,7 @@ try {
   assert.equal(summary.subject, `26 more form submissions from ${site.name}`);
   assert.equal(summary.reply_to, "team@journal.example");
   for (let index = 101; index <= 126; index++) {
-    for (const answer of Object.values(enquiry(index)).slice(1)) assert.ok(summary.text.includes(answer) && summary.html.includes(answer), answer);
+    for (const answer of Object.values(contact(index)).slice(1)) assert.ok(summary.text.includes(answer) && summary.html.includes(answer), answer);
   }
   assert.match(to(desk)[0].text, /has 26 more form submissions/);
   assert.doesNotMatch(JSON.stringify(to(desk)), /visitor|555/i);

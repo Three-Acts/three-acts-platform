@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { config } from "../../../api/index.js";
 import { answersEmail, noticeEmail, personOf, replyAddress, summaryEmails } from "./emails.js";
+import { GATHER_SECONDS } from "./waiting-emails.js";
 
 const address = "https://source.example.test/workspaces/cedar/main#forms/";
 const person = (index: number, message = "Hello there") =>
@@ -67,4 +69,8 @@ test("a summary Gmail would cut off is split, and a flood of long messages stays
   assert.match(flood.at(-1)!.mail.text, /Person 999, p999@example\.test, \+27 82 000 999/);
   // Custom answers can be larger than a whole email.
   check(Array.from({ length: 4 }, (_, index) => person(index, "&".repeat(60_000))), 4);
+});
+
+test("the server stays up long enough to wait and then send", () => {
+  assert.ok(config.maxDuration - GATHER_SECONDS >= 120);
 });

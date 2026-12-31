@@ -20,7 +20,7 @@ Agency owners and administrators can open every site. Workspace administrators c
 - `PATCH /api/cms/agency/workspaces/{key}/members/{personId}/access` replaces an editor's selection. Supply `{"access":{"projects":["campaign"],"sites":["news"]}}` to grant all current and future sites in that registered project plus one site. Two empty arrays grant no sites. Explicit `null` restores workspace access. Administrative roles always have their full scope.
 - Browser sessions never get privileged database credentials. Source verifies the signed session and filters its directory and activity. The server-only database function checks the current identity, session generation, membership and grants again. Browser database roles have no table or RPC access. The public projection includes published field values and redirect rules only.
 
-The directory document is the atomic write interface for existing agency commands. A trigger maintains structured people, workspace, project, website, role and grant tables in the same transaction. Never edit the projection directly. Archiving a site deactivates its records and restoring it makes the same records available again. Changing a workspace address preserves its key. Public media URLs remain public, including files linked to drafts.
+The directory document is the atomic write interface for existing agency commands. A trigger maintains structured people, workspace, project, website, role and grant tables in the same transaction. With [017](../../schema/shared/017_directory_changes.sql) it only touches the people and workspaces that changed, so one client's change doesn't wait for another's. Never edit the projection directly. Archiving a site deactivates its records and restoring it makes the same records available again. Changing a workspace address preserves its key. Public media URLs remain public, including files linked to drafts.
 
 ## Manage a schema through MCP
 
@@ -86,12 +86,15 @@ A website can post a custom form before anyone defines it in Source. Send `{"for
 | --- | --- |
 | Fields in a form with no definition | 40, with up to 5,000 characters each |
 | Request size for a form with no definition | 16 KiB |
-| Submissions to forms with no definition | 10 per address and 100 per site in 10 minutes |
+| Submissions | 80 from one connection, 5 with one email address and 1,000 per site in 10 minutes, whether or not the form has a definition |
 | Form names with no definition | 32 per site. Later names are grouped as Other forms (`custom-other-forms`), and the name sent is kept in `originalForm`. |
+| Possible spam | 10 per address and 100 per site in 10 minutes, counted apart from other messages |
 | Submissions that get an email of their own | 100 per site in 10 minutes. The rest share a [summary email](#emails-about-submissions). |
 | Stored submissions | No limit. Nothing is deleted automatically. |
 
 Site administrators set up to five default addresses and up to five per form. A form with its own list uses only that list, and an empty list sends nothing. Each address is checked when the email is sent. Someone who can read submissions at that moment gets the answers and a link. Any other address gets a notice without answers. A site with no stored addresses still uses `FORM_INBOX`, which sends a link only.
+
+A message whose hidden `website` field was filled in is kept with `spam: "yes"`. Robots fill that field, and so do some browsers and password managers. Source lists these messages together under Possible spam, outside their forms' tables and counts. They are never unread, send no email and start no automation. Anyone who reads the inbox can choose Not spam, which moves the message to its form and does nothing else. That needs [018](../../schema/shared/018_possible_spam.sql). A booking is taken as a booking either way.
 
 A form that still has messages can't be deleted (`409 form_in_use`). Delete its messages first.
 
@@ -103,7 +106,7 @@ The [HTTP contract](../http-contract.md) lists the `/forms` and `/usage` routes.
 - **Past 100 submissions in 10 minutes** the rest wait together. Three minutes after the first of them, one email lists everyone who came in the meantime, oldest first, with all their answers. If more arrive after that, they wait for the next one. The same rules decide who gets answers and who gets a notice. Replying to a summary reaches nobody on it: each person's address is a link.
 - **Size.** Gmail cuts an email at about 100 KB, so a longer summary is split and numbered. After about 800 KB of answers the remaining people take one line each, with their name, contact details and a link. That keeps a flood of long messages under about 15 emails, and nobody is left out.
 - **Failures.** A separate email that can't be sent, for example because the email service refuses more, joins the next summary. A summary that fails is tried again after 1, 5, 15 and 60 minutes. After five attempts the submission is only in the inbox, where it stays unread.
-- **What sends it.** The request of the first person past the limit stays alive after answering them, so no schedule is needed. That needs Vercel's default maximum duration of 300 seconds. If the server is stopped meanwhile, the next submission to the site sends what is due. So does `GET /api/cron/automations` [when it is scheduled](../site-automation.md#enable-an-active-website).
+- **What sends it.** The request of the first person past the limit stays alive after answering them, so no schedule is needed. `maxDuration` in `api/index.ts` keeps Vercel from ending it sooner. If the server is stopped meanwhile, the next submission to the site sends what is due. So does `GET /api/cron/automations` [when it is scheduled](../site-automation.md#enable-an-active-website).
 
 Waiting needs [020](../../schema/shared/020_waiting_form_emails.sql). Without it, or on a site with its own database, each recipient gets one email per 10 minutes that says to look in Source. A deleted submission, or one marked as spam, leaves the summary. Someone taken off the list before it goes out doesn't get it.
 
@@ -116,7 +119,7 @@ A form with `availability` also books a time. There are four kinds: `appointment
 A booking is an ordinary submission with its time in `booking`. A trigger copies the taken time to `source_private.form_bookings`, so deleting or restoring a submission also frees or takes its time. Each booking is checked against the others while the database holds a lock for that form.
 
 - Times are the business's own clock without an offset. The site's `timeZone` decides what time it is now. It is UTC until someone saves one.
-- Site administrators add, move and cancel bookings. They aren't held to how far ahead visitors can book. Everyone who reads the inbox sees them.
+- Site administrators add, move and cancel bookings. `POST /api/cms/bookings` takes an optional `id`, a UUID v4, and sending the same booking with the same `id` again never books twice. They aren't held to how far ahead visitors can book. Everyone who reads the inbox sees them.
 - The person who booked gets an email when it is made, moved or cancelled, if they gave an address and the site can send email. A site sends at most 60 of these in 10 minutes. The booking stands either way.
 - Closing a date or changing the times leaves existing bookings as they are.
 - Switching bookings off keeps the settings with `enabled: false` in `availability`.

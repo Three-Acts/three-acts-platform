@@ -97,17 +97,17 @@ export function openSubmission(body: Record<string, unknown>) {
   const id = String(body.form);
   const snapshot: AnswerSnapshot = { formLabel: answerLabel(id.slice("custom-".length)), fields };
   return {
-    id, revision: "", snapshot: JSON.stringify(snapshot), open: true as const,
+    id, revision: "", snapshot: JSON.stringify(snapshot),
     email: email || contactAnswer(fields, "email", isContactEmail),
     name: name || contactAnswer(fields, "name", isContactName)
   };
 }
 
-/** Nothing describes these forms, so they get a smaller allowance than defined ones. */
-export async function limitOpenForms(request: VercelRequest): Promise<void> {
+/** Messages with the hidden field filled in. Apart from the others, so a robot never uses up a visitor's allowance. */
+export async function limitPossibleSpam(request: VercelRequest): Promise<void> {
   const address = requestAddress(request);
-  if ((address && !(await consumeSiteBudget("open-forms", "address", address, 10))) ||
-      !(await consumeSiteBudget("open-forms", "site", "*", 100))) {
+  if ((address && !(await consumeSiteBudget("forms-spam", "address", address, 10))) ||
+      !(await consumeSiteBudget("forms-spam", "site", "*", 100))) {
     throw new ApiError(429, "rate_limited", "Too many submissions. Try again in a few minutes.");
   }
 }
