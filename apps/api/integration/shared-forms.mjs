@@ -93,7 +93,7 @@ try {
 
   const key = randomUUID();
   const open = { form: "custom-trade-enquiry", fields: { companySize: 12, "trade_types": ["Retail", "Bar"], fragile: true, note: "Line one\nLine <b>two</b>" } };
-  const [first, retry] = await Promise.all([1, 2].map(() => call("POST", "/forms/submit", { body: open, key, status: 201 })));
+  const [first, retry] = await Promise.all([1, 2].map(() => call("POST", "/forms/submit?analytics=refused", { body: open, key, status: 201 })));
   assert.deepEqual(first, retry);
   assert.equal((await call("POST", "/forms/submit", { body: { ...open, fields: { note: "Changed" } }, key, status: 409 })).code, "submission_conflict");
   assert.equal(emails.length, 2, "a retry sends no second notification");
@@ -146,6 +146,7 @@ try {
   const restore = { rows: exported.map(({ values }) => values), restore: { id: randomUUID(), count: 1 } };
   const [restored] = await call("POST", "/cms/collections/form-submissions/import", { token: admin, body: restore });
   assert.equal(restored.values.customFields, record.values.customFields);
+  assert.equal(restored.values.analytics, "refused", "a backup keeps why analytics missed it");
   assert.deepEqual((await call("POST", "/cms/collections/form-submissions/import", { token: admin, body: restore })).map(({ id }) => id), [restored.id]);
   await call("DELETE", `${inbox}/${restored.id}`, { token: editor, status: 403 });
   await call("DELETE", `${inbox}/${restored.id}`, { token: admin });

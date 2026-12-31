@@ -275,7 +275,8 @@ test("a report without the platform's count says so by leaving it out", async (t
   assert.deepEqual([missing.forms, missing.rows[0].submissions], [undefined, 4], "the database update hasn't run yet");
   const filtered = data(await report({ report: "submissions", filter: "country:France" }));
   assert.deepEqual([filtered.forms, filtered.rows[0].submissions, asked.length], [undefined, 4, 1], "a submission doesn't say which country it came from");
-  for (const zone of ["Nowhere/Here", "+02:00", ""]) refused(await report({ report: "submissions", zone }), 400, "invalid_query");
+  for (const zone of ["Nowhere/Here", "+02:00", "", "undefined"]) await report({ report: "submissions", zone });
+  assert.deepEqual(asked.slice(1).map(({ zone }) => zone), ["UTC", "UTC", "UTC", "UTC"], "a browser's odd zone doesn't cost anyone their reports");
 });
 
 test("a website with its own database counts its submissions too", async (t) => {
@@ -288,6 +289,13 @@ test("a website with its own database counts its submissions too", async (t) => 
   const result = data(await report({ report: "submissions", from: all[0], to: all.at(-1) }));
   assert.equal(result.unavailable, "analytics_not_connected");
   assert.equal(result.forms!.total.submissions, all.length);
+
+  // A database that fails is a count that's missing, not a report that breaks.
+  const store = new MemoryDataStore();
+  store.listRecords = async () => { throw { code: "57014", message: "canceling statement due to statement timeout" }; };
+  setDataStoreForTests(store);
+  t.after(() => setDataStoreForTests(undefined));
+  refused(await report({ report: "submissions" }), 503, "analytics_not_connected");
 });
 
 test("visits are told apart by where they came from", () => {

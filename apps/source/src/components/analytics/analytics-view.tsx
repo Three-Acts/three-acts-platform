@@ -172,7 +172,7 @@ function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onOpenMe
                   {report !== "submissions" || detail ? null : data.forms ? <FormsComparison before={data.before} forms={data.forms} onOpenMessages={onOpenMessages} /> : (
                     <Note action={filtered ? <Button onClick={clearFilters}>Clear filters</Button> : null}>
                       {filtered ? "With a filter on, these are only the submissions Google Analytics counted. A form doesn’t say which page, country or device it came from."
-                        : "These are only the submissions Google Analytics counted. The website’s own count couldn’t be read."}
+                        : "These are only the submissions Google Analytics counted. The website’s own count isn’t available."}
                     </Note>
                   )}
                   {data.unavailable && !detail ? <Note action={<UnavailableActions code={data.unavailable} onOpenSettings={onOpenSettings} onRetry={retry} />}>{unavailableText(data.unavailable).title}. {unavailableText(data.unavailable).description}</Note> : null}

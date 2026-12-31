@@ -12,7 +12,8 @@ begin
     -- Past 32 undefined names the database files a form under Other forms. Its own name is what the website reports.
     select coalesce(nullif(payload#>>'{values,originalForm}',''),form) as form, payload->'values' as v,
       case when payload#>>'{values,submittedAt}' ~ '^\d{4}-\d\d-\d\dT\d\d:\d\d' then payload#>>'{values,submittedAt}' else created_at end as at
-    from source_private.form_submissions where workspace=ws and site=website
+    -- Nothing is sent after it was stored, so older rows needn't be read. Two days cover every zone.
+    from source_private.form_submissions where workspace=ws and site=website and created_at >= (first_day - 2)::text
   ), counted as (
     select form, (at::timestamptz at time zone zone)::date as day, coalesce(v->>'spam','')='yes' as spam, coalesce(v->>'analytics','') as analytics
     -- A booking added at the desk never came through the website.

@@ -20,7 +20,7 @@ const reasonsOf = ({ missed }: FormCheck) => (Object.entries(missed) as Array<[M
  * A warning only when the two counts differ. It opens on hover, focus and touch, and stays open for its button.
  * It hangs under the whole tile, so the number it explains stays in sight.
  */
-export function SubmissionsHint({ className, forms, onReasons }: { className?: string; forms: AnalyticsReport["forms"]; onReasons: () => void }) {
+export function SubmissionsHint({ className, filtered, forms, onReasons }: { className?: string; filtered: boolean; forms: AnalyticsReport["forms"]; onReasons: () => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const check = forms?.total;
@@ -45,7 +45,7 @@ export function SubmissionsHint({ className, forms, onReasons }: { className?: s
       <PopoverPopup align="end" anchor={() => trigger.current?.closest("[data-tile]") ?? null} className="w-80" collisionPadding={8}>
         <div className="grid gap-2 p-3">
           <Popover.Title className="m-0 text-ui-lg font-semibold">{title}</Popover.Title>
-          {!check ? <p className="m-0 leading-5 text-cms-muted">With a filter on, this leaves out anyone who wasn’t tracked. A form doesn’t say which page, country or device it came from.</p> : (
+          {!check ? <p className="m-0 leading-5 text-cms-muted">{filtered ? "With a filter on, this leaves out anyone who wasn’t tracked. A form doesn’t say which page, country or device it came from." : "The website’s own count isn’t available, so this leaves out anyone who wasn’t tracked."}</p> : (
             <>
               {missed ? <p className="m-0 text-cms-text">All {total} reached you.</p> : null}
               {check.extra ? <p className="m-0 leading-5 text-cms-muted">{number(check.extra)} {check.extra === 1 ? "is" : "are"} only in Google Analytics.</p> : null}

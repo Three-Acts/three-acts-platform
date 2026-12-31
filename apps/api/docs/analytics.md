@@ -48,7 +48,7 @@ Google Analytics never hears of a form whose sender refused tracking, ignored th
 | Field | Meaning |
 | --- | --- |
 | `total`, and `byForm` by form name | The [`FormCheck`](../src/contracts/analytics/index.ts): `submissions`, `spam`, `provider` (what Google counted), `missed` by reason, `spamCounted` (spam that Google counted) and `extra` (only in Google, such as a message deleted here since). |
-| `zone` | The time zone the days are in. It is the property's own, or the reader's (`zone=Africa/Johannesburg` in the request) while Google can't be read. |
+| `zone` | The time zone the days are in. It is the property's own, or the reader's (`zone=Africa/Johannesburg` in the request) while Google can't be read. A zone the API doesn't know counts as UTC. |
 
 `submissions - missed + spamCounted + extra` is always `provider`. The `submissions` report also gets the columns `missed`, `spam` and `provider`. `submissionRate`, `starts` and `completed` stay Google's, because only it knows about visits.
 

@@ -1,4 +1,3 @@
-import { ApiError } from "../http.js";
 import { findRecords } from "../cms/service.js";
 import { siteFeatures } from "../features.js";
 import { sharedCms } from "../workspaces.js";
@@ -29,10 +28,10 @@ export async function countSubmissions(from: string, to: string, zone: string): 
     }
     return [...counts.values()];
   } catch (error) {
-    if (error instanceof ApiError && error.status === 503) {
-      console.error(`[analytics] Submissions couldn't be counted: ${error.code}.`);
-      return undefined;
-    }
-    throw error;
+    // A refusal is about the reader. Anything else shouldn't take Google's figures down with it.
+    const { code, name = "unknown", status = 500 } = error as { code?: string; name?: string; status?: number };
+    if (status < 500) throw error;
+    console.error(`[analytics] Submissions couldn't be counted: ${code ?? name}.`);
+    return undefined;
   }
 }

@@ -129,15 +129,14 @@ export type ReportRequest = { report: AnalyticsReportId | AnalyticsBreakdownId; 
 /** What Google answered. The reports that count forms also need its own number for each form and the zone its days are in. */
 type GoogleAnswer = { report: AnalyticsReport; sent?: ReportRow[]; zone?: string };
 
-/** The reader's own zone, for a website whose reports have none. */
+/** The reader's own zone, for a website whose reports have none. A browser can name one that isn't known here. */
 export function readZone(value: unknown): string {
-  if (value === undefined) return "UTC";
   try {
-    if (typeof value === "string" && /^[A-Za-z]/.test(value)) return new Intl.DateTimeFormat("en", { timeZone: value }).resolvedOptions().timeZone;
+    if (/^[A-Za-z]/.test(String(value))) return new Intl.DateTimeFormat("en", { timeZone: String(value) }).resolvedOptions().timeZone;
   } catch {
-    // Said below.
+    // Not a reason to refuse the report.
   }
-  throw badQuery("Use a time zone such as Europe/Paris.");
+  return "UTC";
 }
 
 const badQuery = (message: string) => new ApiError(400, "invalid_query", message);
