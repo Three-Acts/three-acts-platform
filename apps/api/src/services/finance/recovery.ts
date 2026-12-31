@@ -83,7 +83,7 @@ type AttemptRow = {
   id: string; provider: string; provider_reference: string | null; status: RecoveryAttempt["status"]; created_at: string;
   mode: string | null; order_number: string; amount_minor: number; currency: string;
   reported_minor: number | null; reported_currency: string | null;
-  checkout_payload: { order?: StoredOrder } | null; unpaid_order: StoredOrder | null;
+  checkout_payload: { order?: StoredOrder } | null; unpaid_order: StoredOrder & { checkout?: unknown } | null;
   recovery_count: number; recovery_after: string | null; recovery_issue: RecoveryAttempt["issue"];
 };
 type StoredOrder = { customer_name?: string | null; customer_email?: string | null; items?: unknown };
@@ -107,6 +107,7 @@ function reviewed(row: AttemptRow, now: number): RecoveryAttempt {
     customerName: order?.customer_name ?? "", customerEmail: order?.customer_email ?? "",
     items: parseOrderItems(order?.items).map(({ title, quantity }) => ({ name: title, quantity })),
     paid: reportedPayment(row),
+    ...(row.recovery_issue === "late_payment" && row.unpaid_order?.checkout ? { canCreateOrder: true as const } : {}),
     ...(row.mode === "demo" ? { test: true as const } : {})
   };
 }

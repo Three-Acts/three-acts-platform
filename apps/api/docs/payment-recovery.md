@@ -62,10 +62,10 @@ An ended payment (`failed` or `expired`) is on the list for one reason: the webs
   "checks": 2, "nextCheck": null, "issue": "late_payment",
   "orderNumber": "TA-1042", "amount": 25, "currency": "USD",
   "customerName": "Ada Byron", "customerEmail": "ada@example.com",
-  "items": [{ "name": "Teapot", "quantity": 1 }], "paid": null }] }
+  "items": [{ "name": "Teapot", "quantity": 1 }], "paid": null, "canCreateOrder": true }] }
 ```
 
-`amount` is what the order costs. `paid` is `{ amount, currency }` when the provider reported another amount or currency, and otherwise null. `test: true` marks a test payment.
+`amount` is what the order costs. `paid` is `{ amount, currency }` when the provider reported another amount or currency, and otherwise null. `test: true` marks a test payment. `canCreateOrder: true` means that a late payment can still [become its order](#late-payments).
 
 Use `reference` to find the payment in the provider's dashboard. It is `null` when the API never learned it. In that case search the dashboard by date and amount.
 
@@ -75,7 +75,7 @@ Use `reference` to find the payment in the provider's dashboard. It is `null` wh
 | `unavailable` | The website or its provider didn't answer. | See [below](#when-online-payment-is-unavailable). |
 | `credentials` | The website now uses another provider, mode or account. | Put the old account back until the payment ends. At its time limit it is closed without an answer. |
 | `mismatch` | The provider reports another amount, currency, attempt or reference. `paid` has the amount if that is what differs. | Compare the payment with the provider. Don't ship anything. |
-| `late_payment` | The shopper paid the right amount after the checkout ended. | See [late payments](#late-payments). |
+| `late_payment` | The shopper paid the right amount after the checkout ended, and it couldn't become an order. | See [late payments](#late-payments). |
 
 ### Close a payment as unpaid
 
@@ -87,22 +87,30 @@ A payment that nobody finishes ends by itself at the [time limit](finance.md#the
 - If the website reports a paid payment that doesn't match the checkout, for example with another amount, the API ends the checkout and releases the stock. It never creates an order from such a payment. The payment moves to the ended ones on the list, so you can refund it at the provider and mark it as handled.
 - Otherwise it ends the payment as expired, releases the stock and records who did it.
 - If the website can't answer, the payment is closed on your word. One that an earlier check marked as a `mismatch` stays on the list until someone marks it as handled.
-- A shopper who still has the payment page open can still pay. Cancel the payment at the provider too, when it allows that. The scheduled check keeps asking until nobody can pay any more, and lists money that still arrives as a late payment.
+- A shopper who still has the payment page open can still pay. Cancel the payment at the provider too, when it allows that. The scheduled check keeps asking until nobody can pay any more. Money that still arrives is a [late payment](#late-payments).
 - If the website can't answer for that whole time, only the provider's own message can still report the payment. After an outage, compare the provider's dashboard with your orders.
 
 ### Late payments
 
-A payment is late when the provider reports it as paid after the API gave up on it. The stock may have been sold, so the API doesn't create an order. It keeps the provider's reference and lists the payment for review. A payment that doesn't match the ended checkout is listed the same way, with the issue `mismatch` or `credentials`. The shopper still sees that checkout expired.
+A payment is late when the provider reports it as paid after the API closed its checkout and released the stock.
 
-1. Find the payment in the provider's dashboard with its reference.
-2. Refund it there, or contact the shopper and agree on something else. The list has their name, email and items.
-3. Mark it as handled: `POST /api/finance/resolve` with `{ "attemptId": "…", "action": "late_payment_handled" }`. The API records who did it, takes it off the list and deletes the customer's details from it. It doesn't come back when the provider reports the same payment again.
+**All the items are still in stock.** The API takes them again and creates the normal order, with the price, promotion and address from the checkout. Nobody has to do anything. If the shopper paid again in the meantime, there are two orders.
 
-A refund of a late payment isn't recorded, because there is no order. A site can't be archived until someone has handled its late payments. See [archiving a site](finance.md#archive-or-delete-a-site).
+**Something is sold out.** There is no order, nothing is refunded and the customer isn't told. The payment goes on the review list, and stays there until staff decide by the shop's own policy:
 
-When a checkout ends unpaid, the API deletes the address and the rest of the checkout details, and keeps the name, email and items in case money still arrives. The scheduled check deletes those 30 days after the checkout ended, unless a late payment still has to be handled.
+- **Refund it.** Find the payment in the provider's dashboard with its reference and refund it there. Then mark it as handled.
+- **Keep the sale.** Agree on it with the customer, and leave the payment on the list. Once the items are in stock, create the order: `POST /api/finance/resolve` with `{ "attemptId": "…", "action": "create_order" }`. It takes the stock and answers `{ "attemptId", "status": "paid" }`. Doing it twice makes one order. Don't create an order for a payment you refunded.
+- **Settle it another way.** Mark it as handled.
 
-Both actions need a signed-in workspace administrator. `FINANCE_RECONCILE_TOKEN` can't use them. They answer `{ "attemptId", "status": "failed" | "expired" }`. Repeating one is safe. The first person stays on record.
+Mark a payment as handled with `{ "attemptId": "…", "action": "late_payment_handled" }`. The API takes it off the list without an order and deletes the customer's details from it. It doesn't come back when the provider reports the same payment again.
+
+A late payment is always left to staff, and can't become an order, when the provider had already reported the payment as failed or expired, because the address is gone by then. So is a payment that doesn't match the ended checkout, with the issue `mismatch` or `credentials`.
+
+A refund of a payment without an order isn't recorded. A site can't be archived until someone has handled its late payments. See [archiving a site](finance.md#archive-or-delete-a-site).
+
+When a checkout ends unpaid, the API keeps the name, email and items in case money still arrives. It keeps the address and the rest of the checkout too, unless the provider has ruled out a payment. The scheduled check deletes all of it 30 days after the checkout ended, unless a late payment still has to be handled.
+
+All of these actions need a signed-in workspace administrator. `FINANCE_RECONCILE_TOKEN` can't use them. They answer `{ "attemptId", "status": "failed" | "expired" | "paid" }`. Repeating one is safe. The API records who did it.
 
 | Code | Meaning |
 | --- | --- |
@@ -111,6 +119,8 @@ Both actions need a signed-in workspace administrator. `FINANCE_RECONCILE_TOKEN`
 | `404 checkout_not_found` | This site has no such payment. |
 | `409 payment_paid` | It was paid. Its order is under Orders. |
 | `409 no_late_payment` | There is no late payment here. Refresh the list. |
+| `409 not_enough_stock` | The order can't be created until every item is in stock. |
+| `409 order_details_missing` | The checkout's details are gone, so it can't become an order. |
 | `503 payment_store_unavailable` | The database didn't answer. Try again. |
 
 ### Check a payment with its reference

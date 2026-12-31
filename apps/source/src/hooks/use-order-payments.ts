@@ -16,6 +16,7 @@ function failureCopy(error: unknown): string {
   if (!isApiError(error)) return RETRY_COPY;
   if (error.status === 403) return refusalMessage(error) ?? RETRY_COPY;
   if (error.code === "payment_credentials_changed") return "The payment couldn’t be checked. Contact whoever looks after the website.";
+  if (error.code === "not_enough_stock") return "There isn’t enough stock for it yet. Add stock to its products, then try again.";
   return "Try again in a moment.";
 }
 
@@ -147,6 +148,7 @@ export function useOrderPayments(enabled: boolean) {
       refreshOrders();
       toast.push({ tone: "info", title: "The customer did pay", description: "Nothing was closed. Their order is in the list.", duration: 10_000 });
     } else {
+      if (action === "create_order") refreshOrders();
       toast.push({ tone: "success", title: done, duration: 4000 });
     }
   }, [client, load, refresh, refreshOrders, showWithout, toast]);

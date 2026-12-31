@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeftIcon } from "@phosphor-icons/react";
-import { decisionFor, describePayment, orderTotal, paidAmount, type DecisionCopy, type RecoveryAttempt } from "../../cms/payment-recovery";
+import { decisionsFor, describePayment, orderTotal, paidAmount, type DecisionCopy, type RecoveryAttempt } from "../../cms/payment-recovery";
 import { useWorkspaceActions } from "../../workspace";
 import { BareIconButton, Button, ConfirmDialog, DetailList, DetailRow, Tooltip } from "../atoms";
 import { EditorSection } from "../editor/editor-section";
@@ -16,15 +16,17 @@ type PaymentPaneProps = {
 
 /**
  * A payment without an order yet, opened like an order: how the payment
- * stands, the one thing to do about it, then the order it was for. Most
+ * stands, what to do about it, then the order it was for. Most
  * settle by themselves, so there is nothing to edit or save.
  */
 export function PaymentPane({ attempt, onDecide }: PaymentPaneProps) {
   const { session } = useWorkspaceActions();
   const root = useRef<HTMLElement>(null);
   const [asking, setAsking] = useState(false);
+  const [asked, setAsked] = useState(0);
   const [deciding, setDeciding] = useState(false);
-  const decision = decisionFor(attempt);
+  const decisions = decisionsFor(attempt);
+  const decision = decisions[asked] ?? decisions[0];
 
   // Opening a payment lands on its title, as opening an order does.
   useEffect(() => {
@@ -51,7 +53,9 @@ export function PaymentPane({ attempt, onDecide }: PaymentPaneProps) {
       />
       <Layout.Body>
         <PaymentDetails
-          action={decision ? <Button disabled={deciding} focusableWhenDisabled onClick={() => setAsking(true)}>{decision.button}</Button> : null}
+          actions={decisions.map(({ action, button }, index) => (
+            <Button key={action} disabled={deciding} focusableWhenDisabled onClick={() => { setAsked(index); setAsking(true); }}>{button}</Button>
+          ))}
           amount={paidAmount(attempt)}
           customer={attempt.customerName}
           note={describePayment(attempt)}

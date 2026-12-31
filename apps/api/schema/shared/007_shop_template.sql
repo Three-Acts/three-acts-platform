@@ -5812,6 +5812,86 @@ grant execute on function {{shop}}.finance_claim_recovery(text, interval) to ser
 revoke all on function {{shop}}.finance_defer_recovery(text, uuid, uuid, text, interval) from public, anon, authenticated;
 grant execute on function {{shop}}.finance_defer_recovery(text, uuid, uuid, text, interval) to service_role;
 $shop_step$);
+select source_private.add_shop_step(54, '20261231100000_late_orders', $shop_step$
+-- A payment that arrives after its checkout was closed becomes a normal order
+-- when the items are still in stock. Otherwise it is left to a person, who can
+-- still turn it into that order once there is stock.
+
+
+-- Unchanged except that a checkout closed without the provider's final answer
+-- keeps everything its order needs. It goes when the name and email go.
+create or replace function {{shop}}.finance_keep_unpaid_order()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  new.unpaid_order := jsonb_build_object(
+    'customer_name', old.checkout_payload->'order'->'customer_name',
+    'customer_email', old.checkout_payload->'order'->'customer_email',
+    'items', old.checkout_payload->'order'->'items');
+  if old.payable_until is not null then
+    new.unpaid_order := new.unpaid_order || jsonb_build_object('checkout', jsonb_build_object(
+      'payload', old.checkout_payload, 'products', old.products, 'discount_id', old.discount_id));
+  end if;
+  return new;
+end;
+$$;
+
+-- Holds a closed checkout's stock and discount again, all of it or nothing, so
+-- that the payment the API has just verified settles like any other. The API
+-- settles it next. If that fails, the attempt is open again, so the scheduled
+-- check settles or closes it. Money that a person already looks at only becomes
+-- an order when somebody decides so, and `p_actor` is who did.
+create or replace function {{shop}}.finance_reopen_checkout(p_site_key text, p_id uuid, p_reference text, p_actor text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  attempt {{shop}}.finance_checkout_attempts%rowtype;
+  checkout jsonb;
+  line jsonb;
+begin
+  select * into attempt from {{shop}}.finance_checkout_attempts where id = p_id and site_key = p_site_key for update;
+  if not found then
+    raise sqlstate 'PT404' using message = 'Finance attempt not found.';
+  end if;
+  checkout := attempt.unpaid_order->'checkout';
+  if attempt.status not in ('failed', 'expired') or checkout is null
+    or (attempt.late_payment_at is not null and (p_actor is null or attempt.recovery_issue is distinct from 'late_payment'))
+    or exists (select from {{shop}}.finance_checkout_attempts
+      where provider = attempt.provider and provider_reference = p_reference and id <> p_id)
+  then
+    return to_jsonb(attempt);
+  end if;
+
+  begin
+    for line in
+      select item from jsonb_array_elements(checkout->'products') as item
+        where not (item->>'preorder')::boolean order by item->>'id'
+    loop
+      -- The product's stock trigger brings its live copy and availability along.
+      update {{shop}}.products set inventory = inventory - (line->>'quantity')::numeric
+        where id = (line->>'id')::uuid and inventory >= (line->>'quantity')::numeric;
+      if not found then
+        raise no_data_found;
+      end if;
+    end loop;
+  exception when no_data_found then
+    return to_jsonb(attempt);
+  end;
+  -- The customer paid the reduced price, so the code counts even if it has ended or run out.
+  update {{shop}}.discount_codes set times_used = coalesce(times_used, 0) + 1
+    where id = (checkout->>'discount_id')::uuid;
+
+  update {{shop}}.finance_checkout_attempts set
+    status = case when provider_reference is null then 'reserved' else 'pending' end,
+    checkout_payload = checkout->'payload', products = checkout->'products', discount_id = (checkout->>'discount_id')::uuid,
+    unpaid_order = null, payable_until = null, recovery_after = null, updated_at = now(),
+    late_payment_at = null, recovery_issue = null, late_payment_handled_by = p_actor
+  where id = p_id returning * into attempt;
+  return to_jsonb(attempt);
+end;
+$$;
+
+revoke all on function {{shop}}.finance_reopen_checkout(text, uuid, text, text) from public, anon, authenticated;
+grant execute on function {{shop}}.finance_reopen_checkout(text, uuid, text, text) to service_role;
+$shop_step$);
 select source_private.upgrade_shops();
 
 -- Reads and writes one table, or calls one function, in the website's own shop.
@@ -5828,7 +5908,7 @@ begin
     if actor_id is not null or not coalesce(
       (operation='select' and input->>'table'='finance_checkout_attempts') or
       (operation='call' and input->>'name' in ('finance_claim_recovery','finance_defer_recovery','finance_record_session',
-        'finance_settle_checkout','finance_close_checkout','finance_flag_payment','finance_record_refund')),false) then
+        'finance_settle_checkout','finance_close_checkout','finance_reopen_checkout','finance_flag_payment','finance_record_refund')),false) then
       raise sqlstate 'PT403' using message='Operation denied';
     end if;
     select s.schema_name into shop from source_private.shops s where s.workspace=ws and s.site=website
@@ -5844,7 +5924,7 @@ begin
   if operation='call' then
     if input->>'name' not in ('register_shop_customer','shopper_orders','platform_site_ready',
         'finance_reserve_checkout','finance_record_session','finance_settle_checkout','finance_record_refund',
-        'finance_close_checkout','finance_flag_payment','finance_handle_late_payment',
+        'finance_close_checkout','finance_reopen_checkout','finance_flag_payment','finance_handle_late_payment',
         'finance_claim_recovery','finance_defer_recovery','commit_simulated_checkout') then
       raise sqlstate 'PT403' using message='Operation denied';
     end if;

@@ -234,6 +234,8 @@ website database. Deploy the matching API, Web and Source revisions together.
 | [20261227053956](migrations/20261227053956_languages.sql) | Add translations, languages and the visitor consent choice. Move the FAQ pilot into them |
 | [20261231073000](migrations/20261231073000_review-addresses.sql) | Move reviews with their product when it goes live under another web address |
 | [20261231074500](migrations/20261231074500_product-stock.sql) | Give a product one stock count that is live at once, with a state that follows it. Apply before deploying |
+| [20261231080000](migrations/20261231080000_payment_time_limit.sql) | End a checkout that nobody paid when its time is over |
+| [20261231100000](migrations/20261231100000_late_orders.sql) | Make a late payment its order while the items are in stock, or when staff decide so later |
 
 Follow the [worker setup](../docs/cms/scheduled-publishing.md) to enable
 scheduling. Check the first heartbeat before offering scheduled publishing.

@@ -53,6 +53,7 @@ async function fixture(t: TestContext) {
       website.onSite(() => engine.start(input, user, idempotencyKey, prepare)),
     notice: (notice: PaymentNotice) => website.onSite(() => engine.notice(notice)),
     close: () => website.onSite(() => engine.close(attempts.current().id, "admin@example.test")),
+    createOrder: () => website.onSite(() => engine.createLateOrder(attempts.current().id, "admin@example.test")),
     handle: () => website.onSite(() => engine.handleLatePayment(attempts.current().id, "admin@example.test")),
     reconcile: (id = attempts.current().id, reference?: string) => website.onSite(() => engine.reconcile(id, reference)),
     status: (user: AuthUser | null = null, idempotencyKey: unknown = key, site = scope) =>
@@ -292,12 +293,13 @@ test("whatever the provider says, a checkout ends once when its time is over", a
         assert.deepEqual([f.closedBy, f.issue()], [["time limit"], null]);
         assert.equal(f.current().payable_until, new Date(placed + minutes(95)).toISOString(), "it is asked about for another hour");
         assert.deepEqual((await f.status()).payment, expired.payment);
-        // It is paid after all. That is left to a person.
+        // It is paid after all. It becomes its order while the items are there, and is left to a person otherwise.
+        f.stock.left = lost;
         Object.assign(f.website, { refuse: {}, account: { provider: "fixture", mode: "test", fingerprint: "original-key" } });
         f.website.lose.clear();
         f.website.payments.splice(0, 1, { ...payment, status: "paid" });
-        assert.deepEqual(await f.reconcile(), expired);
-        assert.deepEqual([f.issue(), f.counts.settled, f.counts.released], ["late_payment", 0, 1]);
+        assert.equal((await f.reconcile()).payment.status, lost ? "paid" : "expired");
+        assert.deepEqual([f.issue(), f.counts.settled, f.counts.released], [lost ? null : "late_payment", lost ? 1 : 0, 1]);
       });
     }
   }
@@ -353,22 +355,13 @@ test("a paid payment found after a lost reply settles and keeps its stock", asyn
   assert.deepEqual({ settled: f.counts.settled, released: f.counts.released }, { settled: 1, released: 0 });
 });
 
-test("a payment that arrives after its checkout ended is kept, and never becomes an order", async (t) => {
-  for (const [ended, lost] of [["expired", false], ["failed", false], ["expired", true]] as const) {
-    await t.test(lost ? "released without a reference" : ended, async (t) => {
+test("a payment that arrives after the provider ended it is kept for a person, and never becomes an order", async (t) => {
+  for (const ended of ["expired", "failed"] as const) {
+    await t.test(ended, async (t) => {
       const f = await fixture(t);
-      if (lost) {
-        f.website.refuse = { start: "provider_unavailable" };
-        await assert.rejects(f.start());
-        f.website.refuse = {};
-        f.at(placed + minutes(60));
-        await f.reconcile();
-        f.website.payments.push({ attemptId: f.current().id, reference: "pay_1", status: "pending", amountMinor: 1200, currency: "zar" });
-      } else {
-        await f.start();
-        Object.assign(f.website.payments[0], { status: ended, redirectUrl: undefined });
-        await f.reconcile();
-      }
+      await f.start();
+      Object.assign(f.website.payments[0], { status: ended, redirectUrl: undefined });
+      await f.reconcile();
       assert.equal(f.current().status, ended);
       f.website.payments[0].status = "paid";
       const notice = { attemptId: f.current().id, reference: "pay_1" };
@@ -377,12 +370,14 @@ test("a payment that arrives after its checkout ended is kept, and never becomes
       assert.equal(f.current().status, ended);
       assert.equal(f.current().provider_reference, "pay_1");
       assert.ok(f.current().late_payment_at);
-      assert.deepEqual(f.counts, { reserved: 1, settled: 0, released: 1, late: 1, refunds: 0 });
+      assert.deepEqual(f.counts, { reserved: 1, settled: 0, released: 1, reopened: 0, late: 1, refunds: 0 });
       assert.equal((await f.status()).payment.orderNumber, undefined);
       // The administrator refunds it at the provider. There is no order to refund here.
       f.website.refunds.push({ reference: "re_1", amountMinor: 1200, status: "succeeded" });
       await f.notice({ ...notice, refundReference: "re_1" });
       assert.equal(f.counts.refunds, 0);
+      // Its details went when the provider ruled out a payment.
+      await assert.rejects(f.createOrder(), { status: 409, code: "order_details_missing" });
       // The checks for a late payment are the same as for any other.
       f.website.payments[0].amountMinor = 1;
       await assert.rejects(f.notice(notice), { code: "payment_mismatch" });
@@ -460,7 +455,7 @@ test("closing an attempt whose paid payment can't be accepted releases its stock
       assert.deepEqual(await f.close(), closed);
       assert.deepEqual([f.issue(), f.current().provider_reference], ["mismatch", "pay_1"]);
       assert.deepEqual(f.reported, [{ amountMinor: 1, currency: "zar", issue: "mismatch" }]);
-      assert.deepEqual(f.counts, { reserved: 1, settled: 0, released: 1, late: 1, refunds: 0 });
+      assert.deepEqual(f.counts, { reserved: 1, settled: 0, released: 1, reopened: 0, late: 1, refunds: 0 });
       assert.deepEqual(await f.handle(), closed);
       assert.equal(f.issue(), null);
     });
@@ -504,7 +499,7 @@ test("a payment that belongs to another attempt never settles this one or keeps 
   }
 });
 
-test("an unpaid, unreachable or unanswerable attempt can be closed, and a payment after that is a late payment", async (t) => {
+test("an unpaid, unreachable or unanswerable attempt can be closed, and a payment after that is an order if the items are still there", async (t) => {
   const cases: Record<string, (website: Awaited<ReturnType<typeof fixture>>["website"]) => void> = {
     "still open": () => undefined,
     "failed": ({ payments }) => { Object.assign(payments[0], { status: "failed", redirectUrl: undefined }); },
@@ -529,11 +524,53 @@ test("an unpaid, unreachable or unanswerable attempt can be closed, and a paymen
       f.website.account.mode = "test";
       Object.assign(f.website.payments[0], { status: "paid", redirectUrl: undefined });
       await f.notice({ attemptId: id, reference: "pay_1" });
-      assert.equal(f.current().status, "expired");
-      assert.equal(f.counts.late, 1);
-      assert.equal(f.issue(), "late_payment");
+      // Unless the provider had ruled a payment out, or a person already had to look at one.
+      const kept = name === "failed" || name === "answered by the live account";
+      assert.equal(f.current().status, kept ? "expired" : "paid");
+      assert.deepEqual([f.counts.settled, f.counts.reopened, f.counts.late], kept ? [0, 0, 1] : [1, 1, 0]);
+      assert.equal(f.issue(), kept ? "late_payment" : null);
     });
   }
+});
+
+test("a late payment without stock waits for a person, who can make it one order once there is stock", async (t) => {
+  const f = await fixture(t);
+  await f.start();
+  await assert.rejects(f.createOrder(), { code: "no_late_payment" }, "an open checkout isn't known to be paid");
+  f.website.refuse = { retrieve: "provider_unavailable" };
+  await f.close();
+  await assert.rejects(f.createOrder(), { code: "no_late_payment" });
+  f.website.refuse = {};
+  f.stock.left = false;
+  Object.assign(f.website.payments[0], { status: "paid", redirectUrl: undefined });
+  const notice = { attemptId: f.current().id, reference: "pay_1" };
+  await f.notice(notice);
+  assert.equal(f.issue(), "late_payment");
+  await assert.rejects(f.createOrder(), { status: 409, code: "not_enough_stock" });
+  // New stock and another notice change nothing. It is a person's decision by now.
+  f.stock.left = true;
+  await f.notice(notice);
+  assert.deepEqual([f.issue(), f.counts.settled], ["late_payment", 0]);
+  for (let press = 0; press < 2; press++) assert.deepEqual(await f.createOrder(), { attemptId: f.current().id, status: "paid" });
+  assert.deepEqual([f.issue(), f.counts.settled, f.counts.reopened], [null, 1, 1]);
+  // It is an order like any other now, so a refund reaches it.
+  f.website.refunds.push({ reference: "re_1", amountMinor: 1200, status: "succeeded" });
+  await f.notice({ ...notice, refundReference: "re_1" });
+  assert.equal(f.counts.refunds, 1);
+});
+
+test("a late payment that was reopened but not settled is settled by the next check", async (t) => {
+  const f = await fixture(t);
+  await f.start();
+  await f.close();
+  Object.assign(f.website.payments[0], { status: "paid", redirectUrl: undefined });
+  const settle = t.mock.method(f.store, "settle", async () => { throw new ApiError(503, "payment_store_unavailable", "Down."); }, { times: 1 });
+  f.at(placed + minutes(40));
+  await assert.rejects(f.reconcile(), { status: 503 });
+  assert.equal(settle.mock.callCount(), 1);
+  assert.equal(f.current().status, "pending");
+  assert.equal((await f.reconcile()).payment.status, "paid");
+  assert.deepEqual([f.counts.settled, f.counts.reopened], [1, 1]);
 });
 
 test("a closed attempt is read again until the provider rules out a payment or its time is over", async (t) => {
@@ -555,10 +592,10 @@ test("a closed attempt is read again until the provider rules out a payment or i
         assert.ok(f.current().payable_until, "an open page is no answer");
         Object.assign(f.website.payments[0], { status: outcome, redirectUrl: undefined });
         f.at(placed + minutes(59));
-        assert.equal((await f.reconcile()).payment.status, "expired");
+        assert.equal((await f.reconcile()).payment.status, outcome === "paid" ? "paid" : "expired");
         assert.equal(f.current().payable_until, null);
-        assert.equal(f.issue(), outcome === "paid" ? "late_payment" : null);
-        assert.deepEqual([f.counts.settled, f.counts.released], [0, 1]);
+        assert.equal(f.issue(), null);
+        assert.deepEqual([f.counts.settled, f.counts.released], [outcome === "paid" ? 1 : 0, 1]);
       });
     }
   }
@@ -587,8 +624,7 @@ test("a closed attempt is read again until the provider rules out a payment or i
     await f.close();
     assert.equal(f.current().payable_until, new Date(placed + minutes(210)).toISOString());
     Object.assign(f.website.payments[0], { status: "paid", redirectUrl: undefined });
-    await f.reconcile();
-    assert.equal(f.issue(), "late_payment");
+    assert.equal((await f.reconcile()).payment.status, "paid");
   });
   await t.test("the reference found by the close is kept", async (t) => {
     const f = await fixture(t);

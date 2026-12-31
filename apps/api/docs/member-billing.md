@@ -25,7 +25,7 @@ Three Acts configures [website member roles](website-members.md) on the shop own
 
 ## One-time purchases
 
-A mapped product requires an active signed-in shopper at reservation. The reservation records the buyer's immutable identity and the configured role in a private table. No extra fields travel to the payment provider or the customer's order. Ordinary products retain guest checkout. Simulated checkouts, test payments, late payments, holds and orders placed before setup give no access.
+A mapped product requires an active signed-in shopper at reservation. The reservation records the buyer's immutable identity and the configured role in a private table. No extra fields travel to the payment provider or the customer's order. Ordinary products retain guest checkout. Simulated checkouts, test payments, late payments without an order, holds and orders placed before setup give no access.
 
 Source checks the settled payment, ownership and refund records each time access is requested. A **successful partial or full refund** withdraws all roles from that checkout because the current refund record has no per-product allocation. A separately paid subscription or another qualifying order still counts. Existing purchases keep their original role when a mapping changes. Retiring that role ends its permissions for everyone.
 

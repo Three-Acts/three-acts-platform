@@ -24,7 +24,7 @@ test("only signed-in administrators close attempts and handle late payments, by 
     id, provider: "fixture", mode: "live", status: "pending", site_key: fakeSite, created_at: new Date(0).toISOString(),
     amount_minor: 500, currency: "zar", provider_reference: "pay_1", checkout_payload: null, recovery_count: 2,
     recovery_after: null, recovery_issue: null as string | null, late_payment_at: null as string | null, order_number: "A-1",
-    reported_minor: null, reported_currency: null, unpaid_order: { customer_name: "Amina", customer_email: "amina@example.test", items: "[]" }
+    reported_minor: null, reported_currency: null, unpaid_order: { customer_name: "Amina", customer_email: "amina@example.test", items: "[]", checkout: {} }
   };
   const calls: unknown[] = [];
   t.mock.method(console, "info", () => undefined);
@@ -65,7 +65,7 @@ test("only signed-in administrators close attempts and handle late payments, by 
   assert.equal((await post(undefined, "close_unpaid")).status, 401);
   // The service credential never decides, or reads whose payments they are.
   assert.equal((await send(recovery, service)).status, 401);
-  for (const action of ["close_unpaid", "late_payment_handled"]) assert.equal((await post(service, action)).status, 401);
+  for (const action of ["close_unpaid", "create_order", "late_payment_handled"]) assert.equal((await post(service, action)).status, 401);
   assert.deepEqual(calls, []);
   // Who counts as an administrator is a hosted rule. Local work has no roles.
   process.env.NODE_ENV = "production";
@@ -75,7 +75,7 @@ test("only signed-in administrators close attempts and handle late payments, by 
   process.env.CMS_WORKSPACES = process.env.CMS_WORKSPACES!.replace("https://127.0.0.1", website.origin);
   assert.equal((await post(admin, "refund")).code, "invalid_payment_action");
   assert.equal((await post(admin, "close_unpaid", "1")).code, "invalid_checkout_attempt");
-  assert.equal((await post(admin, "late_payment_handled")).code, "no_late_payment");
+  for (const action of ["create_order", "late_payment_handled"]) assert.equal((await post(admin, action)).code, "no_late_payment");
   assert.deepEqual(calls.splice(0), [["finance_handle_late_payment", "admin@example.test"]]);
 
   assert.deepEqual(await post(admin, "close_unpaid"), { status: 200, code: undefined, data: { attemptId: id, status: "expired" } });
@@ -86,9 +86,11 @@ test("only signed-in administrators close attempts and handle late payments, by 
     available: true, more: false, attempts: [{
       id, provider: "fixture", reference: "pay_1", status: "expired", createdAt: row.created_at, overdue: false,
       checks: 2, nextCheck: null, issue: "late_payment", orderNumber: "A-1", amount: 5, currency: "ZAR",
-      customerName: "Amina", customerEmail: "amina@example.test", items: [], paid: null
+      customerName: "Amina", customerEmail: "amina@example.test", items: [], paid: null, canCreateOrder: true
     }]
   });
+  assert.equal((await post(admin, "create_order")).code, "not_enough_stock");
+  assert.deepEqual(calls.splice(0), [["finance_reopen_checkout", "admin@example.test"]]);
   assert.equal((await post(admin, "late_payment_handled")).status, 200);
   assert.deepEqual(calls.splice(0), [["finance_handle_late_payment", "admin@example.test"]]);
 });

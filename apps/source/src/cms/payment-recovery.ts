@@ -27,6 +27,8 @@ export type RecoveryAttempt = {
   customerName?: string;
   customerEmail?: string;
   items?: { name: string; quantity: number }[];
+  /** With `late_payment`: it can still become its order, once there is stock. */
+  canCreateOrder?: true;
   /** What the provider reported, when it isn't what the order asked for. */
   paid?: { amount: number; currency: string } | null;
   /** Made in the provider's test mode. */
@@ -35,7 +37,7 @@ export type RecoveryAttempt = {
 
 export type RecoveryQueue = { available: false } | { available: true; attempts: RecoveryAttempt[]; more: boolean };
 
-export type PaymentDecision = "close_unpaid" | "late_payment_handled";
+export type PaymentDecision = "close_unpaid" | "create_order" | "late_payment_handled";
 
 export type PaymentList = {
   attempts: RecoveryAttempt[];
@@ -80,7 +82,8 @@ export function listOrder(attempts: RecoveryAttempt[]): RecoveryAttempt[] {
 }
 
 export function paymentState(attempt: RecoveryAttempt): { label: string; tone: ListColumnTone } {
-  const [label, tone] = needsReview(attempt) ? ["Needs review", "attention"] as const : ["Waiting", "pending"] as const;
+  const [label, tone] = attempt.issue === "late_payment" ? ["Needs a decision", "attention"] as const
+    : needsReview(attempt) ? ["Needs review", "attention"] as const : ["Waiting", "pending"] as const;
   return { label: attempt.test ? `Test · ${label}` : label, tone };
 }
 
@@ -111,7 +114,9 @@ export function describePayment(attempt: RecoveryAttempt): string {
     const [reason, next] = attempt.issue === "credentials"
       ? ["The customer paid, but the payment couldn’t be checked", "Contact whoever looks after the website to refund them."]
       : attempt.issue === "mismatch" ? [mismatch, `Refund the customer in ${provider} first.`]
-      : ["The customer paid after the checkout ended", `Refund them in ${provider} first.`];
+      : attempt.canCreateOrder ? ["The customer paid after the checkout ended and there wasn’t enough stock left",
+        `Decide whether to refund them in ${provider}, or to create the order once you have stock.`]
+      : ["The customer paid after the checkout ended", `Decide with them whether to refund them in ${provider} or to do something else.`];
     return `${reason}, so there is no order. ${attempt.test ? "It was a test, so no money was taken." : next}`;
   }
   if (attempt.issue === "mismatch") return `${mismatch}, so the order can’t be placed.`;
@@ -130,30 +135,41 @@ export type DecisionCopy = {
   failed: string;
 };
 
+const createOrder: DecisionCopy = {
+  action: "create_order",
+  button: "Create order",
+  title: "Create this order?",
+  description: "It becomes a normal paid order, and its items come out of your stock. Don’t do this if the customer has been refunded.",
+  variant: "primary",
+  done: "Order created",
+  failed: "Couldn’t create the order"
+};
+
 /**
- * The one thing an administrator may decide about a payment, in words. A
- * checkout still on schedule has nothing to decide: the customer may be
- * paying right now.
+ * What an administrator may decide about a payment, in words. A checkout still
+ * on schedule has nothing to decide: the customer may be paying right now.
  */
-export function decisionFor(attempt: RecoveryAttempt): DecisionCopy | undefined {
+export function decisionsFor(attempt: RecoveryAttempt): DecisionCopy[] {
   const provider = providerName(attempt.provider);
   if (hasEnded(attempt)) {
-    return {
+    const handled: DecisionCopy = {
       action: "late_payment_handled",
       button: "Mark as handled",
       title: "Mark this payment as handled?",
       description: `${attempt.test ? "It was a test, so there is nothing to refund."
         : attempt.issue === "credentials" ? "Do this once the customer has been refunded."
+        : attempt.issue === "late_payment" ? `Do this once you’ve refunded the customer in ${provider}, or settled it with them another way. No order is made.`
         : `Do this once you’ve refunded the customer in ${provider}.`} The payment leaves this list for good.`,
       variant: "primary",
       done: "Payment marked as handled",
       failed: "Couldn’t mark the payment as handled"
     };
+    return attempt.canCreateOrder ? [createOrder, handled] : [handled];
   }
-  if (!attempt.overdue && !needsReview(attempt)) return undefined;
+  if (!attempt.overdue && !needsReview(attempt)) return [];
   // The customer may well have paid a wrong amount, so closing doesn't ask for proof that they didn't.
   if (attempt.issue === "mismatch") {
-    return {
+    return [{
       action: "close_unpaid",
       button: "Close checkout",
       title: "Close this checkout?",
@@ -161,9 +177,9 @@ export function decisionFor(attempt: RecoveryAttempt): DecisionCopy | undefined 
       variant: "danger",
       done: "Checkout closed",
       failed: "Couldn’t close the checkout"
-    };
+    }];
   }
-  return {
+  return [{
     action: "close_unpaid",
     button: "Close as unpaid",
     title: "Close this payment as unpaid?",
@@ -171,5 +187,5 @@ export function decisionFor(attempt: RecoveryAttempt): DecisionCopy | undefined 
     variant: "danger",
     done: "Payment closed as unpaid",
     failed: "Couldn’t close the payment"
-  };
+  }];
 }

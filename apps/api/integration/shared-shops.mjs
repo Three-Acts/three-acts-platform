@@ -529,16 +529,22 @@ try {
     }
     assert.equal(stored(), facts);
 
-    // Closed by hand while the customer's page is still open, then paid. This notice is lost too.
+    // Closed by hand while the customer's page is still open, then paid. This notice is lost too. The item
+    // is still there, so it becomes the order it was meant to be, even though the site is archived by now.
     const { payment } = await call("POST", "/shop/checkout", { key: randomUUID(), body: { ...checkout(), paymentMethod: "card" }, status: 201 });
     const decide = action => call("POST", "/finance/resolve", { token: admin, body: { attemptId: payment.attemptId, action } });
+    const units = () => Number(query(`select inventory from ${a}.products where id='${made.id}';`));
+    const held = units();
     await decide("close_unpaid");
+    assert.equal(units(), held + 1);
+    await call("DELETE", site("shop"), { token: owner });
     websites[0].pay();
     const late = await recover();
-    assert.deepEqual([late.checked, late.paid, late.review], [1, 0, ["cedar-house/shop"]]);
-    assert.deepEqual(await paymentsToReview(), [{ id: payment.attemptId, status: "expired", issue: "late_payment", reference: "pay_late" }]);
+    assert.deepEqual([late.checked, late.paid, late.review], [1, 1, []]);
+    await call("POST", site("shop") + "/restore", { token: owner });
+    assert.equal(units(), held);
+    assert.equal(query(`select shipping_address || '|' || payment_status from ${a}.orders where payment_attempt_id='${payment.attemptId}';`), "1 Road|paid");
     assert.equal((await recover()).checked, 0);
-    await decide("late_payment_handled");
 
     // The website reports another amount. The order isn't paid, and the list shows what arrived.
     const short = await call("POST", "/shop/checkout", { key: randomUUID(), body: { ...checkout(), paymentMethod: "card" }, status: 201 });
@@ -559,6 +565,7 @@ try {
     assert.equal(query(`select unpaid_order is null from ${a}.finance_checkout_attempts where id='${short.payment.attemptId}';`), "t",
       "the customer's details go once it is handled");
 
+    query(`update ${a}.products set inventory=5 where id='${made.id}';`);
     // Archived while a customer is paying. The website's notice still makes it an order.
     const settings = await call("GET", site("shop") + "/features", { token: admin });
     const startPayment = () => call("POST", "/shop/checkout", { key: randomUUID(), body: { ...checkout(), paymentMethod: "card" }, status: 201 });
@@ -617,16 +624,24 @@ try {
     await call("POST", site("shop") + "/restore", { token: owner });
     // The next shopper gets it. The first one pays after all, which makes no order and is left to a person.
     websites[0].silence(false);
-    websites[0].pay();
+    const next = await startPayment();
+    websites[0].pay({ attemptId: silent.payment.attemptId, reference: "pay_silent" });
     const after = await recover();
     assert.deepEqual([after.checked, after.paid, after.review], [1, 0, ["cedar-house/shop"]]);
-    await startPayment();
     assert.equal(stock(), "0|0");
     assert.deepEqual(await paymentsToReview().then(rows => rows.map(({ id, issue }) => [id, issue])),
       [[silent.payment.attemptId, "late_payment"], [query(`select id from ${a}.finance_checkout_attempts where status='pending';`), null]]);
     assert.equal(query(`select count(*) from ${a}.orders where payment_attempt_id='${silent.payment.attemptId}';`), "0");
-    await call("POST", "/finance/resolve", { token: admin, body: { attemptId: silent.payment.attemptId, action: "late_payment_handled" } });
-    websites[0].pay({ status: "expired" });
+    // Staff keep the sale. That waits for stock, and makes one order however often they ask.
+    const createOrder = status => call("POST", "/finance/resolve", { token: admin, status, body: { attemptId: silent.payment.attemptId, action: "create_order" } });
+    assert.equal((await call("GET", "/finance/recovery", { token: admin })).attempts[0].canCreateOrder, true);
+    assert.equal((await createOrder(409)).code, "not_enough_stock");
+    query(`update ${a}.products set inventory=1 where id='${made.id}';`);
+    for (let press = 0; press < 2; press++) assert.deepEqual(await createOrder(), { attemptId: silent.payment.attemptId, status: "paid" });
+    assert.equal(query(`select count(*) || '|' || min(shipping_address) from ${a}.orders where payment_attempt_id='${silent.payment.attemptId}';`), "1|1 Road");
+    assert.equal(stock(), "0|0");
+    assert.equal((await paymentsToReview()).length, 1);
+    websites[0].pay({ attemptId: next.payment.attemptId, reference: "pay_next", status: "expired" });
     query(`update ${a}.finance_checkout_attempts set created_at = now() - interval '10 minutes' where status = 'pending';`);
     assert.equal((await recover()).expired, 1);
   } finally {

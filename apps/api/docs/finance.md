@@ -10,7 +10,7 @@ Each website takes its own payments. Its code chooses the provider, and its Verc
 
 ## Set up a site
 
-1. Apply these migrations to the site's own database, in this order, after the earlier ones: `20261211100000_finance_checkout.sql`, `20261212093000_payment_recovery.sql`, `20261212111400_verified_refunds.sql`, `20261212112800_checkout_preference.sql`, `20261222084903_test_payments.sql`, `20261222093000_late_payments.sql`, `20261222100000_payment_review.sql` and `20261231080000_payment_time_limit.sql`. On a shared installation, apply the current `schema/shared/007_shop_template.sql` once to the agency database instead. See [updating shops](cms/shared-source.md#updating-shops).
+1. Apply these migrations to the site's own database, in this order, after the earlier ones: `20261211100000_finance_checkout.sql`, `20261212093000_payment_recovery.sql`, `20261212111400_verified_refunds.sql`, `20261212112800_checkout_preference.sql`, `20261222084903_test_payments.sql`, `20261222093000_late_payments.sql`, `20261222100000_payment_review.sql`, `20261231080000_payment_time_limit.sql` and `20261231100000_late_orders.sql`. On a shared installation, apply the current `schema/shared/007_shop_template.sql` once to the agency database instead. See [updating shops](cms/shared-source.md#updating-shops).
 2. Set the [site's prices](site-pricing.md). The provider must accept the site's currency.
 3. Check the site's address in Source. The API calls the website there. Use the address that serves the site, not one that redirects to it. The API does not follow redirects.
 4. Give the API and the website the same key, `PAYMENT_SITE_SECRET`. Source does this for websites it creates. For any other website, generate at least 32 random characters. Set them in the API with the workspace and site prefix, and in the website's Vercel project for Production only.
@@ -58,7 +58,7 @@ A payment ends once, in one database transaction. Paid creates the order. Failed
 A shopper has 30 minutes to pay, with every provider. Five minutes later the [payment check](payment-recovery.md#schedule-the-check) ends a checkout that isn't paid, whatever the provider says or doesn't say, and its stock and promotion are free again. The five minutes let a payment made at the last moment be reported.
 
 - The check asks the website once more first. A payment that was made in time still becomes an order.
-- The shopper sees that the checkout expired. Nobody can call them back from the provider's page. If they still pay there, no order is made and the payment is listed as a [late payment](payment-recovery.md#late-payments) to refund.
+- The shopper sees that the checkout expired. Nobody can call them back from the provider's page. If they still pay there, it becomes a normal order while the items are in stock. Otherwise staff decide what to do with the [late payment](payment-recovery.md#late-payments).
 - While the stock is held, another shopper who wants the last one is told that it's out of stock.
 - To change the limit, change `checkoutLifetimeSeconds` in `src/services/finance/checkout.ts`. Stripe allows no less than 30 minutes.
 

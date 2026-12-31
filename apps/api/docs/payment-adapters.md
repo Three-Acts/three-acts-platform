@@ -13,7 +13,7 @@ The messages are defined in [website-payments.ts](../src/contracts/commerce/webs
 | The adapter must | Otherwise |
 | --- | --- |
 | Return the same payment when `start` repeats an attempt ID | A shopper could pay twice. |
-| Close the payment page at `expiresAt`, 30 minutes after checkout, or at most three minutes later | A shopper can pay after the stock was released, which is 35 minutes after checkout. It becomes a [late payment](payment-recovery.md#late-payments). |
+| Close the payment page at `expiresAt`, 30 minutes after checkout, or at most three minutes later | A shopper can pay after the stock was released, which is 35 minutes after checkout. It becomes an order only if the items are still in stock. See [late payments](payment-recovery.md#late-payments). |
 | Report a payment's status, amount, currency and attempt ID from the provider in `retrieve` | The API refuses the payment, and nobody gets an order. |
 | Report a payment that ended unpaid as `failed` or `expired` | The stock stays on hold until the [time limit](finance.md#the-time-limit). |
 | Return `null` from `find` only when the provider has proved that no payment exists, and throw when unsure | Stock can be released for a payment that someone may still make. |

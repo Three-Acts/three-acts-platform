@@ -41,7 +41,7 @@ export type RecoveryAttempt = {
   checks: number;
   nextCheck: string | null;
   /**
-   * `late_payment`: paid after the checkout ended. On an ended attempt, `mismatch`
+   * `late_payment`: paid after the checkout ended, when its items couldn't be held again. On an ended attempt, `mismatch`
    * and `credentials` also mean that money was reported. None of them has an order.
    */
   issue: "credentials" | "mismatch" | "unavailable" | "late_payment" | null;
@@ -53,6 +53,8 @@ export type RecoveryAttempt = {
   customerName: string;
   customerEmail: string;
   items: { name: string; quantity: number }[];
+  /** With `late_payment`: everything the order needs is still known, so `create_order` can make it. */
+  canCreateOrder?: true;
   /** With `mismatch`: what the provider reported, when that is another amount or currency. */
   paid: { amount: number; currency: string } | null;
   /** The website took this payment in test mode. */
@@ -64,11 +66,17 @@ export type RecoveryQueueResponse = { available: false } | { available: true; at
  * `close_unpaid` ends an open attempt and releases its stock. When the website
  * reports a payment that is in order, it is refused and the order is created.
  * A paid payment that can't be accepted stays listed on the ended attempt.
- * `late_payment_handled` takes any ended attempt off the list. Both record who
- * did it, and only a signed-in administrator can use them.
+ * `create_order` turns a `late_payment` into its order, and is refused with
+ * `not_enough_stock` until there is stock for it. `late_payment_handled` takes
+ * any ended attempt off the list without an order. All of them record who did
+ * it, and only a signed-in administrator can use them.
  */
-export type ResolvePaymentRequest = { attemptId: string; action: "close_unpaid" | "late_payment_handled" };
-export type ResolvePaymentResponse = { attemptId: string; status: "failed" | "expired" };
+export type ResolvePaymentRequest = { attemptId: string; action: "close_unpaid" | "create_order" | "late_payment_handled" };
+export type ResolvePaymentResponse = {
+  attemptId: string;
+  /** `paid` only for `create_order`. */
+  status: "failed" | "expired" | "paid";
+};
 
 export const siteApiPaths = {
   recovery: () => "/finance/recovery" as const,
