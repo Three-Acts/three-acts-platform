@@ -234,11 +234,12 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
 
   /** Asks for the attempt's payment without knowing its reference. */
   function find({ id, created_at }: CheckoutAttempt) {
-    const createdAt = Math.floor(Date.parse(created_at) / 1000);
+    const seconds = (time: number) => Math.floor(time / 1000);
     return provider.find({
       attemptId: id,
-      createdAfter: createdAt - providerClockMarginSecs,
-      createdBefore: createdAt + checkoutLifetimeSeconds + providerClockMarginSecs
+      createdAfter: seconds(Date.parse(created_at)) - providerClockMarginSecs,
+      // Some providers only have a payment once the shopper has paid.
+      createdBefore: seconds(now()) + providerClockMarginSecs
     });
   }
 
