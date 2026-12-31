@@ -2,7 +2,7 @@ import { escapeHtml, sendSiteEmail, siteEmailConfigured } from "../email.js";
 import { currentSite } from "../workspaces.js";
 import type { CmsRecord } from "../../domains/cms-schema/index.js";
 import { consumeSiteBudget } from "../request-limit.js";
-import { answersEmail, limitEmail, noticeEmail, personOf } from "./emails.js";
+import { answersEmail, limitEmail, personOf } from "./emails.js";
 import { inboxAddress } from "./inbox-address.js";
 import { holdEmail, sendWaitingLater } from "./waiting-emails.js";
 
@@ -29,9 +29,9 @@ export async function notifyResponder(email: string, recordId: string): Promise<
 const NOTIFICATION_BUDGET = 100;
 
 /**
- * Emails the addresses chosen in Source, after a durable insert. The answers
- * go only to people who can read this inbox right now. Everyone else is told
- * that something arrived. Past the limit, and where an email fails, the
+ * Emails the addresses chosen in Source, after a durable insert. Each gets the
+ * full answers, whether or not they use Source: the site's administrators
+ * chose them. The link is only for someone who can open the inbox. Past the limit, and where an email fails, the
  * submission waits for a summary. The unread entry remains if nothing can be sent.
  */
 export async function notifyRecipients(recipients: string[], recordId: string, values: Partial<CmsRecord["values"]>): Promise<void> {
@@ -47,7 +47,7 @@ export async function notifyRecipients(recipients: string[], recordId: string, v
       const person = personOf(recordId, values);
       const results = await Promise.allSettled(recipients.map(async (to) => {
         const address = await inboxAddress(to);
-        return sendSiteEmail({ to, ...(address ? answersEmail(site, person, address + encodeURIComponent(recordId)) : noticeEmail(site)) });
+        return sendSiteEmail({ to, ...answersEmail(site, person, address && address + encodeURIComponent(recordId)) });
       }));
       missed = recipients.filter((_, index) => results[index].status === "rejected");
     }

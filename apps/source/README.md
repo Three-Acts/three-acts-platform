@@ -64,7 +64,7 @@ When a site’s setup stops partway, its card says **Setup paused** and the site
 
 Select **+** beside **Collections** to make one. Name it and add its fields; the preview shows the item form as editors will see it. Right-click a collection made in Source to edit, rename or delete it. The built-in collections can’t be changed. A field’s type can only change to one its saved values fit, and a field or collection is only deleted once it’s empty.
 
-In **Forms**, select **+** beside **Form submissions** to make a form: its questions, who gets an email and whether it accepts messages. The website shows it once a developer adds the form by its ID, and later changes to its questions reach the website without a new build. Right-click a form to edit it. Forms the website sets up itself only let you choose who gets an email. **••• → Default email recipients…** sets who hears about every form without its own addresses. A form that still has messages can’t be deleted. Switch off **Accept new messages** to stop it instead.
+In **Forms**, select **+** beside **Form submissions** to make a form: its questions, who gets an email and whether it accepts messages. The website shows it once a developer adds the form by its ID, and later changes to its questions reach the website without a new build. Right-click a form to edit it. Forms the website sets up itself only let you choose who gets an email. **••• → Default email recipients…** sets who hears about every form without its own addresses. Everyone listed gets the full answers by email, whether or not they use Source, so check each address. A form that still has messages can’t be deleted. Switch off **Accept new messages** to stop it instead.
 
 ## Work in several languages
 

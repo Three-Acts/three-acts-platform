@@ -6,7 +6,7 @@ import { bookingLines } from "./bookings.js";
 
 type Answer = { label: string; text: string };
 export type Mail = Omit<EmailMessage, "to">;
-/** One person who filled in a form, as a reader of the inbox may see them. */
+/** One person who filled in a form, as everyone on its list sees them. */
 export type Person = { id: string; answers: Answer[]; email?: string };
 
 function answerText({ value, optionLabel }: SubmissionAnswer): string {
@@ -46,24 +46,17 @@ const escaped = (value: string) => escapeHtml(value).replace(/\r\n?|\n/g, "<br>"
 /** Gmail stacks emails with the same subject, where Reply answers the newest one. A header of its own keeps each person apart. */
 const apart = () => ({ "X-Entity-Ref-ID": crypto.randomUUID() });
 
-export function answersEmail(site: string, { answers, email }: Person, url: string): Mail {
+/** `url` is only for someone who can open the inbox. Others get the same answers without a link. */
+export function answersEmail(site: string, { answers, email }: Person, url?: string): Mail {
   const unreachable = email ? [] : ["Pressing Reply won't reach this person. Use the contact details above, if they left any."];
   return {
     subject: `New form submission from ${site}`,
-    text: [...answers.map(({ label, text }) => `${label}: ${text}`), ...unreachable, `Open it in Source: ${url}`].join("\n\n"),
+    text: [...answers.map(({ label, text }) => `${label}: ${text}`), ...unreachable, ...(url ? [`Open it in Source: ${url}`] : [])].join("\n\n"),
     html: answers.map(({ label, text }) => `<p><strong>${escapeHtml(label)}</strong><br>${escaped(text)}</p>`).join("") +
-      unreachable.map(paragraph).join("") + `<p><a href="${escapeHtml(url)}">Open it in Source</a></p>`,
+      unreachable.map(paragraph).join("") + (url ? `<p><a href="${escapeHtml(url)}">Open it in Source</a></p>` : ""),
     headers: apart(),
     ...(email && { replyTo: email })
   };
-}
-
-/** For an address that can't read submissions. It never says who wrote, so it has no reply address either. */
-export function noticeEmail(site: string, count = 1): Mail {
-  const text = `${site} has ${count === 1 ? "a new form submission" : `${count} more form submissions`}. ` +
-    "The answers are left out because this address can't read submissions in Source. Someone with access can open " +
-    `${count === 1 ? "it" : "them"} there.`;
-  return { subject: count === 1 ? `New form submission from ${site}` : `${count} more form submissions from ${site}`, text, html: paragraph(text) };
 }
 
 /** Where nothing can remember the ones past the limit. */
@@ -84,16 +77,17 @@ const writeTo = (email: string) => `<a href="mailto:${escapeHtml(encodeURICompon
 /** A short line has one of each at most, so nobody can fill it up with fields of their own. */
 function contactDetails({ answers, email }: Person): string[] {
   const first = (label: RegExp, length: number) => answers.find((answer) => label.test(answer.label))?.text.trim().slice(0, length);
-  return [first(/^name$/i, 80), email ?? first(/^e-?mail/i, 254), first(/phone|mobile|cell|whats ?app/i, 40)].filter((text) => text !== undefined);
+  return [first(/^name$/i, 80), email ?? first(/^e-?mail/i, 254), first(/phone|mobile|\bcell|whats ?app/i, 40)].filter((text) => text !== undefined);
 }
 
 /**
  * Everyone who got no email of their own, oldest first, in as few emails as the
  * inbox shows whole. Nobody is left out: after `FULL_EMAILS` a person takes one
- * line with their name, contact details and the link to their answers.
+ * line with their name, contact details and, for someone who can open the
+ * inbox at `address`, the link to their answers.
  */
-export function summaryEmails(site: string, people: Person[], address: string): { mail: Mail; ids: string[] }[] {
-  const link = ({ id }: Person) => address + encodeURIComponent(id);
+export function summaryEmails(site: string, people: Person[], address?: string): { mail: Mail; ids: string[] }[] {
+  const link = ({ id }: Person) => address && address + encodeURIComponent(id);
   if (people.length === 1) return [{ mail: answersEmail(site, people[0], link(people[0])), ids: [people[0].id] }];
 
   type Part = { ids: string[]; text: string[]; html: string[]; bytes: number; short: boolean };
@@ -102,15 +96,15 @@ export function summaryEmails(site: string, people: Person[], address: string): 
   for (const [index, person] of people.entries()) {
     const url = link(person);
     const position = `${index + 1} of ${people.length}`;
-    const open = `<a href="${escapeHtml(url)}">Open it in Source</a>`;
+    const open = url ? [`<a href="${escapeHtml(url)}">Open it in Source</a>`] : [];
     // Only the person's own address is a link. Another answer about an email address stays as it was given.
     const shown = (text: string) => text.trim() === person.email ? writeTo(person.email) : escaped(text);
     const entry = () => short ? {
-      html: `<p><strong>${position}</strong> ${[...contactDetails(person).map(shown), open].join(", ")}</p>`,
-      text: [`${position}: ${contactDetails(person).join(", ")}`, url].join("\n")
+      html: `<p><strong>${position}</strong> ${[...contactDetails(person).map(shown), ...open].join(", ")}</p>`,
+      text: [`${position}: ${contactDetails(person).join(", ")}`, ...(url ? [url] : [])].join("\n")
     } : {
-      html: `<hr><h3>${position}</h3>${person.answers.map(({ label, text }) => `<p><strong>${escapeHtml(label)}</strong><br>${shown(text)}</p>`).join("")}<p>${open}</p>`,
-      text: [`--- ${position} ---`, ...person.answers.map(({ label, text }) => `${label}: ${text}`), `Open it in Source: ${url}`].join("\n\n")
+      html: `<hr><h3>${position}</h3>${person.answers.map(({ label, text }) => `<p><strong>${escapeHtml(label)}</strong><br>${shown(text)}</p>`).join("")}${open.map((html) => `<p>${html}</p>`).join("")}`,
+      text: [`--- ${position} ---`, ...person.answers.map(({ label, text }) => `${label}: ${text}`), ...(url ? [`Open it in Source: ${url}`] : [])].join("\n\n")
     };
     let next = entry();
     let part = parts.at(-1);
@@ -131,7 +125,8 @@ export function summaryEmails(site: string, people: Person[], address: string): 
   return parts.map(({ html, ids, short: brief, text }, index) => {
     const intro = [
       `${people.length} form submissions from ${site} got no email of their own, usually because many came at once. ` +
-        (brief ? "There are too many to write out in full, so these have a link to their answers." : "This is what each person sent, oldest first."),
+        (!brief ? "This is what each person sent, oldest first." : "There are too many to write out in full. " +
+          (address ? "These have a link to their answers." : "Someone who uses Source can read the answers of these people there.")),
       "Replying to this email doesn't reach the people below. Tap someone's email address to write to them."
     ];
     return {

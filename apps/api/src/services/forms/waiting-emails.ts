@@ -6,7 +6,7 @@ import { sendSiteEmail } from "../email.js";
 import { ApiError } from "../http.js";
 import { eachSite } from "../site-worker.js";
 import { currentSite, requestScope, sharedCms, withWorkspace } from "../workspaces.js";
-import { noticeEmail, personOf, summaryEmails, type Mail, type Person } from "./emails.js";
+import { personOf, summaryEmails, type Mail, type Person } from "./emails.js";
 import { inboxAddress } from "./inbox-address.js";
 import { inboxRule } from "./inbox-rules.js";
 
@@ -67,7 +67,7 @@ async function sendWaiting(headers: Record<string, string>): Promise<{ count: nu
   const claim = () => rpc<Waiting[]>("claim", { lease, limit: PAGE });
   let page = await claim();
   if (!page.length) return { count: 0, left: false };
-  // The settings may have changed during the wait: who gets an email, and who may read answers.
+  // The settings may have changed during the wait: who gets an email, and who can open the inbox.
   return withWorkspace({ headers }, true, async () => {
     const lists = new Map<string, Person[]>();
     const removed = new Map<string, Person[]>();
@@ -127,8 +127,7 @@ async function markSent(input: { lease: string; recipient: string; submissions: 
 
 async function emailsFor(to: string, people: Person[]): Promise<{ mail: Mail; ids: string[] }[]> {
   const site = currentSite()?.name ?? "Your website";
-  const address = await inboxAddress(to);
-  return address ? summaryEmails(site, people, address) : [{ mail: noticeEmail(site, people.length), ids: people.map(({ id }) => id) }];
+  return summaryEmails(site, people, await inboxAddress(to));
 }
 
 /** The scheduled check. It only finds work when a sender was cut off or an email failed. */

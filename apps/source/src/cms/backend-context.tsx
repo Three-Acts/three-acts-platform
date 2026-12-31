@@ -54,7 +54,7 @@ export type SiteAdministration = {
   manageSite: boolean;
   content: OpenSite;
   slug: string;
-  /** Who can open the workspace, to tell which form recipients may read answers. */
+  /** Who can open the workspace, to name the people who published. */
   members: () => Promise<MembersView>;
 };
 
