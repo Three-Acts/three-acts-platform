@@ -1,9 +1,13 @@
+import { LANGUAGES } from "@three-acts/sdk/content";
+
 /** The provider names countries and languages in English. These find the two-letter code each name stands for. */
 const LETTERS = Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
 const plain = (name: string) => name.normalize("NFKD").replace(/\p{M}|[’'.]/gu, "").replace(/ and /g, " & ").toLowerCase();
 
 function codesOf(type: "region" | "language"): Map<string, string> {
   const codes = new Map<string, string>();
+  // The browser's own names come after these, for the languages it knows.
+  if (type === "language") for (const [tag, [, name]] of Object.entries(LANGUAGES)) if (tag.length === 2) codes.set(plain(name), tag.toUpperCase());
   for (const style of ["long", "short"] as const) {
     const names = new Intl.DisplayNames("en", { type, style, fallback: "none" });
     for (const code of LETTERS.flatMap((first) => LETTERS.map((second) => first + second))) {

@@ -66,6 +66,7 @@ const defaultSuite = [
   "async-races.js",
   "axe-screens.js",
   "settings-races.js",
+  "languages.js",
   "unpublish.js",
   "field-reset.js",
   "editing-paste-slug-csv.js",

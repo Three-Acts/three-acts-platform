@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { localizeValues, readTranslations, translated, type CmsRecord } from "../../contracts/cms/index.js";
-import { displayLocale, toFaq, toSiteSettings } from "../../contracts/content/index.js";
+import { displayLocale, LANGUAGES, languageTag, toFaq, toSiteSettings } from "../../contracts/content/index.js";
 import { CmsError, collectionRegistry, findAssetUses, hasPublishWorkflow, isLocalizable, resolveSavedStatus, validateTranslations } from "../../domains/cms-schema/index.js";
 import { MemoryDataStore } from "./memory-store.js";
 import { setDataStoreForTests } from "./resolve-store.js";
@@ -36,6 +36,46 @@ test("site language settings validate full tags, preserve the locale spelling an
   const settings = toSiteSettings(await createRecord("site-settings", { locale: "en_ZA", languages: "fr,zh_Hant_TW" }));
   assert.equal(settings.locale, "en_ZA");
   assert.deepEqual(settings.languages, ["fr", "zh-Hant-TW"]);
+});
+
+// Written, official and used on websites here. No browser knows them all.
+const SOUTH_AFRICAN = ["af", "en", "nr", "nso", "ss", "st", "tn", "ts", "ve", "xh", "zu"];
+
+test("a website can have any language on our own list, whatever the runtime knows", async (t) => {
+  store(t);
+  // As in Chrome, which has no dates, prices or names in most of them.
+  for (const format of [Intl.DateTimeFormat, Intl.NumberFormat]) {
+    t.mock.method(format, "supportedLocalesOf", (tags: string | string[]) => [tags].flat().filter((tag) => /^(af|en)\b/.test(tag)));
+  }
+  for (const tag of [...Object.keys(LANGUAGES), "xh-ZA", "mi"]) {
+    assert.equal(languageTag(tag), tag, "our list uses standard spelling");
+    assert.equal(displayLocale(tag), tag);
+  }
+  for (const tag of SOUTH_AFRICAN) assert.ok(LANGUAGES[tag], tag);
+
+  const languages = SOUTH_AFRICAN.filter((tag) => tag !== "en");
+  const saved = await createRecord("site-settings", {
+    locale: "en_ZA", languages: languages.join(","), languageRules: '{"ts":{"by":"country","countries":["ZA"]}}'
+  });
+  assert.equal(saved.values.languages, languages.join(", "));
+  assert.deepEqual(toSiteSettings(saved).languages, languages);
+  assert.deepEqual(toSiteSettings(saved).languageRules.ts.countries, ["ZA"]);
+  const saveSettings = (values: CmsRecord["values"]) => saveRecord("site-settings", saved.id, { ...saved, values: { ...saved.values, ...values } });
+  for (const locale of SOUTH_AFRICAN) assert.equal((await saveSettings({ locale, languages: "" })).values.locale, locale);
+  const faq = await createRecord("faqs", { question: "When?", translations: '{"ve":{"question":"Lini?"},"zu":{"question":"Nini?"}}' });
+  assert.deepEqual(readTranslations(faq.values), { ve: { question: "Lini?" }, zu: { question: "Nini?" } });
+
+  await assert.rejects(saveSettings({ languages: "zu, klingon" }), refused("languages", /“klingon” is not a supported/));
+  await assert.rejects(saveSettings({ languageRules: '{"ts":{"by":"country"}}' }), refused("languageRules", /country for Tsonga/));
+});
+
+test("our own list leaves out no language that Node.js can write dates and prices in", () => {
+  const letters = Array.from("abcdefghijklmnopqrstuvwxyz");
+  const pairs = letters.flatMap((first) => letters.map((second) => first + second));
+  const known = [...pairs, ...pairs.flatMap((pair) => letters.map((third) => pair + third))].map((code) => Intl.getCanonicalLocales(code)[0])
+    .filter((tag) => Intl.DateTimeFormat.supportedLocalesOf(tag).length && Intl.NumberFormat.supportedLocalesOf(tag).length);
+  assert.ok(known.length > 200, String(known.length));
+  assert.deepEqual(known.filter((tag) => !displayLocale(tag)), []);
 });
 
 test("each language keeps a rule for who sees it, in one stored form", async (t) => {

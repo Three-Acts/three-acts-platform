@@ -15,6 +15,8 @@ They are in **Settings → Languages** in Source.
 
 Each language is one more build of the whole website.
 
+Which languages a site can have never depends on the browser or server. `LANGUAGES` in the [contract](../src/contracts/content/languages.ts) holds the ones Source offers, with their names, and the list under it the others that the API accepts, each in any region. Add a missing language there. Chrome, for one, knows neither isiXhosa nor isiZulu, so don't check a language with `Intl.*.supportedLocalesOf` or name one with `Intl.DisplayNames` alone.
+
 ### Language rules
 
 `languageRules` holds one rule for each language that doesn't simply follow the browser:
