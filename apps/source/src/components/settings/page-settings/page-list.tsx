@@ -1,4 +1,5 @@
 import { ArrowsClockwiseIcon } from "@phosphor-icons/react";
+import { isOnSite, shownStatus, type CmsRecord } from "../../../cms/types";
 import { Button, NavItem, StatusBadge, statusSummary } from "../../atoms";
 import { formatDateTime } from "../../../lib/format";
 import * as SitePanel from "../../site/site-panel";
@@ -17,17 +18,22 @@ export function PageList({ disabled, onSelect, settings }: PageListProps) {
   const checking = routeStatus === "checking";
   const build = manifest && formatDateTime(manifest.builtAt);
   const paths = new Set(manifest?.routes.map(({ path }) => path));
-  const listed = (present: boolean) => pages.filter((page) => (!manifest || paths.has(text(page.values, "pagePath"))) === present).map((page) => (
-    <NavItem
-      active={page.id === selectedId}
-      description={statusSummary(page.publishStatus, Boolean(page.liveValues))}
-      key={page.id}
-      onSelect={() => onSelect(page.id)}
-      status={<StatusBadge compact live={Boolean(page.liveValues)} status={page.publishStatus} />}
-    >
-      {text(page.values, "pageName") || "Untitled page"}
-    </NavItem>
-  ));
+  // A page that is off the website isn't in its build, and its settings bring it back.
+  const isListed = (page: CmsRecord) => !manifest || paths.has(text(page.values, "pagePath")) || !isOnSite("page-settings", page);
+  const listed = (present: boolean) => pages.filter((page) => isListed(page) === present).map((page) => {
+    const state = [shownStatus("page-settings", page), isOnSite("page-settings", page)] as const;
+    return (
+      <NavItem
+        active={page.id === selectedId}
+        description={statusSummary(...state)}
+        key={page.id}
+        onSelect={() => onSelect(page.id)}
+        status={<StatusBadge compact live={state[1]} status={state[0]} />}
+      >
+        {text(page.values, "pageName") || "Untitled page"}
+      </NavItem>
+    );
+  });
   const configured = listed(true);
   const retired = listed(false);
 
@@ -44,7 +50,7 @@ export function PageList({ disabled, onSelect, settings }: PageListProps) {
         {missing.length ? (
           <SitePanel.Group title="Needs settings">
             {missing.map(({ path }) => (
-              <NavItem active={path === selectedPath} key={path} onSelect={() => onSelect(null, path)}>
+              <NavItem active={path === selectedPath} description={statusSummary("published", true)} key={path} onSelect={() => onSelect(null, path)} status={<StatusBadge compact live status="published" />}>
                 {path}
               </NavItem>
             ))}

@@ -1,4 +1,4 @@
-import { comparableFieldValue, readTranslations, type CmsCollectionSummary, type CmsDataAdapter, type CmsRecord, type ReviewedRecord } from "../../cms/types";
+import { comparableFieldValue, readTranslations, shownStatus, type CmsCollectionSummary, type CmsDataAdapter, type CmsRecord, type ReviewedRecord } from "../../cms/types";
 import { previousArticleSlugs } from "@three-acts/sdk/content";
 import { getRecordTitle, hasPublishWorkflow } from "../../lib/records";
 
@@ -9,6 +9,8 @@ export type PublishChange = {
   languages?: string[];
   title: string;
   id: string;
+  /** Comes off the website, instead of going live. */
+  leaving?: boolean;
   modifiedAt: string;
 };
 
@@ -40,6 +42,14 @@ function changedLanguages(collection: CmsCollectionSummary, record: CmsRecord): 
   return others.length ? { languages: original ? ["", ...others] : others } : {};
 }
 
+function addressChange(collection: CmsCollectionSummary, record: CmsRecord): Pick<PublishChange, "addressChange"> {
+  const from = collection.id === "articles" ? String(record.liveValues?.slug ?? "").trim() : "";
+  const to = String(record.values.slug ?? "").trim();
+  return from && to && from !== to
+    ? { addressChange: { from: "/blog/" + from, to: "/blog/" + to, redirect: previousArticleSlugs(record.values.previousSlugs).includes(from) } }
+    : {};
+}
+
 /** Some adapters ignore status filters. Advance by actual rows read, including unqueued ones. */
 export async function loadQueuedChanges(data: Pick<CmsDataAdapter, "listCollections" | "listRecords">, signal: AbortSignal) {
   const collections = await data.listCollections();
@@ -47,31 +57,29 @@ export async function loadQueuedChanges(data: Pick<CmsDataAdapter, "listCollecti
   const changes = await Promise.all(queued.map(async (collection) => {
     const rows = new Map<string, PublishChange>();
     const changed = new Error("The queue changed while it was loading. Try again.");
-    let offset = 0;
-    let total: number | undefined;
-    do {
-      signal.throwIfAborted();
-      const page = await data.listRecords(collection.id, { publishStatus: "queued_to_publish", offset, limit: 100 });
-      total ??= page.total;
-      if (total !== page.total || !page.records.length) throw changed;
-      for (const record of page.records) {
-        if (record.publishStatus !== "queued_to_publish") continue;
-        if (rows.has(record.id)) throw changed;
-        const from = collection.id === "articles" ? String(record.liveValues?.slug ?? "").trim() : "";
-        const to = String(record.values.slug ?? "").trim();
-        rows.set(record.id, {
-          ...(from && to && from !== to ? {
-            addressChange: { from: "/blog/" + from, to: "/blog/" + to, redirect: previousArticleSlugs(record.values.previousSlugs).includes(from) }
-          } : {}),
-          collection,
-          ...changedLanguages(collection, record),
-          title: getRecordTitle(collection, record),
-          id: record.id,
-          modifiedAt: record.modifiedAt
-        });
-      }
-      offset += page.records.length;
-    } while (offset < total && rows.size < collection.queuedCount);
+    for (const publishStatus of ["queued_to_publish", "queued_to_unpublish"] as const) {
+      if (rows.size >= collection.queuedCount) break;
+      let offset = 0;
+      let total: number | undefined;
+      do {
+        signal.throwIfAborted();
+        const page = await data.listRecords(collection.id, { publishStatus, offset, limit: 100 });
+        total ??= page.total;
+        if (total !== page.total || (!page.records.length && total > 0)) throw changed;
+        for (const record of page.records) {
+          if (record.publishStatus !== publishStatus) continue;
+          if (rows.has(record.id)) throw changed;
+          rows.set(record.id, {
+            collection,
+            ...(shownStatus(collection.id, record) === "queued_to_unpublish" ? { leaving: true } : { ...addressChange(collection, record), ...changedLanguages(collection, record) }),
+            title: getRecordTitle(collection, record),
+            id: record.id,
+            modifiedAt: record.modifiedAt
+          });
+        }
+        offset += page.records.length;
+      } while (offset < total && rows.size < collection.queuedCount);
+    }
     if (rows.size !== collection.queuedCount) throw changed;
     return [...rows.values()];
   }));

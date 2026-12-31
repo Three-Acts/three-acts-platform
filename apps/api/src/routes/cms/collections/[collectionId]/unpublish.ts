@@ -10,6 +10,6 @@ export default withApi(["POST"], async (request, response) => {
   if (typeof collectionId !== "string" || !collectionId) {
     throw new ApiError(400, "invalid_query", "collectionId is required.");
   }
-  const { recordIds } = readJsonBody<UnpublishReviewBody>(request);
-  ok(response, await reviewUnpublish(collectionId, recordIds, (id) => mayViewCollection(id, actor)));
+  const { recordIds, redirect } = readJsonBody<UnpublishReviewBody>(request);
+  ok(response, await reviewUnpublish(collectionId, recordIds, (id) => mayViewCollection(id, actor), redirect));
 }, "required");

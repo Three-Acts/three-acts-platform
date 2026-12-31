@@ -5,12 +5,11 @@ import { formatDateTime } from "./format";
 /** When a version went out: what someone picks it by. Several can share a day. */
 export const versionDay = (publishedAt: string) => formatDateTime(publishedAt);
 
-export function versionEvent({ event, restoredFrom }: Pick<PublishedVersion, "event" | "restoredFrom">): string {
+export function versionEvent({ event }: Pick<PublishedVersion, "event">): string {
   switch (event) {
     case "staging": return "Published to staging";
     case "scheduled": return "Scheduled publish";
     case "automatic": return "Automatic publish";
-    case "restored": return restoredFrom ? `Restored from ${versionDay(restoredFrom)}` : "Restored";
     default: return "Published to production";
   }
 }

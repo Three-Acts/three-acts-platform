@@ -25,6 +25,7 @@ import {
   isSitePage,
   linkUses,
   liveAddresses,
+  pageChange,
   pagePrefix,
   shownStatus,
   hasTypedReference,
@@ -82,7 +83,7 @@ import { deleteLocalOrder, hasOrderDatabase, saveLocalOrder } from "../shop/simu
 import { normalizeAnswerSnapshot } from "../forms/answers.js";
 import { hasSharedInbox } from "../forms/inbox-rules.js";
 import { formsNotInstalled } from "../forms/shared-submissions.js";
-import { readPageLinks, requirePageRoute } from "./page-routes.js";
+import { readPageLinks, requirePageRoute, type PageLinks } from "./page-routes.js";
 import { deployHookConfigured, vercelProject } from "../vercel.js";
 import { currentSite, sharedCms, workspacesEnabled } from "../workspaces.js";
 import { getBlobStore, getDataStore } from "./resolve-store.js";
@@ -688,8 +689,10 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
   if (collection.id === "page-settings" && normalizedValues.pagePath !== existing.values.pagePath) {
     throw new CmsError("validation", "The website sets this page’s path. Refresh Pages to check for new routes.");
   }
-  // Taking a page off, or bringing it back, is only ever part of the queue.
-  if (isSitePage(collection.id) && publishStatus !== "queued_to_publish") normalizedValues.offline = existing.liveValues?.offline === true;
+  // Queueing a page that is off the website brings it back. Until it is queued, its settings say what is live.
+  if (isSitePage(collection.id) && (publishStatus !== "queued_to_publish" || existing.publishStatus !== publishStatus)) {
+    normalizedValues.offline = publishStatus !== "queued_to_publish" && existing.liveValues?.offline === true;
+  }
   if (collection.id === "orders") requireOrderUpdateAllowed(existing.values, normalizedValues);
   if (hasPublishWorkflow(collection) && enforceRequired) await requireSlugReferences(collection, normalizedValues, existing.liveValues);
 
@@ -775,6 +778,11 @@ export async function deleteRecord(
   }
 }
 
+async function isOffline(store: CmsDataStore, collection: CmsCollection, recordId: string) {
+  const page = await store.getRecord(collection, recordId);
+  return page?.values.offline === true || page?.liveValues?.offline === true;
+}
+
 async function deleteOnce(collectionId: string, recordId: string, { expectedModifiedAt, refuseReferenced }: DeleteOptions) {
   const collection = getCollectionOrThrow(collectionId);
   if (expectedModifiedAt !== undefined && (await getRecord(collectionId, recordId)).modifiedAt !== expectedModifiedAt) {
@@ -783,6 +791,9 @@ async function deleteOnce(collectionId: string, recordId: string, { expectedModi
   const store = getDataStore();
   // Postgres finds an ID in capitals too, but the checks below look for it as it is stored.
   if ((await store.getRecord(collection, recordId))?.id !== recordId) throw new CmsError("not_found", `Unknown record: ${recordId}`);
+  if (isSitePage(collection.id) && await isOffline(store, collection, recordId)) {
+    throw new CmsError("validation", "This page is unpublished. Without its settings it would come back. Publish it again before you delete them.");
+  }
   if (refuseReferenced) await assertUnreferenced(store, collection, recordId);
   const liveJournal = journalCollections.includes(collection.id) && (await store.getRecord(collection, recordId))?.liveValues;
   // An asset leaves the library at once; its stored file waits for the next live publish.
@@ -1819,18 +1830,6 @@ async function changeRules(store: CmsDataStore, { remove, insert }: RuleChange) 
   if (insert.length) await store.insertRecords(collection, insert.map((values) => ({ publishStatus: "not_published", values })));
 }
 
-/**
- * A page from the website's code can't leave the content, because it isn't in
- * it. Its settings say that it is off the website, and are published like any
- * other change. Its other settings stay as they are.
- */
-function pageChange(record: CmsRecord, status: PublishStatus): CmsRecord {
-  const gone = record.liveValues?.offline === true;
-  if (status === "not_published" && gone && record.values.offline === true) return record;
-  const offline = status === "not_published" || (status === "draft" && gone);
-  return { ...record, values: { ...record.values, offline }, publishStatus: status === "draft" ? "draft" : "queued_to_publish" };
-}
-
 async function setStatusOnce(collectionId: string, recordIds: string[], status: PublishStatus, redirect?: AwayRedirect | null, prefix?: string): Promise<CmsRecord[]> {
   const collection = assertWritable(getCollectionOrThrow(collectionId));
   const unpublishing = status === "not_published";
@@ -1913,11 +1912,37 @@ export function statusAfterEdit(collectionId: string, record: CmsRecord): Publis
   return shownStatus(collectionId, record) === "queued_to_unpublish" ? record.publishStatus : "draft";
 }
 
+/** The path a target has on this website, without its language. Null for another website. */
+function localTarget(targetUrl: string): string | null {
+  const site = currentSite()?.siteUrl ?? "https://site.invalid";
+  const url = URL.parse(targetUrl, site);
+  if (url?.host !== new URL(site).host) return null;
+  const path = url.pathname.replace(/(.)\/+$/, "$1");
+  return path.replace(/^\/[a-z]{2}(?:-[a-z]{2,4})?(?=\/|$)/i, "") || "/";
+}
+
+/** The closest page above an address, such as /blog for /blog/category/news. */
+function nearestPage(path = "/", pages: ReadonlySet<string>): string {
+  const parts = path.split("/").slice(1, -1);
+  for (; parts.length; parts.pop()) if (pages.has("/" + parts.join("/"))) return "/" + parts.join("/");
+  return "/";
+}
+
+/** Whether an address is the page of an item that is on the website. */
+async function isLiveItem(path: string, live: PageLinks | null): Promise<boolean> {
+  const slash = path.lastIndexOf("/") + 1;
+  const collection = siteCollectionRegistry().find((candidate) => isCollectionEnabled(candidate.id) &&
+    (pagePrefix(candidate) ?? live?.prefixes.get(candidate.id)) === path.slice(0, slash));
+  return Boolean(collection) && (await listPublishedRecords(collection!.id, {})).records.some(({ values }) => values.slug === path.slice(slash));
+}
+
 /**
  * What staff should know before these items come off the website: the pages
  * that visitors lose, and what links to them. It changes nothing.
  */
-export async function reviewUnpublish(collectionId: string, recordIds: string[], visible: (id: string) => boolean): Promise<UnpublishReview> {
+export async function reviewUnpublish(
+  collectionId: string, recordIds: string[], visible: (id: string) => boolean, redirect?: AwayRedirect | null
+): Promise<UnpublishReview> {
   const collection = getCollectionOrThrow(collectionId);
   if (!Array.isArray(recordIds) || !recordIds.length || recordIds.length > MAX_STATUS_RECORD_IDS || recordIds.some((id) => typeof id !== "string")) {
     throw new CmsError("validation", `Choose 1 to ${MAX_STATUS_RECORD_IDS} items.`);
@@ -1941,20 +1966,32 @@ export async function reviewUnpublish(collectionId: string, recordIds: string[],
     const row = source?.records.find((record) => record.id === id);
     return source && row ? liveAddresses(source.collection, row, live?.prefixes.get(collectionId)) : [];
   }));
+  // The pages of this website that visitors can go to instead, as far as it is known.
+  const settings = (await store.listRecords(getCollectionOrThrow("page-settings"), {})).records;
+  const leaving = new Set(records.flatMap((record) => liveAddresses(collection, record, prefix)));
+  const offline = new Set(settings.filter((page) => !isOnSite("page-settings", page)).map(({ values }) => values.pagePath));
+  const pages = new Set([...settings.map(({ values }) => String(values.pagePath)), ...live?.links.keys() ?? []].filter((path) => !offline.has(path) && !leaving.has(path)));
+  const target = redirect ? localTarget(redirect.targetUrl) : null;
+  if (redirect) {
+    const redirects = redirectRules();
+    if (redirects) awayRules(collection, records, redirect, (await store.listRecords(redirects, {})).records, prefix);
+  }
   return {
     pagesChecked: Boolean(live),
+    redirectTo: nearestPage([...leaving][0], pages),
+    ...(redirect && { targetFound: target === null || pages.has(target) || await isLiveItem(target, live) }),
     items: records.map((record) => {
       const [path] = isOnSite(collection.id, record) ? liveAddresses(collection, record, prefix) : [];
       const page = path ? live?.links.get(path) : undefined;
       const links = uses.get(record.id) ?? [];
       const named = pagesOf(links);
-      const pages = page?.pages.filter((from) => !named.has(from.path)) ?? [];
+      const from = page?.pages.filter((linking) => !named.has(linking.path)) ?? [];
       return {
         id: record.id,
         title: String((collection.titleField ? record.values[collection.titleField] : "") || "Untitled"),
         ...(path && { path }),
-        links, pages,
-        pageCount: page ? page.pageCount - (page.pages.length - pages.length) : 0,
+        links, pages: from,
+        pageCount: page ? page.pageCount - (page.pages.length - from.length) : 0,
         menu: page?.menu ?? false
       };
     })

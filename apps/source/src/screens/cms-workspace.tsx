@@ -7,7 +7,7 @@ import { collectionRegistry } from "@three-acts/authoring/cms";
 import { useCollectionAccess, useSiteAccess } from "../hooks/use-site-access";
 import { isEditorLocked } from "../auth/editor-lock";
 import type { CmsSiteFeatures } from "../cms/resolve-backend";
-import type { CmsCollectionSummary, CmsRecord } from "../cms/types";
+import { isLeaving, type CmsCollectionSummary, type CmsRecord } from "../cms/types";
 import { formatDayMonth, recordNoun, singularize } from "../lib/format";
 import { isTranslatable } from "../lib/languages";
 import { MAX_FORMS, OTHER_FORMS_ID } from "../cms/site-forms";
@@ -16,8 +16,7 @@ import { canDeleteEditorRecord } from "../lib/order-editor";
 import { canCreate, hasPublishWorkflow, getRecordTitle } from "../lib/records";
 import { UNSAVED_ID } from "../lib/unsaved-record";
 import { describeDeleteImpact, isReferencedCollection, loadReferenceUses, recordReferenceUses } from "../lib/reference-uses";
-import { useUnpublishImpact } from "../components/editor/use-unpublish-impact";
-import type { ReferenceUse } from "@three-acts/authoring/cms";
+import { UnpublishDialog } from "../components/editor/unpublish-dialog";
 import { DeleteRecordsDialog } from "../components/editor/delete-records-dialog";
 import { onOpenSite } from "../components/assets/library-uploads";
 import { useCmsBackend, useCmsConnection, useSiteAdministration } from "../cms/backend-context";
@@ -1247,7 +1246,7 @@ function RecordsView({ collection, onLayout, payments }: CollectionViewProps) {
   }, [collection, formId, isForms, records]);
   const rows = useMemo(() => isForms ? filteredRecords.map(formRow) : filteredRecords, [filteredRecords, isForms]);
   const canExport = canExportRecords(collection);
-  const [pendingUnpublish, setPendingUnpublish] = useState<{ ids: string[]; selected: number; uses: ReferenceUse[]; reviewed?: typeof selectedRecords } | null>(null);
+  const [pendingUnpublish, setPendingUnpublish] = useState<{ ids: string[]; selected: number; reviewed?: typeof selectedRecords } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{ ids: string[]; live: number; impact: string | null; reviewed?: typeof selectedRecords } | null>(null);
   const reviewed = articlePage ? selectedRecords : undefined;
   const review = (proceed: () => void) => list.reviewSelection(selectedRecords, proceed);
@@ -1256,7 +1255,6 @@ function RecordsView({ collection, onLayout, payments }: CollectionViewProps) {
   useEffect(() => {
     if (isReferencedCollection(collection.id)) void loadReferenceUses(data, collection.id);
   }, [collection.id, data]);
-  const unpublishImpact = useUnpublishImpact(collection.id, pendingUnpublish?.ids ?? [], pendingUnpublish?.uses ?? []);
   const publishable = hasPublishWorkflow(collection);
   const deleteCount = pendingDelete?.ids.length ?? 0;
 
@@ -1328,20 +1326,14 @@ function RecordsView({ collection, onLayout, payments }: CollectionViewProps) {
                         { disabled: !selectedRecords.some((record) => record.publishStatus !== "queued_to_publish"), label: "Queue to publish", onSelect: () => void list.updateStatus("queued_to_publish") },
                         { label: "Move to draft", onSelect: () => void list.updateStatus("draft") },
                         {
-                          disabled: !selectedRecords.some((record) => Boolean(record.liveValues)),
+                          disabled: !selectedRecords.some(canUnpublish),
                           label: "Unpublish",
                           // Only live items change; the dialog says how many.
-                          onSelect: () => review(() => {
-                            const liveRecords = selectedRecords.filter((record) => Boolean(record.liveValues));
-                            const uses = liveRecords.flatMap((record) => recordReferenceUses(data, collection.id, record) ?? []);
-                            const distinct = uses.filter((use, index) => uses.findIndex((other) => other.collectionId === use.collectionId && other.id === use.id) === index);
-                            setPendingUnpublish({
-                              reviewed,
-                              ids: liveRecords.map((record) => record.id),
-                              selected: selectedRecords.length,
-                              uses: distinct
-                            });
-                          })
+                          onSelect: () => review(() => setPendingUnpublish({
+                            reviewed,
+                            ids: selectedRecords.filter(canUnpublish).map((record) => record.id),
+                            selected: selectedRecords.length
+                          }))
                         }
                       ]}
                     />
@@ -1417,18 +1409,18 @@ function RecordsView({ collection, onLayout, payments }: CollectionViewProps) {
         {payments.more ? ` · Showing the first ${payments.attempts.length} payments without an order` : null}
       </footer> : null}
 
-      <ConfirmDialog
-        confirmLabel="Unpublish"
-        description={unpublishDescription(pendingUnpublish && { ...pendingUnpublish, impact: unpublishImpact })}
-        onConfirm={() => {
-          if (pendingUnpublish?.ids.length && pendingUnpublish.reviewed === reviewed) void list.updateStatus("not_published", pendingUnpublish.ids);
-        }}
-        onOpenChange={(open) => {
-          if (!open) setPendingUnpublish(null);
-        }}
-        open={pendingUnpublish !== null && pendingUnpublish.reviewed === reviewed}
-        title={`Unpublish ${pendingUnpublish?.ids.length ?? 0} live item${pendingUnpublish?.ids.length === 1 ? "" : "s"}?`}
-      />
+      {pendingUnpublish && pendingUnpublish.reviewed === reviewed ? <UnpublishDialog
+        collectionId={collection.id}
+        ids={pendingUnpublish.ids}
+        note={unpublishNote(pendingUnpublish)}
+        onClose={() => setPendingUnpublish(null)}
+        onOpen={(use) => guard(() => {
+          collections.select(use.collectionId);
+          session.select(use.id);
+        })}
+        onUnpublish={(redirect) => void list.updateStatus("not_published", pendingUnpublish.ids, redirect)}
+        title={`Unpublish ${pendingUnpublish.ids.length} ${recordNoun(collection, pendingUnpublish.ids.length)}?`}
+      /> : null}
       {canExport && pendingDelete && pendingDelete.reviewed === reviewed ? <DeleteRecordsDialog
         collectionId={collection.id}
         ids={pendingDelete.ids}
@@ -1490,12 +1482,11 @@ function CollectionView(props: CollectionViewProps) {
   );
 }
 
-function unpublishDescription(pending: { ids: string[]; selected: number; impact: string | null } | null) {
-  if (!pending) return "";
-  const live = pending.ids.length;
-  const scope = live < pending.selected ? `${live} of the ${pending.selected} selected ${live === 1 ? "is" : "are"} live. Only ${live === 1 ? "that one changes" : "those change"}. ` : "";
-  const impact = pending.impact ? `${pending.impact} ` : "";
-  return `${scope}${impact}${live === 1 ? "It comes" : "They come"} off the website at the next rebuild. The content stays here as ${live === 1 ? "an unpublished item" : "unpublished items"}.`;
+/** On the website, and not on its way off it yet. */
+const canUnpublish = (record: CmsRecord) => Boolean(record.liveValues) && !isLeaving(record);
+
+function unpublishNote({ ids: { length: live }, selected }: { ids: string[]; selected: number }) {
+  return live < selected ? `Only ${live} of the ${selected} selected ${live === 1 ? "is" : "are"} on the website.` : undefined;
 }
 
 function deleteDescription(pending: { ids: string[]; live: number; impact: string | null } | null) {
@@ -1504,7 +1495,7 @@ function deleteDescription(pending: { ids: string[]; live: number; impact: strin
   const prefix = impact ? `${impact} ` : "";
   if (live === 0) return `${prefix}This cannot be undone.`;
   const who = ids.length === 1 ? "This item is" : live === ids.length ? `All ${ids.length} are` : `${live} of the ${ids.length} selected are`;
-  return `${prefix}${who} live on the site. Deleting removes ${ids.length === 1 ? "it" : "them"} from the site at the next rebuild. To keep ${ids.length === 1 ? "the item" : "items"} but take ${ids.length === 1 ? "it" : "them"} off the site, Unpublish instead. This cannot be undone.`;
+  return `${prefix}${who} live on the site. Deleting removes ${ids.length === 1 ? "it" : "them"} from the site at the next rebuild. To keep ${ids.length === 1 ? "the item" : "items"} but take ${ids.length === 1 ? "it" : "them"} off the site, unpublish instead. This cannot be undone.`;
 }
 
 const bulkVerbs: Record<BulkIssue["status"], { cant: string; others: (count: number) => string }> = {

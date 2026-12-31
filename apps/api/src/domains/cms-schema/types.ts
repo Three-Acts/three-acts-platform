@@ -1,5 +1,6 @@
 import type { AddBookingRequest, Availability, ChangeBookingRequest, FormFieldDefinition } from "../../contracts/forms/index.js";
 import type { CmsRecord, CmsRecordValue, PublishStatus } from "../../contracts/cms/index.js";
+import type { AwayRedirect, UnpublishReview } from "./unpublish.js";
 export type { CmsRecord, CmsRecordValue, PublishStatus } from "../../contracts/cms/index.js";
 
 /**
@@ -443,7 +444,9 @@ export type CmsDataAdapter = {
    * `published` is reached solely through `publishQueued` + a site deploy. A
    * live record asked to be `not_published` waits as `queued_to_unpublish`.
    */
-  setPublishStatus: (collectionId: string, recordIds: string[], status: RequestedStatus, report?: ReportJournalFailures) => Promise<CmsRecord[]>;
+  setPublishStatus: (collectionId: string, recordIds: string[], status: RequestedStatus, redirect?: AwayRedirect | null) => Promise<CmsRecord[]>;
+  /** What visitors lose when these items come off the site, and what links to them. */
+  reviewUnpublish: (collectionId: string, recordIds: string[], redirect?: AwayRedirect | null) => Promise<UnpublishReview>;
 };
 
 /** A status a person can ask for. The publish model decides what the record becomes. */

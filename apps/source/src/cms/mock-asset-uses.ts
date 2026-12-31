@@ -6,8 +6,8 @@ let staged: Record<string, CmsRecord[]> = {};
 
 export function captureMockStage(snapshot: Record<string, CmsRecord[]>, rules: CmsRecord[] = []) {
   // Manual redirects can point directly at a file. Only their public paths
-  // ship to staging. Linked slug rules resolve exclusively to page routes.
-  const redirects = rules.filter(rule => !String(rule.values.ruleId).startsWith("slug:")).map(rule => ({
+  // ship to staging. Rules made for an item resolve exclusively to page routes.
+  const redirects = rules.filter(rule => !/^(?:slug|away):/.test(String(rule.values.ruleId))).map(rule => ({
     ...rule, liveValues: null, values: { sourcePath: rule.values.sourcePath, targetUrl: rule.values.targetUrl }
   }));
   staged = structuredClone({ ...snapshot, "redirect-rules": redirects });

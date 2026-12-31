@@ -5,6 +5,7 @@ import { annotationPath, annotationsPath, reportPath } from "./analytics";
 import { CmsError, cmsApiPaths, listRecordsQuery, MAX_DIRECT_ASSET_UPLOAD_BYTES } from "./types";
 import type {
   AssetUploadResult,
+  AwayRedirect,
   CmsBackend,
   CmsCollectionSummary,
   CmsErrorCode,
@@ -29,9 +30,9 @@ import type {
   PreparedAssetUpload,
   PublishBody,
   PublishScope,
-  PublishStatus,
   PublishTarget,
   ReportJournalFailures,
+  RequestedStatus,
   SaveRecordBody,
   SaveRecordOptions,
   SetPublishStatusBody,
@@ -43,6 +44,8 @@ import type {
   SitePersonActionResult,
   SitePersonImport,
   SitePublishing,
+  UnpublishReview,
+  UnpublishReviewBody,
   UploadAssetBody
 } from "./types";
 import { readFileAsBase64 } from "../lib/read-file";
@@ -227,9 +230,14 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
         return cmsRequest<{ published: number; revision?: string; journalRebuildFailures?: JournalRebuildFailure[] }>(cmsApiPaths.publish(), jsonInit(body));
       },
 
-      setPublishStatus(collectionId: string, recordIds: string[], status: Exclude<PublishStatus, "published">, report?: ReportJournalFailures) {
-        const body: SetPublishStatusBody = { recordIds, publishStatus: status };
-        return journalWrite<CmsRecord[]>(collectionId, cmsApiPaths.status(collectionId), jsonInit(body), status === "not_published" ? report : undefined);
+      setPublishStatus(collectionId: string, recordIds: string[], status: RequestedStatus, redirect?: AwayRedirect | null) {
+        const body: SetPublishStatusBody = { recordIds, publishStatus: status, ...(redirect && { redirect }) };
+        return cmsRequest<CmsRecord[]>(cmsApiPaths.status(collectionId), jsonInit(body));
+      },
+
+      reviewUnpublish(collectionId: string, recordIds: string[], redirect?: AwayRedirect | null) {
+        const body: UnpublishReviewBody = { recordIds, ...(redirect && { redirect }) };
+        return cmsRequest<UnpublishReview>(cmsApiPaths.unpublish(collectionId), jsonInit(body));
       }
     },
 

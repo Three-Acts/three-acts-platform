@@ -7,7 +7,7 @@ import { parsePageLinks } from "./page-routes.js";
 import { liveRedirects } from "./redirects.js";
 import { setDataStoreForTests } from "./resolve-store.js";
 import {
-  createRecord, createSystemRecord, getRecord, listCollections, listPublishedRecords, listRecords, publishQueued, reviewUnpublish, saveRecord, setPublishStatus
+  createRecord, createSystemRecord, deleteRecord, getRecord, listCollections, listPublishedRecords, listRecords, publishQueued, reviewUnpublish, saveRecord, setPublishStatus
 } from "./service.js";
 
 const registry = (id: string) => collectionRegistry.find((collection) => collection.id === id)!;
@@ -203,4 +203,41 @@ test("a site's own collection has pages where its website says", () => {
   for (const wrong of [{ site: "other/main" }, { source: "mock" }, { detailRoutes: undefined }]) {
     assert.throws(() => parsePageLinks({ ...manifest, ...wrong }, "default/main"), { code: "unavailable" });
   }
+});
+
+test("queueing a page that is off brings it back, and its settings can't be deleted meanwhile", async t => {
+  fixture(t);
+  const { id } = await createSystemRecord("page-settings", { pageName: "About", pagePath: "/about" });
+  await setPublishStatus("page-settings", [id], "not_published");
+  await assert.rejects(deleteRecord("page-settings", id), /Publish it again/);
+  await publishQueued();
+  const off = await getRecord("page-settings", id);
+  const queued = await saveRecord("page-settings", id, { ...off, values: { ...off.values, metaTitle: "Back" }, publishStatus: "queued_to_publish" });
+  assert.deepEqual([shownStatus("page-settings", queued), queued.values.offline], ["queued_to_publish", false]);
+  assert.equal((await saveRecord("page-settings", id, queued)).values.offline, false);
+  await publishQueued();
+  await setPublishStatus("page-settings", [id], "not_published");
+  // An autosave sends back the status it was given.
+  const leaving = await getRecord("page-settings", id);
+  assert.equal(shownStatus("page-settings", await saveRecord("page-settings", id, leaving)), "queued_to_unpublish");
+  assert.equal(shownStatus("page-settings", await saveRecord("page-settings", id, { ...leaving, publishStatus: "draft" })), "queued_to_unpublish");
+  await setPublishStatus("page-settings", [id], "draft");
+  await deleteRecord("page-settings", id);
+});
+
+test("the review suggests where visitors go and says when nothing is known there", async t => {
+  fixture(t);
+  const pages = await Promise.all([["Home", "/"], ["Journal", "/blog"], ["FAQ", "/faq"]].map(([pageName, pagePath]) => createSystemRecord("page-settings", { pageName, pagePath })));
+  const [news, tips] = [await category("news"), await category("tips")];
+  const review = (redirect?: string) => reviewUnpublish("article-categories", [news], () => true, redirect === undefined ? null : { targetUrl: redirect, statusCode: "302" });
+  assert.deepEqual([(await review()).redirectTo, (await review()).targetFound], ["/blog", undefined]);
+  assert.equal((await reviewUnpublish("page-settings", [pages[1].id], () => true)).redirectTo, "/");
+  const found = async (target: string) => (await review(target)).targetFound;
+  for (const known of ["/", "/faq/", "/fr/faq?x=1", "/blog/category/tips", "https://elsewhere.example/x"]) assert.equal(await found(known), true, known);
+  for (const unknown of ["/authors", "/blog/category/gone"]) assert.equal(await found(unknown), false, unknown);
+  await assert.rejects(review("/blog/category/news"), /comes off the website too/);
+  await setPublishStatus("page-settings", [pages[2].id], "not_published");
+  await publishQueued();
+  assert.equal(await found("/faq"), false);
+  assert.ok(tips);
 });

@@ -69,6 +69,7 @@ export const cmsApiPaths = {
   asset: (collectionId: string, fieldKey: string) =>
     `/cms/collections/${encodeURIComponent(collectionId)}/assets/${encodeURIComponent(fieldKey)}` as const,
   status: (collectionId: string) => `/cms/collections/${encodeURIComponent(collectionId)}/status` as const,
+  unpublish: (collectionId: string) => `/cms/collections/${encodeURIComponent(collectionId)}/unpublish` as const,
   publish: () => "/cms/publish" as const,
   localRelease: () => "/cms/local-release" as const,
   schedules: () => "/cms/schedules" as const,
@@ -128,7 +129,8 @@ export type PublicationSchedule = Omit<SchedulePublication, "version"> & {
 };
 /** `redirect` only goes with `not_published`: where visitors of each page go once it is off the website. */
 export type SetPublishStatusBody = { recordIds: string[]; publishStatus: RequestedStatus; redirect?: AwayRedirect | null };
-export type UnpublishReviewBody = { recordIds: string[] };
+/** With `redirect`, that choice is checked too, and refused for the reasons that unpublishing would. */
+export type UnpublishReviewBody = { recordIds: string[]; redirect?: AwayRedirect | null };
 type AssetUploadMetadata = { fileName: string; contentType: string; size: number };
 export type UploadAssetBody = AssetUploadMetadata & { data: string };
 export type PrepareAssetUploadBody = AssetUploadMetadata & { mode: "prepare" };

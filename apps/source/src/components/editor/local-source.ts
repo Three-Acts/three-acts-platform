@@ -80,7 +80,7 @@ export function useLocalSource(state: LocalEditorState, actions: EditorActions):
         uploadGalleryItem: (field, index, file) => latest.current.uploadGalleryItem(field, index, file),
         save: () => latest.current.save(),
         saveAsNew: hasSaveAsNew ? () => latest.current.saveAsNew?.() : undefined,
-        changeStatus: (status) => latest.current.changeStatus(status),
+        changeStatus: (status, redirect) => latest.current.changeStatus(status, redirect),
         reload: hasReload ? () => latest.current.reload?.() : undefined,
         onRestored: hasHistory ? record => latest.current.onRestored?.(record) : undefined,
         discard: hasDiscard ? () => latest.current.discard?.() : undefined,

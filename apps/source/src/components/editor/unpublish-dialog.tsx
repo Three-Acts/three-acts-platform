@@ -1,0 +1,168 @@
+import { useEffect, useId, useState } from "react";
+import type { AwayRedirect, LinkUse, UnpublishReview } from "@three-acts/authoring/cms";
+import { useCmsBackend } from "../../cms/backend-context";
+import { describeCmsError } from "../../cms/errors";
+import { cn } from "../../lib/class-names";
+import { Button, focusRing, FormField, Input, Modal, SegmentedControl, SegmentedControlText } from "../atoms";
+
+type Props = {
+  collectionId: string;
+  ids: string[];
+  title: string;
+  /** Says what the title leaves out, such as that only some of a selection is live. */
+  note?: string;
+  onClose: () => void;
+  /** Opens an item that links here. Without it, they are only named. */
+  onOpen?: (use: LinkUse) => void;
+  onUnpublish: (redirect: AwayRedirect | null) => void;
+};
+
+type Choice = "302" | "301" | "none";
+const choices: Record<Choice, { label: string; means: string }> = {
+  302: { label: "Hidden for now", means: "A temporary redirect. It ends when the page is published again." },
+  301: { label: "Gone for good", means: "A permanent redirect. Search engines replace the old address." },
+  none: { label: "No redirect", means: "Visitors see “page not found”." }
+};
+
+/**
+ * Before items come off the website: what still links to them, and where their
+ * visitors go. Mount it only while it is asked for, so that it reads afresh.
+ */
+export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUnpublish, title }: Props) {
+  const { data } = useCmsBackend();
+  const [review, setReview] = useState<UnpublishReview | null>();
+  const [attempt, setAttempt] = useState(0);
+  const [choice, setChoice] = useState<Choice>("302");
+  const [typed, setTyped] = useState<string>();
+  const [checking, setChecking] = useState(false);
+  const [problem, setProblem] = useState<{ target: string; message: string; allowed: boolean }>();
+  const key = JSON.stringify(ids);
+
+  useEffect(() => {
+    let active = true;
+    data.reviewUnpublish(collectionId, JSON.parse(key) as string[]).then(
+      (next) => { if (active) setReview(next); },
+      () => { if (active) setReview(null); }
+    );
+    return () => { active = false; };
+  }, [attempt, collectionId, data, key]);
+
+  const paths = review?.items.flatMap(({ path }) => path ?? []) ?? [];
+  const target = typed ?? review?.redirectTo ?? "";
+  const shown = problem?.target === target && choice !== "none" ? problem : undefined;
+
+  async function confirm() {
+    if (choice === "none" || !paths.length || shown?.allowed) return finish();
+    setChecking(true);
+    try {
+      const { targetFound } = await data.reviewUnpublish(collectionId, ids, { targetUrl: target, statusCode: choice });
+      if (targetFound !== false) return finish();
+      setProblem({ target, message: "No page was found at this address.", allowed: true });
+    } catch (error) {
+      setProblem({ target, message: describeCmsError(error), allowed: false });
+    }
+    setChecking(false);
+  }
+
+  function finish() {
+    onUnpublish(choice === "none" || !paths.length ? null : { targetUrl: target.trim(), statusCode: choice });
+    onClose();
+  }
+
+  return (
+    <Modal
+      bodyClassName="grid gap-4 p-4"
+      className="w-110"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button disabled={review === undefined || checking} onClick={() => void confirm()} variant="primary">
+            {shown?.allowed ? "Unpublish anyway" : "Unpublish"}
+          </Button>
+        </>
+      }
+      onClose={onClose}
+      open
+      title={title}
+    >
+      <p className="m-0 text-cms-muted">{note ? `${note} ` : ""}{ids.length === 1 ? "It stays" : "They stay"} on the website until the next publish.</p>
+      {review === undefined ? <p className="m-0 text-cms-muted" role="status">Checking what links here…</p> : review === null ? (
+        <div className="flex items-center justify-between gap-2">
+          <p className="m-0 text-cms-text" role="alert">Couldn’t check what links here.</p>
+          <Button onClick={() => { setReview(undefined); setAttempt((count) => count + 1); }}>Try again</Button>
+        </div>
+      ) : (
+        <Links collectionId={collectionId} onOpen={onOpen && ((use) => { onClose(); onOpen(use); })} review={review} />
+      )}
+      {paths.length ? (
+        <section className="grid gap-3">
+          <SectionTitle>{paths.length === 1 ? <>Visitors of <span className="break-all font-mono">{paths[0]}</span></> : `Visitors of these ${paths.length} pages`}</SectionTitle>
+          <div className="grid justify-items-start gap-1.5">
+            <SegmentedControl<Choice> aria-label="What happens to visitors" onValueChange={setChoice} value={choice}>
+              {(["302", "301", "none"] as const).map((value) => <SegmentedControlText key={value} value={value}>{choices[value].label}</SegmentedControlText>)}
+            </SegmentedControl>
+            <p className="m-0 text-cms-muted" role="status">{choices[choice].means}</p>
+          </div>
+          {choice === "none" ? null : (
+            <FormField error={shown?.message} label="Send them to">
+              <Input onValueChange={setTyped} placeholder="/ or https://…" value={target} />
+            </FormField>
+          )}
+        </section>
+      ) : null}
+    </Modal>
+  );
+}
+
+const SectionTitle = ({ children, id }: { children: React.ReactNode; id?: string }) => <h3 className="m-0 text-ui font-medium text-cms-text" id={id}>{children}</h3>;
+
+function Links({ collectionId, onOpen, review: { items, pagesChecked } }: { collectionId: string; onOpen?: (use: LinkUse) => void; review: UnpublishReview }) {
+  const headingId = useId();
+  const several = items.length > 1;
+  const uses = new Map<string, { use: LinkUse; to: string[] }>();
+  const pages = new Map<string, { title: string; to: string[] }>();
+  for (const item of items) {
+    for (const use of item.links) {
+      const key = `${use.collectionId}/${use.id}`;
+      const entry = uses.get(key) ?? { use, to: [] };
+      uses.set(key, { use: { ...use, fields: [...new Set([...entry.use.fields, ...use.fields])] }, to: [...entry.to, item.title] });
+    }
+    for (const { path, title } of item.pages) pages.set(path, { title, to: [...pages.get(path)?.to ?? [], item.title] });
+  }
+  const more = items.reduce((total, item) => total + item.pageCount - item.pages.length, 0);
+  const inMenu = items.filter(({ menu }) => menu);
+  const linksTo = (to: string[]) => several ? ` → ${to.join(", ")}` : "";
+  // Only the live website knows what its own code links to, and only pages of its code are asked about.
+  const unsure = !pagesChecked && collectionId === "page-settings";
+  if (!uses.size && !pages.size && !more && !inMenu.length) {
+    return <p className="m-0 text-cms-muted">{unsure ? "No item links here. The website’s own pages couldn’t be checked." : "Nothing else links here."}</p>;
+  }
+  return (
+    <section aria-labelledby={headingId} className="grid gap-2">
+      <SectionTitle id={headingId}>Still linked from</SectionTitle>
+      <ul className="m-0 grid max-h-48 list-none gap-2 overflow-y-auto p-0">
+        {[...uses.values()].map(({ use, to }) => (
+          <li className="grid" key={`${use.collectionId}/${use.id}`}>
+            {onOpen && !settings.has(use.collectionId) ? (
+              <button className={cn("justify-self-start rounded-cms-sm text-left text-cms-text underline decoration-cms-muted underline-offset-2 wrap-anywhere hover:decoration-cms-text", focusRing)} onClick={() => onOpen(use)} type="button">{use.title}</button>
+            ) : <span className="wrap-anywhere">{use.title}</span>}
+            <span className="text-cms-muted wrap-anywhere">{use.collectionLabel} · {use.fields.join(", ")}{linksTo(to)}</span>
+          </li>
+        ))}
+        {[...pages].map(([path, { title, to }]) => (
+          <li className="grid" key={path}>
+            <span className="wrap-anywhere">{title || path}</span>
+            <span className="text-cms-muted wrap-anywhere">Website page · {path}{linksTo(to)}</span>
+          </li>
+        ))}
+        {more ? <li className="text-cms-muted">{more} more website {more === 1 ? "page" : "pages"}</li> : null}
+      </ul>
+      {inMenu.length ? <p className="m-0 text-cms-muted">The website’s menu leaves {inMenu.length === 1 ? "it" : "them"} out by itself.</p> : null}
+      {unsure ? <p className="m-0 text-cms-muted">The website’s own pages couldn’t be checked.</p> : null}
+    </section>
+  );
+}
+
+/** These open in Settings, not as an item in a list. */
+const settings = new Set(["page-settings", "redirect-rules"]);
+

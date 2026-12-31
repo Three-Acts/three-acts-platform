@@ -1,5 +1,5 @@
 import type { ApiFetch } from "@three-acts/sdk/auth";
-import { CmsError, cmsApiPaths, type CmsRecord } from "./types";
+import { awayOwner, CmsError, cmsApiPaths, type CmsRecord } from "./types";
 
 export type SlugChange = {
   collectionId: string;
@@ -21,13 +21,16 @@ export function slugPaths(prefix: string, { liveSlug, slug, collectionId, record
 }
 
 export function isManagedPath(collectionId: string | undefined, ruleId: unknown, key: string) {
-  return collectionId === "redirect-rules" && (key === "sourcePath" || key === "targetUrl") && String(ruleId).startsWith("slug:");
+  if (collectionId !== "redirect-rules") return false;
+  // Where the visitors of an unpublished page go is the editor's to change.
+  if (awayOwner(ruleId)) return key === "sourcePath";
+  return (key === "sourcePath" || key === "targetUrl") && String(ruleId).startsWith("slug:");
 }
 
 export function assertManagedPathsKept(collectionId: string, stored: CmsRecord, values: CmsRecord["values"]) {
   for (const key of ["sourcePath", "targetUrl"]) {
     if (isManagedPath(collectionId, stored.values.ruleId, key) && values[key] !== stored.values[key]) {
-      throw new CmsError("validation", "The item’s slug controls these paths. Delete this rule and add a manual redirect to change them.");
+      throw new CmsError("validation", awayOwner(stored.values.ruleId) ? "The page that was unpublished controls this path. Delete this rule and add a manual redirect to change it." : "The item’s slug controls these paths. Delete this rule and add a manual redirect to change them.");
     }
   }
 }

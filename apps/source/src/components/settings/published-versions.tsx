@@ -3,14 +3,16 @@ import { ArrowCounterClockwiseIcon, ClockCounterClockwiseIcon } from "@phosphor-
 import type { MembersView } from "@three-acts/authoring/agency";
 import { useCmsConnection, type SiteAdministration } from "../../cms/backend-context";
 import { liveRevision, restSiteHistory, type PublishedVersion, type SiteHistory } from "../../cms/site-history";
+import type { RestoreEntry } from "../../cms/types";
 import { useSitePublishing } from "../../hooks/use-site-publishing";
 import { cn } from "../../lib/class-names";
 import { formatDateTime } from "../../lib/format";
 import { versionActor, versionDay, versionEvent } from "../../lib/published-versions";
-import { Button, columnHeaderClass, ConfirmDialog, ScrollArea, useToast, type ToastOptions } from "../atoms";
+import { Button, columnHeaderClass, ScrollArea, useToast, type ToastOptions } from "../atoms";
 import { refusalMessage, RETRY_COPY } from "../dashboard/action-toasts";
 import { CardMenu } from "../dashboard/card-menu";
 import { historyFailure } from "../site-content/content-errors";
+import { RestoreVersionDialog } from "./restore-version-dialog";
 import { SettingsLoadState } from "./settings-shell";
 
 const PAGE = 25;
@@ -25,10 +27,10 @@ type Props = {
   onRestored: () => void;
 };
 
-/** Every publish of the site, to put the live site back to how it was. */
+/** Every publish of the site, to go back to how it was with the next one. */
 export function PublishedVersions({ loadMembers, onRestored }: Props) {
   const { apiFetch, backend } = useCmsConnection();
-  const { info, rebuild, running } = useSitePublishing();
+  const { running } = useSitePublishing();
   const toast = useToast();
   const client = useMemo<Promise<SiteHistory>>(() => backend.name === "mock"
     ? import("../../cms/mock-adapter").then((module) => module.mockSiteHistory)
@@ -39,9 +41,7 @@ export function PublishedVersions({ loadMembers, onRestored }: Props) {
   const [loading, setLoading] = useState(true);
   const [request, setRequest] = useState({ offset: 0 });
   const [people, setPeople] = useState<MembersView>();
-  // Kept after the dialog closes, so its words don't change while it fades out.
   const [asked, setAsked] = useState<PublishedVersion>();
-  const [asking, setAsking] = useState(false);
   const [restoring, setRestoring] = useState(false);
 
   const load = useCallback((offset: number) => {
@@ -94,7 +94,7 @@ export function PublishedVersions({ loadMembers, onRestored }: Props) {
   }, [failed, load, request, toast]);
 
   /** Finishes even when the person has moved on to another page: its toast follows it there. */
-  async function restore(version: PublishedVersion) {
+  async function restore(version: PublishedVersion, bringBack: RestoreEntry[]) {
     if (!versions) return;
     const day = versionDay(version.publishedAt);
     setRestoring(true);
@@ -107,33 +107,34 @@ export function PublishedVersions({ loadMembers, onRestored }: Props) {
       closed = false;
       id = toast.push(next);
     };
-    show({ tone: "loading", title: `Restoring the site to ${day}…` });
+    show({ tone: "loading", title: `Restoring ${day}…` });
     try {
       const history = await client;
-      await history.restore(version.revision, await liveRevision(history, versions, PAGE));
-      show({ tone: "success", title: `Site restored to ${day}`, duration: 8000 });
+      await history.restore(version.revision, await liveRevision(history, versions, PAGE), bringBack);
+      show({ tone: "success", title: `Restored ${day}`, description: "Publish to put it on the website.", duration: 8000 });
       onRestored();
-      load(0);
-      // A site without a website yet has nothing to build.
-      if (!info || info.destinations?.production) rebuild(["production"]);
     } catch (error) {
       const refused = refusalMessage(error);
       const conflict = (error as { code?: unknown } | null)?.code === "conflict";
       if (conflict) load(0);
       show({
         tone: "error", emphasis: "tinted", title: "Couldn’t restore the site",
-        description: conflict ? "The site changed just now. Check the newest version, then restore." : refused ?? "Your live site hasn’t changed.",
-        actions: conflict || refused ? undefined : [{ label: "Try again", onClick: () => { toast.dismiss(id); void restore(version); } }]
+        description: conflict ? "The site changed just now. Check the newest version, then restore." : refused ?? "Nothing has changed.",
+        actions: conflict || refused ? undefined : [{ label: "Try again", onClick: () => { toast.dismiss(id); void restore(version, bringBack); } }]
       });
     } finally {
       setRestoring(false);
     }
   }
 
+  const loadPlan = useCallback(async () => {
+    const history = await client;
+    return history.planRestore(asked!.revision, await liveRevision(history, versions ?? [], PAGE));
+  }, [asked, client, versions]);
+
   function askToRestore(version: PublishedVersion) {
     if (running) return void toast.push({ tone: "info", title: "Publishing is still running", description: "Restore this version when it’s done.", duration: 5000 });
     setAsked(version);
-    setAsking(true);
   }
 
   if (!versions) {
@@ -189,15 +190,14 @@ export function PublishedVersions({ loadMembers, onRestored }: Props) {
       {failure?.kind === "final" ? <p className="m-0 p-3 text-ui text-cms-muted" role="status">{failure.message}</p> : more ? (
         <div className="p-3"><Button disabled={loading} onClick={() => load(versions.length)}>{loading ? "Loading…" : "Show older versions"}</Button></div>
       ) : null}
-      <ConfirmDialog
-        confirmLabel="Restore"
-        confirmVariant="primary"
-        description={`${asked?.event === "staging" ? "Your live site changes to this staging version." : "Your live site goes back to how it was then."} Redirects go back too: ones added since are deleted. Items deleted since come back. Unpublished changes are replaced (each item’s version history keeps them), and items added since are taken off the site. Today’s version stays in the list.`}
-        onConfirm={() => { if (asked) void restore(asked); }}
-        onOpenChange={setAsking}
-        open={asking}
-        title={`Restore the site to ${asked ? versionDay(asked.publishedAt) : ""}?`}
-      />
+      {asked ? (
+        <RestoreVersionDialog
+          loadPlan={loadPlan}
+          onClose={() => setAsked(undefined)}
+          onRestore={(bringBack) => void restore(asked, bringBack)}
+          version={asked}
+        />
+      ) : null}
     </ScrollArea>
   );
 }

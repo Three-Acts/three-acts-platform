@@ -8,7 +8,7 @@ import { useSitePublishing } from "../../hooks/use-site-publishing";
 import { launchCopyNotice } from "../../lib/publishing-copy";
 import { cn } from "../../lib/class-names";
 import { useLanguages } from "../../workspace";
-import { BareIconButton, Button, Checkbox, Counter, focusRing, insetFocusRing, PopoverFooter, PopoverHeader, PopoverPopup, ScrollArea } from "../atoms";
+import { BareIconButton, Button, Checkbox, Counter, focusRing, insetFocusRing, PopoverFooter, PopoverHeader, PopoverPopup, ScrollArea, StatusBadge } from "../atoms";
 import { collectionArea } from "../site/site-areas";
 import { LocalPublishReview, type LocalReviewActions } from "./local-publish-review";
 import { destinationUrl, loadQueuedChanges, reviewedVersions, type PublishChange } from "./publish-review-data";
@@ -119,6 +119,7 @@ function QueuedChanges({ changes, omitted, onOmit, onOpenRecord }: {
                         </span>
                       ) : null}
                     </span>
+                    {change.leaving ? <StatusBadge status="queued_to_unpublish" /> : null}
                     <CaretRightIcon aria-hidden="true" className="shrink-0 text-cms-subtle group-hover:text-cms-text" size={12} />
                   </button>
                 </li>

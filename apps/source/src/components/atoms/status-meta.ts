@@ -1,4 +1,4 @@
-import { CheckCircleIcon, ClockIcon, EyeSlashIcon, MinusCircleIcon, PencilLineIcon, RadioButtonIcon, XCircleIcon, type Icon as PhosphorIcon } from "@phosphor-icons/react";
+import { ArrowCircleDownIcon, CheckCircleIcon, ClockIcon, EyeSlashIcon, MinusCircleIcon, PencilLineIcon, RadioButtonIcon, XCircleIcon, type Icon as PhosphorIcon } from "@phosphor-icons/react";
 import type { ListColumnTone, PublishStatus } from "../../cms/types";
 
 /**
@@ -10,6 +10,8 @@ export const statusLabels: Record<PublishStatus, string> = {
   published: "Published",
   draft: "Draft",
   queued_to_publish: "Queued to publish",
+  // The one place for this word. It is what staff read everywhere.
+  queued_to_unpublish: "Unpublishing",
   not_published: "Unpublished"
 };
 
@@ -23,17 +25,19 @@ export const statusDescriptions: Record<PublishStatus, string> = {
   published: "On the site and up to date",
   draft: "Edited, not yet queued; any live version stays on the site",
   queued_to_publish: "Goes live at the next site publish",
+  queued_to_unpublish: "Comes off the site at the next site publish",
   not_published: "Not on the site"
 };
 
 /**
- * Shape as well as colour: check, pencil, clock and slashed eye stay distinct
+ * Shape as well as colour: check, pencil, clock, arrow and slashed eye stay distinct
  * without colour and in forced-colors mode, where fills and borders flatten.
  */
 export const statusGlyphs: Record<PublishStatus, PhosphorIcon> = {
   published: CheckCircleIcon,
   draft: PencilLineIcon,
   queued_to_publish: ClockIcon,
+  queued_to_unpublish: ArrowCircleDownIcon,
   not_published: EyeSlashIcon
 };
 
@@ -41,8 +45,9 @@ export const LIVE_MARKER_HINT = "A published version is on the site. These chang
 
 /**
  * A draft or queued record that still has a live snapshot is on the site
- * as its last published version. Published records are live by definition,
- * and unpublished ones have no snapshot, so neither gets the marker.
+ * as its last published version. Published records and those that still have
+ * to come off are live by definition, and unpublished ones have no snapshot,
+ * so none of these gets the marker.
  */
 export function showsLiveMarker(status: PublishStatus, hasLiveVersion: boolean | undefined): boolean {
   return Boolean(hasLiveVersion) && (status === "draft" || status === "queued_to_publish");

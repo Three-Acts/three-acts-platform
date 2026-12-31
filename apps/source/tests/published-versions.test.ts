@@ -6,12 +6,10 @@ const day = "2026-12-13T10:00:00.000Z";
 
 test("each version says how it was made", () => {
   const events = ["production", "staging", "scheduled", "automatic"] as const;
-  assert.deepEqual(events.map((event) => versionEvent({ event, restoredFrom: null })), [
+  assert.deepEqual(events.map((event) => versionEvent({ event })), [
     "Published to production", "Published to staging", "Scheduled publish", "Automatic publish"
   ]);
   assert.match(versionDay(day), /^13 Dec 2026, \d{2}:00$/);
-  assert.equal(versionEvent({ event: "restored", restoredFrom: day }), `Restored from ${versionDay(day)}`);
-  assert.equal(versionEvent({ event: "restored", restoredFrom: null }), "Restored");
 });
 
 test("a version names who published it, and Source for an automatic one", () => {

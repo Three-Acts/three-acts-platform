@@ -30,6 +30,18 @@ export function shownStatus(collectionId: string, record: Pick<CmsRecord, "publi
   return publishStatus === "not_published" ? "draft" : publishStatus;
 }
 
+/**
+ * A page from the website's code can't leave the content, because it isn't in
+ * it. Its settings say that it is off the website, and are published like any
+ * other change. Its other settings stay as they are.
+ */
+export function pageChange(record: CmsRecord, status: PublishStatus): CmsRecord {
+  const gone = record.liveValues?.offline === true;
+  if (status === "not_published" && gone && record.values.offline === true) return record;
+  const offline = status === "not_published" || (status === "draft" && gone);
+  return { ...record, values: { ...record.values, offline }, publishStatus: status === "draft" ? "draft" : "queued_to_publish" };
+}
+
 /** `/blog/` for a collection whose items have their own page, from the slug field that declares it. */
 export function pagePrefix(collection: CmsCollection): string | null {
   const field = collection.fields.find(({ type, key }) => type === "slug" && key === "slug");
@@ -97,6 +109,10 @@ export type UnpublishReview = {
   items: UnpublishReviewItem[];
   /** False when the live website couldn't say which of its pages link here. */
   pagesChecked: boolean;
+  /** Where to send visitors, unless staff choose better: the closest page above the first of these. */
+  redirectTo: string;
+  /** Only for a review that names a redirect. False when no page of this website is known at its target. */
+  targetFound?: boolean;
 };
 
 /** Addresses in a stored value, whatever its format: a link, rich text, a list or its translations. */

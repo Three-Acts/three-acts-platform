@@ -1,5 +1,5 @@
 import { describeCmsError } from "../cms/errors";
-import type { CmsRecord, CmsRecordValue, ImportRecordsOptions, JournalRebuildFailure, PublishStatus } from "../cms/types";
+import type { AwayRedirect, CmsRecord, CmsRecordValue, ImportRecordsOptions, JournalRebuildFailure, RequestedStatus } from "../cms/types";
 import { CmsError, isCmsError } from "../cms/types";
 import type { AddBookingRequest, BookingRequest } from "@three-acts/sdk/forms";
 import { recordNoun } from "../lib/format";
@@ -44,7 +44,7 @@ export type RecordListActions = {
   moveBooking: (recordId: string, booking: BookingRequest) => Promise<CmsRecord>;
   /** The record stays, marked as cancelled. An open one gives way to the next in the list. */
   cancelBooking: (recordId: string) => Promise<void>;
-  updateStatus: (status: Exclude<PublishStatus, "published">, ids?: string[]) => Promise<void>;
+  updateStatus: (status: RequestedStatus, ids?: string[], redirect?: AwayRedirect | null) => Promise<void>;
   retryBulkIssue: (issue: BulkIssue) => Promise<void>;
   dismissBulkIssue: () => void;
   /** Re-reads records and the open record (if clean) after a publish changed statuses server-side. */
@@ -439,7 +439,7 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
     },
 
     /** Bulk status override for the selection toolbar's "Update items" menu. */
-    async updateStatus(status, ids = Array.from(store.get().list.selectedIds)) {
+    async updateStatus(status, ids = Array.from(store.get().list.selectedIds), redirect) {
       const collection = activeCollection();
       if (!collection || ids.length === 0) return;
       // This also covers the refused-batch toast's “Update the others” path.
@@ -455,7 +455,7 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
 
       try {
         const collectionId = collection.id;
-        const updated = await data.setPublishStatus(collectionId, ids, status, (journalRebuildFailures) => setNotice({ journalRebuildFailures }));
+        const updated = await data.setPublishStatus(collectionId, ids, status, redirect);
         const updatedById = new Map(updated.map((record) => [record.id, record] as const));
         if (session.meta.isCurrentCollection(collectionId)) {
           const page = store.get().list.articlePage;
@@ -489,7 +489,7 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
                 })
             : [];
           const failing = new Set(records.map((record) => record.id));
-          setList({ bulkIssue: { status, message: describeCmsError(error), records, otherIds: records.length ? ids.filter((id) => !failing.has(id)) : [] } });
+          setList({ bulkIssue: { status, redirect, message: describeCmsError(error), records, otherIds: records.length ? ids.filter((id) => !failing.has(id)) : [] } });
         } else {
           setError(describeCmsError(error));
         }
@@ -501,7 +501,7 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
       // must never apply to a new selection, even if the same IDs were rechecked.
       const list = store.get().list;
       if (issue !== list.bulkIssue || !list.selectionMode || !issue.otherIds.every((id) => list.selectedIds.has(id))) return;
-      await actions.updateStatus(issue.status, issue.otherIds);
+      await actions.updateStatus(issue.status, issue.otherIds, issue.redirect);
     },
 
     dismissBulkIssue: () => setList({ bulkIssue: null }),

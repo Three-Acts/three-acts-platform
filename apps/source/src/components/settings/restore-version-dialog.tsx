@@ -1,0 +1,102 @@
+import { useEffect, useState } from "react";
+import type { RestoreEntry, RestorePlan } from "../../cms/types";
+import type { PublishedVersion } from "../../cms/site-history";
+import { refusalMessage } from "../dashboard/action-toasts";
+import { versionDay } from "../../lib/published-versions";
+import { Button, Checkbox, Modal } from "../atoms";
+
+const keyOf = ({ collectionId, id }: RestoreEntry) => `${collectionId}/${id}`;
+const items = (count: number) => `${count} ${count === 1 ? "item" : "items"}`;
+
+/** Before the site goes back to a version: what the next publish will change, and what else could come back. */
+export function RestoreVersionDialog({ loadPlan, onClose, onRestore, version }: {
+  loadPlan: () => Promise<RestorePlan>;
+  onClose: () => void;
+  onRestore: (bringBack: RestoreEntry[]) => void;
+  version: PublishedVersion;
+}) {
+  const [plan, setPlan] = useState<RestorePlan>();
+  const [failure, setFailure] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
+  const [back, setBack] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    let active = true;
+    loadPlan().then(
+      (next) => { if (active) setPlan(next); },
+      (error: unknown) => { if (active) setFailure(refusalMessage(error) ?? "Couldn’t check what would change."); }
+    );
+    return () => { active = false; };
+  }, [attempt, loadPlan]);
+
+  const changes = plan ? plan.changing.length + plan.leaving.length + back.size : 0;
+  return (
+    <Modal
+      bodyClassName="grid gap-4 p-4"
+      className="w-110"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button disabled={!changes} onClick={() => { onRestore(plan!.missing.filter((item) => back.has(keyOf(item)))); onClose(); }} variant="primary">Restore</Button>
+        </>
+      }
+      onClose={onClose}
+      open
+      title={`Restore ${versionDay(version.publishedAt)}?`}
+    >
+      <p className="m-0 text-cms-muted">The website changes when you publish. Redirects stay as they are.</p>
+      {failure ? (
+        <div className="flex items-center justify-between gap-2">
+          <p className="m-0 text-cms-text" role="alert">{failure}</p>
+          <Button onClick={() => { setFailure(undefined); setAttempt((count) => count + 1); }}>Try again</Button>
+        </div>
+      ) : !plan ? <p className="m-0 text-cms-muted" role="status">Checking what changes…</p> : (
+        <>
+          <Entries entries={plan.changing} title={`${items(plan.changing.length)} ${plan.changing.length === 1 ? "goes" : "go"} back to this version`} />
+          <Entries entries={plan.leaving} title={`${items(plan.leaving.length)} ${plan.leaving.length === 1 ? "comes" : "come"} off the website`} />
+          {plan.missing.length ? (
+            <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
+              <legend className="mb-2 p-0 text-ui font-medium text-cms-text">Bring these back too?</legend>
+              <ul className="m-0 grid max-h-40 list-none gap-2 overflow-y-auto p-0">
+                {plan.missing.map((item) => (
+                  <li key={keyOf(item)}>
+                    <label className="flex cursor-pointer items-start gap-2.5">
+                      <Checkbox
+                        ariaLabel={`Bring back ${item.title}`}
+                        checked={back.has(keyOf(item))}
+                        onChange={(checked) => setBack((current) => {
+                          const next = new Set(current);
+                          if (checked) next.add(keyOf(item));
+                          else next.delete(keyOf(item));
+                          return next;
+                        })}
+                      />
+                      <span className="grid min-w-0">
+                        <span className="wrap-anywhere">{item.title}</span>
+                        <span className="text-cms-muted">{item.collectionLabel} · {item.was === "deleted" ? "Deleted since" : "Unpublished since"}</span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </fieldset>
+          ) : null}
+          {!changes && !plan.missing.length ? <p className="m-0 text-cms-text">Your content already matches this version.</p> : null}
+        </>
+      )}
+    </Modal>
+  );
+}
+
+function Entries({ entries, title }: { entries: RestoreEntry[]; title: string }) {
+  if (!entries.length) return null;
+  return (
+    <details>
+      <summary className="cursor-pointer text-ui font-medium text-cms-text">{title}</summary>
+      <ul className="m-0 mt-2 grid max-h-40 list-none gap-1 overflow-y-auto p-0 pl-4">
+        {entries.map((entry) => (
+          <li className="wrap-anywhere" key={keyOf(entry)}>{entry.title} <span className="text-cms-muted">· {entry.collectionLabel}</span></li>
+        ))}
+      </ul>
+    </details>
+  );
+}

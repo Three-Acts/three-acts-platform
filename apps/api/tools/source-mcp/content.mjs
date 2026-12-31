@@ -124,7 +124,7 @@ export function content({ read, create, change, request }) {
       return a.match ? { ...result, records: brief(result.records) } : brief(result);
     });
   read("review_unpublish", "Before unpublishing, read which items, pages and menus lead to these items. A page that is still linked gives visitors an error unless it gets a redirect.",
-    { ...collection, recordIds: recordIds.max(200) }, a => request(a, cms + "/collections/" + a.collectionId + "/unpublish", "POST", { recordIds: a.recordIds }));
+    { ...collection, recordIds: recordIds.max(1000) }, a => request(a, cms + "/collections/" + a.collectionId + "/unpublish", "POST", { recordIds: a.recordIds }));
   change("set_item_status", "Queue items for review, call off a queued change with draft, or take live content off with not_published. All of it waits for publish_site: a live item becomes queued_to_unpublish and stays on the website until then. " +
     "With not_published, redirect sends visitors of the removed pages elsewhere: 301 when they are gone for good, 302 when they come back. It ends when the page is published again. " +
     "Pages from the website's code are items of page-settings: their offline value says whether they are off. Returns each record's id, title, status and modifiedAt.",

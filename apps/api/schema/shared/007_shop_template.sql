@@ -5644,7 +5644,7 @@ update {{shop}}.site_settings set
 where faq_languages <> '' or analytics_paused
   or published_data->>'faqLanguages' <> '' or published_data->>'analyticsPaused' = 'true';
 $shop_step$);
-select source_private.add_shop_step(51, '20261231070924_queue-unpublish', $shop_step$
+select source_private.add_shop_step(51, '20261231070924_queue_unpublish', $shop_step$
 -- Unpublishing waits for the next publish, like any other change. A live item
 -- asked to come off keeps its published copy as 'queued_to_unpublish'. The
 -- publish that follows takes it off together with everything else that waits.

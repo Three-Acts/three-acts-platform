@@ -5,7 +5,8 @@ import { ArrowCounterClockwiseIcon, ArrowLeftIcon, CopyIcon, LockIcon, TrashIcon
 import { CardMenu, type CardMenuItem } from "../dashboard/card-menu";
 import { cn } from "../../lib/class-names";
 import { useClientSiteOrigin } from "../../cms/backend-context";
-import type { CmsField, CmsRecord, CmsRecordValue, ImageGalleryField, PublishStatus } from "../../cms/types";
+import type { AwayRedirect, CmsField, CmsRecord, CmsRecordValue, ImageGalleryField, RequestedStatus } from "../../cms/types";
+import { isOnSite, isSitePage, shownStatus } from "../../cms/types";
 import { comparableFieldValue, isLocalizable, isReadOnlyField } from "../../cms/types";
 import { hasVersionHistory } from "../../cms/version-history";
 import { VersionHistoryDialog } from "./version-history";
@@ -42,7 +43,7 @@ import { useSaveShortcut } from "./use-save-shortcut";
 import { describeSaveIssue, planPublishActions, saveStateOf, statusIssueParts, type PublishActionKind } from "./save-state";
 import { isSlugLinked } from "../../workspace/slug";
 import { describeDeleteImpact, referencedValueFields } from "../../lib/reference-uses";
-import { useUnpublishImpact } from "./use-unpublish-impact";
+import { UnpublishDialog } from "./unpublish-dialog";
 import { RecordRelations } from "./record-relations";
 
 /** Whether other records point at the saved value of `key` (unknown counts as yes once a value is saved). */
@@ -90,7 +91,7 @@ export type EditorActions = {
   saveAsNew?: () => void;
   flush?: () => void;
   retry?: () => void;
-  changeStatus: (status: Exclude<PublishStatus, "published">) => void | Promise<unknown>;
+  changeStatus: (status: RequestedStatus, redirect?: AwayRedirect | null) => void | Promise<unknown>;
   revertToLive?: () => void;
   /** Puts one field back to its live value. Without it, no field label offers a reset. */
   resetField?: (fieldKey: string) => FieldReset | null;
@@ -146,7 +147,7 @@ function useWorkspaceSource(): EditorSource | null {
         saveAsNew: () => void session.saveAsNew(),
         flush: () => void session.flush(),
         retry: () => void session.retry(),
-        changeStatus: (status) => session.changeStatus(status),
+        changeStatus: (status, redirect) => session.changeStatus(status, redirect),
         revertToLive: () => void session.revertToLive(),
         resetField: session.resetField,
         onRestored: session.onRestored,
@@ -234,10 +235,14 @@ const selectTitle = ({ collection, record, stored }: RecordSessionView) =>
 const selectBusy = (view: RecordSessionView) => view.uploadingField !== null || (!view.autosaves && view.isSaving);
 const selectDiffersFromLive = (view: RecordSessionView) => view.differsFromLive;
 const selectIsSaving = (view: RecordSessionView) => view.isSaving;
-const selectPublishStatus = (view: RecordSessionView) => view.record?.publishStatus ?? null;
+const selectPublishStatus = ({ collection, record }: RecordSessionView) => (collection && record ? shownStatus(collection.id, record) : null);
 /** The items editors write and publish. Orders, discounts and redirects share this editor but have no live version to compare with; page and site settings have their own screens. */
 const selectIsContentItem = (view: RecordSessionView) => (view.collection ? hasPublishWorkflow(view.collection) && !view.collection.settingsView : false);
 const selectHasLive = (view: RecordSessionView) => Boolean(view.record?.liveValues);
+/** A page of the website's code is on the site with or without published settings. */
+const selectIsOnSite = ({ collection, record }: RecordSessionView) => Boolean(collection && record && isOnSite(collection.id, record));
+/** A website always has its home page. */
+const selectIsHome = ({ collection, record }: RecordSessionView) => Boolean(collection && isSitePage(collection.id) && record?.values.pagePath === "/");
 const selectIsDirty = (view: RecordSessionView) => view.isDirty;
 const selectHasConflict = (view: RecordSessionView) => view.hasConflict;
 const selectSaveIssue = (view: RecordSessionView) => view.saveIssue;
@@ -292,14 +297,12 @@ function useEditorUiController(rootRef: RefObject<HTMLElement | null>) {
   const deleteDescription = [
     impact,
     hasLive
-      ? `“${title}” is live on the site. Deleting it removes it from the site at the next rebuild. To keep the item but take it off the site, Unpublish instead. This cannot be undone.`
+      ? `“${title}” is live on the site. Deleting it removes it from the site at the next rebuild. To keep the item but take it off the site, unpublish it instead. This cannot be undone.`
       : "This item will be deleted. This can’t be undone."
   ]
     .filter(Boolean)
     .join(" ");
-  // Unpublishing also leaves typed links pointing at nothing, which deleting refuses to do.
-  const unpublishImpact = useUnpublishImpact(collectionId ?? "", confirmation.open && confirmation.kind === "unpublish" && recordId ? [recordId] : [], referenceUses);
-  const details: Record<ConfirmKind, { title: string; description: string; label: string; action?: () => void }> = {
+  const details: Record<Exclude<ConfirmKind, "unpublish">, { title: string; description: string; label: string; action?: () => void }> = {
     delete: { title: `Delete ${title}?`, description: deleteDescription, label: "Delete", action: actions.delete },
     discard: { title: "Discard unsaved changes?", description: "Your unsaved changes will be replaced with the last saved version.", label: "Discard changes", action: actions.discard },
     reload: {
@@ -308,15 +311,6 @@ function useEditorUiController(rootRef: RefObject<HTMLElement | null>) {
       label: "Reload latest",
       action: actions.reload
     },
-    unpublish: {
-      title: `Unpublish ${title}?`,
-      description: [
-        unpublishImpact,
-        "This comes off the website at the next rebuild. The content stays here as an unpublished item."
-      ].filter(Boolean).join(" "),
-      label: "Unpublish",
-      action: () => actions.changeStatus("not_published")
-    },
     revert: {
       title: "Revert to the live version?",
       description: "Every field returns to what the live site shows now. You can still access earlier saves in version history.",
@@ -324,7 +318,7 @@ function useEditorUiController(rootRef: RefObject<HTMLElement | null>) {
       action: actions.revertToLive
     }
   };
-  const active = details[confirmation.kind];
+  const active = details[confirmation.kind === "unpublish" ? "delete" : confirmation.kind];
   // Show field cycles from the field it showed last; a new refusal starts again from the top.
   const lastShownField = useRef<HTMLElement | null>(null);
   const statusIssue = useEditor(selectStatusIssue);
@@ -372,7 +366,20 @@ function useEditorUiController(rootRef: RefObject<HTMLElement | null>) {
     }),
     [actions, currentIssueProgress, fieldErrors, rootRef, source, statusIssue]
   );
-  const dialog = confirmation.open && confirmation.kind === "delete" && actions.openReference && collectionId && recordId ? (
+  const dialog = confirmation.kind === "unpublish" ? confirmation.open && collectionId && recordId ? (
+    <UnpublishDialog
+      collectionId={collectionId}
+      ids={[recordId]}
+      onClose={() => {
+        setConfirmation({ kind: "unpublish", open: false });
+        // The menu it was opened from may be gone by the time it has closed.
+        window.setTimeout(ui.restoreFocus, 220);
+      }}
+      onOpen={actions.openReference}
+      onUnpublish={(redirect) => void actions.changeStatus("not_published", redirect)}
+      title={`Unpublish ${title}?`}
+    />
+  ) : null : confirmation.open && confirmation.kind === "delete" && actions.openReference && collectionId && recordId ? (
     <DeleteRecordsDialog
       collectionId={collectionId}
       description={active.description}
@@ -575,12 +582,13 @@ export function SaveState() {
 
 const selectLiveState = (view: RecordSessionView) => {
   if (!view.collection || !view.record || !hasPublishWorkflow(view.collection)) return null;
-  const hasLive = Boolean(view.record.liveValues);
-  const plan = planPublishActions(view.record.publishStatus, hasLive, view.differsFromLive);
-  const canRevert = hasLive && view.differsFromLive;
-  if (plan.effectiveStatus === "queued_to_publish") return { text: hasLive ? "Queued — the live site updates at the next publish" : "Queued — goes live at the next publish", canRevert };
+  const onSite = isOnSite(view.collection.id, view.record);
+  const plan = planPublishActions(shownStatus(view.collection.id, view.record), onSite, view.differsFromLive);
+  const canRevert = Boolean(view.record.liveValues) && view.differsFromLive;
+  if (plan.effectiveStatus === "queued_to_unpublish") return { text: "Comes off the live site at the next publish", canRevert: false };
+  if (plan.effectiveStatus === "queued_to_publish") return { text: onSite ? "Queued — the live site updates at the next publish" : "Queued — goes live at the next publish", canRevert };
   if (plan.effectiveStatus === "published") return { text: "Live site is up to date", canRevert: false };
-  if (canRevert) return { text: "Draft changes — live site unchanged", canRevert };
+  if (onSite) return { text: "Draft changes — live site unchanged", canRevert };
   return { text: "Not on the live site", canRevert: false };
 };
 const sameLiveState = (a: ReturnType<typeof selectLiveState>, b: ReturnType<typeof selectLiveState>) => a?.text === b?.text && a?.canRevert === b?.canRevert;
@@ -589,7 +597,7 @@ export function Status() {
   const live = useEditor(selectLiveState, sameLiveState);
   const publishable = useEditor(selectPublishable);
   const status = useEditor(selectPublishStatus);
-  const hasLive = useEditor(selectHasLive);
+  const hasLive = useEditor(selectIsOnSite);
   // A site with no website yet has nowhere to be published to, whatever the stored status says.
   const noWebsite = useClientSiteOrigin() === "";
   if (!publishable || !status || (noWebsite && status === "published")) return null;
@@ -608,7 +616,8 @@ export function Status() {
 const actionLabels: Record<PublishActionKind, string> = {
   queue: "Queue to publish",
   unqueue: "Move to draft",
-  unpublish: "Unpublish"
+  unpublish: "Unpublish",
+  keep: "Cancel unpublish"
 };
 
 const selectHistoryRecord = (view: RecordSessionView) => view.stored;
@@ -658,12 +667,14 @@ export function PublishActions({ children, more = [], enabled = true }: { childr
   const hasConflict = useEditor(selectHasConflict);
   const status = useEditor(selectPublishStatus);
   const hasLive = useEditor(selectHasLive);
+  const onSite = useEditor(selectIsOnSite);
+  const isHome = useEditor(selectIsHome);
   const differs = useEditor(selectDiffersFromLive);
   const { restoreFocus } = useEditorUi();
   const [historyOpen, setHistoryOpen] = useState(false);
   // A ref, not disabled state: disabling the focused button would drop focus to <body>.
   const pending = useRef(false);
-  const plan = enabled && publishable && editable && status ? planPublishActions(status, hasLive, differs) : null;
+  const plan = enabled && publishable && editable && status ? planPublishActions(status, onSite && !isHome, differs) : null;
   const run = (kind: PublishActionKind) => {
     if (kind === "unpublish") {
       confirm("unpublish");
@@ -689,7 +700,7 @@ export function PublishActions({ children, more = [], enabled = true }: { childr
       onSelect: () => openItemReview({ collection, id, title, modifiedAt })
     });
   }
-  if (plan && hasLive && differs && actions.revertToLive) {
+  if (plan && plan.effectiveStatus !== "queued_to_unpublish" && hasLive && differs && actions.revertToLive) {
     options.push({ label: "Revert to live version", disabled: hasConflict, onSelect: () => confirm("revert") });
   }
   const others = [...more];
