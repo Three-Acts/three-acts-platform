@@ -296,10 +296,10 @@ A website takes payments with its own provider account. The provider's keys are 
 
 ```ts
 // Server code only. Importing this entry in browser code fails the build.
-import { createPaymentsHandler, definePayments, stripe } from "@three-acts/sdk/payments";
+import { createPaymentsHandler } from "@three-acts/sdk/payments";
+import { acme } from "./payments/acme.js";
 
-const payments = definePayments(stripe);
-export default { fetch: createPaymentsHandler(payments, process.env) };
+export default { fetch: createPaymentsHandler(acme, process.env) };
 ```
 
 Serve the handler at `/api/payments/*`. The API calls `describe`, `start`, `retrieve` and `find`. The provider calls `webhook`. The handler enforces the same rules for every adapter.
@@ -316,9 +316,8 @@ Serve the handler at `/api/payments/*`. The API calls `describe`, `start`, `retr
 | `PAYMENT_SITE_SECRET` | Shared with the API for this website, at least 32 characters. Payments are off without it |
 | `PAYMENT_MODE` | `test` allows test keys. Live keys refuse it |
 | `PUBLIC_WORKSPACE`, `PUBLIC_SITE`, `API_ORIGIN` | The website's usual identity and API. `PUBLIC_API_URL` also works in place of `API_ORIGIN` |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Read by the `stripe` adapter |
 
-For another provider, pass `definePayments` a function that returns a `PaymentAdapter`. Throw `InvalidWebhookError` for a wrong signature and `PaymentProviderError` for an unusable answer. [Set up a website, and a complete adapter example](https://github.com/Three-Acts/three-acts-web/blob/main/docs/payments.md)
+The SDK has no provider of its own. Write the adapter in the website: pass `definePayments` a function that returns a `PaymentAdapter`. Throw `InvalidWebhookError` for a wrong signature and `PaymentProviderError` for an unusable answer. The website template has one for Stripe. [Set up a website, and a complete adapter example](https://github.com/Three-Acts/three-acts-web/blob/main/docs/payments.md)
 
 ## Publish a version
 
