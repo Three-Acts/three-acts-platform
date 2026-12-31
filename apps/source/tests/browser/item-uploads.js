@@ -21,6 +21,18 @@ async page => {
   let itemId;
   try {
     ({ headers } = await env.signIn(page));
+    photo.name = `Sports Day ${run}.png`;
+    photo.buffer = Buffer.from((await page.evaluate(() => {
+      const c = document.createElement('canvas'); c.width = 1200; c.height = 800;
+      const x = c.getContext('2d');
+      const sky = x.createLinearGradient(0, 0, 0, 800); sky.addColorStop(0, '#7db7e8'); sky.addColorStop(.6, '#dcecf7');
+      x.fillStyle = sky; x.fillRect(0, 0, 1200, 800);
+      x.fillStyle = '#5f9e57'; x.fillRect(0, 470, 1200, 330);
+      x.fillStyle = '#c8694a'; x.beginPath(); x.moveTo(420, 470); x.lineTo(780, 470); x.lineTo(1150, 800); x.lineTo(50, 800); x.fill();
+      x.strokeStyle = '#fff'; x.lineWidth = 6;
+      for (let i = 1; i < 5; i++) { x.beginPath(); x.moveTo(420 + i * 72, 470); x.lineTo(50 + i * 220, 800); x.stroke(); }
+      return c.toDataURL('image/png').split(',')[1];
+    })), 'base64');
     const title = `Upload fixture ${run}`;
     const created = await page.request.post(records('articles'), { headers, data: { values: { title, slug: `upload-fixture-${run}` } } });
     itemId = (await created.json()).data.id;
@@ -39,7 +51,7 @@ async page => {
     await card(photo.name).click();
     await details(photo.name).getByRole('button', { name: new RegExp(title) }).first().waitFor();
     check(true, 'its details name the item that uses it');
-    await page.screenshot({ path: `${env.out}/item-uploads-photo.png` });
+    await page.screenshot({ fullPage: false, path: `${env.out}/item-uploads-photo.png` });
 
     await page.locator('input[type="file"][multiple]').setInputFiles(sheet);
     await card(sheet.name).waitFor();
@@ -54,7 +66,7 @@ async page => {
     await show('Not used');
     await card(sheet.name).waitFor();
     check(await card(photo.name).count() === 0, 'Not used leaves out a photo an item uses');
-    await page.screenshot({ path: `${env.out}/item-uploads-not-used.png` });
+    await page.screenshot({ fullPage: false, path: `${env.out}/item-uploads-not-used.png` });
 
     await page.request.delete(`${records('articles')}/${itemId}`, { headers });
     itemId = undefined;
@@ -69,7 +81,7 @@ async page => {
     await env.openSection(page, 'Assets');
     const older = page.getByText('38 files uploaded inside items aren’t in Assets yet. Nothing uses 5 of them any more.', { exact: true });
     await older.waitFor();
-    await page.screenshot({ path: `${env.out}/item-uploads-older.png` });
+    await page.screenshot({ fullPage: false, path: `${env.out}/item-uploads-older.png` });
     await page.getByRole('button', { name: 'Add to Assets', exact: true }).click();
     await env.toast(page, '38 files added to Assets').first().waitFor();
     await older.waitFor({ state: 'detached' });
