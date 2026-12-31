@@ -124,12 +124,12 @@ async function configure(changes, options = {}) {
 
 let buyers = 0;
 /** Fills in the checkout and pays at the website. Nobody has told the API yet. */
-async function pay(buyer = {}, billed = true) {
+async function pay(buyer = {}, billed = true, method = "domestic") {
   const name = `Buyer ${++buyers}`;
   const address = { name, address: "12 Loop Street", city: "Cape Town", postalCode: "8001", country: "ZA" };
   const { payment } = await call("POST", "/shop/checkout", { status: 201, headers: { "Idempotency-Key": randomUUID() }, body: {
     lines: [{ slug: "mug", quantity: 2 }], customer: { name, email: `buyer${buyers}@people.example`, phone: "+27 82 555 0143", ...buyer },
-    paymentMethod: "card", shipping: { ...address, method: "domestic" }, ...(billed && { billing: address }), notes: "The bell doesn't work"
+    paymentMethod: "card", shipping: { ...address, method }, ...(billed && { billing: address }), notes: "The bell doesn't work"
   } });
   payments.set(payment.attemptId, { ...payments.get(payment.attemptId), status: "paid", redirectUrl: undefined });
   return payment.attemptId;
@@ -341,6 +341,15 @@ try {
   await notice(await pay({}, false));
   await until(() => mailbox.sent.length === 4, "a delivery fee alone");
   assert.match(to(desk)[0].text, /Delivery: R99\.00[\s\S]*Delivery address:\nBuyer/);
+  // 13. A shop that delivers also hands orders over. Neither email of one speaks of delivery.
+  reset();
+  await configure({ shop: { currency: "ZAR", vatRate: 0.15, pricesIncludeVat: true, shipping: { domesticCountry: "ZA", delivery: true, offerCollection: true, domestic: 99, international: 300, freeOverInclVat: null, collection: 0 } } });
+  await notice(await pay({}, false, "collection"));
+  await until(() => mailbox.sent.length === 4, "a collected order");
+  const [toBuyer] = to(`buyer${buyers}@people.example`);
+  assert.match(toBuyer.text, /Collection:\nWe’ll contact you when your order is ready/);
+  assert.match(to(desk)[0].text, /Collection:\nDon’t ship this order/);
+  for (const { text } of [toBuyer, to(desk)[0]]) assert.doesNotMatch(text, /Delivery|12 Loop Street/);
   console.log("Passed order emails: once per sale however it is confirmed, retries, lost answers, a busy queue, switches, links and test payments");
 } finally {
   server.close();

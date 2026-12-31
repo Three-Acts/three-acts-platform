@@ -16,6 +16,8 @@ export type EmailedOrder = {
   total: number;
   /** Whether `address` is where the order goes. Otherwise it is the billing address. */
   delivers: boolean;
+  /** The buyer comes for it, so it has no address. */
+  collected?: boolean;
   /** Name, street, city and postal code, country. */
   address: string[];
   notes: string;
@@ -167,8 +169,8 @@ function page(shop: Shop, heading: string, preview: string, blocks: Block[]): Pi
   };
 }
 
-const addressOf = ({ address, delivers }: EmailedOrder) =>
-  address.length ? [{ label: delivers ? "Delivery address" : "Billing address", lines: address }] : [];
+const whereTo = ({ address, collected, delivers }: EmailedOrder, collection: string) =>
+  collected ? [{ label: "Collection", lines: [collection] }] : address.length ? [{ label: delivers ? "Delivery address" : "Billing address", lines: address }] : [];
 
 /** To the buyer. `replies` says whether an answer to this email reaches the shop. Otherwise it points to the website. */
 export function confirmationEmail(shop: Shop, order: EmailedOrder, { message, replies }: { message?: string; replies: boolean }): OrderMail {
@@ -178,7 +180,7 @@ export function confirmationEmail(shop: Shop, order: EmailedOrder, { message, re
     ...page(shop, "Thank you for your order", `${itemCount(order)}, ${money(order.total)} in total.`, [
       { kind: "text", text: message?.trim() || CONFIRMATION_MESSAGE },
       { kind: "order", order },
-      { kind: "details", details: [...addressOf(order), { label: "Order number", lines: [order.number] }] },
+      { kind: "details", details: [...whereTo(order, "We’ll contact you when your order is ready, with where and when to collect."), { label: "Order number", lines: [order.number] }] },
       ...(replies || shop.url ? [{ kind: "text", muted: true, text: `Questions about your order? ${replies ? "Reply to this email." : `Visit ${shop.url}`}` } as const] : [])
     ])
   };
@@ -195,7 +197,8 @@ export function alertEmail(shop: Shop, order: EmailedOrder, url?: string): Order
       { kind: "text", text: `${buyer.name || "A buyer"} paid for ${itemCount(order)}. Reply to this email to reach the buyer.` },
       { kind: "order", order },
       { kind: "details", details: [
-        { label: "Buyer", lines: [buyer.name, buyer.email, buyer.phone].filter(Boolean) }, ...addressOf(order),
+        { label: "Buyer", lines: [buyer.name, buyer.email, buyer.phone].filter(Boolean) },
+        ...whereTo(order, "Don’t ship this order. The buyer collects it, so tell them where and when."),
         ...(notes ? [{ label: "Note from the buyer", lines: [notes] }] : []),
         { label: "Order number", lines: [order.number] }
       ] },

@@ -237,6 +237,7 @@ website database. Deploy the matching API, Web and Source revisions together.
 | [20261231074500](migrations/20261231074500_product-stock.sql) | Give a product one stock count that is live at once, with a state that follows it. Apply before deploying |
 | [20261231080000](migrations/20261231080000_payment_time_limit.sql) | End an unpaid checkout when its time is over |
 | [20261231090000](migrations/20261231090000_forget_unpaid_checkouts.sql) | Clear who unpaid checkouts were for, and what brought the buyer of an order, when someone's details are deleted |
+| [20261231093000](migrations/20261231093000_sign_out.sql) | Let signing out end a shopper's logins on the server |
 | [20261231100000](migrations/20261231100000_late_orders.sql) | Make a late payment its order while the items are in stock, or when staff decide so later |
 
 Follow the [worker setup](../docs/cms/scheduled-publishing.md) to enable

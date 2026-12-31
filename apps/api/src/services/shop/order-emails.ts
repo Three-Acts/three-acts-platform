@@ -32,6 +32,8 @@ async function savedOrder(orderNumber: unknown): Promise<{ id: string; order: Em
   if (error) throw new Error("The order couldn't be read.");
   if (!data) return;
   const saved = row.parse(data);
+  // Only an order the buyer collects has a billing address and no delivery address.
+  const collected = Boolean(saved.billing_name) && !saved.shipping_address;
   return { id: saved.id, order: {
     number: saved.order_number,
     buyer: { name: saved.customer_name, email: saved.customer_email, phone: saved.customer_phone },
@@ -39,8 +41,9 @@ async function savedOrder(orderNumber: unknown): Promise<{ id: string; order: Em
     currency: saved.currency, subtotal: saved.subtotal, discount: saved.discount_total, discountCode: saved.discount_code,
     delivery: saved.shipping_total, vat: saved.tax_total, total: saved.total,
     // Checkout asks for a separate billing address when it delivers. A shop that only has a fee doesn't ask.
-    delivers: Boolean(saved.billing_name) || saved.shipping_total > 0,
-    address: [
+    delivers: !collected && (Boolean(saved.billing_name) || saved.shipping_total > 0),
+    collected,
+    address: collected ? [] : [
       saved.shipping_name, saved.shipping_address,
       [saved.shipping_city, saved.shipping_postal_code].filter(Boolean).join(", "), countryName(saved.shipping_country)
     ].filter(Boolean),

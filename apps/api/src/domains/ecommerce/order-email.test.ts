@@ -46,6 +46,15 @@ test("the buyer reads the shop's own words, or the standard ones", () => {
   assert.match(confirm({ delivers: true }).text, /Delivery address:\nThandi/);
 });
 
+test("an order the buyer collects never reads as a delivery", () => {
+  const collected: EmailedOrder = { ...order, delivers: false, collected: true, address: [], delivery: 0, total: 805 };
+  const buyer = confirmationEmail(shop, collected, { replies: true }).text;
+  const staff = alertEmail(shop, collected).text;
+  for (const text of [buyer, staff]) assert.doesNotMatch(text, /Delivery|address:/);
+  assert.match(buyer, /Collection:\nWe’ll contact you when your order is ready/);
+  assert.match(staff, /Collection:\nDon’t ship this order\./);
+});
+
 test("nothing a buyer or the shop typed becomes markup or a second header line", () => {
   const nasty = `<img src=x onerror="a">'&`;
   const typed: Partial<EmailedOrder> = {
