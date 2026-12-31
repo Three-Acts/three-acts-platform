@@ -75,6 +75,8 @@ async page => {
     await header('To unpublish').waitFor();
     await page.getByRole('button', { name: 'Cancel unpublish', exact: true }).click();
     await header('Published').waitFor();
+    // The status shows before the server has answered.
+    for (let tries = 0; tries < 20 && (await redirects()).length; tries++) await page.waitForTimeout(250);
     check(!(await redirects()).length, 'calling it off takes its redirect away');
     let answer;
     await page.route('**/unpublish', async (route) => {

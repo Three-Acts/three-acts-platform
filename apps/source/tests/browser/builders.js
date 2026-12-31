@@ -56,9 +56,9 @@ async page => {
     // The oldest, so that something has changed since.
     await page.getByRole('table', { name: 'Published versions', exact: true }).getByRole('button', { name: /^Actions for / }).last().click();
     await page.getByRole('menuitem', { name: 'Restore this version…', exact: true }).click();
-    const restore = page.getByRole('dialog', { name: /^Restore .*\?$/ });
+    const restore = page.getByRole('dialog', { name: /^Restore the version of/ });
     await restore.getByText(/goe?s? back to this version$/).waitFor({ timeout: 10000 });
-    check(/The website changes when you publish\. Redirects stay as they are\./.test(await restore.innerText()), 'restoring waits for a publish and says so');
+    check(/The live website changes at the next publish to Production\./.test(await restore.innerText()), 'restoring waits for a publish and says so');
     const back = restore.getByRole('checkbox', { name: 'Bring back Imani Clarke', exact: true });
     check(!(await back.isChecked()), 'an item deleted since only comes back when it is ticked');
     await back.check();

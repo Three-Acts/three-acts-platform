@@ -44,7 +44,7 @@ async page => {
     await p.getByRole('grid', { name: 'Clients table' }).locator('[data-record-id]').first().click();
     await p.getByRole('button', { name: 'More publish options', exact: true }).click();
     await p.getByRole('menuitem', { name: /^Unpublish/ }).click();
-    await p.getByRole('dialog', { name: /^Unpublish / }).getByRole('region', { name: 'Still linked from', exact: true }).getByRole('listitem').first().waitFor({ timeout: 5000 });
+    await p.getByRole('dialog', { name: /^Unpublish / }).getByRole('region', { name: /^Still linked from/ }).getByRole('listitem').first().waitFor({ timeout: 5000 });
     check(true, 'unpublishing shows typed links');
   });
 
