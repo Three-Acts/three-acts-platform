@@ -76,7 +76,7 @@ export default function TimeZoneDialog({ content, onChanged, onClose }: Props) {
           {becomes === typed ? null : (
             <p className="m-0 mt-3 flex items-start gap-2 text-ui text-cms-text" role="status">
               <WarningIcon aria-hidden="true" className="mt-0.5 shrink-0 text-cms-draft" size={13} />
-              Dates and bookings already entered will move to {zoneName(zone)} time. For example, 09:00 today becomes {becomes.slice(11)}, and some may fall on a different day. Check the important ones before you publish.
+              Dates already entered will move to {zoneName(zone)} time. For example, 09:00 today becomes {becomes.slice(11)}, and some may fall on a different day. Check the important ones before you publish. Bookings keep their times.
             </p>
           )}
         </form>
