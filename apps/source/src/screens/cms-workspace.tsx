@@ -574,11 +574,11 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     onAllWorkspaces: siteSwitcher.onAllWorkspaces && (() => guard(() => siteSwitcher.onAllWorkspaces?.()))
   };
 
-  function openSpam() {
+  function openMessages(form?: string) {
     guard(() => {
       setArea("forms");
       actions.collections.select(FORM_SUBMISSIONS_ID);
-      actions.list.setFieldFilter(formFilter(SPAM));
+      actions.list.setFieldFilter(form ? formFilter(form) : null);
     });
   }
 
@@ -703,7 +703,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
         ) : standalone ? (
           <main className="relative flex min-h-0 min-w-0 flex-1">
             <LazyArea fallback={settingsFallback} resetKey={area}>
-              {standalone === "people" ? <PeopleView key={addressReads} onOpenedChange={setOpened} /> : <AnalyticsView key={addressReads} onOpenSettings={() => openSettings("analytics")} onOpenSpam={inboxAvailable ? openSpam : undefined} />}
+              {standalone === "people" ? <PeopleView key={addressReads} onOpenedChange={setOpened} /> : <AnalyticsView key={addressReads} onOpenSettings={() => openSettings("analytics")} onOpenMessages={inboxAvailable ? openMessages : undefined} />}
             </LazyArea>
           </main>
         ) : settingsCollection ? (

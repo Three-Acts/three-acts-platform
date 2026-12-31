@@ -1,5 +1,5 @@
 import { ApiRequestError } from "@three-acts/sdk";
-import { addChecks, ANALYTICS_BREAKDOWNS, ANALYTICS_REPORTS, checkForm, emptyTally, isAnalyticsBreakdown, periodBefore, SCROLL_DEPTHS, trafficKind, type AnalyticsBreakdownId, type AnalyticsReport, type AnalyticsReportId, type ChartAnnotation, type FormTally, type ReportFilter, type ReportRow } from "@three-acts/sdk/analytics";
+import { addChecks, ANALYTICS_BREAKDOWNS, ANALYTICS_REPORTS, checkForm, emptyTally, isAnalyticsBreakdown, missedBy, periodBefore, SCROLL_DEPTHS, trafficKind, type AnalyticsBreakdownId, type AnalyticsReport, type AnalyticsReportId, type ChartAnnotation, type FormTally, type ReportFilter, type ReportRow } from "@three-acts/sdk/analytics";
 import type { CmsAnalyticsAdapter } from "./analytics";
 import { mockSetting } from "./mock-faults";
 
@@ -41,7 +41,7 @@ function measures(visitors: number, seed: string): ReportRow {
 
 const FORMS = [["newsletter", 0.05, 0.81], ["contact", 0.027, 0.62], ["trade-enquiry", 0.006, 0.44]] as const;
 const sent = (visitors: number) => round(visitors * FORMS.reduce((sum, [, share, completed]) => sum + share * completed, 0));
-const top = (list: Array<[string, number]>, seed: string) => list[Math.floor(chance(seed) * Math.min(3, list.length))]?.[0] ?? "";
+const top = (report: AnalyticsBreakdownId, rows: typeof shares, form: string) => Object.values(breakdownRows(report, 1000, rows, form)[0] ?? {})[0] ?? "";
 
 const reportRows: Record<Exclude<AnalyticsReportId, "overview">, (visitors: number, rows: typeof shares, period: string) => ReportRow[]> = {
   pages: (visitors, { page }, period) => page.map(([value, share]) => ({ page: value, ...measures(visitors * share, value + period), visitors: round(visitors * share * 1.9) })),
@@ -58,11 +58,12 @@ const reportRows: Record<Exclude<AnalyticsReportId, "overview">, (visitors: numb
     const drop = 0.72 + chance(`${value} scroll ${period}`) * 0.22;
     return { page: value, views: round(visitors * share * 3.1), ...Object.fromEntries(SCROLL_DEPTHS.map((depth, index) => [`depth${depth}`, drop ** (index * 1.4 + 0.5)])) };
   }),
-  submissions: (visitors, { page, source, country }, period) => FORMS.map(([form, share, rate]) => {
-    const completed = Math.min(0.95, rate * (0.94 + chance(form + period) * 0.12));
+  submissions: (visitors, rows, period) => FORMS.map(([form, share, rate]) => {
+    const starts = round(visitors * share);
+    const submissions = Math.min(starts, round(starts * rate * (0.94 + chance(form + period) * 0.12)));
     return {
-      form, submissions: round(visitors * share * completed), completed, topPage: form === "contact" ? "/contact" : top(page, form),
-      topSource: top(source, form), topCountry: top(country, form), starts: round(visitors * share)
+      form, submissions, completed: starts ? submissions / starts : 0, topPage: top("form-pages", rows, form),
+      topSource: top("form-sources", rows, form), topCountry: top("form-countries", rows, form), starts
     };
   }),
   landing: (visitors, { page, source }, period) => page.map(([landing, share]) => {
@@ -79,10 +80,14 @@ const reportRows: Record<Exclude<AnalyticsReportId, "overview">, (visitors: numb
 function breakdownRows(report: AnalyticsBreakdownId, total: number, rows: typeof shares, about: string): ReportRow[] {
   const [{ key }, { key: measure }] = ANALYTICS_BREAKDOWNS[report].columns;
   const names: Array<[string, number]> = key === "form" ? FORMS.map(([form, share]) => [form, share]) : rows[key as ReportFilter];
-  const weighed = names.filter(([name]) => name !== about).map(([name, share]) => [name, share * (0.6 + chance(about + name) * 0.8)] as const);
+  const weighed = names.filter(([name]) => name !== about)
+    // The contact form is mostly on its own page.
+    .map(([name, share]) => [name, (name === `/${about}` ? 1 : share) * (0.6 + chance(about + name) * 0.8)] as const);
   const whole = weighed.reduce((sum, [, share]) => sum + share, 0) || 1;
-  return weighed.map(([name, share]) => ({ [key]: name, [measure]: round(total * share / whole) })).filter((row) => row[measure])
-    .sort((left, right) => Number(right[measure]) - Number(left[measure]));
+  const listed: ReportRow[] = weighed.map(([name, share]) => ({ [key]: name, [measure]: round(total * share / whole) })).sort((left, right) => Number(right[measure]) - Number(left[measure]));
+  // What rounding lost or gained goes to the first, so the list adds up to its total.
+  if (listed[0]) listed[0][measure] = listed.slice(1).reduce((rest, row) => rest - Number(row[measure]), round(total));
+  return listed.filter((row) => row[measure]);
 }
 
 let nextAnnotation = 4;
@@ -137,8 +142,9 @@ function withForms(answer: AnalyticsReport, sent: ReportRow[], sentBefore: Repor
   const base = { report: answer.report, from: answer.from, to: answer.to, forms: { total, byForm: Object.fromEntries(now), zone: "Africa/Johannesburg" }, ...(unavailable && { unavailable }) };
   if (answer.report === "submissions") {
     const line = (row: ReportRow, checks: typeof now): ReportRow => {
-      const { provider, spam, submissions } = checks.get(String(row.form))!;
-      return { ...(unavailable ? { form: row.form } : row), submissions, ...(provider !== undefined && { provider }), spam };
+      const check = checks.get(String(row.form))!;
+      const { provider, spam, submissions } = check;
+      return { ...(unavailable ? { form: row.form } : row), submissions, ...(provider !== undefined && { provider, missed: missedBy(check) }), spam };
     };
     return { ...base, rows: sent.map((row) => line(row, now)), before: sentBefore.map((row) => line(row, then)) };
   }

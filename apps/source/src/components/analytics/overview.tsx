@@ -34,12 +34,11 @@ export function Overview({ connect, data: { forms, from, previous, rows, to, tot
     <ScrollArea className="@container min-h-0 flex-1">
       <div aria-label="Totals" className="grid border-b border-cms-line" role="group" style={{ gridTemplateColumns: shown.length > 1 ? `repeat(${shown.length}, minmax(0, 1fr))` : "minmax(0, 20rem)" }}>
         {shown.map((column) => (
-          <div className="relative grid min-w-0 border-r border-cms-line last:border-r-0" key={column.key}>
+          <div className="relative grid min-w-0 border-r border-cms-line last:border-r-0" data-tile="" key={column.key}>
             <button
               aria-pressed={column === measure}
               className={cn(
                 "relative grid min-w-0 content-start gap-1 px-4 py-3 text-left transition-colors hover:bg-cms-surface",
-                column.key === "submissions" && "pr-9",
                 column === measure && "bg-cms-surface after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-cms-accent forced-colors:after:bg-[Highlight]",
                 focusRing, "focus-visible:-outline-offset-2"
               )}
@@ -48,7 +47,13 @@ export function Overview({ connect, data: { forms, from, previous, rows, to, tot
             >
               <Figure before={previous} column={column} exact={column.key === "submissionRate"} row={totals} />
             </button>
-            {column.key === "submissions" ? <SubmissionsHint className="absolute top-2 right-2" forms={forms} onReasons={() => onOpen("submissions")} /> : null}
+            {column.key === "submissions" ? (
+              // The same words again, unseen, put the icon right after the tile's label.
+              <span className="pointer-events-none absolute top-2 left-4 flex max-w-[calc(100%-1.25rem)] items-center gap-1 text-ui">
+                <span aria-hidden="true" className="invisible truncate">{column.label}</span>
+                <SubmissionsHint className="pointer-events-auto shrink-0" forms={forms} onReasons={() => onOpen("submissions")} />
+              </span>
+            ) : null}
           </div>
         ))}
       </div>

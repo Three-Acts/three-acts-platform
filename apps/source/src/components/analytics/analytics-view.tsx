@@ -13,7 +13,7 @@ import { RecordResultCount } from "../workspace/record-filters";
 import { LoadFailure } from "../workspace/record-table";
 import * as Toolbar from "../workspace/toolbar";
 import { hasDetail } from "./details";
-import { FormsComparison } from "./form-check";
+import { FormsComparison, type OpenMessages } from "./form-check";
 import { Overview } from "./overview";
 import { periodDates, presetPeriod, type Period } from "./period";
 import { PeriodPicker } from "./period-picker";
@@ -43,11 +43,11 @@ const defaultSort = (report: AnalyticsReportId): Sort => ({ key: report === "ove
 
 type AnalyticsViewProps = {
   onOpenSettings: () => void;
-  /** Opens the messages kept as spam. Only for someone who may read them. */
-  onOpenSpam?: () => void;
+  /** Opens the messages of one form, those kept as spam, or all. Only for someone who may read them. */
+  onOpenMessages?: OpenMessages;
 };
 
-export function AnalyticsView({ onOpenSettings, onOpenSpam }: AnalyticsViewProps) {
+export function AnalyticsView({ onOpenSettings, onOpenMessages }: AnalyticsViewProps) {
   const [report, setReport] = useState(openingReport);
   const [period, setPeriod] = useState<Period>(() => presetPeriod("month"));
   const [filters, setFilters] = useState<ReportFilters>({});
@@ -78,7 +78,7 @@ export function AnalyticsView({ onOpenSettings, onOpenSpam }: AnalyticsViewProps
           </SitePanel.Group>
         ))}
       </SitePanel.Root>
-      <Report filters={filters} key={report} onFilters={setFilters} onNarrow={narrow} onOpen={follow} onOpenSettings={onOpenSettings} onOpenSpam={onOpenSpam} onPeriod={setPeriod} period={period} region={region} report={report} />
+      <Report filters={filters} key={report} onFilters={setFilters} onNarrow={narrow} onOpen={follow} onOpenSettings={onOpenSettings} onOpenMessages={onOpenMessages} onPeriod={setPeriod} period={period} region={region} report={report} />
     </>
   );
 }
@@ -89,14 +89,14 @@ type ReportProps = {
   onNarrow: (key: ReportFilter, value: string) => void;
   onOpen: (report: AnalyticsReportId) => void;
   onOpenSettings: () => void;
-  onOpenSpam?: () => void;
+  onOpenMessages?: OpenMessages;
   onPeriod: (period: Period) => void;
   period: Period;
   region: RefObject<HTMLElement | null>;
   report: AnalyticsReportId;
 };
 
-function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onOpenSpam, onPeriod, period, region, report }: ReportProps) {
+function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onOpenMessages, onPeriod, period, region, report }: ReportProps) {
   const { label, columns: allColumns } = ANALYTICS_REPORTS[report];
   const { from, to } = period;
   const query: ReportQuery = { report, from, to, filters };
@@ -109,7 +109,7 @@ function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onOpenSp
   const [charted, setCharted] = useState(report === "overview");
   // The provider's columns need its reports, and the platform's own need its count.
   const known = report !== "submissions" ? allColumns
-    : allColumns.filter(({ key }) => data?.unavailable ? ["form", "submissions", "spam"].includes(key) : data?.forms || !["provider", "spam"].includes(key));
+    : allColumns.filter(({ key }) => data?.unavailable ? ["form", "submissions", "spam"].includes(key) : data?.forms || !["provider", "missed", "spam"].includes(key));
   const columns = known.filter(({ key }) => !hidden.includes(key));
   const lines = data ? reportLines(data) : [];
   const found = sortRows(searchRows(lines, columns, search), allColumns, sort);
@@ -169,7 +169,7 @@ function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onOpenSp
               <>
                 {/* The same table all along, so opening a row beside it keeps the focus and the scroll. */}
                 <div className={cn("flex min-h-0 flex-col overflow-y-auto overscroll-contain", detail ? "w-72 shrink-0" : "flex-1")}>
-                  {report !== "submissions" || detail ? null : data.forms ? <FormsComparison forms={data.forms} onOpenSpam={onOpenSpam} /> : (
+                  {report !== "submissions" || detail ? null : data.forms ? <FormsComparison before={data.before} forms={data.forms} onOpenMessages={onOpenMessages} /> : (
                     <Note action={filtered ? <Button onClick={clearFilters}>Clear filters</Button> : null}>
                       {filtered ? "With a filter on, these are only the submissions Google Analytics counted. A form doesn’t say which page, country or device it came from."
                         : "These are only the submissions Google Analytics counted. The website’s own count couldn’t be read."}
@@ -180,14 +180,14 @@ function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onOpenSp
                     // Under the comparison it keeps room for a few rows, and the page scrolls instead.
                     <div className={cn("flex flex-1 flex-col", report === "submissions" && !detail ? "min-h-56" : "min-h-0")}>
                       <ReportTable
-                        columns={columns} days={data} hidden={hidden} label={label} lines={found} onFilter={onNarrow} onOpen={hasDetail(report) ? setOpened : undefined}
+                        columns={columns} days={data} from={data.forms && !data.unavailable ? "provider" : undefined} hidden={hidden} label={label} lines={found} onFilter={onNarrow} onOpen={hasDetail(report) ? setOpened : undefined}
                         onSort={setSort} onToggleColumn={toggle} opened={detail && opened} report={report} sort={sort}
                       />
                     </div>
                   ) : <p className="m-0 p-8 text-center text-ui text-cms-muted">Nothing matches “{search}”.</p>}
                 </div>
                 {detail && opened !== undefined && hasDetail(report) ? (
-                  <RowDetail check={data.forms?.byForm[opened]} compared={!data.unavailable} days={data} filters={filters} key={opened} line={detail} onClose={() => { closing.current = opened; setOpened(undefined); }} report={report} value={opened} />
+                  <RowDetail check={data.forms?.byForm[opened]} compared={!data.unavailable} days={data} filters={filters} key={opened} line={detail} onClose={() => { closing.current = opened; setOpened(undefined); }} onOpenMessages={onOpenMessages} report={report} value={opened} zone={data.forms?.zone} />
                 ) : null}
               </>
             )}

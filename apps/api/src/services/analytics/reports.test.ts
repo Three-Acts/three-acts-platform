@@ -190,7 +190,7 @@ test("every report returns the columns it lists and fits one request", async (t)
     ])));
     const [row] = data(await report({ report: id, ...(of && { filter: `${of}:contact` }) })).rows;
     // The other two come from the platform's own count, which this website without forms doesn't have.
-    assert.deepEqual(Object.keys(row).sort(), columns.map(({ key }) => key).filter((key) => key !== "provider" && key !== "spam").sort(), id);
+    assert.deepEqual(Object.keys(row).sort(), columns.map(({ key }) => key).filter((key) => !["provider", "missed", "spam"].includes(key)).sort(), id);
     assert.ok(calls.at(-1)!.requests!.length <= 5, id);
     t.mock.restoreAll();
   }
@@ -250,7 +250,7 @@ test("each form is checked by itself, and what can't be explained isn't given a 
   const { extra, missed, provider, spamCounted, submissions } = forms!.total;
   assert.deepEqual([submissions, provider, missed, spamCounted, extra], [14, 13, { unknown: 6 }, 2, 3], "one form's extra never hides another's gap");
   assert.equal(submissions - missed.unknown! + spamCounted + extra, provider, "the numbers on screen add up");
-  assert.deepEqual(found.map(({ form, provider: google, spam, submissions: own }) => [form, own, google, spam]), [["contact", 7, 4, 1], ["newsletter", 4, 7, 2], ["custom-visit", 3, 0, 0], ["gone", 0, 2, 0]]);
+  assert.deepEqual(found.map(({ form, missed: not, provider: google, spam, submissions: own }) => [form, own, google, not, spam]), [["contact", 7, 4, 3, 1], ["newsletter", 4, 7, 0, 2], ["custom-visit", 3, 0, 3, 0], ["gone", 0, 2, 0, 0]]);
   assert.equal(found[0].topPage, "/contact");
   assert.deepEqual([before![0].provider, before![0].submissions], [6, 0]);
 });

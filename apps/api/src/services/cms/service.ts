@@ -418,9 +418,9 @@ export async function markSubmissionRead(recordId: string): Promise<CmsRecord> {
   return record;
 }
 
-/** The message joins its form's others. Only shared sites mark possible spam. */
+/** The message joins its form's others. Only shared sites mark spam. */
 export async function markSubmissionNotSpam(recordId: string): Promise<CmsRecord> {
-  if (!sharedCms()) throw new CmsError("validation", "This website doesn't mark possible spam.");
+  if (!sharedCms()) throw new CmsError("validation", "This website doesn't mark spam.");
   const record = await sharedSubmissions.markNotSpam(recordId);
   if (!record) throw new CmsError("not_found", "This submission no longer exists.");
   return record;
