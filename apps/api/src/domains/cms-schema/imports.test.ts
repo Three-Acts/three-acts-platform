@@ -124,6 +124,10 @@ describe("people and product imports", () => {
     assert.equal(problem("Silver", "", []), "This website has no role called “Silver” that you can give people. It has none yet.");
     assert.equal(problem("", "2027-03-31"), "Role ends needs a role in the same row.");
     assert.equal(problem("Gold", "2027-02-31"), "Role ends must be a date.");
+    for (const month of ["December 2027", "Dec-2027", "2027-12", "2028", "2028 00:00"]) assert.equal(problem("Gold", month), "Role ends needs a day, such as 2027-12-31.", month);
+    assert.equal(problem("Gold", " ".repeat(100_000) + "x"), "Role ends must be a date.");
+    // A role's name wins over another role's hidden ID.
+    assert.deepEqual(importedRole({ role: "basic" }, [{ id: "basic", label: "Old" }, { id: "b2", label: "Basic" }]), { role: "b2" });
     assert.equal(problem("Gold", "01/02/2027"), "Role ends must be written year first, such as 2027-02-01.");
   });
 

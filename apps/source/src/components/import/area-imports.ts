@@ -1,4 +1,4 @@
-import { imageSrc, importedPastDate, importedRole, isEmailAddress, normalizePagePath, redirectSourcePath, redirectStatusCode, slugify, withoutTime } from "@three-acts/authoring/cms";
+import { imageSrc, importedPastDate, importedRole, isEmailAddress, namesNoDay, normalizePagePath, redirectSourcePath, redirectStatusCode, slugify, withoutTime } from "@three-acts/authoring/cms";
 import { isCustomFormId } from "@three-acts/sdk/forms";
 import type { CmsCollectionSummary, CmsRecord, CmsRecordValue, MemberRole, SitePerson } from "../../cms/types";
 import { formatCellMoney } from "../../lib/table-values";
@@ -188,6 +188,13 @@ export const peopleImportCollection: CmsCollectionSummary = {
   listColumns: []
 } as unknown as CmsCollectionSummary;
 
+/** "December 2027" would otherwise be read as its first day, and end the role a month early. */
+function lastDay(cell: string): string {
+  const day = withoutTime(cell);
+  if (namesNoDay(day)) throw new Error(`“${cell.trim()}” has no day. Correct it in your spreadsheet and replace the file, or turn on “Skip this row”.`);
+  return day;
+}
+
 export const peopleImport = {
   title: "Import people",
   intro: "Bring people over from another system before launch. Choose a CSV, map its columns and review each person before importing. They’re added as Invited and set their own password from an invite email. Passwords are never imported.",
@@ -200,7 +207,7 @@ export const peopleImport = {
   } satisfies Record<string, ImportFieldCopy>,
   fixedFields: [{ label: "Status", type: "Set by the import", help: "Imported people stay Invited until they claim their account.", value: "Invited" }] satisfies ImportFixedField[],
   // Emails are compared without case, as the API does, so a repeat or an existing person shows before importing.
-  transforms: { email: (value: string) => value.trim().toLowerCase(), roleEndsOn: withoutTime },
+  transforms: { email: (value: string) => value.trim().toLowerCase(), roleEndsOn: lastDay },
   // The people already on the site: their rows are left out of the count and skipped by the import.
   checkExisting: false,
   addsToExisting: (row: Record<string, CmsRecordValue>) => Boolean(row.role),

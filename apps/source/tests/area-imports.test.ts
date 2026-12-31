@@ -124,6 +124,9 @@ describe("area import previews", () => {
     const preview = read([{ id: "gold-member", label: "Gold" }]);
     assert.deepEqual([preview.rows[0].role, preview.rows[0].roleEndsOn], ["gold", "2027-03-31T00:00:00.000Z"]);
     assert.deepEqual(preview.issues, [{ row: 3, field: "Role", message: "This website has no role called “Platinum” that you can give people. Use “Gold” in the file instead, or skip this row." }]);
+    const month = parseCsv("Name,Email,Membership level,Expiry date\nAda,ada@studio.example,Gold,December 2027");
+    assert.deepEqual(previewImport(month, peopleImportCollection, mapping, [], undefined, { checkRow: peopleImport.checkRow([{ id: "g", label: "Gold" }]), transforms: peopleImport.transforms }).issues,
+      [{ row: 2, field: "Role ends", message: "“December 2027” has no day. Correct it in your spreadsheet and replace the file, or turn on “Skip this row”." }]);
     assert.deepEqual(read(null).issues, [], "the import itself checks them when the roles couldn't load");
     assert.deepEqual(peopleImport.notice(0, 2, { given: 1, asked: 2 }), { title: "Gave 1 person their role", description: "People who were given roles before were left as they were. 2 people were already on the site." });
     assert.match(peopleImport.notice(2, 1, { given: 1, asked: 2 }).description, /1 person was given their role\. People who were given roles before were left as they were\./);

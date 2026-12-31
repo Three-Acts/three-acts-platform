@@ -28,10 +28,12 @@ function MemberIdentity({ member }: { member: WebsiteMember }) {
   );
 }
 
-/** The last day of the roles given by hand; roles from a sign-up or subscription don't end with them. */
+/** The last day of the roles given by hand; roles from a sign-up or subscription don't end with them. An invited person's roles show too: they start once the person joins. */
 function roleEnd(member: WebsiteMember, directory: MemberDirectory) {
-  if (!member.endsOn || !member.roles.length) return null;
-  return <span className="block text-cms-subtle">{member.roles.map(id => directory.roleLabels[id] ?? "Other role").join(", ")} {member.endsOn < localNow(false) ? "ended" : "until"} {showDate(member.endsOn)}</span>;
+  const invited = memberStatus(member) === "invited";
+  if (!member.roles.length || (!member.endsOn && !invited)) return null;
+  const end = member.endsOn ? `${member.endsOn < localNow(false) ? "ended" : "until"} ${showDate(member.endsOn)}` : "once they join";
+  return <span className="block text-cms-subtle">{member.roles.map(id => directory.roleLabels[id] ?? "Other role").join(", ")} {end}</span>;
 }
 
 export function WebsiteMembers() {

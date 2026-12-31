@@ -228,7 +228,7 @@ function validateImportField(collection: CmsCollection, field: CmsField, value: 
  */
 export type ImportPreviewOptions = {
   transfer?: ReferenceTransfer;
-  /** Rewrites a cell before it's checked, by field key (a status code column to 301/302). */
+  /** Rewrites a cell before it's checked, by field key (a status code column to 301/302), or throws what is wrong with it. */
   transforms?: Readonly<Record<string, (raw: string) => string>>;
   /**
    * Reference fields whose missing targets the import creates (a product's
@@ -280,7 +280,14 @@ export function previewImport(
         continue;
       }
       const transform = options.transforms?.[field.key];
-      const raw = csvValue(field, transform && cell.trim() ? transform(cell) : cell);
+      let raw = csvValue(field, cell);
+      try {
+        if (transform && cell.trim()) raw = csvValue(field, transform(cell));
+      } catch (error) {
+        row[field.key] = raw;
+        issues.push({ row: rowNumber, field: field.label, message: (error as Error).message });
+        continue;
+      }
       if (options.imageLinks && (field.type === "image" || field.type === "image-gallery") && typeof raw === "string" && /^https?:\/\//i.test(raw.trim())) {
         row[field.key] = raw.trim();
         // The import downloads over https only, as the API does.
