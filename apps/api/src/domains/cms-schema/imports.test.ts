@@ -120,7 +120,7 @@ describe("people and product imports", () => {
       const read = importedRole({ role, roleEndsOn }, known);
       return read && "problem" in read ? read.problem.message : read;
     };
-    assert.equal(problem("Silver"), "This website has no role called “Silver” that you can give people. Choose from “Gold”, “Basic”.");
+    assert.equal(problem("Silver"), "This website has no role called “Silver” that you can give people. Use “Gold” or “Basic” in the file instead, or skip this row.");
     assert.equal(problem("Silver", "", []), "This website has no role called “Silver” that you can give people. It has none yet.");
     assert.equal(problem("", "2027-03-31"), "Role ends needs a role in the same row.");
     assert.equal(problem("Gold", "2027-02-31"), "Role ends must be a date.");

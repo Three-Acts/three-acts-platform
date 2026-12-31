@@ -217,6 +217,8 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
     });
     if (!active.current) return;
     setPeople((current) => [...result.people, ...(current ?? [])]);
+    // An import that finishes an earlier one may be the first to show the people that one added.
+    if (result.skipped) retry();
     setIsImportOpen(false);
     const ids = result.people.map(({ id }) => id);
     const notice = peopleImport.notice(ids.length, result.skipped, result.roles === undefined ? undefined : { given: result.roles, asked: rows.filter((row) => cell(row.role)).length });

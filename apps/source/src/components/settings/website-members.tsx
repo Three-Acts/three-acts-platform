@@ -29,9 +29,9 @@ function MemberIdentity({ member }: { member: WebsiteMember }) {
 }
 
 /** The last day of the roles given by hand; roles from a sign-up or subscription don't end with them. */
-function roleEnd(member: WebsiteMember) {
+function roleEnd(member: WebsiteMember, directory: MemberDirectory) {
   if (!member.endsOn || !member.roles.length) return null;
-  return <span className="block text-cms-subtle">Assigned {member.roles.length === 1 ? "role" : "roles"} {member.endsOn < localNow(false) ? "ended" : "until"} {showDate(member.endsOn)}</span>;
+  return <span className="block text-cms-subtle">{member.roles.map(id => directory.roleLabels[id] ?? "Other role").join(", ")} {member.endsOn < localNow(false) ? "ended" : "until"} {showDate(member.endsOn)}</span>;
 }
 
 export function WebsiteMembers() {
@@ -75,7 +75,7 @@ export function WebsiteMembers() {
                       <span className="min-w-0 wrap-anywhere @max-lg:row-start-2" role="cell">
                         <span aria-hidden="true" className="@lg:hidden">Current roles · </span>
                         {currentRoles(member, directory).join(", ") || "None"}
-                        {roleEnd(member)}
+                        {roleEnd(member, directory)}
                       </span>
                       <span className="@max-lg:justify-self-end" role="cell"><StatusBadge {...statuses[memberStatus(member)]} /></span>
                       <span className="flex justify-end" role="cell">
@@ -189,7 +189,7 @@ function AccessDialog({ directory, member, onClose, onDenied, onRefresh }: Acces
               </label>
             ))}
           </div>
-          <FormField className="mb-0 mt-3" description="The last day of the roles ticked above. Leave it empty if they don’t end." label="Until">
+          <FormField className="mb-0 mt-3" description="The last day of the roles ticked above. Leave it empty if they don’t end." label="Role ends">
             <DatePicker clearable disabled={saving} endDate="none" onChange={next => setEndsOn(next?.from ?? null)} placeholder="No end date" time="none" value={endsOn ? { from: endsOn } : undefined} />
           </FormField>
         </Section>

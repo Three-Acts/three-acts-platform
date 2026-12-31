@@ -87,7 +87,7 @@ export async function checkMembership({ call, query, owner, admin, editor, a, b 
     { name: "Ben", email: b.user.email, role: "Reader" }
   ];
   const wrong = await people([...file, { name: "Flo", email: "flo@example.test", role: "Subscribers" }], 400);
-  assert.match(wrong.message, /^Import row 5: This website has no role called “Subscribers” that you can give people\. Choose from/);
+  assert.match(wrong.message, /^Import row 5: This website has no role called “Subscribers” that you can give people\. Use “/);
   assert.match((await people([{ name: "Flo", email: "flo@example.test", role: "Advanced", roleEndsOn: "2027-02-31" }], 400)).message, /^Import row 1: Role ends must be a date/);
   const imported = async () => Object.fromEntries((await get(rosterPath, admin)).members.map(row => [row.email, row]));
   assert.equal((await imported())["cy@example.test"], undefined, "a refused file adds nobody");

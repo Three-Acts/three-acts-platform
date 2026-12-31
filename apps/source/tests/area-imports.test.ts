@@ -123,7 +123,7 @@ describe("area import previews", () => {
     const read = (roles: { id: string; label: string }[] | null) => previewImport(table, peopleImportCollection, mapping, [], undefined, { checkRow: peopleImport.checkRow(roles), transforms: peopleImport.transforms });
     const preview = read([{ id: "gold-member", label: "Gold" }]);
     assert.deepEqual([preview.rows[0].role, preview.rows[0].roleEndsOn], ["gold", "2027-03-31T00:00:00.000Z"]);
-    assert.deepEqual(preview.issues, [{ row: 3, field: "Role", message: "This website has no role called “Platinum” that you can give people. Choose from “Gold”." }]);
+    assert.deepEqual(preview.issues, [{ row: 3, field: "Role", message: "This website has no role called “Platinum” that you can give people. Use “Gold” in the file instead, or skip this row." }]);
     assert.deepEqual(read(null).issues, [], "the import itself checks them when the roles couldn't load");
     assert.match(peopleImport.notice(2, 1, { given: 1, asked: 2 }).description, /1 person was given their role\. People whose roles were already set by hand were left as they were\./);
   });

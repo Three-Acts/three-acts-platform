@@ -182,7 +182,7 @@ export const peopleImportCollection: CmsCollectionSummary = {
     { key: "email", label: "Email", type: "text", required: true, unique: true },
     { key: "phone", label: "Phone", type: "text", helpText: "Optional." },
     { key: "joinedAt", label: "Joined", type: "datetime", helpText: "Kept from the old system. Empty uses the import date." },
-    { key: "role", label: "Role", type: "text", helpText: "The website role each person gets, by its name on this site. Someone who’s already here gets it if they have none." },
+    { key: "role", label: "Role", type: "text", helpText: "The website role each person gets, by its name on this site. People already here get it too, unless someone has set their roles by hand." },
     { key: "roleEndsOn", label: "Role ends", type: "datetime", helpText: "The role’s last day. Empty means it doesn’t end." }
   ],
   listColumns: []
@@ -223,8 +223,8 @@ export const peopleImport = {
     return problems;
   },
   notice: (imported: number, skipped: number, roles?: { given: number; asked: number }) => ({
-    title: `Imported ${plural(imported, "person", "people")}`,
-    description: `They’re Invited until they claim their account. No emails were sent yet.${roles?.asked ? ` ${plural(roles.given, "person was", "people were")} given their role.${roles.given < roles.asked ? " People whose roles were already set by hand were left as they were." : ""}` : ""}${skipped ? ` ${plural(skipped, "person was", "people were")} already on the site.` : ""}`
+    title: imported ? `Imported ${plural(imported, "person", "people")}` : "Nobody new to import",
+    description: `${imported ? "They’re Invited until they claim their account. No emails were sent yet." : ""}${roles?.asked ? ` ${plural(roles.given, "person was", "people were")} given their role.${roles.given < roles.asked ? " People whose roles were already set by hand were left as they were." : ""}` : ""}${skipped ? ` ${plural(skipped, "person was", "people were")} already on the site.` : ""}`.trim()
   })
 };
 
