@@ -872,13 +872,13 @@ export const recordPublish: Command<{ key: string; siteSlug: string }, void> = (
   recordActivity(doc, context, { kind: "site_published", workspaceKey: workspace.key, siteSlug: input.siteSlug });
 };
 
-/** Notes that the actor used the CMS. Returns false when the stored time is recent enough to skip the write. */
 /** Signing out ends every login made with this version. A login that already ended can't end a newer one. */
 export const endLogins: Command<{ sessionVersion: string | undefined }, void> = (doc, context, { sessionVersion }) => {
   const person = actor(doc, context);
   if (person.sessionVersion === sessionVersion) person.sessionVersion = context.newNonce();
 };
 
+/** Notes that the actor used the CMS. Returns false when the stored time is recent enough to skip the write. */
 export const touchLastActive: Command<{ minimumGapMs: number }, boolean> = (doc, context, { minimumGapMs }) => {
   const person = actor(doc, context);
   if (person.lastActiveAt && Date.parse(context.now) - Date.parse(person.lastActiveAt) < minimumGapMs) return false;
