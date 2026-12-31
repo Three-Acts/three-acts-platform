@@ -53,7 +53,7 @@ Run `npm ci --ignore-scripts --prefix tools/source-mcp`. Register `node /absolut
    | Field `type` | Stored value |
    | --- | --- |
    | `text`, `textarea`, `number`, `boolean` | The value itself. A textarea can set `"format": "rich-text"`. |
-   | `datetime` | ISO 8601 in UTC. Write the year first: `2027-02-01` is that day, and `2027-02-01T19:30:00Z` that moment. Months can be words. `01/02/2027` is refused with `422 validation`, because it doesn't say which part is the day. |
+   | `datetime` | ISO 8601 in UTC. Write the year first: `2027-02-01` is that day, and `2027-02-01T19:30:00Z` that moment. Months can be words. `01/02/2027` is refused with `400 validation`, because it doesn't say which part is the day. |
    | `image`, `video`, `file` | An uploaded file from the site's media storage. |
    | `link` | An `https`, `http`, `mailto` or `tel` address, or a path on the site such as `/contact`. Other schemes, `//host` and bare `#fragment` values are refused. |
    | `select` | One value from `options`, a list of 1 to 24 `{"value", "label"}` pairs. A value has 1 to 40 lowercase letters, digits and hyphens. |
