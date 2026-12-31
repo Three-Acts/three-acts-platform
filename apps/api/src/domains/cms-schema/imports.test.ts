@@ -115,13 +115,13 @@ describe("people and product imports", () => {
     const roles = [{ id: "gold-member", label: "Gold" }, { id: "basic", label: "Basic" }];
     assert.equal(importedRole({ role: " ", roleEndsOn: "" }, roles), null);
     assert.deepEqual(importedRole({ role: " GOLD " }, roles), { role: "gold-member" });
-    for (const day of ["2027-03-31", "31 March 2027", "2027-03-31T00:00:00.000Z"]) assert.deepEqual(importedRole({ role: "basic", roleEndsOn: day }, roles), { role: "basic", endsOn: "2027-03-31" });
+    for (const day of ["2027-03-31", "31 March 2027", "2027-03-31T00:00:00.000Z", "2027-03-31T00:00:00+02:00", "2027-03-31 23:59:59", "31 March 2027 at 00:30"]) assert.deepEqual(importedRole({ role: "basic", roleEndsOn: day }, roles), { role: "basic", endsOn: "2027-03-31" });
     const problem = (role: unknown, roleEndsOn?: unknown, known = roles) => {
       const read = importedRole({ role, roleEndsOn }, known);
       return read && "problem" in read ? read.problem.message : read;
     };
-    assert.equal(problem("Silver"), "This website has no role called “Silver”. The roles you can give are “Gold”, “Basic”.");
-    assert.equal(problem("Silver", "", []), "This website has no role called “Silver”. It has no roles to give people yet.");
+    assert.equal(problem("Silver"), "This website has no role called “Silver” that you can give people. Choose from “Gold”, “Basic”.");
+    assert.equal(problem("Silver", "", []), "This website has no role called “Silver” that you can give people. It has none yet.");
     assert.equal(problem("", "2027-03-31"), "Role ends needs a role in the same row.");
     assert.equal(problem("Gold", "2027-02-31"), "Role ends must be a date.");
     assert.equal(problem("Gold", "01/02/2027"), "Role ends must be written year first, such as 2027-02-01.");

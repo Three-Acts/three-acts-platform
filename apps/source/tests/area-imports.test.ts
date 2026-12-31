@@ -46,7 +46,7 @@ describe("area import copy", () => {
     assert.deepEqual(submissionImport("Contact", "contact").notice([{ form: "contact" }, { form: "newsletter" }]), { title: "Imported 2 submissions", description: "1 went to the form named in the file. They keep their original dates. No notification emails were sent." });
     assert.deepEqual(pageSettingsImport.notice(12, 2), { title: "Updated 12 pages", description: "2 rows were skipped because their URLs aren’t pages on the site." });
     assert.deepEqual(peopleImport.notice(40, 0), { title: "Imported 40 people", description: "They’re Invited until they claim their account. No emails were sent yet." });
-    assert.match(peopleImport.notice(3, 2).description, /2 were skipped because those emails are already on the site\.$/);
+    assert.match(peopleImport.notice(3, 2).description, /2 people were already on the site\.$/);
   });
 
   it("offers no password field for people, and no page name for pages", () => {
@@ -118,14 +118,14 @@ describe("area import previews", () => {
   });
 
   it("reads each person's level and end date, and names a level the site doesn't have before importing", () => {
-    const table = parseCsv("Name,Email,Membership level,Expiry date\nAda,ada@studio.example,gold,2027-03-31\nBen,ben@studio.example,Platinum,\nCy,cy@studio.example,,");
+    const table = parseCsv("Name,Email,Membership level,Expiry date\nAda,ada@studio.example,gold,2027-03-31 23:59:59\nBen,ben@studio.example,Platinum,\nCy,cy@studio.example,,");
     const mapping = autoMapColumns(table.headers, peopleImportCollection);
-    const read = (roles: { id: string; label: string }[] | null) => previewImport(table, peopleImportCollection, mapping, [], undefined, { checkRow: peopleImport.checkRow(roles) });
+    const read = (roles: { id: string; label: string }[] | null) => previewImport(table, peopleImportCollection, mapping, [], undefined, { checkRow: peopleImport.checkRow(roles), transforms: peopleImport.transforms });
     const preview = read([{ id: "gold-member", label: "Gold" }]);
     assert.deepEqual([preview.rows[0].role, preview.rows[0].roleEndsOn], ["gold", "2027-03-31T00:00:00.000Z"]);
-    assert.deepEqual(preview.issues, [{ row: 3, field: "Role", message: "This website has no role called “Platinum”. The roles you can give are “Gold”." }]);
+    assert.deepEqual(preview.issues, [{ row: 3, field: "Role", message: "This website has no role called “Platinum” that you can give people. Choose from “Gold”." }]);
     assert.deepEqual(read(null).issues, [], "the import itself checks them when the roles couldn't load");
-    assert.match(peopleImport.notice(2, 1, { given: 1, asked: 2 }).description, /1 person was given their role\. Whoever had a role already keeps it\./);
+    assert.match(peopleImport.notice(2, 1, { given: 1, asked: 2 }).description, /1 person was given their role\. People whose roles were already set by hand were left as they were\./);
   });
 });
 

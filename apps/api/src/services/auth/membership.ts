@@ -62,6 +62,9 @@ export function manageMembership(request: VercelRequest, policy: boolean) {
 export async function importableRoles(): Promise<{
   roles: MemberRole[]; give: (members: { id: string; role: string; endsOn?: string }[]) => Promise<number>;
 }> {
+  if (!sharedCms() || !currentAgency()) {
+    throw new ApiError(400, "feature_disabled", "This website has no member roles. Set the Role and Role ends columns to “Don’t import”.");
+  }
   requireMembershipSite();
   const { roles, policyVersion } = await rpc("list");
   return { roles, give: async (members) => (await rpc("import", { policyVersion, members })).given };

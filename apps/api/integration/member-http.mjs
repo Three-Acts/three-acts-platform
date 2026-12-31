@@ -87,7 +87,7 @@ export async function checkMembership({ call, query, owner, admin, editor, a, b 
     { name: "Ben", email: b.user.email, role: "Reader" }
   ];
   const wrong = await people([...file, { name: "Flo", email: "flo@example.test", role: "Subscribers" }], 400);
-  assert.match(wrong.message, /^Import row 5: This website has no role called “Subscribers”\. The roles you can give are/);
+  assert.match(wrong.message, /^Import row 5: This website has no role called “Subscribers” that you can give people\. Choose from/);
   assert.match((await people([{ name: "Flo", email: "flo@example.test", role: "Advanced", roleEndsOn: "2027-02-31" }], 400)).message, /^Import row 1: Role ends must be a date/);
   const imported = async () => Object.fromEntries((await get(rosterPath, admin)).members.map(row => [row.email, row]));
   assert.equal((await imported())["cy@example.test"], undefined, "a refused file adds nobody");
@@ -107,7 +107,7 @@ export async function checkMembership({ call, query, owner, admin, editor, a, b 
   await update({ ...cy, version: 2, endsOn: "31/03/2999" }, 400);
   await update({ ...cy, version: 2, endsOn: null });
   assert.equal((await imported())["cy@example.test"].endsOn, null);
-  assert.match((await people([{ name: "Flo", email: "flo@example.test", role: "Advanced" }], 400, journal)).message, /has no role called “Advanced”\. It has no roles to give people yet/);
+  assert.match((await people([{ name: "Flo", email: "flo@example.test", role: "Advanced" }], 400, journal)).message, /has no role called “Advanced” that you can give people\. It has none yet/);
 
   const sibling = await get(rosterPath, admin, 200, journal);
   assert.deepEqual(sibling.members, []);

@@ -389,6 +389,7 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
       {isImportOpen ? (
         <LazyArea fallback={<div className="flex-1" />} onClose={() => setIsImportOpen(false)}>
           <ImportScreen
+            addsToExisting={peopleImport.addsToExisting}
             checkExisting={peopleImport.checkExisting}
             checkRow={checkImportRow}
             collection={peopleImportCollection}

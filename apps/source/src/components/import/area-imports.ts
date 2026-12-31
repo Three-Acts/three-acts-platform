@@ -1,6 +1,7 @@
-import { imageSrc, importedPastDate, importedRole, isEmailAddress, normalizePagePath, redirectSourcePath, redirectStatusCode, slugify } from "@three-acts/authoring/cms";
+import { imageSrc, importedPastDate, importedRole, isEmailAddress, normalizePagePath, redirectSourcePath, redirectStatusCode, slugify, withoutTime } from "@three-acts/authoring/cms";
 import { isCustomFormId } from "@three-acts/sdk/forms";
 import type { CmsCollectionSummary, CmsRecord, CmsRecordValue, MemberRole, SitePerson } from "../../cms/types";
+import { importedDateText } from "../../lib/import-dates";
 import { formatCellMoney } from "../../lib/table-values";
 import type { ImportFieldCopy, ImportFixedField } from "./import-screen";
 import { plural } from "../../lib/plural";
@@ -182,7 +183,7 @@ export const peopleImportCollection: CmsCollectionSummary = {
     { key: "email", label: "Email", type: "text", required: true, unique: true },
     { key: "phone", label: "Phone", type: "text", helpText: "Optional." },
     { key: "joinedAt", label: "Joined", type: "datetime", helpText: "Kept from the old system. Empty uses the import date." },
-    { key: "role", label: "Role", type: "text", helpText: "The website role each person gets, by its name on this site." },
+    { key: "role", label: "Role", type: "text", helpText: "The website role each person gets, by its name on this site. Someone who’s already here gets it if they have none." },
     { key: "roleEndsOn", label: "Role ends", type: "datetime", helpText: "The role’s last day. Empty means it doesn’t end." }
   ],
   listColumns: []
@@ -196,13 +197,14 @@ export const peopleImport = {
     email: { type: "Email" },
     phone: { type: "Phone" },
     joinedAt: { type: "Date" },
-    roleEndsOn: { type: "Date" }
+    roleEndsOn: { type: "Date", display: (value: string) => importedDateText(value, "") }
   } satisfies Record<string, ImportFieldCopy>,
   fixedFields: [{ label: "Status", type: "Set by the import", help: "Imported people stay Invited until they claim their account.", value: "Invited" }] satisfies ImportFixedField[],
   // Emails are compared without case, as the API does, so a repeat or an existing person shows before importing.
-  transforms: { email: (value: string) => value.trim().toLowerCase() },
+  transforms: { email: (value: string) => value.trim().toLowerCase(), roleEndsOn: withoutTime },
   // The people already on the site: their rows are left out of the count and skipped by the import.
   checkExisting: false,
+  addsToExisting: (row: Record<string, CmsRecordValue>) => Boolean(row.role),
   existingFrom: (people: readonly SitePerson[]): CmsRecord[] => people.map((person) => ({
     id: person.id,
     publishStatus: "not_published",
@@ -223,7 +225,7 @@ export const peopleImport = {
   },
   notice: (imported: number, skipped: number, roles?: { given: number; asked: number }) => ({
     title: `Imported ${plural(imported, "person", "people")}`,
-    description: `They’re Invited until they claim their account. No emails were sent yet.${roles?.asked ? ` ${plural(roles.given, "person was", "people were")} given their role.${roles.given < roles.asked ? " Whoever had a role already keeps it." : ""}` : ""}${skipped ? ` ${plural(skipped, "was", "were")} skipped because ${skipped === 1 ? "that email is" : "those emails are"} already on the site.` : ""}`
+    description: `They’re Invited until they claim their account. No emails were sent yet.${roles?.asked ? ` ${plural(roles.given, "person was", "people were")} given their role.${roles.given < roles.asked ? " People whose roles were already set by hand were left as they were." : ""}` : ""}${skipped ? ` ${plural(skipped, "person was", "people were")} already on the site.` : ""}`
   })
 };
 

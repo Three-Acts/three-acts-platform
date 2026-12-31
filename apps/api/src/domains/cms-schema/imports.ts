@@ -88,6 +88,8 @@ export function personImportProblem(person: { name?: unknown; email?: unknown })
   return null;
 }
 
+/** A last day counts in full, so a time some systems write after it says nothing, and must not move it to another day. */
+export const withoutTime = (text: string) => text.replace(/[T\s,]+(?:at\s+)?\d{1,2}:\d{2}.*$/i, "");
 /** The text of an optional cell. */
 const cellText = (value: unknown) => (value === undefined || value === null ? "" : String(value).trim());
 const unreadDate = (problem: "unclear" | "invalid") => (problem === "unclear" ? "must be written year first, such as 2027-02-01" : "must be a date");
@@ -104,11 +106,11 @@ export function importedRole(
   if (!name) return ends ? { problem: { field: "roleEndsOn", message: "Role ends needs a role in the same row." } } : null;
   const role = roles.find(({ id, label }) => id === name || label.trim().toLowerCase() === name.toLowerCase());
   if (!role) {
-    const known = roles.length ? `The roles you can give are ${roles.map(({ label }) => `“${label}”`).join(", ")}.` : "It has no roles to give people yet.";
-    return { problem: { field: "role", message: `This website has no role called “${name}”. ${known}` } };
+    const known = roles.length ? `Choose from ${roles.map(({ label }) => `“${label}”`).join(", ")}.` : "It has none yet.";
+    return { problem: { field: "role", message: `This website has no role called “${name}” that you can give people. ${known}` } };
   }
   if (!ends) return { role: role.id };
-  const read = readDateTime(ends);
+  const read = readDateTime(withoutTime(ends));
   return "iso" in read ? { role: role.id, endsOn: read.iso.slice(0, 10) } : { problem: { field: "roleEndsOn", message: `Role ends ${unreadDate(read.problem)}.` } };
 }
 

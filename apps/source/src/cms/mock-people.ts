@@ -144,7 +144,7 @@ export function createMockPeople(records: Record<string, CmsRecord[]>): CmsPeopl
         });
       }
       people = [...added, ...all()];
-      return delay({ people: added.map(clone), skipped }, 480);
+      return delay({ people: added.map(clone), skipped, roles: rows.filter(({ role }) => role).length || undefined }, 480);
     },
     listMemberRoles: () => delay(SAMPLE_ROLES, 120),
     async invitePeople(ids) {
