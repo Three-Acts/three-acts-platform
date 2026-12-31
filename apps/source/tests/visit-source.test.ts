@@ -27,7 +27,7 @@ test("each ad is shown with the pages it led to", () => {
 
 test("without an ad it names the website, or says that it isn't known", () => {
   assert.deepEqual(rows({ referrer: "news.example", pages: ["/2026/12", "/caf%C3%A9-notes"] }), ["Came from: news.example Visited: /2026/12 → Café notes"]);
-  assert.match(rows({ pages: ["/"] })[0], /^Came from: Not known\. .* Visited: Home$/);
+  assert.match(rows({ pages: ["/"] })[0], /^Came from: Not known They may .* Visited: Home$/);
   assert.deepEqual(rows({}), []);
   assert.deepEqual(visitSourceRows(undefined), []);
 });

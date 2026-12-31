@@ -18,7 +18,7 @@ export function visitSourceRows(input: CmsRecordValue | undefined): VisitSourceR
   if (!ads.length) return [{
     key: "website", kind: "link", label: "Came from",
     value: referrer ? <Arrival name={referrer}>{opened(0)}</Arrival>
-      : <Arrival><span className="text-cms-muted">Not known. They may have typed the address or used a saved link.</span>{opened(0)}</Arrival>
+      : <Arrival name="Not known"><span className="text-cms-muted">They may have typed the address or used a saved link.</span>{opened(0)}</Arrival>
   }];
 
   /** The link's own tags stay as they were written, so they can be found in the ad account. */

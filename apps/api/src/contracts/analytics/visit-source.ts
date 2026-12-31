@@ -103,15 +103,14 @@ export function campaignName(campaign: VisitCampaign): string {
   return isPaidCampaign(campaign) ? `${name} ad` : name;
 }
 
-/** One line for a table, with the first and the last: "Facebook ad → Google ad", or "Facebook ad → 1 more → Google ad" with others between. */
+/** One line for a table, in order: "Facebook ad → Instagram → Google ad", or "Facebook ad → 2 more → Google ad" for more than fit. */
 export function visitSourceText(input: unknown): string {
   const visit = readVisitSource(input);
   if (!visit) return "";
   const { ads, referrer } = visit;
   if (!ads.length) return referrer ?? "Not known";
-  const [first, last] = [ads[0], ads.at(-1)!].map(campaignName);
-  if (ads.length > 2) return `${first} → ${ads.length - 2} more → ${last}`;
-  return first === last ? first : `${first} → ${last}`;
+  const names = ads.map(campaignName).filter((name, index, all) => name !== all[index - 1]);
+  return (names.length > 3 ? [names[0], `${names.length - 2} more`, names.at(-1)] : names).join(" → ");
 }
 
 /** One line for a spreadsheet, with every ad and its campaign as it is written in the ad account. */

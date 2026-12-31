@@ -44,12 +44,13 @@ test("a referrer only counts without an ad", () => {
   assert.deepEqual(read({ referrer: "news.example", pages: ["/"], skipped: 12 }), { ads: [], referrer: "news.example", pages: ["/"], skipped: 12 });
 });
 
-test("a table names the first and the last, and a spreadsheet every ad with its campaign", () => {
+test("a table names up to three in order, and a spreadsheet every ad with its campaign", () => {
   const both = (value: unknown) => [visitSourceText(JSON.stringify(value)), visitSourceDetails(JSON.stringify(value))];
   const google = { source: "google", medium: "cpc" };
   assert.deepEqual(both({ ads: [{ source: "ig", medium: "paid_social", campaign: "summer-sale" }, { source: "constructor", medium: "email" }, google] }),
-    ["Instagram ad → 1 more → Google ad", "Instagram ad (summer-sale), then Constructor, then Google ad"]);
+    ["Instagram ad → Constructor → Google ad", "Instagram ad (summer-sale), then Constructor, then Google ad"]);
   assert.deepEqual(both({ ads: [{ ...google, campaign: "spring" }, { ...google, campaign: "autumn" }] }), ["Google ad", "Google ad (spring), then Google ad (autumn)"]);
+  assert.equal(visitSourceText(JSON.stringify({ ads: ["a", "a", "b", "c", "a"].map((source) => ({ source })) })), "A → 2 more → A");
   assert.deepEqual(both({ referrer: "news.example" }), ["news.example", "news.example"]);
   assert.deepEqual(both({ pages: ["/"] }), ["Not known", "Not known"]);
   assert.deepEqual([visitSourceText(""), visitSourceDetails("")], ["", ""]);

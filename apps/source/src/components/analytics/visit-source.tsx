@@ -39,7 +39,7 @@ export function VisitPages({ pages, skipped = 0 }: { pages: string[]; skipped?: 
   const long = pages.length > SHORT;
   const between = `${pages.length - 4 + skipped} more`;
   return (<>
-    {open ? <span className={cn("mt-1", quiet)}>Visited {pages.length + skipped} pages:</span> : (
+    {open ? <span className={cn("my-1", quiet)}>Visited {pages.length + skipped} pages:</span> : (
       <ol aria-label="Pages visited" className="m-0 mt-1 flex list-none flex-wrap gap-x-1.5 gap-y-0.5 p-0">
         {(long ? [pages[0], null, ...pages.slice(-3)] : pages).map((path, index) => (
           <li className={cn("flex min-w-0", index ? "gap-1.5" : "gap-1")} key={index}>
@@ -56,7 +56,7 @@ export function VisitPages({ pages, skipped = 0 }: { pages: string[]; skipped?: 
             <span className={cn("w-7 shrink-0 tabular-nums", quiet)}>{index ? index + skipped + 1 : 1}</span>
             <span className="min-w-0 wrap-anywhere" title={path}>{pageName(path)}</span>
           </li>
-          {skipped && !index ? <li className={cn("flex gap-2", quiet)}><span className="w-7 shrink-0 tabular-nums">{skipped === 1 ? 2 : `2–${skipped + 1}`}</span>Not kept. A long visit keeps the first page and the latest ones.</li> : null}
+          {skipped && !index ? <li className={cn("flex gap-2", quiet)}><span className="w-7 shrink-0 tabular-nums">{skipped === 1 ? 2 : `2–${skipped + 1}`}</span>Not recorded. A long visit keeps only the first page and the latest ones.</li> : null}
         </Fragment>))}
       </ol>
     ) : null}
