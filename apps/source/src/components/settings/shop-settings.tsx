@@ -62,14 +62,14 @@ export function ShopSettings({ config, ...page }: ConfigPageProps) {
               <Toggle checked={draft.collection} onChange={(collection) => edit({ collection }, "collection")} />
             </FormField>
             {amount("domestic", "Local fee", true, "What the buyer pays, VAT included.")}
-            {amount("international", "Other countries fee", true)}
+            {amount("international", "Other countries fee", true, "What the buyer pays, without VAT.")}
             {amount("freeOver", "Free delivery from")}
           </>
         ) : null}
       </EditorSection>
       <ConfirmDialog
         confirmLabel="Change and save"
-        description={currencyChange ? `${currencyChange.products === 1 ? "1 live product is" : `${currencyChange.products} live products are`} priced in another currency. Buyers can’t buy ${currencyChange.products === 1 ? "it" : "them"} from now on, until you change the currency and price of ${currencyChange.products === 1 ? "the product" : "each one"} and publish.${draft.delivery ? " Delivery fees keep the same numbers, so check them too." : ""}` : ""}
+        description={currencyChange ? `${currencyChange.products === 1 ? "1 live product is" : `${currencyChange.products} live products are`} priced in another currency. Buyers can’t buy ${currencyChange.products === 1 ? "it" : "them"} until you change ${currencyChange.products === 1 ? "its" : "each one’s"} currency and price, then publish.${draft.delivery ? " Delivery fees keep the same numbers, so check them too." : ""}` : ""}
         onConfirm={() => currencyChange?.answer(true)}
         onOpenChange={(open) => { if (!open) { currencyChange?.answer(false); setCurrencyChange((change) => change && { ...change, open: false }); } }}
         open={currencyChange?.open ?? false}

@@ -37,6 +37,7 @@ import {
   validateSlugSegment,
   validateUniqueFieldValues,
   validateReferences,
+  assertNamesFree,
   preserveReadOnlyChildren,
   resolveFieldPath,
   isUniqueField,
@@ -679,6 +680,7 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
     await assertUniqueValues(collection, [nextRecord]);
   }
   await assertReferencesKept(collection, existing.values, normalizedValues, async (referencing) => (await store.listRecords(referencing, {})).records, enabledRegistry());
+  if (existing.liveValues && publishStatus === "not_published") await requireNamesFree(store, collection, [nextRecord]);
   // Units sell while a product is being edited, so its count moves by what this save changes.
   const stockChange = collection.id !== "products" ? undefined : record.values?.inventory === undefined ? 0
     : Number(normalizedValues.inventory) - Number(isInventoryCount(stockFrom) ? stockFrom : existing.values.inventory);
@@ -1789,6 +1791,11 @@ export async function setPublishStatus(collectionId: string, recordIds: string[]
   return updated;
 }
 
+async function requireNamesFree(store: CmsDataStore, collection: CmsCollection, takenDown: CmsRecord[]) {
+  if (takenDown.length === 0 || !referencingFields(collection.id, enabledRegistry()).some(({ follows }) => follows)) return;
+  assertNamesFree(collection, takenDown, (await store.listRecords(collection, {})).records, enabledRegistry());
+}
+
 async function setStatusOnce(collectionId: string, recordIds: string[], status: PublishStatus) {
   const collection = assertWritable(getCollectionOrThrow(collectionId));
 
@@ -1830,6 +1837,8 @@ async function setStatusOnce(collectionId: string, recordIds: string[], status: 
     await validatePublishRecords(collection, selectedRecords, "queued");
     await assertUniqueValues(collection, selectedRecords);
   }
+
+  if (status === "not_published") await requireNamesFree(store, collection, selectedRecords.filter(({ liveValues }) => liveValues));
 
   const updated = await withFollowers(store, [collection], () => store.setPublishStatus(collection, recordIds, status));
   return { updated, withdrawn: status === "not_published" && selectedRecords.some(({ liveValues }) => liveValues) };

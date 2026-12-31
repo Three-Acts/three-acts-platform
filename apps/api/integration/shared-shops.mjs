@@ -262,11 +262,14 @@ try {
   assert.deepEqual(await reviewed2("tea-pot"), ["Pours well"]);
   await move(made.id, "teapot");
   await publishBoth();
-  // Taken down while a live product's address waits on it. Their reviews never mix.
+  // Its new address is still live on another product, so taking it down would mix their reviews. That one goes first.
+  const takeDown = (status) => call("POST", records("products").replace(/records$/, "status"), { token: admin, status, body: { recordIds: [cup.id], publishStatus: "not_published" } });
   await move(made.id, "between");
   await move(cup.id, "teapot");
-  await call("POST", records("products").replace(/records$/, "status"), { token: admin, body: { recordIds: [cup.id], publishStatus: "not_published" } });
-  assert.deepEqual(await reviewed2("teapot"), ["Pours well"]);
+  await takeDown(400);
+  await call("POST", "/cms/publish", { token: admin, body: { reviewed: await queue("shop", [["products", made.id]]) } });
+  await takeDown(200);
+  assert.deepEqual([await reviewed2("between"), await reviewed2("teapot")], [["Pours well"], ["Holds tea"]]);
   await move(cup.id, "cup");
   await move(made.id, "teapot");
   await publishBoth();

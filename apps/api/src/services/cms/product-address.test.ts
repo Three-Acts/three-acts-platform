@@ -48,3 +48,33 @@ test("only the website's own collections can hold an address back", async () => 
   await validatePublicationProjection([products], new Map([["products", [product]]]), async (id) => { asked.push(id); return []; }, undefined, [products]);
   assert.deepEqual(asked, ["products"]);
 });
+
+test("a product can't be taken down while the address it waits for is live on another one", async (t) => {
+  const seed = cloneSeedCollections();
+  const [a, b, bystander] = seed.products.filter(({ liveValues }) => liveValues);
+  seed.testimonials = [];
+  const [first, second] = [String(a.values.slug), String(b.values.slug)];
+  seed["product-reviews"] = [a, b].map((product) => ({ ...seed["product-reviews"][0], id: `about-${product.id}`, values: { ...seed["product-reviews"][0].values, product: product.values.slug, approved: true, title: product.id } }));
+  setDataStoreForTests(new MemoryDataStore(() => seed));
+  t.after(() => setDataStoreForTests(undefined));
+  const rename = async (id: string, slug: string) => {
+    const saved = await getRecord("products", id);
+    return saveRecord("products", id, { ...saved, publishStatus: "draft", values: { ...saved.values, slug } });
+  };
+  const titles = async (slug: string) => (await listApprovedReviews(slug)).map(({ title }) => title);
+  const publish = async (ids: string[]) => {
+    const queued = await setPublishStatus("products", ids, "queued_to_publish");
+    await publishQueued(undefined, queued.map(({ id, modifiedAt }) => ({ collectionId: "products", id, modifiedAt })), "selected");
+  };
+  await rename(a.id, "between");
+  const waiting = await rename(b.id, first);
+  const refusal = { code: "validation", message: /still has on the website\. Publish that change first/ };
+  await assert.rejects(setPublishStatus("products", [b.id], "not_published"), refusal);
+  await assert.rejects(setPublishStatus("products", [b.id, bystander.id], "not_published"), refusal);
+  await assert.rejects(saveRecord("products", b.id, { ...waiting, publishStatus: "not_published" }), refusal);
+  assert.ok((await getRecord("products", bystander.id)).liveValues, "nothing else in the selection was taken down either");
+  // As it says: the other change goes live first.
+  await publish([a.id]);
+  await setPublishStatus("products", [b.id], "not_published");
+  assert.deepEqual([await titles("between"), await titles(first), await titles(second)], [[a.id], [b.id], []]);
+});

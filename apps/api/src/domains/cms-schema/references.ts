@@ -167,7 +167,7 @@ export const namedBy = ({ values, liveValues }: CmsRecord, key: string) => Strin
  * Where values that follow a record have to move after its collection changed
  * from `before` to `after`: old value to new. All moves apply at once, so two
  * records can swap. An item that was never live leaves a value alone that
-another one goes by, and nothing moves to a name that another one goes by. `cms_move_product_reviews` does the same in Postgres.
+ * another one goes by, and nothing moves to a name that another one goes by. `cms_move_product_reviews` does the same in Postgres.
  */
 export function followedMoves(before: CmsRecord[], after: CmsRecord[], key: string): Map<string, string> {
   const now = new Map(after.map((record) => [record.id, record]));
@@ -179,6 +179,24 @@ export function followedMoves(before: CmsRecord[], after: CmsRecord[], key: stri
     const taken = (name: string) => after.some((other) => other.id !== old.id && namedBy(other, key) === name);
     return !taken(to) && (old.liveValues || !taken(from)) ? [[from, to]] : [];
   }));
+}
+
+/**
+ * A record that is taken down goes by its saved name. While that is the live name of another record, what follows
+ * the two could no longer be told apart, so the other one's change has to go live first.
+ */
+export function assertNamesFree(collection: CmsCollection, takenDown: CmsRecord[], records: CmsRecord[], registry: CmsCollection[] = collectionRegistry): void {
+  const ids = new Set(takenDown.map(({ id }) => id));
+  for (const { follows, valueField } of referencingFields(collection.id, registry)) {
+    if (!follows) continue;
+    for (const { values } of takenDown) {
+      const holder = records.find((other) => other.liveValues && !ids.has(other.id) && String(other.liveValues[valueField] ?? "") === String(values[valueField] ?? ""));
+      if (!holder) continue;
+      const title = (from: CmsRecord["values"]) => `“${String(from[collection.titleField ?? "name"] || from[valueField])}”`;
+      const label = collection.fields.find(({ key }) => key === valueField)?.label.toLowerCase() ?? valueField;
+      throw new CmsError("validation", `${title(values)} waits to take the ${label} “${String(values[valueField])}”, which ${title(holder.values)} still has on the website. Publish that change first, or give ${title(values)} another ${label}.`, { details: { field: valueField } });
+    }
+  }
 }
 
 /** One value that points at another record: a typed reference's ID, or a slug field's slug. */
