@@ -14,11 +14,12 @@ export type CmsAnalyticsAdapter = {
   deleteAnnotation: (id: string) => Promise<void>;
 };
 
+/** Like every other path here, without `/api`: the client adds it. */
 export function reportPath({ report, from, to, filters }: ReportQuery): `/${string}` {
   const params = new URLSearchParams({ report, from, to });
   for (const [key, value] of Object.entries(filters)) params.append("filter", `${key}:${value}`);
-  return `/api/cms/analytics?${params}`;
+  return `/cms/analytics?${params}`;
 }
 
-export const annotationsPath = (days?: Days): `/${string}` => `/api/cms/analytics/annotations${days ? `?${new URLSearchParams({ from: days.from, to: days.to })}` : ""}`;
-export const annotationPath = (id: string): `/${string}` => `/api/cms/analytics/annotations/${encodeURIComponent(id)}`;
+export const annotationsPath = (days?: Days): `/${string}` => `/cms/analytics/annotations${days ? `?${new URLSearchParams({ from: days.from, to: days.to })}` : ""}`;
+export const annotationPath = (id: string): `/${string}` => `/cms/analytics/annotations/${encodeURIComponent(id)}`;

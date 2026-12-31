@@ -103,13 +103,13 @@ test("the API is asked for one report, with its filters and the editor's own acc
   });
   const { analytics } = createRestCmsBackend({ apiFetch });
   assert.equal((await analytics!.report(query)).rows.length, 3);
-  assert.match(requests[0], /\/api\/cms\/analytics\?report=pages&from=2026-03-01&to=2026-03-31&filter=/);
+  assert.ok(requests[0].startsWith("/api/cms/analytics?report=pages&from=2026-03-01&to=2026-03-31&filter="), requests[0]);
 
   answer = () => Response.json({ ok: true, data: { id: "4", title: "Launch", description: "", from: "2026-03-02" } });
   await analytics!.saveAnnotation({ title: "Launch", from: "2026-03-02" });
   await analytics!.saveAnnotation({ title: "Launch", from: "2026-03-02" }, "4");
   await analytics!.deleteAnnotation("4");
-  assert.deepEqual(requests.slice(1).map((url) => url.split("/api/cms/")[1]), ["analytics/annotations", "analytics/annotations/4", "analytics/annotations/4"]);
+  assert.deepEqual(requests.slice(1), ["/api/cms/analytics/annotations", "/api/cms/analytics/annotations/4", "/api/cms/analytics/annotations/4"]);
 
   answer = () => Response.json({ ok: false, error: { code: "analytics_not_connected", message: "This website isn’t connected to its reports yet." } }, { status: 503 });
   await assert.rejects(analytics!.report(query), (error) => requestProblem(error).code === "analytics_not_connected");
