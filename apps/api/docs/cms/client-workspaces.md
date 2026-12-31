@@ -186,9 +186,9 @@ name unavailable. Source suggests the next free name without changing
 the display name. Legacy sites without a global reservation include the
 workspace key to prevent collisions. Each site uses its own HTTPS hostname.
 
-Library files use `media/cover_<uuid>.webp`, direct CMS image fields use
-`cms-images/cover-<uuid>.webp`, and PDFs and videos go to `pdf/` and
-`videos/`. The four empty folder markers are created with the bucket. The UUID identifies an upload, so replacing a file produces
+Uploads use `media/cover_<uuid>.webp`, and PDFs and videos go to `pdf/` and
+`videos/`. Images uploaded inside an item before every upload became an asset use
+`cms-images/cover-<uuid>.webp`. The four empty folder markers are created with the bucket. The UUID identifies an upload, so replacing a file produces
 a new immutable URL. A setup failure blocks uploads and can be retried.
 
 Before enabling this on an existing site, copy the verified objects with

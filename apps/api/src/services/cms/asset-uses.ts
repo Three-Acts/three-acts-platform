@@ -5,6 +5,7 @@ import { ApiError } from "../http.js";
 import { siteKey, workspacesEnabled } from "../workspaces.js";
 import { getBlobStore, getDataStore } from "./resolve-store.js";
 import { siteCollectionRegistry } from "./site-registry.js";
+import { isStagedUpload } from "./store.js";
 
 type AssetUse = {
   assetUrl: string;
@@ -150,7 +151,7 @@ export async function requireUnusedAsset(asset: CmsRecord) {
   if (use) throw new CmsError("validation", `This asset is still in use. The file is used in ${use.collectionLabel} · ${use.fieldLabel} (${use.snapshot}). Change the reference and publish any affected versions first.`);
 }
 
-function fileLinks(rows: CmsRecord["values"][]) {
+export function fileLinks(rows: CmsRecord["values"][]) {
   const urls = new Set<string>();
   for (const values of rows) {
     for (const value of Object.values(values)) {
@@ -174,8 +175,8 @@ export async function requireAvailableFiles(rows: CmsRecord["values"][], previou
   if (previous && links.size) for (const url of fileLinks([previous])) links.delete(url);
   const urls = [...links];
   for (let index = 0; index < urls.length; index += 10) {
-    const pending = await getDataStore().listFileDeletions({ urls: urls.slice(index, index + 10), limit: 1 });
-    if (pending.length) throw new CmsError("validation", "This file is queued for deletion. Upload it again or choose another file.");
+    const pending = await getDataStore().listFileDeletions({ urls: urls.slice(index, index + 10) });
+    if (pending.some(entry => !isStagedUpload(entry))) throw new CmsError("validation", "This file is queued for deletion. Upload it again or choose another file.");
   }
   return urls;
 }
@@ -193,7 +194,7 @@ export async function countMissingFiles(rows: CmsRecord["values"][], current: Cm
   if (!files.length) return 0;
   if (!blobs.exists) throw new CmsError("unavailable", "Could not verify the files in this version.");
   const exists = blobs.exists.bind(blobs);
-  const pending = new Set((await getDataStore().listFileDeletions()).map(({ url }) => url));
+  const pending = new Set((await getDataStore().listFileDeletions()).filter(entry => !isStagedUpload(entry)).map(({ url }) => url));
   let missing = 0;
   for (let index = 0; index < files.length; index += 20) {
     const present = await Promise.all(files.slice(index, index + 20).map(({ url, object }) => !pending.has(url) && exists(object)));

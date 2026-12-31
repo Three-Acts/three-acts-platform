@@ -25,7 +25,7 @@ Use the approved typed transport and authoring contract in Source. Both come fro
 - **Editorial records** move through draft, queued and published states. The website gets the live snapshot and rebuilds its static HTML from that published content.
 - **Website preview** reads saved working values through the scoped API. The website renderer owns page routes and builds the preview in isolation. Keep credentials and website code out of Source.
 - **Operational records** come from business operations such as checkout, sign-up and form submission. Source displays the fields and actions allowed by the API. Keep management controls consistent with each record's ownership and edit rules.
-- **Assets** are uploaded through the authorised backend path. In hosted workspace mode the API signs a scoped upload URL, the browser uploads to object storage, then Source saves the asset reference.
+- **Assets** are uploaded through the authorised backend path. In hosted workspace mode the API signs a scoped upload URL, the browser uploads to object storage, then Source saves the asset reference. A file uploaded inside an item joins Assets when the item is saved. See [media storage](../api/docs/media.md#every-upload-is-an-asset).
 - **Publish** promotes queued editorial changes. **Deploy** triggers and tracks the website rebuild. Keep both states visible so a successful content transition and a failed rebuild can be handled independently.
 
 See [setup and verification](README.md) for commands. [Platform documentation](docs/platform/) owns the repository boundaries, migration plan and tenant model. The [design system](docs/design-system/README.md) documents UI conventions.

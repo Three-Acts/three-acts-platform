@@ -563,7 +563,7 @@ const definitions: CmsCollection[] = [
       { key: "width", label: "Width", type: "number" },
       { key: "height", label: "Height", type: "number" },
       { key: "sensitive", label: "Sensitive", type: "boolean" },
-      { key: "file", label: "File", type: "asset", bucket: "cms-assets", accept: "image/*,video/*,application/pdf,text/csv,.pdf,.csv" },
+      { key: "file", label: "File", type: "asset", bucket: "cms-assets" },
       { key: "fileType", label: "File type", type: "text", helpText: "The file's media type, set on upload (image/jpeg, video/mp4…)." },
       { key: "fileSize", label: "File size", type: "number", helpText: "Bytes, set on upload." },
       { key: "previousFiles", label: "Previous files", type: "textarea", readOnly: true },

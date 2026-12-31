@@ -9,6 +9,7 @@ import { listRecordVersions, restoreRecordVersion } from "./history.js";
 import { MemoryBlobStore } from "./memory-store.js";
 import { setBlobStoreForTests } from "./resolve-store.js";
 import { restoreSite } from "./site-restore.js";
+import { createRecord, deleteRecord, saveRecord, uploadAsset } from "./service.js";
 import { sharedStore } from "./shared-store.js";
 import { siteCollectionRegistry } from "./site-registry.js";
 
@@ -423,4 +424,28 @@ test("tracking paused in settings from before the languages migration stays off"
     store.discard();
     assert.equal((await store.getRecord(settings, id))!.values.analyticsTracking, "ask", "until someone chooses again");
   });
+});
+
+test("on a shared site a photo uploaded inside an item is filed once, even when two people save at the same moment", async t => {
+  const { run, records, define } = fixture(t);
+  define([{ key: "photo", label: "Photo", type: "image" }, { key: "guide", label: "Guide", type: "file" }]);
+  const upload = (field: string, fileName: string, contentType: string) =>
+    run(() => uploadAsset(custom, field, { fileName, contentType, size: 1, data: "YQ==" }));
+  const photo = await upload("photo", "Pupils.jpg", "image/jpeg");
+  const guide = await upload("guide", "Terms.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+  assert.deepEqual(records["media-library"] ?? [], []);
+
+  const value = (file: { url: string; fileName: string }) => JSON.stringify({ src: file.url, fileName: file.fileName });
+  const [first] = await Promise.all(["one", "two"].map(slug =>
+    run(() => createRecord(custom, { title: slug, slug, photo: value(photo), guide: value(guide) }))));
+  assert.deepEqual(records["media-library"].map(({ values }) => values.assetName).sort(), ["Pupils.jpg", "Terms.docx"]);
+  assert.ok(records["media-library"].every(row => row.publishStatus === "not_published" && !row.liveValues), "filing it publishes nothing");
+  assert.deepEqual(await run(store => store.listFileDeletions()), []);
+
+  const asset = records["media-library"].find(({ values }) => values.assetName === "Terms.docx")!;
+  await assert.rejects(run(() => deleteRecord("media-library", asset.id)), /still in use/);
+  const second = records[custom].find(row => row.id !== first.id)!;
+  for (const item of [first, second]) await run(() => saveRecord(custom, item.id, { ...item, values: { ...item.values, guide: "" } }, item.modifiedAt));
+  await run(() => deleteRecord("media-library", asset.id));
+  assert.equal((await run(store => store.listFileDeletions())).length, 1);
 });

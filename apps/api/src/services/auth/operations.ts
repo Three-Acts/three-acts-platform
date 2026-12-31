@@ -36,7 +36,7 @@ export function mayOperate(user: AuthUser) {
   return grants("CMS_ADMINS", user.email);
 }
 
-export function requireOperator(request: VercelRequest, action: "history" | "activity" | "site-services" | "people" | "domains" | "private-media" | "finance" | "commerce") {
+export function requireOperator(request: VercelRequest, action: "history" | "activity" | "site-services" | "people" | "domains" | "private-media" | "unlisted-files" | "finance" | "commerce") {
   const actor = requireCmsAuth(request);
   const allowed = mayOperate(actor);
   const target = request.query?.recordId ?? request.query?.collectionId ?? request.query?.path ?? request.query?.fileId;

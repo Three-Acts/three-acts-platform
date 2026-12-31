@@ -38,6 +38,7 @@ const routes = {
   "/api/auth/editor-recovery": () => import("../routes/auth/editor-recovery.js"),
   "/api/auth/editor-password": () => import("../routes/auth/editor-password.js"),
   "/api/cms/media/private": () => import("../routes/cms/media/private.js"),
+  "/api/cms/media/unlisted": () => import("../routes/cms/media/unlisted.js"),
   "/api/cms/media/uses": () => import("../routes/cms/media/uses.js"),
   "/api/cms/media/private/[fileId]": () => import("../routes/cms/media/private/[fileId].js"),
   "/api/cms/workspaces": () => import("../routes/cms/workspaces.js"),

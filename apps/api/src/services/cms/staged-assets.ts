@@ -2,12 +2,11 @@ import { requireAvailableFiles } from "./asset-uses.js";
 import { libraryKey } from "./site-buckets.js";
 import { CmsError, type CmsCollection, type CmsRecord } from "../../domains/cms-schema/index.js";
 import { getBlobStore, getDataStore } from "./resolve-store.js";
-import type { QueuedFileDeletion } from "./store.js";
+import { isStagedUpload, type QueuedFileDeletion } from "./store.js";
 
 // Future requests are ineligible for cleanup until a publish *after* that time
-// has gone live. Leave room for an in-flight commit before that boundary.
+// has gone live.
 const GRACE_MS = 24 * 60 * 60_000;
-const COMMIT_WINDOW_MS = 15 * 60_000;
 const uploadPath = /(?:^|\/)media_library\/file\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/[^/]+$/;
 
 export async function stageAsset(url: string): Promise<void> {
@@ -25,7 +24,7 @@ function receipt(file: unknown) {
 
 async function pending(url: string): Promise<QueuedFileDeletion | undefined> {
   const [entry] = await getDataStore().listFileDeletions({ url, limit: 1 });
-  if (entry && !entry.publishedAt && Date.parse(entry.requestedAt) > Date.now() + COMMIT_WINDOW_MS) return entry;
+  if (entry && isStagedUpload(entry)) return entry;
 }
 
 function expired(): never {
@@ -38,8 +37,8 @@ export async function replacementReceipt(file: unknown) {
 }
 
 /** A failed acknowledgement is safe. The collector checks references again. */
-export async function confirmAsset(entry: QueuedFileDeletion): Promise<void> {
-  await getDataStore().dropFileDeletions([entry]).catch((error: unknown) => console.error("[cms] could not clear the staged upload", error));
+export async function confirmAsset(...entries: QueuedFileDeletion[]): Promise<void> {
+  await getDataStore().dropFileDeletions(entries).catch((error: unknown) => console.error("[cms] could not clear the staged upload", error));
 }
 
 /** The site's primary key serialises overlapping POSTs, even across API instances. */

@@ -54,6 +54,15 @@ export function selectFileDeletions(entries: QueuedFileDeletion[], { limit, publ
   return selected.filter((entry) => url === undefined || entry.url === url).sort(byPublishThenRequest).slice(0, limit);
 }
 
+// An upload is queued for a day ahead, in case nothing is saved with it. Leave
+// room for a save that is under way when that time comes.
+const COMMIT_WINDOW_MS = 15 * 60_000;
+
+/** An upload still waiting for its first save, rather than a deleted file. */
+export function isStagedUpload({ publishedAt, requestedAt }: QueuedFileDeletion): boolean {
+  return !publishedAt && Date.parse(requestedAt) > Date.now() + COMMIT_WINDOW_MS;
+}
+
 /** Marks entries requested by `publishedAt` and not yet published. */
 export function markPublished(entries: QueuedFileDeletion[], publishedAt: string): QueuedFileDeletion[] {
   const at = Date.parse(publishedAt);
@@ -170,6 +179,8 @@ type BlobUploadTarget = BlobReference & { uploadUrl: string; headers: Record<str
 
 /** Where a stored file lives, in the blob store's own terms. */
 export type StoredBlob = { bucket: string; path: string };
+export type StoredFileInfo = { size: number; modifiedAt: string; contentType?: string };
+export type BlobFile = StoredBlob & Omit<StoredFileInfo, "contentType"> & { url: string };
 
 export interface CmsBlobStore {
   readonly name: string;
@@ -184,6 +195,10 @@ export interface CmsBlobStore {
   locate(url: string): StoredBlob | null;
   /** Check a site-owned file before restoring a historical reference to it. */
   exists?(blob: StoredBlob): Promise<boolean>;
+  /** What the store knows about a file, or `null` when it isn't there. */
+  stat?(blob: StoredBlob): Promise<StoredFileInfo | null>;
+  /** Every file of the current site in the CMS buckets, whether or not anything uses it. */
+  list?(): Promise<BlobFile[]>;
   /** Deletes a stored file. A file that's already gone counts as deleted. */
   delete(blob: StoredBlob): Promise<void>;
 }

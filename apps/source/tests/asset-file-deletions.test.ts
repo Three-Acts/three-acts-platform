@@ -151,3 +151,16 @@ it("an uploaded replacement keeps the previous file protected by staging until r
   await data.deleteRecord("media-library", original.id);
   for (const url of [original.url, replacement.url]) assert.ok(mockFileDeletions().includes(url));
 });
+
+it("adds a file uploaded inside an item to Assets when the item is saved, once", async () => {
+  const guide = new File([new Uint8Array([1, 2])], "Care guide.docx", { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+  const { url } = await storage.uploadAsset("products", "specSheet", guide);
+  const filed = async () => (await data.listRecords("media-library", {})).records.filter(({ values }) => values.file === url);
+  assert.deepEqual(await filed(), []);
+  const product = await data.createRecord("products", { title: "Filed mug", slug: "filed-mug", sku: "FILED-1", specSheet: JSON.stringify({ src: url, fileName: guide.name }) });
+  await data.saveRecord("products", { ...product, values: { ...product.values, title: "Filed mug two" } });
+  const [asset, ...others] = await filed();
+  assert.equal(others.length, 0);
+  assert.equal(asset.values.assetName, "Care guide.docx");
+  assert.equal(asset.values.fileType, guide.type);
+});

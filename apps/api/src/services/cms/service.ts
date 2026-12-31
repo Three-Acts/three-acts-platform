@@ -45,6 +45,7 @@ import {
   serializeImageValue,
   withoutExistingUniqueValues,
   withTypedReferenceLock,
+  type AddedUnlistedFiles,
   type AssetUploadResult,
   type CmsCollection,
   type CmsCollectionSummary,
@@ -62,6 +63,7 @@ import {
   type PreparedAssetUpload,
   type PublishStatus,
   type ReviewedRecord,
+  type UnlistedFiles,
   type UploadAssetBody
 } from "../../domains/cms-schema/index.js";
 import { hasSiteFeatureConfiguration, isCollectionEnabled, requireCollectionFeature, siteFeatures } from "../features.js";
@@ -76,6 +78,7 @@ import { deployHookConfigured, vercelProject } from "../vercel.js";
 import { currentSite, sharedCms, workspacesEnabled } from "../workspaces.js";
 import { getBlobStore, getDataStore } from "./resolve-store.js";
 import { siteWrite } from "./shared-store.js";
+import { blobKey, filesToAdd, libraryCollection, libraryFileKeys, locateFile, MEDIA_LIBRARY, optionalBlobStore, unlistedFiles, type NewAsset } from "./library-files.js";
 import { confirmAsset, createLibraryAsset, replacementReceipt, stageAsset } from "./staged-assets.js";
 import { assetUses, fileUrl, requireAvailableFiles, requireUnusedAsset } from "./asset-uses.js";
 import { validatePublicationProjection } from "./selected-publication.js";
@@ -84,7 +87,7 @@ import { journalCollections } from "./project-content.js";
 import { rebuildAfterWithdrawal, rebuildJournalReaders } from "./journal-rebuild.js";
 import { submissionRestore } from "./submission-restore.js";
 import { articleQuery } from "./article-page.js";
-import type { CmsBlobStore, CmsDataStore, NewRecordRow, PublicationQueues, StoredBlob } from "./store.js";
+import { isStagedUpload, type CmsDataStore, type NewRecordRow, type PublicationQueues } from "./store.js";
 import { isLinkedRedirect, linkedPaths } from "./redirect-policy.js";
 
 /** How long a CDN may serve a content API answer outside workspaces: s-maxage=60 plus stale-while-revalidate=300. */
@@ -474,8 +477,58 @@ function requireValuesObject(values: unknown): void {
   }
 }
 
-export function createRecord(collectionId: string, values?: Partial<Record<string, CmsRecordValue>>): Promise<CmsRecord> {
-  return siteWrite(() => createOnce(collectionId, values));
+export async function createRecord(collectionId: string, values?: Partial<Record<string, CmsRecordValue>>): Promise<CmsRecord> {
+  const record = await siteWrite(() => createOnce(collectionId, values));
+  await addSavedFiles(collectionId, [record]);
+  return record;
+}
+
+function insertAssets(assets: NewAsset[]): Promise<CmsRecord[]> {
+  const library = getCollectionOrThrow(MEDIA_LIBRARY);
+  return Promise.all(assets.map(async ({ id, values }) => ({
+    id, publishStatus: "not_published" as const, values: await buildRecordValues(library, values, undefined)
+  }))).then(rows => insertRecords(library, rows));
+}
+
+/**
+ * A file uploaded inside an item joins Assets when the item is saved, so
+ * someone can find it later and delete it. It never fails the save, which is
+ * done: the file stays stored while the item uses it, and the next save tries
+ * again.
+ */
+async function addSavedFiles(collectionId: string, records: CmsRecord[]): Promise<void> {
+  try {
+    const collection = getCollectionOrThrow(collectionId);
+    const rows = records.map(({ values }) => values);
+    const urls = await siteWrite(async () => {
+      const { urls, assets } = await filesToAdd(collection, rows);
+      if (assets.length) await insertAssets(assets);
+      return urls;
+    });
+    if (!urls.length) return;
+    const waiting = (await getDataStore().listFileDeletions({ urls })).filter(isStagedUpload);
+    if (waiting.length) await confirmAsset(...waiting);
+  } catch (error) {
+    console.error(`[cms] couldn’t add the files of ${collectionId} to Assets; the next save tries again`, error);
+  }
+}
+
+const UNLISTED_BATCH = 40;
+
+/** Files stored before every upload joined Assets. */
+export async function countUnlistedFiles(): Promise<UnlistedFiles> {
+  const { files, unused } = await unlistedFiles();
+  return { total: files.length, unused };
+}
+
+/** Adds the oldest of them to Assets. Their addresses stay the same and nothing is deleted. */
+export function addUnlistedFiles(): Promise<AddedUnlistedFiles> {
+  return siteWrite(async () => {
+    const { files, describe } = await unlistedFiles();
+    const assets = await describe(files.slice(0, UNLISTED_BATCH));
+    if (assets.length) await insertAssets(assets);
+    return { added: assets.length, remaining: files.length - Math.min(files.length, UNLISTED_BATCH) };
+  });
 }
 
 async function createOnce(collectionId: string, values?: Partial<Record<string, CmsRecordValue>>): Promise<CmsRecord> {
@@ -631,6 +684,7 @@ export async function saveRecord(
 ): Promise<CmsRecord> {
   const { result, receipt, withdrawn } = await siteWrite(() => saveOnce(collectionId, recordId, record, expectedModifiedAt));
   if (receipt) await confirmAsset(receipt);
+  await addSavedFiles(collectionId, [result]);
   if (withdrawn) await rebuildAfterWithdrawal(collectionId, report);
   return result;
 }
@@ -776,33 +830,6 @@ async function deleteOnce(collectionId: string, recordId: string, { expectedModi
     throw new CmsError("not_found", `Unknown record: ${recordId}`);
   }
   return { liveJournal, asset };
-}
-
-/** The blob store, or null where none is configured: then there's no stored file of ours to delete. */
-function optionalBlobStore(): CmsBlobStore | null {
-  try {
-    return getBlobStore();
-  } catch {
-    return null;
-  }
-}
-
-/** A stored file's place. Null for outside links. */
-function locateFile(blobs: CmsBlobStore, url: string): StoredBlob | null {
-  return blobs.locate(fileUrl(url));
-}
-
-const blobKey = ({ bucket, path }: StoredBlob) => `${bucket}\n${path}`;
-
-/** The stored files the library uses, by place. One that an asset still uses is never deleted. */
-async function libraryFileKeys(blobs: CmsBlobStore): Promise<Set<string>> {
-  if (!siteCollectionRegistry().some(({ id }) => id === MEDIA_LIBRARY)) return new Set();
-  const { records, total } = await getDataStore().listRecords(getCollectionOrThrow(MEDIA_LIBRARY), {});
-  if (records.length < total) throw new CmsError("unavailable", "Some assets could not be checked. Try again.");
-  return new Set(records.flatMap(({ values }) => assetFileUrls(values).flatMap(url => {
-    const blob = locateFile(blobs, url);
-    return blob ? [blobKey(blob)] : [];
-  })));
 }
 
 /** Release each distinct owned object only after its last library row has gone. */
@@ -1068,6 +1095,7 @@ export async function importRecords(
     }
     throw error;
   }
+  await addSavedFiles(collectionId, imported);
   if (refused.length) refuseRows(refused, imported.length);
   return imported;
 }
@@ -1120,7 +1148,6 @@ function withStoredImages(
   return next;
 }
 
-const MEDIA_LIBRARY = "media-library";
 const IMAGE_FETCH_TIMEOUT_MS = 15_000;
 const IMAGE_IMPORT_DEADLINE_MS = 120_000;
 const IMAGE_FETCH_CONCURRENCY = 6;
@@ -1166,7 +1193,8 @@ async function downloadImageLinks(collection: CmsCollection, unique: ImageLink[]
         details: { row: link.row + 1, field: link.field.key }
       });
     }
-    const stored = await getBlobStore().upload({ ...location, data: file.data });
+    const { bucket, path, contentType } = location;
+    const stored = await getBlobStore().upload({ bucket, path, contentType, data: file.data });
     uploaded.push(stored.url);
     return { link, url: stored.url, fileName: file.fileName, contentType: file.contentType, size: file.data.length };
   });
@@ -1492,8 +1520,6 @@ function assetLocation(
   if (!field || (field.type !== "asset" && field.type !== "image" && field.type !== "image-gallery" && field.type !== "video" && field.type !== "file" && (field.type !== "link" || !field.bucket))) {
     throw new CmsError("not_found", `Unknown asset field: ${fieldKey}`);
   }
-  const bucket = (field as { bucket: string }).bucket;
-
   if (!body || typeof body.fileName !== "string" || !body.fileName.trim() || body.fileName.length > 255) {
     throw new CmsError("validation", "fileName is required.");
   }
@@ -1524,26 +1550,28 @@ function assetLocation(
 
   const safeName = sanitizeFileName(body.fileName);
   const safeField = fieldKey.replace(/[^a-zA-Z0-9._-]/g, "_");
-  // Library uploads keep the issued UUID separate from the full filename.
-  const path = collectionId === MEDIA_LIBRARY && fieldKey === "file"
-    ? `${collection.tableName}/file/${randomUUID()}/${/^\.+$/.test(safeName) ? "file" : safeName}`
-    : `${collection.tableName}/${safeField}/${randomUUID()}-${safeName}`;
-  return { bucket, path, contentType };
+  // Every upload is an asset, whichever field it was dropped on. The issued UUID stays separate from the full filename.
+  const library = libraryCollection();
+  const file = library?.fields.find(({ key }) => key === "file");
+  if (library && file?.type === "asset") {
+    return { bucket: file.bucket, path: `${library.tableName}/file/${randomUUID()}/${/^\.+$/.test(safeName) ? "file" : safeName}`, contentType, staged: true };
+  }
+  return { bucket: (field as { bucket: string }).bucket, path: `${collection.tableName}/${safeField}/${randomUUID()}-${safeName}`, contentType, staged: false };
 }
 
 export async function prepareAssetUpload(collectionId: string, fieldKey: string, body: PrepareAssetUploadBody): Promise<PreparedAssetUpload> {
   const store = getBlobStore();
   const byteLimit = store.prepareUpload ? MAX_DIRECT_ASSET_UPLOAD_BYTES : MAX_ASSET_UPLOAD_BYTES;
-  const location = assetLocation(collectionId, fieldKey, body, byteLimit);
+  const { staged, ...location } = assetLocation(collectionId, fieldKey, body, byteLimit);
   if (!store.prepareUpload) return { mode: "bridge" };
 
   const { path, url, uploadUrl, headers } = await store.prepareUpload({ ...location, size: body.size });
-  if (collectionId === MEDIA_LIBRARY && fieldKey === "file") await stageAsset(url);
+  if (staged) await stageAsset(url);
   return { mode: "direct", uploadUrl, headers, asset: { path, url, fileName: body.fileName, size: body.size } };
 }
 
 export async function uploadAsset(collectionId: string, fieldKey: string, body: UploadAssetBody): Promise<AssetUploadResult> {
-  const location = assetLocation(collectionId, fieldKey, body, MAX_ASSET_UPLOAD_BYTES);
+  const { staged, ...location } = assetLocation(collectionId, fieldKey, body, MAX_ASSET_UPLOAD_BYTES);
   if (typeof body.data !== "string" || !body.data) {
     throw new CmsError("validation", "data is required.");
   }
@@ -1560,7 +1588,7 @@ export async function uploadAsset(collectionId: string, fieldKey: string, body: 
   }
 
   const uploaded = await getBlobStore().upload({ ...location, data: buffer });
-  if (collectionId === MEDIA_LIBRARY && fieldKey === "file") {
+  if (staged) {
     try {
       await stageAsset(uploaded.url);
     } catch (error) {

@@ -1,13 +1,7 @@
-import { MAX_DIRECT_ASSET_UPLOAD_BYTES, type CmsRecord, type CmsRecordValue } from "../../cms/types";
+import { assetFileUrls, MAX_DIRECT_ASSET_UPLOAD_BYTES, type CmsRecord, type CmsRecordValue } from "../../cms/types";
 
 /** The panel's kinds. Everything that isn't an image or a video is a document. */
 export type AssetKind = "image" | "video" | "document";
-
-/** The `accept` for the upload picker: images, video, PDF and CSV. */
-export const ACCEPTED_ASSET_TYPES = "image/*,video/*,application/pdf,text/csv,.pdf,.csv";
-
-/** The kinds the refusal toast names. */
-export const ACCEPTED_ASSET_SUMMARY = "images, video, PDF or CSV files";
 
 const EXTENSION_TYPES: Record<string, string> = {
   jpg: "image/jpeg",
@@ -20,8 +14,18 @@ const EXTENSION_TYPES: Record<string, string> = {
   mp4: "video/mp4",
   webm: "video/webm",
   mov: "video/quicktime",
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  wav: "audio/wav",
   pdf: "application/pdf",
-  csv: "text/csv"
+  csv: "text/csv",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  zip: "application/zip"
 };
 
 const TYPE_LABELS: Record<string, string> = {
@@ -34,6 +38,7 @@ const TYPE_LABELS: Record<string, string> = {
   "video/mp4": "MP4",
   "video/webm": "WebM",
   "video/quicktime": "MOV",
+  "audio/mpeg": "MP3",
   "application/pdf": "PDF",
   "text/csv": "CSV"
 };
@@ -52,12 +57,6 @@ export function assetKindOf(mediaType: string): AssetKind {
   if (mediaType.startsWith("image/")) return "image";
   if (mediaType.startsWith("video/")) return "video";
   return "document";
-}
-
-/** Whether Assets takes this file: images, video, PDF and CSV, by type or, when the browser gives none, by extension. */
-export function isAcceptedAssetFile(file: Pick<File, "name" | "type">): boolean {
-  const type = mediaTypeOf(file.type, file.name);
-  return type.startsWith("image/") || type.startsWith("video/") || type === "application/pdf" || type === "text/csv";
 }
 
 /** Why a file can't be uploaded however often it's tried, or `undefined`. Said before anything is sent. */
@@ -119,9 +118,9 @@ export function toAsset(record: CmsRecord): Asset {
   };
 }
 
-/** "Image · JPEG", "Video · MP4", "Document · PDF". */
+/** "Image · JPEG", "Video · MP4", "Audio · MP3", "Document · PDF". */
 export function typeLabel(asset: Pick<Asset, "kind" | "mediaType" | "name">): string {
-  const kind = asset.kind === "image" ? "Image" : asset.kind === "video" ? "Video" : "Document";
+  const kind = asset.kind === "image" ? "Image" : asset.kind === "video" ? "Video" : asset.mediaType.startsWith("audio/") ? "Audio" : "Document";
   const format = TYPE_LABELS[asset.mediaType] ?? extensionOf(asset.name).toUpperCase();
   return format ? `${kind} · ${format}` : kind;
 }
@@ -142,14 +141,21 @@ export function detailsMeta(asset: Pick<Asset, "kind" | "mediaType" | "name" | "
 }
 
 export type AssetSort = "uploaded-desc" | "uploaded-asc" | "name-asc" | "size-desc";
-export type AssetFilter = "all" | "missing-alt" | "sensitive";
+export type AssetFilter = "all" | "missing-alt" | "sensitive" | "unused";
 
-/** The Assets view: kind (panel), search (name or alt text), filter, then sort. */
-export function viewAssets(assets: Asset[], { filter, kind, query, sort }: { filter: AssetFilter; kind: AssetKind | "all"; query: string; sort: AssetSort }): Asset[] {
+const matchesFilter: Record<AssetFilter, (asset: Asset, used?: ReadonlySet<string>) => boolean> = {
+  all: () => true,
+  "missing-alt": (asset) => asset.kind === "image" && !asset.alt.trim(),
+  sensitive: (asset) => asset.sensitive,
+  unused: ({ record }, used) => Boolean(used) && !assetFileUrls(record.values).some((url) => used!.has(url))
+};
+
+/** The Assets view: kind (panel), search (name or alt text), filter, then sort. `used` holds the file addresses in use, once known. */
+export function viewAssets(assets: Asset[], { filter, kind, query, sort, used }: { filter: AssetFilter; kind: AssetKind | "all"; query: string; sort: AssetSort; used?: ReadonlySet<string> }): Asset[] {
   const needle = query.trim().toLowerCase();
   const shown = assets.filter((asset) =>
     (kind === "all" || asset.kind === kind)
-    && (filter === "all" || (filter === "missing-alt" ? asset.kind === "image" && !asset.alt.trim() : asset.sensitive))
+    && matchesFilter[filter](asset, used)
     && (!needle || asset.name.toLowerCase().includes(needle) || asset.alt.toLowerCase().includes(needle))
   );
   const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });

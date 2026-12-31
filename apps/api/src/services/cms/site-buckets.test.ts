@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { S3Client, HeadObjectCommand, ListObjectsV2Command, PutBucketCorsCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, HeadObjectCommand, ListObjectsV2Command, PutBucketCorsCommand, PutObjectCommand, S3ServiceException } from "@aws-sdk/client-s3";
 import { bucketAvailable, ensureSiteBucket, folders, siteFileKey, libraryKey, siteBucket, siteObject } from "./site-buckets.js";
 import { R2BlobStore } from "./r2-blob-store.js";
 import { siteKey } from "../workspaces.js";
@@ -93,4 +93,38 @@ test("bucket and origin isolation, concurrent setup, direct uploads and failed p
   assert.equal(mediaKey(other), undefined);
   assert.equal(store.locate(storage.origin + "/../" + siteFileKey(path, "image/webp")), null);
   assert.equal(mediaKey("https://assets.example.org/client/sites/a/cms-assets/" + path, "client/a"), "/client/sites/a/cms-assets/" + path);
+});
+
+test("a site's files are listed from its own bucket and the shared one, every page, and never another site's", async t => {
+  const old = process.env;
+  process.env = { ...old, R2_SITE_DOMAIN: "example.org", R2_SITE_TOKEN: "mock", R2_SITE_TOKEN_ID: "a".repeat(32),
+    R2_ACCOUNT_ID: "c".repeat(32), R2_ACCESS_KEY_ID: "old", R2_SECRET_ACCESS_KEY: "old",
+    R2_PUBLIC_ORIGIN: "https://assets.example.org", R2_BUCKET: "legacy" };
+  t.after(() => { process.env = old; });
+  const storage = siteBucket(siteKey())!;
+  const LastModified = new Date("2026-12-01T00:00:00Z");
+  let provisioned = true;
+  t.mock.method(S3Client.prototype, "send", async (command: unknown) => {
+    assert.ok(command instanceof ListObjectsV2Command, "listing only reads");
+    const { Bucket, ContinuationToken, Prefix } = command.input;
+    if (Bucket === "legacy") {
+      assert.match(Prefix!, /^default\/cms-[a-z]+\/$/);
+      return { Contents: Prefix === "default/cms-assets/" ? [{ Key: "default/cms-assets/" + path, Size: 5, LastModified }] : [] };
+    }
+    assert.equal(Bucket, storage.bucket);
+    if (!provisioned) throw new S3ServiceException({ name: "NoSuchBucket", $fault: "client", $metadata: { httpStatusCode: 404 } });
+    return ContinuationToken
+      ? { Contents: [{ Key: "media/hero_" + id + ".webp", Size: 7, LastModified }] }
+      : { Contents: [{ Key: "media/", Size: 0 }, { Key: "cms-images/pupil-" + id + ".jpg", Size: 6, LastModified }, { Key: "stray.txt", Size: 1 }], IsTruncated: true, NextContinuationToken: "next" };
+  });
+  const store = new R2BlobStore();
+  const files = await store.list();
+  assert.deepEqual(files.map(({ url }) => url).sort(), [
+    "https://assets.example.org/default/cms-assets/" + path,
+    storage.origin + "/cms-images/pupil-" + id + ".jpg",
+    storage.origin + "/media/hero_" + id + ".webp"
+  ].sort());
+  assert.ok(files.every(({ modifiedAt }) => modifiedAt === LastModified.toISOString()));
+  provisioned = false;
+  assert.equal((await store.list()).length, 1);
 });

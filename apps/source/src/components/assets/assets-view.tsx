@@ -8,7 +8,7 @@ import { useCmsConnection } from "../../cms/backend-context";
 import { canRetry, describeCmsError, describeUploadError } from "../../cms/errors";
 import { createPrivateMediaClient } from "../../cms/private-media-client";
 import { assetFileUrls } from "../../cms/types";
-import type { CmsCollectionSummary, CmsRecord } from "../../cms/types";
+import type { CmsCollectionSummary, CmsRecord, UnlistedFiles } from "../../cms/types";
 import { assetEdits, type AssetEdit } from "./asset-edits";
 import { prepareLibraryFile } from "./asset-uploads";
 import { onLibraryUpload, reportFromClosedSite, trackLibraryUpload, uploadScreen } from "./library-uploads";
@@ -18,14 +18,11 @@ import * as SitePanel from "../site/site-panel";
 import * as Toolbar from "../workspace/toolbar";
 import { RecordResultCount, ViewOptions, type ViewOption } from "../workspace/record-filters";
 import {
-  ACCEPTED_ASSET_SUMMARY,
-  ACCEPTED_ASSET_TYPES,
   assetFileProblem,
   assetKindOf,
   assetMeta,
   detailsMeta,
   formatBytes,
-  isAcceptedAssetFile,
   mediaTypeOf,
   toAsset,
   typeLabel,
@@ -39,6 +36,7 @@ import { copyText } from "../../lib/copy-text";
 import { AssetUsage, type OpenAssetUse } from "./asset-usage";
 import { describeUses } from "./asset-uses";
 import { PrivateAssetsView } from "./private-assets-view";
+import { addUnlistedFiles, countUnlistedFiles } from "./unlisted-files";
 import { useAssetUses } from "./use-asset-uses";
 
 const KINDS: Array<{ id: AssetKind | "all"; label: string; title: string }> = [
@@ -51,7 +49,8 @@ const KINDS: Array<{ id: AssetKind | "all"; label: string; title: string }> = [
 const filterOptions: Array<ViewOption<AssetFilter>> = [
   { label: "All assets", value: "all" },
   { label: "Missing alt text", value: "missing-alt", description: "Images screen readers can’t describe." },
-  { label: "Sensitive", value: "sensitive", description: "Blurred until someone clicks them." }
+  { label: "Sensitive", value: "sensitive", description: "Blurred until someone clicks them." },
+  { label: "Not used", value: "unused", description: "No page, item or redirect uses them." }
 ];
 
 const sortOptions: Array<ViewOption<AssetSort>> = [
@@ -99,6 +98,8 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
   const [dragging, setDragging] = useState(false);
   const [deleting, setDeleting] = useState<Asset[] | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [older, setOlder] = useState<UnlistedFiles | null>(null);
+  const [addingOlder, setAddingOlder] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
 
@@ -140,13 +141,25 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
     return () => controller.abort();
   }, [privateClient]);
 
+  useEffect(() => {
+    if (backend.name !== "rest") return;
+    const controller = new AbortController();
+    // Only a site administrator gets an answer. For anyone else there is nothing to show.
+    void countUnlistedFiles(apiFetch, controller.signal).then((found) => {
+      if (!controller.signal.aborted) setOlder(found.total > 0 ? found : null);
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [apiFetch, attempt, backend.name]);
+
   const assets = useMemo(() => (records ?? []).map((record) => toAsset(changes.get(record.id)?.record ?? record)), [records, changes]);
   const counts = useMemo(() => {
     const byKind = { all: assets.length, image: 0, video: 0, document: 0 };
     for (const asset of assets) byKind[asset.kind] += 1;
     return byKind;
   }, [assets]);
-  const shown = useMemo(() => viewAssets(assets, { filter, kind, query, sort }), [assets, filter, kind, query, sort]);
+  const { lookup: everyUse, retry: checkUsesAgain } = useAssetUses(filter === "unused" ? assets : []);
+  const used = useMemo(() => filter === "unused" && everyUse?.complete ? new Set(everyUse.uses.map(({ assetUrl }) => assetUrl)) : undefined, [everyUse, filter]);
+  const shown = useMemo(() => viewAssets(assets, { filter, kind, query, sort, used }), [assets, filter, kind, query, sort, used]);
   const total = counts[kind];
   const pendingEdit = openId ? changes.get(openId) : undefined;
   const open = assets.find((asset) => asset.id === openId)
@@ -162,17 +175,11 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
   // --- Uploads -------------------------------------------------------------
 
   async function upload(files: File[]) {
-    const refused = files.filter((file) => !isAcceptedAssetFile(file));
-    const accepted = files.filter(isAcceptedAssetFile);
-    if (refused.length > 0) {
-      const names = refused.length === 1 ? `${refused[0].name} wasn’t` : `${refused[0].name} and ${plural(refused.length - 1, "other")} weren’t`;
-      toast.push({ tone: "warning", emphasis: "tinted", title: "That file type isn’t accepted here.", description: `${names} uploaded. Use ${ACCEPTED_ASSET_SUMMARY}.`, duration: 8000 });
-    }
-    const unsendable = accepted.flatMap((file) => assetFileProblem(file) ?? []);
+    const unsendable = files.flatMap((file) => assetFileProblem(file) ?? []);
     if (unsendable.length > 0) {
       toast.push({ tone: "warning", emphasis: "tinted", title: unsendable.length === 1 ? "That file wasn’t uploaded." : `${unsendable.length} files weren’t uploaded.`, description: unsendable.join(" "), duration: 8000 });
     }
-    const sendable = accepted.filter((file) => !assetFileProblem(file));
+    const sendable = files.filter((file) => !assetFileProblem(file));
     if (sendable.length === 0) return;
 
     await send(sendable.map((file) => ({
@@ -270,18 +277,44 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
       dragDepth.current = 0;
       setDragging(false);
       if (records === null) return;
-      void upload([...event.dataTransfer.files]);
+      // A dropped folder arrives as a file that can't be read.
+      const folders = new Set([...event.dataTransfer.items].flatMap((item) => {
+        const entry = item.kind === "file" ? item.webkitGetAsEntry() : null;
+        return entry?.isDirectory ? [entry.name] : [];
+      }));
+      if (folders.size > 0) {
+        toast.push({ tone: "warning", emphasis: "tinted", title: "Folders can’t be uploaded.", description: "Open the folder and drop the files in it.", duration: 8000 });
+      }
+      void upload([...event.dataTransfer.files].filter(({ name }) => !folders.has(name)));
     }
   };
+
+  async function addOlderFiles(total: number) {
+    if (addingOlder) return;
+    setAddingOlder(true);
+    const progress = (done: number) => ({ tone: "loading" as const, title: `Adding ${plural(total, "file")} to Assets…`, description: `${done} of ${total} done. Keep this page open.` });
+    const toastId = toast.push(progress(0));
+    try {
+      const added = await addUnlistedFiles(apiFetch, (done) => toast.update(toastId, progress(done)));
+      toast.update(toastId, {
+        tone: "success",
+        title: `${plural(added, "file")} added to Assets`,
+        description: "Their addresses stay the same. To find files that nothing uses, choose Not used under Filter & sort.",
+        duration: 8000
+      });
+      setOlder(null);
+    } catch (error) {
+      toast.update(toastId, { tone: "error", emphasis: "tinted", title: "Not every file was added", description: describeCmsError(error) });
+    } finally {
+      setAddingOlder(false);
+      setAttempt((value) => value + 1);
+    }
+  }
 
   // --- Details, selection, delete --------------------------------------------
 
   // The server confirms whether this site's build can follow replacements.
   function replace(asset: Asset, file: File, usedIn: number) {
-    if (!isAcceptedAssetFile(file)) {
-      toast.push({ tone: "warning", emphasis: "tinted", title: "That file type isn’t accepted here.", description: `${file.name} wasn’t uploaded. Use ${ACCEPTED_ASSET_SUMMARY}.`, duration: 8000 });
-      return;
-    }
     const problem = assetFileProblem(file);
     if (problem) {
       toast.push({ tone: "warning", emphasis: "tinted", title: "That file wasn’t uploaded.", description: problem, duration: 8000 });
@@ -389,7 +422,11 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
   } else if (dragging) {
     body = <DropZone onBrowse={chooseFiles} />;
   } else if (assets.length === 0 && pending.length === 0) {
-    body = <CenteredMessage description="Upload images, videos and documents here to reuse them in compatible fields on this site." title="No assets yet" />;
+    body = <CenteredMessage description="Upload files here to reuse them on this site. Files you upload inside an item appear here once it’s saved." title="No assets yet" />;
+  } else if (filter === "unused" && !used) {
+    body = everyUse
+      ? <CenteredMessage action={<Button onClick={checkUsesAgain}>Try again</Button>} description={everyUse.problem ?? "Some pages and items couldn’t be read."} title="Couldn’t check where files are used" />
+      : <CenteredMessage title="Checking where files are used…" />;
   } else if (shown.length === 0 && shownPending.length === 0) {
     body = query.trim()
       ? (
@@ -480,8 +517,16 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
             <Button onClick={() => setOpenId(unresolved.record.id)}>Review changes</Button>
           </div>
         ) : null}
+        {older && !selected ? (
+          <div className="flex items-center justify-between gap-2 border-b border-cms-line px-4 py-2 text-ui">
+            <span className="min-w-0 text-cms-muted" role="status">
+              {older.total === 1 ? "1 file uploaded inside an item isn’t in Assets yet." : `${older.total} files uploaded inside items aren’t in Assets yet.`}
+              {older.unused === 0 ? null : older.total === 1 ? " Nothing uses it any more." : older.unused === 1 ? " Nothing uses 1 of them any more." : ` Nothing uses ${older.unused} of them any more.`}
+            </span>
+            <Button disabled={addingOlder || records === null} onClick={() => void addOlderFiles(older.total)}>Add to Assets</Button>
+          </div>
+        ) : null}
         <input
-          accept={ACCEPTED_ASSET_TYPES}
           className="sr-only"
           hidden
           multiple
@@ -786,7 +831,6 @@ function AssetDetails({ asset, onOpenRecord, edit, removing, onClose, onDelete, 
               Replace
             </Button>
             <input
-              accept={ACCEPTED_ASSET_TYPES}
               disabled={replacingDisabled}
               hidden
               onChange={(event) => {
