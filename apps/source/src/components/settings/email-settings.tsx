@@ -48,12 +48,15 @@ export function EmailSettings({ config, siteName, ...page }: ConfigPageProps) {
       {managesSender ? (
         <EditorSection title="Sender">
           <FormField
-            description={config.source.email === "none" ? "No sender is set up yet, so this site can’t send emails." : orders ? "If it’s empty, emails come from the agency’s sender. Order emails still show the site’s name." : "Leave empty to use the agency’s sender."}
+            description={orders ? "If it’s empty, order emails show the site’s name." : undefined}
             error={errors.name} label="Sender name"
           >
             <Input autoComplete="off" onChange={(event) => editSender({ name: event.target.value }, "name")} placeholder={agency?.name} value={sender.name} />
           </FormField>
-          <FormField description="The agency must verify your domain first." error={errors["email.from"]} label="Sender address" messages={incomplete}>
+          <FormField
+            description={`${config.source.email === "none" ? "No sender is set up yet, so this site can’t send emails." : "If it’s empty, emails come from the agency’s sender."} The agency must verify your domain first.`}
+            error={errors["email.from"]} label="Sender address" messages={incomplete}
+          >
             <Input autoComplete="off" onChange={(event) => editSender({ address: event.target.value }, "email.from")} placeholder={agency?.address} type="email" value={sender.address} />
           </FormField>
           <FormField error={errors["email.replyTo"]} label="Reply-to" messages={incomplete}>
