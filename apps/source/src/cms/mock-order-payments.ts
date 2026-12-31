@@ -19,8 +19,8 @@ const samples: Sample[] = [
   // The provider reported another amount.
   { id: "payment-other-amount", reference: "cs_sample_3", createdAt: "2026-08-31T09:20:00.000Z", issue: "mismatch", paid: { amount: 129, currency: "USD" },
     amount: 149, customerName: "Nomsa Dube", customerEmail: "nomsa.dube@gmail.com", items: [{ name: "Web App (Astro Static Site)", quantity: 1 }] },
-  // Paid after the checkout ended.
-  { id: "payment-too-late", reference: "cs_sample_6", createdAt: "2026-08-30T14:05:00.000Z", status: "expired", issue: "late_payment",
+  // Paid after the checkout ended, when the last one had been sold.
+  { id: "payment-too-late", reference: "cs_sample_6", createdAt: "2026-08-30T14:05:00.000Z", status: "expired", issue: "late_payment", canCreateOrder: true,
     amount: 79, customerName: "Thomas Berg", customerEmail: "thomas.berg@outlook.com", items: [{ name: "Studio Theme", quantity: 1 }] },
   // Another amount, and the checkout has ended.
   { id: "payment-ended-other-amount", reference: "pay_sample_4", provider: "paystack", createdAt: "2026-08-29T12:31:00.000Z", status: "expired", issue: "mismatch", paid: { amount: 900, currency: "ZAR" },
@@ -70,7 +70,7 @@ export function createMockOrderPayments(workspaceKey: string): OrderPayments {
       if (!mayOperate()) throw new ApiRequestError("api", "forbidden", "Finance requires a site administrator.", 403);
       const attempt = attempts.find(({ id }) => id === attemptId);
       if (!attempt) throw new ApiRequestError("api", "checkout_not_found", "Payment attempt not found.", 404);
-      if (action === "late_payment_handled" && isOpen(attempt)) {
+      if (action === "create_order" ? !attempt.canCreateOrder : action === "late_payment_handled" && isOpen(attempt)) {
         throw new ApiRequestError("api", "no_late_payment", "This attempt has no late payment. Refresh the list.", 409);
       }
       // A payment that doesn't match is still money to refund, so it stays listed after its checkout closes.
@@ -78,7 +78,7 @@ export function createMockOrderPayments(workspaceKey: string): OrderPayments {
       attempts = refundDue
         ? attempts.map((other) => other === attempt ? { ...attempt, status: "expired" } : other)
         : attempts.filter((other) => other !== attempt);
-      return { attemptId, status: "expired" };
+      return { attemptId, status: action === "create_order" ? "paid" : "expired" };
     }
   }, "payments.", LATENCY_MS);
 }

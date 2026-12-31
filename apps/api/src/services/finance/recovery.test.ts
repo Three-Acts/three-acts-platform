@@ -105,6 +105,8 @@ test("recovery works while the shop is switched off, names the order and settles
     const params = JSON.parse(String(init?.body));
     assert.equal(params.p_site_key, fakeSite);
     if (url.pathname === "/rest/v1/rpc/finance_claim_recovery") return Response.json(settlements ? [] : [lease(id)]);
+    // An open attempt stays as it is.
+    if (url.pathname === "/rest/v1/rpc/finance_reopen_checkout") return Response.json(row);
     assert.equal(url.pathname, "/rest/v1/rpc/finance_settle_checkout");
     assert.deepEqual(params, {
       p_site_key: fakeSite, p_id: id, p_provider: "fixture", p_reference: "pay_original", p_amount_minor: 500, p_currency: "zar", p_status: "paid"

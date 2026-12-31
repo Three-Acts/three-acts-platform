@@ -18,7 +18,7 @@ async page => {
     attempt({ id: 'stuck' }),
     attempt({ id: 'open-now', overdue: false, createdAt: new Date().toISOString() }),
     attempt({ id: 'mismatch', issue: 'mismatch', paid: { amount: 129, currency: 'USD' } }),
-    attempt({ id: 'late', status: 'expired', overdue: false, issue: 'late_payment' }),
+    attempt({ id: 'late', canCreateOrder: true, status: 'expired', overdue: false, issue: 'late_payment' }),
     attempt({ id: 'paid-after-all' }),
     attempt({ id: 'broken', provider: 'paystack' }),
     bare
@@ -77,7 +77,7 @@ async page => {
     check(await focused(payments.nth(1)), 'arrow keys move through them');
     await editor.keyboard.press('Enter');
     await panel.waitFor();
-    check(await panel.getByText('The customer paid after the checkout ended, so there is no order. Refund them in Stripe first.').count() === 1, 'Enter opens one, which says what is wrong');
+    check(await panel.getByText('The customer paid after the checkout ended, so there is no order. Decide whether to create the order once everything is in stock, or to refund them in Stripe and mark this as handled.').count() === 1, 'Enter opens one, which says what is wrong');
     check(await panel.getByText('cs_late').count() === 1 && await panel.getByText('1 × Studio Theme').count() === 1, 'with its reference and what was ordered');
     await shot('panel');
     await action('Mark as handled').click();

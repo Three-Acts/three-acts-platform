@@ -8,7 +8,7 @@ import { getPaymentProvider } from "../shop/payments.js";
 import { ApiError } from "../http.js";
 import { isHosted, siteKey, workspaceEnv } from "../workspaces.js";
 import {
-  alreadyPaid, paymentStore, type AttemptStore, type CheckoutAttempt, type CheckoutPlan, type ClosedPayment, type RefusedPayment
+  alreadyPaid, noLatePayment, paymentStore, type AttemptStore, type CheckoutAttempt, type CheckoutPlan, type ClosedPayment, type RefusedPayment
 } from "./store.js";
 import { guestReceipt } from "./receipt.js";
 import {
@@ -81,6 +81,11 @@ function concerns(attempt: CheckoutAttempt, payment: WebsitePayment): boolean {
 /** An attempt that still holds its stock. */
 function isOpen({ status }: CheckoutAttempt): boolean {
   return status === "reserved" || status === "pending";
+}
+
+/** An attempt that released its stock. */
+function hasEnded({ status }: CheckoutAttempt): boolean {
+  return status === "failed" || status === "expired";
 }
 
 /** Closed without an answer, while the customer's payment page may still take money. */
@@ -224,6 +229,9 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
     const { status } = payment;
     const session = { ...payment, siteKey: scope };
     if (status === "pending") return store.recordSession(session, attempt.provider);
+    // Late money becomes a normal order when the items can be held again. Otherwise settling leaves it to a person.
+    // The attempt may have ended since it was read. The database checks that.
+    if (status === "paid" && attempt.status !== "paid") await store.reopen(session);
     return store.settle({ ...session, status }, attempt.provider).catch(async (error: unknown) => {
       if (status !== "paid" || !(error instanceof ApiError) || error.code !== "payment_conflict") throw error;
       // The provider already used this reference for another attempt.
@@ -247,8 +255,8 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
    * Ends an open attempt and releases its stock, for a person or because its
    * time is over. The website is asked first, and a payment it reports is
    * settled instead. Money it reports that can't be accepted is left to a
-   * person. So is a payment that still arrives, which the scheduled check looks
-   * for until the provider rules it out or the payment window is over.
+   * person. The scheduled check looks for a payment that still arrives until
+   * the provider rules it out or the payment window is over.
    */
   async function end(attempt: CheckoutAttempt, actor: string): Promise<CheckoutAttempt> {
     // A notice may have just settled it. The database checks that.
@@ -256,15 +264,15 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
       if (!(error instanceof ApiError) || error.code !== "payment_paid") throw error;
       return await store.getById(scope, attempt.id) ?? missingAttempt();
     });
-    const { id: attemptId, provider_reference: reference } = attempt;
+    const { id: attemptId, provider_reference: reference, recovery_issue: known } = attempt;
     const reply = await (reference ? provider.retrieve({ attemptId, reference }) : find(attempt)).catch((error: unknown) => {
       if (error instanceof ApiError && error.code === "payment_unavailable") return undefined;
       throw error;
     });
     const payableUntil = new Date(now() + paymentWindowMs).toISOString();
     if (!reply?.payment || !concerns(attempt, reply.payment)) {
-      // An earlier check may have seen a wrong payment. Without an answer now, a person still has to look at it.
-      const issue = attempt.recovery_issue === "mismatch" ? "mismatch" : null;
+      // An earlier check may have seen a wrong payment or a late one. Without an answer now, a person still has to look at it.
+      const issue = known === "mismatch" || known === "late_payment" ? known : null;
       return close({ reference: null, issue, payableUntil });
     }
     const { account, payment } = reply;
@@ -386,9 +394,16 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
       if (attempt.provider_reference && attempt.provider_reference !== reference) throw mismatch();
       const reply = await provider.retrieve({ attemptId, reference, ...(refundReference === undefined ? {} : { refundReference }) });
       const settled = await apply(attempt, reply, reference);
-      // A late payment has no order to refund. An administrator handles it.
-      if (refundReference === undefined || settled.late_payment_at) return "stored";
+      // A late payment without an order has nothing to record a refund on.
       const { payment, refund } = reply;
+      if (settled.late_payment_at) {
+        // Refunded in full, so nobody has to decide any more, and it can't become an order.
+        if (refund?.status === "succeeded" && refund.amountMinor >= settled.amount_minor) {
+          await store.handleLatePayment(scope, attemptId, "refunded at the provider");
+        }
+        return "stored";
+      }
+      if (refundReference === undefined) return "stored";
       if (settled.status !== "paid") throw mismatch();
       if (!refund) return "refund_pending";
       if (refund.reference !== refundReference || refund.amountMinor > settled.amount_minor) throw mismatch();
@@ -426,6 +441,26 @@ export function createHostedCheckout({ scope, store, provider, now = Date.now }:
       const attempt = await store.getById(scope, attemptId);
       if (!attempt) missingAttempt();
       return unpaid(isOpen(attempt) ? await end(attempt, actor) : attempt);
+    },
+
+    /**
+     * Turns a late payment into its order, because a person decided so. The
+     * payment was verified when it was listed. A repeat finds the same order.
+     */
+    async createLateOrder(attemptId: string, actor: string): Promise<ResolvePaymentResponse> {
+      const attempt = await store.getById(scope, attemptId);
+      if (!attempt) missingAttempt();
+      if (attempt.status !== "paid") {
+        const { provider_reference: reference, amount_minor: amountMinor, currency } = attempt;
+        if (attempt.recovery_issue !== "late_payment" || !reference) throw noLatePayment();
+        const session = { siteKey: scope, attemptId, reference, amountMinor, currency, status: "paid" as const };
+        const opened = await store.reopen(session, actor);
+        if (hasEnded(opened) && opened.recovery_issue === "late_payment") {
+          throw new ApiError(409, "not_enough_stock", "Not every item of this order is in stock. Add stock, then try again.");
+        }
+        if ((await store.settle(session, attempt.provider)).status !== "paid") throw noLatePayment();
+      }
+      return { attemptId, status: "paid" };
     },
 
     async handleLatePayment(attemptId: string, actor: string): Promise<ResolvePaymentResponse> {

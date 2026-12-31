@@ -31,7 +31,7 @@ async function fixture(t: TestContext, units = 2, directory?: string) {
   const seed = cloneSeedCollections();
   const product = seed.products.find(({ values }) => values.slug === "web-app")!;
   product.values = { ...product.values, inventory: units, price: 25, currency: "USD", availability: "low_stock" };
-  product.liveValues = { ...product.values, inventory: units + 1 };
+  product.liveValues = { ...product.values, title: "Published title" };
   product.publishStatus = "draft";
   const store = directory
     ? new FileDataStore({ dir: directory, loadSeed: () => seed, seedIfMissing: true })
@@ -82,7 +82,7 @@ test("a lost last-unit success replays through the route, even after a file stor
   assert.equal(first.data.order.simulated, true);
   setDataStoreForTests(new FileDataStore({ dir }));
   assert.deepEqual(await send(), first);
-  assert.deepEqual(await counts(), [0, 1, 1, 1]);
+  assert.deepEqual(await counts(), [0, 0, 1, 1]);
   const changed = await send(randomUUID());
   assert.ok(!changed.ok && changed.error.code === "payment_mode_changed");
   const invalid = await send(id, "Bearer invalid");
@@ -104,7 +104,7 @@ test("competing demo purchases consume the final units and promotion together", 
   assert.equal(order.status, "fulfilled");
   assert.equal(other.status, "rejected");
   assert.deepEqual(replay, order);
-  assert.deepEqual(await counts(), [0, 1, 1, 1]);
+  assert.deepEqual(await counts(), [0, 0, 1, 1]);
 });
 
 test("a failed ledger write rolls back the order, stock, promotion and customer edits", async (t) => {
@@ -118,7 +118,7 @@ test("a failed ledger write rolls back the order, stock, promotion and customer 
     return insert(collection, rows);
   };
   await assert.rejects(checkout(input, user, key()), /write failed/);
-  assert.deepEqual(await counts(), [2, 3, 0, 0]);
+  assert.deepEqual(await counts(), [2, 2, 0, 0]);
   assert.deepEqual((await customer()).values, before.values);
 });
 
@@ -131,23 +131,23 @@ test("a file-system write failure leaves no phantom receipt or order in memory o
   await counts();
   await mkdir(blocked);
   await assert.rejects(checkout(input, null, id), { code: "EISDIR" });
-  assert.deepEqual(await counts(), [2, 3, 0, 0]);
+  assert.deepEqual(await counts(), [2, 2, 0, 0]);
   await rm(blocked, { recursive: true });
   setDataStoreForTests(new FileDataStore({ dir }));
-  assert.deepEqual(await counts(), [2, 3, 0, 0]);
+  assert.deepEqual(await counts(), [2, 2, 0, 0]);
   const result = await checkout(input, null, id);
   assert.deepEqual(await checkout(input, null, id), result);
-  assert.deepEqual(await counts(), [0, 1, 1, 1]);
+  assert.deepEqual(await counts(), [0, 0, 1, 1]);
 });
 
 test("preorder lines do not gain stock when an awaiting simulation is cancelled", async (t) => {
   const { input, product, counts } = await fixture(t);
   await updateSystemRecord("products", product.id, { availability: "preorder" }, { live: true });
   const { order } = await checkout({ ...input, paymentMethod: "eft" }, null, key());
-  assert.deepEqual(await counts(), [2, 3, 1, 1]);
+  assert.deepEqual(await counts(), [2, 2, 1, 1]);
   const saved = await getRecord("orders", order.id);
   await saveRecord("orders", order.id, { ...saved, values: { ...saved.values, status: "cancelled" } });
-  assert.deepEqual(await counts(), [2, 3, 0, 1]);
+  assert.deepEqual(await counts(), [2, 2, 0, 1]);
 });
 
 test("only pending simulation releases and a cancelled order cannot be revived", async (t) => {
@@ -159,12 +159,12 @@ test("only pending simulation releases and a cancelled order cannot be revived",
   const cancelled = { ...saved, values: { ...saved.values, status: "cancelled" } };
   await Promise.all([saveRecord("orders", order.id, cancelled), saveRecord("orders", order.id, cancelled)]);
   await assert.rejects(saveRecord("orders", order.id, saved), /stock was released/);
-  assert.deepEqual(await counts(), [2, 3, 0, 1]);
+  assert.deepEqual(await counts(), [2, 2, 0, 1]);
   assert.equal((await getRecord("products", product.id)).values.availability, "low_stock");
   const paid = await checkout(input, null, key());
   const record = await getRecord("orders", paid.order.id);
   await saveRecord("orders", record.id, { ...record, values: { ...record.values, status: "cancelled" } });
-  assert.deepEqual(await counts(), [0, 1, 1, 2]);
+  assert.deepEqual(await counts(), [0, 0, 1, 2]);
 });
 
 for (const backend of ["memory", "file"] as const) {
@@ -189,7 +189,7 @@ for (const backend of ["memory", "file"] as const) {
     assert.notEqual(latest.order.orderNumber, original.order.orderNumber);
     assert.deepEqual(await checkout(pending, null, pendingKey), original);
     assert.deepEqual(await checkout(input, null, paidKey), paid);
-    assert.deepEqual(await counts(), [0, 1, 1, 1]);
+    assert.deepEqual(await counts(), [0, 0, 1, 1]);
   });
 }
 
@@ -345,10 +345,10 @@ test("the admit check stops a new demo order before it is made, and never a retr
   const refuse = async () => { throw new ApiError(429, "rate_limited", "Too many discount code checks."); };
   const id = key();
   await assert.rejects(checkout(input, null, id, refuse), { code: "rate_limited" });
-  assert.deepEqual(await counts(), [2, 3, 0, 0]);
+  assert.deepEqual(await counts(), [2, 2, 0, 0]);
   const first = await checkout(input, null, id, async () => {});
   assert.deepEqual(await checkout(input, null, id, refuse), first);
-  assert.deepEqual(await counts(), [0, 1, 1, 1]);
+  assert.deepEqual(await counts(), [0, 0, 1, 1]);
 });
 
 test("an order keeps where the buyer came from, and a retry from another page is the same order", async (t) => {

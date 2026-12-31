@@ -85,6 +85,21 @@ for round in 1 2; do
     end from public.finance_checkout_attempts a where a.id = '$(race_id "$payment")'" t
 done
 
+# A late payment and a new checkout want the last item. One of them gets it. Two
+# notices of that payment hold it once. Run with each one first in line.
+for round in 1 2; do
+  late="$(race_id $((50 + round)))"
+  race_sql -c "update public.products set inventory = 1 where id = '$race_item'" >/dev/null
+  race_sql -c "select public.race_reserve('$late', 'late$round')" >/dev/null
+  race_sql -c "set role service_role; select public.finance_close_checkout('fixture/race', '$late', 'time limit', null, null, now() + interval '1 hour')" >/dev/null
+  reopen="select public.finance_reopen_checkout('fixture/race', '$late', 'race_late$round')"
+  next="select public.race_reserve('$(race_id $((60 + round)))', 'next$round')"
+  if [[ "$round" == 1 ]]; then statements=("$reopen" "$reopen" "$next"); else statements=("$next" "$reopen" "$reopen"); fi
+  race "select from public.products where id = '$race_item' for update" 3 "${statements[@]}"
+  race_expect "$race_stock" 0
+  race_expect "select count(*) from public.finance_checkout_attempts where status in ('reserved', 'pending') and order_number in ('RACE-late$round', 'RACE-next$round')" 1
+done
+
 # A refund that succeeded, then failed. Both arriving at once, in either order
 # and repeated, end with nothing returned. Repeats of one success count once.
 race_refund() {

@@ -41,6 +41,8 @@ async function fixture(t: TestContext) {
     }
     if (database.failing) return Response.json({ code: "PT409", message: "Database rejected checkout" }, { status: 409 });
     const facts = JSON.parse(String(init?.body));
+    // An open attempt stays as it is.
+    if (url.pathname === "/rest/v1/rpc/finance_reopen_checkout") return Response.json(row);
     writes.push({ name: url.pathname.replace("/rest/v1/rpc/", ""), facts });
     if (facts.p_status) row.status = facts.p_status;
     return Response.json(row);

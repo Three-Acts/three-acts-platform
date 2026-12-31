@@ -5751,7 +5751,113 @@ $$;
 revoke all on function {{shop}}.commit_simulated_checkout(text,text,text,jsonb,jsonb,jsonb,jsonb,boolean,integer) from public, anon, authenticated;
 grant execute on function {{shop}}.commit_simulated_checkout(text,text,text,jsonb,jsonb,jsonb,jsonb,boolean,integer) to service_role;
 $shop_step$);
-select source_private.add_shop_step(52, '20261231080000_payment_time_limit', $shop_step$
+select source_private.add_shop_step(52, '20261231073000_review-addresses', $shop_step$
+-- A review names its product by web address. When a product goes live under
+-- another address, its reviews move with it, in the same transaction. Before
+-- the first publish, and after a product is taken down, the saved address
+-- counts. All moves in one statement apply at once, so two products can swap.
+
+create or replace function {{shop}}.cms_move_product_reviews()
+returns trigger language plpgsql security invoker set search_path = '' as $$
+begin
+  -- Every sale updates products. Only a changed address goes further.
+  if not exists (
+    select from before_change old_row join after_change new_row using (id)
+      where coalesce(old_row.published_data->>'slug', old_row.slug) is distinct from coalesce(new_row.published_data->>'slug', new_row.slug)
+  ) then
+    return null;
+  end if;
+  update {{shop}}.product_reviews review set product = moved.address
+    from (
+      select coalesce(old_row.published_data->>'slug', old_row.slug) as previous,
+          coalesce(new_row.published_data->>'slug', new_row.slug) as address
+        from before_change old_row join after_change new_row using (id)
+        -- An item that was never live leaves the reviews of a product that goes by the same address.
+        where (old_row.published_data is not null or not exists (
+          select from {{shop}}.products other where other.id <> old_row.id
+            and coalesce(other.published_data->>'slug', other.slug) = coalesce(old_row.published_data->>'slug', old_row.slug)))
+          -- Taken down with another product's address waiting to go live: its reviews stay apart from that product's.
+          and not exists (
+            select from {{shop}}.products other where other.id <> new_row.id
+              and coalesce(other.published_data->>'slug', other.slug) = coalesce(new_row.published_data->>'slug', new_row.slug))
+    ) moved
+    where review.product = moved.previous and moved.previous <> '' and moved.address <> '' and moved.address <> moved.previous;
+  return null;
+end $$;
+revoke all on function {{shop}}.cms_move_product_reviews() from public;
+do $$
+declare
+  caller text;
+begin
+  for caller in select rolname from pg_roles where rolname in ('anon', 'authenticated') loop
+    execute format('revoke all on function {{shop}}.cms_move_product_reviews() from %I', caller);
+  end loop;
+  if exists (select from pg_roles where rolname = 'service_role') then
+    grant execute on function {{shop}}.cms_move_product_reviews() to service_role;
+  end if;
+end $$;
+drop trigger if exists cms_move_product_reviews on {{shop}}.products;
+create trigger cms_move_product_reviews after update on {{shop}}.products
+  referencing old table as before_change new table as after_change
+  for each statement execute function {{shop}}.cms_move_product_reviews();
+$shop_step$);
+select source_private.add_shop_step(53, '20261231074500_product-stock', $shop_step$
+-- A product has one stock count. Sales, cancelled orders and restocks change
+-- it at once, on the live copy too, and it never waits for a publish. In stock,
+-- low stock and out of stock follow it. Pre-order and discontinued are chosen
+-- by staff and still wait for a publish.
+
+create or replace function {{shop}}.cms_product_stock()
+returns trigger language plpgsql set search_path = '' as $$
+declare
+  state text;
+begin
+  new.inventory := coalesce(new.inventory, 0);
+  -- LOW_STOCK_UNITS in src/contracts/commerce/presentation.ts is the same number.
+  state := case when new.inventory = 0 then 'out_of_stock' when new.inventory <= 5 then 'low_stock' else 'in_stock' end;
+  if coalesce(new.availability, '') not in ('preorder', 'discontinued') then
+    new.availability := state;
+  end if;
+  if new.published_data is not null then
+    new.published_data := new.published_data || jsonb_build_object('inventory', new.inventory, 'availability',
+      case when new.published_data->>'availability' in ('preorder', 'discontinued') then new.published_data->>'availability' else state end);
+  end if;
+  -- An edit gives its own time. A sale doesn't, so it can't make someone's open
+  -- editor or reviewed publish out of date.
+  if tg_op = 'UPDATE' and (new.updated_at is distinct from old.updated_at
+    or to_jsonb(new) - array['inventory', 'availability', 'published_data'] is distinct from to_jsonb(old) - array['inventory', 'availability', 'published_data']
+    or new.published_data - array['inventory', 'availability'] is distinct from old.published_data - array['inventory', 'availability'])
+  then
+    new.updated_at := now();
+  end if;
+  return new;
+end $$;
+revoke all on function {{shop}}.cms_product_stock() from public;
+do $$
+declare
+  caller text;
+begin
+  for caller in select rolname from pg_roles where rolname in ('anon', 'authenticated') loop
+    execute format('revoke all on function {{shop}}.cms_product_stock() from %I', caller);
+  end loop;
+  if exists (select from pg_roles where rolname = 'service_role') then
+    grant execute on function {{shop}}.cms_product_stock() to service_role;
+  end if;
+end $$;
+drop trigger if exists cms_product_stock on {{shop}}.products;
+create trigger cms_product_stock before insert or update on {{shop}}.products
+  for each row execute function {{shop}}.cms_product_stock();
+drop trigger if exists trg_products_updated_at on {{shop}}.products;
+drop function if exists {{shop}}.set_products_updated_at();
+
+-- Until now the lower of the saved and the published count could be sold.
+update {{shop}}.products set inventory = case
+    when published_data->>'availability' in ('in_stock', 'low_stock') and jsonb_typeof(published_data->'inventory') = 'number'
+      then least(inventory, (published_data->>'inventory')::numeric)
+    else inventory end
+  where id is not null;
+$shop_step$);
+select source_private.add_shop_step(54, '20261231080000_payment_time_limit', $shop_step$
 -- A checkout that nobody paid ends by itself. The API decides when, and gives
 -- the time its stock is held as `p_hold`, so the limit is written in one place.
 -- Ending it is the same close as by hand. No payment rule changes.
@@ -5813,7 +5919,7 @@ grant execute on function {{shop}}.finance_claim_recovery(text, interval) to ser
 revoke all on function {{shop}}.finance_defer_recovery(text, uuid, uuid, text, interval) from public, anon, authenticated;
 grant execute on function {{shop}}.finance_defer_recovery(text, uuid, uuid, text, interval) to service_role;
 $shop_step$);
-select source_private.add_shop_step(53, '20261231090000_forget_unpaid_checkouts', $shop_step$
+select source_private.add_shop_step(55, '20261231090000_forget_unpaid_checkouts', $shop_step$
 -- Clears what orders and checkouts hold beyond a sales record when a person's
 -- details are deleted: who an ended, unpaid checkout was for, before its 30 days
 -- are over, and the ads and pages that brought them. A payment that somebody
@@ -5845,6 +5951,104 @@ create trigger finance_guard_paid_order_update before update on {{shop}}.orders
 revoke all on function {{shop}}.finance_forget_person(text, text) from public, anon, authenticated;
 grant execute on function {{shop}}.finance_forget_person(text, text) to service_role;
 $shop_step$);
+select source_private.add_shop_step(56, '20261231100000_late_orders', $shop_step$
+-- A payment that arrives after its checkout was closed becomes a normal order
+-- when the items are still in stock. Otherwise it is left to a person, who can
+-- still turn it into that order once there is stock.
+
+
+-- Unchanged except that a checkout closed without the provider's final answer
+-- keeps everything its order needs. It goes when the name and email go.
+create or replace function {{shop}}.finance_keep_unpaid_order()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  new.unpaid_order := jsonb_build_object(
+    'customer_name', old.checkout_payload->'order'->'customer_name',
+    'customer_email', old.checkout_payload->'order'->'customer_email',
+    'items', old.checkout_payload->'order'->'items');
+  if old.payable_until is not null then
+    new.unpaid_order := new.unpaid_order || jsonb_build_object('checkout', jsonb_build_object(
+      'payload', old.checkout_payload, 'products', old.products, 'discount_id', old.discount_id));
+  end if;
+  return new;
+end;
+$$;
+
+-- Holds a closed checkout's stock and discount again, all of it or nothing, so
+-- that the payment the API has just verified settles like any other. The API
+-- settles it next. If that fails, the attempt is open and still says that it was
+-- paid late, so the scheduled check settles it or lists it again. Money that a
+-- person already looks at only becomes an order when `p_actor` decides so.
+create or replace function {{shop}}.finance_reopen_checkout(p_site_key text, p_id uuid, p_reference text, p_actor text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  attempt {{shop}}.finance_checkout_attempts%rowtype;
+  checkout jsonb;
+  line jsonb;
+begin
+  select * into attempt from {{shop}}.finance_checkout_attempts where id = p_id and site_key = p_site_key for update;
+  if not found then
+    raise sqlstate 'PT404' using message = 'Finance attempt not found.';
+  end if;
+  checkout := attempt.unpaid_order->'checkout';
+  if attempt.status not in ('failed', 'expired') or checkout is null
+    or (attempt.late_payment_at is not null and (p_actor is null or attempt.recovery_issue is distinct from 'late_payment'))
+    or exists (select from {{shop}}.finance_checkout_attempts
+      where provider = attempt.provider and provider_reference = p_reference and id <> p_id)
+  then
+    return to_jsonb(attempt);
+  end if;
+
+  begin
+    for line in
+      select item from jsonb_array_elements(checkout->'products') as item
+        where not (item->>'preorder')::boolean order by item->>'id'
+    loop
+      -- The product's stock trigger brings its live copy and availability along.
+      update {{shop}}.products set inventory = inventory - (line->>'quantity')::numeric
+        where id = (line->>'id')::uuid and inventory >= (line->>'quantity')::numeric;
+      if not found then
+        raise no_data_found;
+      end if;
+    end loop;
+  exception when no_data_found then
+    return to_jsonb(attempt);
+  end;
+  -- The customer paid the reduced price, so the code counts even if it has ended or run out.
+  update {{shop}}.discount_codes set times_used = coalesce(times_used, 0) + 1
+    where id = (checkout->>'discount_id')::uuid;
+
+  update {{shop}}.finance_checkout_attempts set
+    status = 'pending', provider_reference = coalesce(provider_reference, p_reference),
+    checkout_payload = checkout->'payload', products = checkout->'products', discount_id = (checkout->>'discount_id')::uuid,
+    unpaid_order = null, payable_until = null, recovery_after = null, updated_at = now(),
+    late_payment_at = null, recovery_issue = 'late_payment', late_payment_handled_by = p_actor
+  where id = p_id returning * into attempt;
+  return to_jsonb(attempt);
+end;
+$$;
+
+-- Unchanged except that a failed check doesn't forget that the money is there.
+create or replace function {{shop}}.finance_defer_recovery(
+  p_site_key text, p_id uuid, p_lease uuid, p_issue text, p_hold interval
+) returns void language sql security definer set search_path = '' as $$
+  update {{shop}}.finance_checkout_attempts
+  set recovery_lease = null,
+      recovery_issue = case when recovery_issue = 'late_payment' then recovery_issue
+        when p_issue in ('credentials', 'mismatch', 'unavailable') then p_issue end,
+      recovery_after = least(
+        now() + case
+          when p_issue is null then interval '5 minutes'
+          when p_issue in ('credentials', 'mismatch') then interval '1 hour'
+          else least(interval '1 hour', interval '5 minutes' * (2 ^ least(4, recovery_count - 1))) end,
+        case when created_at + p_hold > now() then created_at + p_hold else now() + interval '5 minutes' end)
+  where site_key = p_site_key and id = p_id and recovery_lease = p_lease
+    and status in ('reserved', 'pending');
+$$;
+
+revoke all on function {{shop}}.finance_reopen_checkout(text, uuid, text, text) from public, anon, authenticated;
+grant execute on function {{shop}}.finance_reopen_checkout(text, uuid, text, text) to service_role;
+$shop_step$);
 select source_private.upgrade_shops();
 
 -- Reads and writes one table, or calls one function, in the website's own shop.
@@ -5861,7 +6065,8 @@ begin
     if actor_id is not null or not coalesce(
       (operation='select' and input->>'table'='finance_checkout_attempts') or
       (operation='call' and input->>'name' in ('finance_claim_recovery','finance_defer_recovery','finance_record_session',
-        'finance_settle_checkout','finance_close_checkout','finance_flag_payment','finance_record_refund')),false) then
+        'finance_settle_checkout','finance_close_checkout','finance_reopen_checkout','finance_flag_payment',
+        'finance_handle_late_payment','finance_record_refund')),false) then
       raise sqlstate 'PT403' using message='Operation denied';
     end if;
     select s.schema_name into shop from source_private.shops s where s.workspace=ws and s.site=website
@@ -5877,7 +6082,7 @@ begin
   if operation='call' then
     if input->>'name' not in ('register_shop_customer','shopper_orders','platform_site_ready',
         'finance_reserve_checkout','finance_record_session','finance_settle_checkout','finance_record_refund',
-        'finance_close_checkout','finance_flag_payment','finance_handle_late_payment',
+        'finance_close_checkout','finance_reopen_checkout','finance_flag_payment','finance_handle_late_payment',
         'finance_claim_recovery','finance_defer_recovery','commit_simulated_checkout') then
       raise sqlstate 'PT403' using message='Operation denied';
     end if;

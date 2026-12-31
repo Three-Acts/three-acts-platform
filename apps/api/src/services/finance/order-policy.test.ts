@@ -59,7 +59,7 @@ test("history exposes refunds to the owner and only paid purchases verify a new 
     const [order] = await listOrdersForShopper(shopper);
     assert.equal(order.paymentStatus, paymentStatus);
     assert.equal(order.refundedTotal ?? 0, refundedTotal);
-    assert.equal(await hasVerifiedPurchase("service", shopper), paymentStatus === "paid");
+    assert.equal(await hasVerifiedPurchase({ slug: "service", sku: "SERVICE" }, shopper), paymentStatus === "paid");
     assert.deepEqual(await listOrdersForShopper({ ...shopper, customerId: "another" }), []);
     if (refundedTotal) {
       const record = await getRecord("orders", order.id);

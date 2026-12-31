@@ -54,5 +54,5 @@ export default withApi(["GET", "PUT", "DELETE", "POST"], async (request, respons
   }
 
   ok(response, await journalWrite(request.query.journalDelivery, (report) =>
-    saveRecord(collectionId, recordId, body.record, body.expectedModifiedAt, report)));
+    saveRecord(collectionId, recordId, body.record, body.expectedModifiedAt, report, body.stockFrom)));
 }, "required");

@@ -9,6 +9,7 @@ import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { isFormRecording, readVisitSource } from "../../contracts/analytics/index.js";
+import { isInventoryCount } from "../../contracts/commerce/index.js";
 import { isCustomFormId, OTHER_FORMS_ID, parseBooking } from "../../contracts/forms/index.js";
 import {
   CmsError,
@@ -29,14 +30,15 @@ import {
   validateTranslations,
   validateIndexedLength,
   referencingFields,
+  followedMoves,
   referenceUses,
   requireLoadableImages,
   validateCanonicalUrl,
   type ReferenceUse,
   validateSlugSegment,
-  validateStockAvailability,
   validateUniqueFieldValues,
   validateReferences,
+  assertNamesFree,
   preserveReadOnlyChildren,
   resolveFieldPath,
   isUniqueField,
@@ -119,6 +121,9 @@ export function getCollectionOrThrow(collectionId: string): CmsCollection {
   requireCollectionFeature(collectionId);
   return collection;
 }
+
+/** The collections this website has and uses. */
+const enabledRegistry = () => siteCollectionRegistry().filter(({ id }) => isCollectionEnabled(id));
 
 /** Enforces the collection contract: readonly collections reject editor writes (delete is exempt — see deleteRecord). */
 function assertWritable(collection: CmsCollection): CmsCollection {
@@ -262,7 +267,6 @@ async function buildRecordValues(
   }
 
   if (enforceRequired && !allowReadOnlyInput) {
-    issues.attempt(() => validateStockAvailability(collection, values), undefined);
     issues.attempt(() => validateSlugSegment(collection, values, liveValues), undefined);
     if (hasPublishWorkflow(collection)) {
       for (const field of collection.fields) issues.attempt(() => requireLoadableImages(field, values[field.key], liveValues?.[field.key]), undefined);
@@ -669,14 +673,16 @@ async function updateSystemOnce(
   return result;
 }
 
+/** `stockFrom` is the stock count the caller last read. Without it, the count it sends replaces the one stored now. */
 export async function saveRecord(
   collectionId: string,
   recordId: string,
   record: CmsRecord,
   expectedModifiedAt?: string,
-  report?: ReportJournalFailures
+  report?: ReportJournalFailures,
+  stockFrom?: unknown
 ): Promise<CmsRecord> {
-  const { result, receipt, withdrawn } = await siteWrite(() => saveOnce(collectionId, recordId, record, expectedModifiedAt));
+  const { result, receipt, withdrawn } = await siteWrite(() => saveOnce(collectionId, recordId, record, expectedModifiedAt, stockFrom));
   if (receipt) await confirmAsset(receipt);
   await addSavedFiles(collectionId, [result]);
   if (withdrawn) await rebuildAfterWithdrawal(collectionId, report);
@@ -684,7 +690,7 @@ export async function saveRecord(
 }
 
 /** Everything a save does up to and including its commit. */
-async function saveOnce(collectionId: string, recordId: string, record: CmsRecord, expectedModifiedAt?: string) {
+async function saveOnce(collectionId: string, recordId: string, record: CmsRecord, expectedModifiedAt?: string, stockFrom?: unknown) {
   const collection = assertWritable(getCollectionOrThrow(collectionId));
 
   if (record.id !== undefined && record.id !== recordId) {
@@ -721,8 +727,12 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
   if (collection.fields.some((field) => isUniqueField(field) && normalizedValues[field.key] !== existing.values[field.key])) {
     await assertUniqueValues(collection, [nextRecord]);
   }
-  await assertReferencesKept(collection, existing.values, normalizedValues, async (referencing) => (await store.listRecords(referencing, {})).records);
-  // Preserve concurrent inventory changes and the server-maintained file history even for older clients.
+  await assertReferencesKept(collection, existing.values, normalizedValues, async (referencing) => (await store.listRecords(referencing, {})).records, enabledRegistry());
+  if (existing.liveValues && publishStatus === "not_published") await requireNamesFree(store, collection, [nextRecord]);
+  // Units sell while a product is being edited, so its count moves by what this save changes.
+  const stockChange = collection.id !== "products" ? undefined : record.values?.inventory === undefined ? 0
+    : Number(normalizedValues.inventory) - Number(isInventoryCount(stockFrom) ? stockFrom : existing.values.inventory);
+  // Preserve other people's edits and the server-maintained file history even for older clients.
   const guarded = collection.id === "products" || collection.id === MEDIA_LIBRARY || isLinkedRedirect(collection.id, existing.values);
   const revision = expectedModifiedAt ?? (guarded ? record.modifiedAt || existing.modifiedAt : undefined);
   const receipt = collection.id === MEDIA_LIBRARY && normalizedValues.file !== existing.values.file
@@ -739,7 +749,7 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
   }
   const result = collection.id === "orders" && !hasOrderDatabase(store)
     ? await saveLocalOrder(store, nextRecord, revision)
-    : await commitRows(store, collection, [nextRecord], () => store.updateRecord(collection, nextRecord, revision));
+    : await withFollowers(store, [collection], () => commitRows(store, collection, [nextRecord], () => store.updateRecord(collection, nextRecord, revision, { stockChange })));
 
   if (result === "conflict") {
     throw new CmsError("conflict", "This record was changed elsewhere. Reload and try again.");
@@ -750,13 +760,30 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
   return { result, receipt, withdrawn: Boolean(existing.liveValues) && result.publishStatus === "not_published" };
 }
 
+/** Postgres moves the values that follow a record itself, in the same transaction. The local stores do it here. */
+async function withFollowers<T>(store: CmsDataStore, collections: CmsCollection[], write: () => Promise<T>): Promise<T> {
+  const followed = store.name === "supabase" || store.name === "shared" ? [] : collections.flatMap((collection) =>
+    referencingFields(collection.id, enabledRegistry()).filter(({ follows }) => follows).map((reference) => ({ collection, reference })));
+  const all = async (collection: CmsCollection) => (await store.listRecords(collection, {})).records;
+  const before = await Promise.all(followed.map(({ collection }) => all(collection)));
+  const result = await write();
+  for (const [index, { collection, reference: { collection: source, field, valueField } }] of followed.entries()) {
+    const moves = followedMoves(before[index], await all(collection), valueField);
+    if (!moves.size) continue;
+    for (const record of await all(source)) {
+      const next = moves.get(String(record.values[field.key] ?? ""));
+      if (next !== undefined) await store.updateRecord(source, { ...record, values: { ...record.values, [field.key]: next } });
+    }
+  }
+  return result;
+}
+
 /** Slug references are stored by value, so deleting their target leaves them pointing at nothing. */
 async function assertUnreferenced(store: CmsDataStore, collection: CmsCollection, recordId: string) {
   const record = await store.getRecord(collection, recordId);
   if (!record) return;
   const uses: ReferenceUse[] = [];
-  const registry = siteCollectionRegistry().filter(({ id }) => isCollectionEnabled(id));
-  for (const reference of referencingFields(collection.id, registry)) {
+  for (const reference of referencingFields(collection.id, enabledRegistry())) {
     const named = new Set([record.values, record.liveValues].map((values) => String(values?.[reference.valueField] ?? "")).filter(Boolean));
     if (!named.size) continue;
     const { records } = await store.listRecords(reference.collection, {});
@@ -1457,8 +1484,8 @@ export async function importUpdates(collectionId: string, matchField: string, ro
       unmatched += 1;
       continue;
     }
-    // The URL identifies the page; an import never changes it.
-    const changes = Object.fromEntries(Object.entries(row).filter(([key]) => key !== matchField));
+    // The URL identifies the page; an import never changes it. An empty stock cell says nothing about the count.
+    const changes = Object.fromEntries(Object.entries(row).filter(([key, value]) => key !== matchField && !(collection.id === "products" && key === "inventory" && !String(value ?? "").trim())));
     const current = updates.get(record.id)?.values ?? record.values;
     const publishStatus = hasPublishWorkflow(collection) ? importUpdateStatus(record.publishStatus) : record.publishStatus;
     try {
@@ -1478,7 +1505,7 @@ export async function importUpdates(collectionId: string, matchField: string, ro
     validateRouteChanges(collectionId, planned, articles.records, records, currentSite()?.siteUrl);
   }
   for (const { record, values } of updates.values()) {
-    await assertReferencesKept(collection, record.values, values, async (referencing) => (await store.listRecords(referencing, {})).records);
+    await assertReferencesKept(collection, record.values, values, async (referencing) => (await store.listRecords(referencing, {})).records, enabledRegistry());
   }
 
   return { records: await saveImportUpdates(collection, [...updates.values()]), unmatched };
@@ -1503,7 +1530,7 @@ async function saveImportUpdates(collection: CmsCollection, updates: Array<{ rec
     }
     try {
       const publishStatus = hasPublishWorkflow(collection) ? importUpdateStatus(record.publishStatus) : record.publishStatus;
-      updated.push(await saveRecord(collection.id, record.id, { ...record, publishStatus, values }, record.modifiedAt));
+      updated.push(await saveRecord(collection.id, record.id, { ...record, publishStatus, values }, record.modifiedAt, undefined, record.values.inventory));
       saved.push(...entries);
     } catch (error) {
       failure ??= error;
@@ -1752,11 +1779,11 @@ async function validateRelease(collections: CmsCollection[], queued: Map<string,
   validateReleaseRedirects([...articles.values()], rules.records);
   await validatePublicationProjection(collections, queued, async id => {
     const collection = getCollectionOrThrow(id);
-    // Operational product reviews point at live slugs but have no snapshots.
+    // Operational records have no snapshots.
     return hasPublishWorkflow(collection)
       ? (await listPublishedRecords(id, {})).records
       : (await store.listRecords(collection, {})).records;
-  }, (id, recordId) => store.getRecord(getCollectionOrThrow(id), recordId));
+  }, (id, recordId) => store.getRecord(getCollectionOrThrow(id), recordId), enabledRegistry());
 }
 
 export async function publishQueued(collectionId?: string, reviewed?: ReviewedRecord[], scope?: "selected"): Promise<{ published: number; revision?: string; journalRebuildFailures?: JournalRebuildFailure[] }> {
@@ -1776,14 +1803,17 @@ async function publishOnce(collectionId?: string, reviewed?: ReviewedRecord[], s
   let result: { published: number; revision?: string };
   if (scope === "selected") {
     if (!store.publishSelected) throw new CmsError("unavailable", "This store cannot publish individual items.");
-    result = await store.publishSelected(collections.filter(c => queues[c.tableName]?.length), queues, liveRevision);
+    const chosen = collections.filter(c => queues[c.tableName]?.length);
+    result = await withFollowers(store, chosen, () => store.publishSelected!(chosen, queues, liveRevision));
   } else if (store.publishReviewed) {
     result = await store.publishReviewed(queues, liveRevision);
   } else {
     // Single-process development stores have no cross-table transaction.
-    let published = 0;
-    for (const collection of collections) published += await store.publishQueued(collection);
-    result = { published };
+    result = await withFollowers(store, collections, async () => {
+      let published = 0;
+      for (const collection of collections) published += await store.publishQueued(collection);
+      return { published };
+    });
   }
 
   const changed = result.published ? collections.filter(({ id }) => queued.get(id)?.length).map(({ id }) => id) : [];
@@ -1820,6 +1850,11 @@ export async function setPublishStatus(collectionId: string, recordIds: string[]
   const { updated, withdrawn } = await siteWrite(() => setStatusOnce(collectionId, recordIds, status));
   if (withdrawn) await rebuildAfterWithdrawal(collectionId, report);
   return updated;
+}
+
+async function requireNamesFree(store: CmsDataStore, collection: CmsCollection, takenDown: CmsRecord[]) {
+  if (takenDown.length === 0 || !referencingFields(collection.id, enabledRegistry()).some(({ follows }) => follows)) return;
+  assertNamesFree(collection, takenDown, (await store.listRecords(collection, {})).records, enabledRegistry());
 }
 
 async function setStatusOnce(collectionId: string, recordIds: string[], status: PublishStatus) {
@@ -1864,6 +1899,8 @@ async function setStatusOnce(collectionId: string, recordIds: string[], status: 
     await assertUniqueValues(collection, selectedRecords);
   }
 
-  const updated = await store.setPublishStatus(collection, recordIds, status);
+  if (status === "not_published") await requireNamesFree(store, collection, selectedRecords.filter(({ liveValues }) => liveValues));
+
+  const updated = await withFollowers(store, [collection], () => store.setPublishStatus(collection, recordIds, status));
   return { updated, withdrawn: status === "not_published" && selectedRecords.some(({ liveValues }) => liveValues) };
 }

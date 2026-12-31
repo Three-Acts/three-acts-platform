@@ -432,7 +432,7 @@ class SharedStore implements CmsDataStore {
       const previous = state.records[c.id]?.find(row => row.id === record.id);
       const history = new Map([[record.id, previous?.editHistory ?? []]]);
       const engine = this.engine(state, c, history);
-      const saved = engine.update(record, expected, options?.liveValuesPatch);
+      const saved = engine.update(record, expected, options);
       if (!previous || !saved || saved === "conflict") return saved;
       const row = state.records[c.id].find(item => item.id === record.id)!;
       // Public redirect reads return the entire rule. Keep history only on

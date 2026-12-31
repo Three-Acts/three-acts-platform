@@ -171,11 +171,13 @@ begin
   -- Its time limit still ends a payment there. This one doesn't exist, and neither does the next.
   perform shop_test.fails(format('select public.source_shop(''one'',''main'',null,null,''call'',%L)',jsonb_build_object('archived',true,'name','finance_close_checkout','arguments',
     jsonb_build_object('p_site_key','one/main','p_id',gen_random_uuid(),'p_actor','time limit','p_reference',null,'p_issue',null,'p_payable_until',null))),'PT404');
-  -- Refunds are allowed too.
+  -- Refunds are allowed too, and one of a late payment settles it.
+  perform shop_test.fails(format('select public.source_shop(''one'',''main'',null,null,''call'',%L)',jsonb_build_object('archived',true,'name','finance_handle_late_payment','arguments',
+    jsonb_build_object('p_site_key','one/main','p_id',gen_random_uuid(),'p_actor','refunded at the provider'))),'PT404');
   perform shop_test.fails(format('select public.source_shop(''one'',''main'',null,null,''call'',%L)',jsonb_build_object('archived',true,'name','finance_record_refund','arguments',
     jsonb_build_object('p_site_key','one/main','p_id',gen_random_uuid(),'p_provider','stripe','p_reference','none','p_amount_minor',1,'p_currency','usd','p_refund_reference','none','p_refund_minor',1,'p_refund_status','succeeded'))),'PT404');
   perform shop_test.fails($q$select public.source_shop('one','main','owner',null,'call','{"archived":true,"name":"finance_claim_recovery","arguments":{"p_site_key":"one/main","p_hold":"2100 seconds"}}')$q$,'PT403');
-  foreach name in array array['finance_reserve_checkout','finance_handle_late_payment','register_shop_customer','shopper_orders','commit_simulated_checkout'] loop
+  foreach name in array array['finance_reserve_checkout','register_shop_customer','shopper_orders','commit_simulated_checkout'] loop
     perform shop_test.fails(format('select public.source_shop(''one'',''main'',null,null,''call'',%L)',jsonb_build_object('archived',true,'name',name,'arguments','{}'::jsonb)),'PT403');
   end loop;
   perform shop_test.fails($q$select public.source_shop('one','main',null,null,'call','{"archived":true}')$q$,'PT403');

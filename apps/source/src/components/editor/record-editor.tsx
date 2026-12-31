@@ -11,11 +11,10 @@ import { hasVersionHistory } from "../../cms/version-history";
 import { VersionHistoryDialog } from "./version-history";
 import { formatDateTime } from "../../lib/format";
 import { fieldIn, fieldLanguage } from "../../lib/languages";
-import { inventoryGuidance } from "../../lib/product-inventory";
 import { canCreate, getRecordTitle, hasPublishWorkflow, isEditable } from "../../lib/records";
 import { formatCellMoney, selectOptionLabel } from "../../lib/table-values";
 import { UNSAVED_ID } from "../../lib/unsaved-record";
-import { canDeleteEditorRecord, isTestPayment, orderEditorFields, orderLines, orderRefundSummary } from "../../lib/order-editor";
+import { canDeleteEditorRecord, isTestPayment, orderEditorFields, orderFulfilment, orderLines, orderRefundSummary } from "../../lib/order-editor";
 import { visitSourceRows, VISIT_SOURCE_TITLE } from "../analytics/visit-source-rows";
 import { OrderLines } from "../finance/order-lines";
 import { BareIconButton, Button, ConfirmDialog, DetailList, DetailRow, focusRing, MenuItems, showsLiveMarker, SplitButton, StatusBadge, StatusPill, Tooltip, useToast, type ToastOptions } from "../atoms";
@@ -42,7 +41,7 @@ import { SaveChangesButton, SaveStateLabel } from "./save-controls";
 import { useSaveShortcut } from "./use-save-shortcut";
 import { describeSaveIssue, planPublishActions, saveStateOf, statusIssueParts, type PublishActionKind } from "./save-state";
 import { isSlugLinked } from "../../workspace/slug";
-import { describeDeleteImpact, referencedValueFields } from "../../lib/reference-uses";
+import { describeDeleteImpact, referencedValueFields, usesHolding } from "../../lib/reference-uses";
 import { useUnpublishImpact } from "./use-unpublish-impact";
 import { RecordRelations } from "./record-relations";
 
@@ -50,7 +49,7 @@ import { RecordRelations } from "./record-relations";
 function slugInUse(view: RecordSessionView, key: string): boolean {
   if (!view.collection || !referencedValueFields(view.collection.id).includes(key)) return false;
   if (view.referenceUses === null) return String(view.lastSaved?.values[key] ?? "") !== "";
-  return view.referenceUses.length > 0;
+  return usesHolding(view.collection.id, view.referenceUses).length > 0;
 }
 import * as Layout from "./record-editor-layout";
 
@@ -223,8 +222,8 @@ const selectProviderOrderStatus = (view: RecordSessionView) => {
 const selectRefundSummary = (view: RecordSessionView) => view.collection?.id === "orders"
   ? orderRefundSummary(view.lastSaved ?? view.record)
   : undefined;
-const selectDelivery = (view: RecordSessionView) =>
-  view.collection?.id === "orders" && Boolean((view.lastSaved ?? view.record)?.values.billingName);
+const selectFulfilment = ({ collection, lastSaved, record }: RecordSessionView) =>
+  collection?.id === "orders" ? orderFulfilment(lastSaved ?? record) : null;
 const selectTestPayment = (view: RecordSessionView) => isTestPayment(view.collection?.id ?? "", view.lastSaved ?? view.record);
 const selectVisitSource = (view: RecordSessionView) => view.collection?.id === "orders" ? view.record?.values.visitSource : undefined;
 const selectSavedValues = (view: RecordSessionView) => (view.lastSaved ?? view.record)?.values;
@@ -892,15 +891,15 @@ export function Fields() {
   const hasRecord = useEditor(selectHasRecord);
   const savedOrderStatus = useEditor(selectProviderOrderStatus);
   const refundSummary = useEditor(selectRefundSummary);
-  const delivery = useEditor(selectDelivery);
+  const fulfilment = useEditor(selectFulfilment);
   const testPayment = useEditor(selectTestPayment);
   const issue = useEditor(selectStatusIssue);
   const fieldErrors = useEditor(selectFieldErrors);
   const language = useEditor(selectLanguage);
   const editorFields = useMemo(
-    () => collection ? orderEditorFields(collection.id, collection.fields, savedOrderStatus, refundSummary, delivery, testPayment)
+    () => collection ? orderEditorFields(collection.id, collection.fields, savedOrderStatus, refundSummary, fulfilment, testPayment)
       .filter(({ key, type }) => type !== "translations" && (collection.id !== "articles" || key !== "previousSlugs")) : [],
-    [collection, savedOrderStatus, refundSummary, delivery, testPayment]
+    [collection, savedOrderStatus, refundSummary, fulfilment, testPayment]
   );
   if (!collection || !hasRecord) return null;
   const editable = isEditable(collection);
@@ -912,6 +911,11 @@ export function Fields() {
   return (
     <>
       {testPayment ? <TestPayment fields={collection.fields} /> : null}
+      {fulfilment === "collection" ? (
+        <EditorSection level={3} title="Collection">
+          <p className="m-0 text-ui-lg font-medium text-cms-text">Don’t ship this order. The buyer collects it, so tell them where and when.</p>
+        </EditorSection>
+      ) : null}
       {groupEditorFields(editorFields, editable).map((group) => (
         <EditorSection key={group.title} level={3} title={group.title}>
           {group.fields.map((field) => (
@@ -972,8 +976,6 @@ function FieldSlot({ editable, error, field: definition, fields }: { editable: b
   const liveValue = useEditor(useCallback((view: RecordSessionView) => view.record?.liveValues?.[key], [key]));
   const currency = useEditor(useCallback((view: RecordSessionView) =>
     view.collection?.id === "orders" && ORDER_MONEY.has(key) ? view.record?.values.currency : undefined, [key]));
-  const inventoryHelp = useEditor(useCallback((view: RecordSessionView) =>
-    key === "inventory" && view.collection?.id === "products" && view.record ? inventoryGuidance(view.record, view.lastSaved) : undefined, [key]));
   const slugSaved = useEditor(useCallback((view: RecordSessionView) => key === "slug" && !view.hasConflict &&
     view.lastSaved?.values.slug === view.record?.values.slug, [key]));
   const linkedRedirect = useEditor(useCallback((view: RecordSessionView) =>
@@ -986,9 +988,10 @@ function FieldSlot({ editable, error, field: definition, fields }: { editable: b
     )
   );
   // Records pointing at this (slug) field's saved value: it can't change while they do.
-  const references = useEditor(
+  const uses = useEditor(
     useCallback((view: RecordSessionView) => (field.type === "slug" && view.collection && referencedValueFields(view.collection.id).includes(key) && view.referenceUses?.length ? view.referenceUses : null), [field.type, key])
   );
+  const references = useMemo(() => uses && collectionId ? usesHolding(collectionId, uses) : null, [collectionId, uses]);
   const isContentItem = useEditor(selectIsContentItem);
   // A slug other items point at is locked, so it is read-only here like any other.
   const resettable = isContentItem && editable && !isReadOnlyField(field) && !references?.length && Boolean(actions.resetField);
@@ -1016,7 +1019,6 @@ function FieldSlot({ editable, error, field: definition, fields }: { editable: b
       onTrackUpload={actions.trackUpload}
       onUpdateValue={actions.updateValue}
       liveValue={liveValue}
-      inventoryHelp={inventoryHelp}
       linkedRedirect={linkedRedirect}
       slugSaved={slugSaved}
       readOnly={!editable}

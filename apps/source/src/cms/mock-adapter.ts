@@ -6,9 +6,9 @@ import { mockRegistry, mockSiteContent } from "./mock-site-store";
 import { validateArticleRoutes, validateRouteChanges } from "./types";
 import { assertTypedDeleteAllowed, withTypedReferenceLock } from "@three-acts/authoring/cms";
 import { cloneSeedCollections, seedBrand } from "@three-acts/authoring/cms/seed";
-import { discountCodeKey, validateStockAvailability } from "./types";
+import { discountCodeKey, emptyNumber, withStock } from "./types";
 import { isCustomFormId, type AddBookingRequest, type ChangeBookingRequest } from "@three-acts/sdk/forms";
-import { CmsError, MAX_ASSET_UPLOAD_BYTES, applyComputedFields, assertReferencesKept, canCreateRecords, createValidationCollector, defaultValueForField, hasPublishWorkflow, importUpdateStatus, isUniqueField, matchImportRows, resolveSavedStatus, isReadOnlyField, validateFieldValue, validateTranslations, validateUniqueFieldValues, preserveReadOnlyChildren, resolveFieldPath, serializeImageGallery, serializeImageValue, validateReferences, withoutExistingUniqueValues } from "./types";
+import { CmsError, MAX_ASSET_UPLOAD_BYTES, applyComputedFields, assertReferencesKept, canCreateRecords, followedMoves, referencingFields, createValidationCollector, defaultValueForField, hasPublishWorkflow, importUpdateStatus, isUniqueField, matchImportRows, resolveSavedStatus, isReadOnlyField, validateFieldValue, validateTranslations, validateUniqueFieldValues, preserveReadOnlyChildren, resolveFieldPath, serializeImageGallery, serializeImageValue, validateReferences, withoutExistingUniqueValues } from "./types";
 import type {
   AssetUploadResult,
   CmsBackend,
@@ -69,6 +69,20 @@ markSampleTestPayment(records);
 // Linked rules only become active when their target is published. The pinned
 // route validator treats all its inputs as independent, immediately active rules.
 const independent = (row: CmsRecord) => !String(row.values.ruleId).startsWith("slug:");
+const snapshot = (collectionId: string) => (records[collectionId] ?? []).map((record) => ({ ...record }));
+
+/** Values that follow a record, such as a review's product, move with its address as the API moves them. */
+function moveFollowers(collectionId: string, before: CmsRecord[]) {
+  for (const { collection, field, follows, valueField } of referencingFields(collectionId)) {
+    const moves = follows ? followedMoves(before, records[collectionId] ?? [], valueField) : new Map<string, string>();
+    if (!moves.size) continue;
+    records[collection.id] = (records[collection.id] ?? []).map((record) => {
+      const next = moves.get(String(record.values[field.key] ?? ""));
+      return next === undefined ? record : { ...record, values: { ...record.values, [field.key]: next } };
+    });
+  }
+}
+
 function checkRoutes(collectionId: string, rows: CmsRecord[]) {
   validateRouteChanges(collectionId, collectionId === "redirect-rules" ? rows.filter(independent) : rows,
     records.articles ?? [], (records["redirect-rules"] ?? []).filter(independent), "https://" + seedBrand.domain);
@@ -392,14 +406,19 @@ const backend = {
       if (collectionId === "media-library") trackAssetReplacement(stored.values, values);
       applyComputedFields(collection, values, stored.values, stored.liveValues);
 
-      const nextRecord: CmsRecord = {
+      if (collectionId === "products") {
+        const count = Number(stored.values.inventory || 0);
+        values.inventory = Math.max(0, count + Number(values.inventory) - (options?.stockFrom ?? count));
+      }
+
+      const nextRecord: CmsRecord = withStock(collection, {
         ...cloneRecord(stored),
         ...resolveSavedStatus(collection, stored, record.publishStatus, values),
         values,
         // Two mock writes can land in the same millisecond. A stale restore
         // must still see a different modification time on the second one.
         modifiedAt: new Date(Math.max(Date.now(), Date.parse(stored.modifiedAt) + 1)).toISOString()
-      };
+      });
 
       validateUniqueFieldValues(collection, [nextRecord], collectionRecords);
       await assertReferencesKept(collection, stored.values, values, (referencing) => records[referencing.id] ?? []);
@@ -414,7 +433,9 @@ const backend = {
       // external address must not bypass the in-use guard.
       if (replacing && !storedFiles.has(String(values.file))) requireUnusedMockAsset(records, stored);
       history.capture(collection, stored, nextRecord);
+      const before = snapshot(collectionId);
       current[position] = nextRecord;
+      moveFollowers(collectionId, before);
       addSavedFiles(collectionId, values);
       return delay(cloneRecord(nextRecord), 220);
     },
@@ -438,9 +459,10 @@ const backend = {
       validateUniqueFieldValues(collection, [record], records[collectionId] ?? []);
       checkRoutes(collectionId, [record]);
       requireAvailableMockFiles(record.values);
-      records[collectionId] = [record, ...(records[collectionId] ?? [])];
+      const created = withStock(collection, record);
+      records[collectionId] = [created, ...(records[collectionId] ?? [])];
       addSavedFiles(collectionId, record.values);
-      return delay(cloneRecord(record), 160);
+      return delay(cloneRecord(created), 160);
     },
 
     async deleteRecord(collectionId: string, recordId: string) {
@@ -542,7 +564,7 @@ const backend = {
         // Generic checkbox validation defaults null to false. Legacy consent may be unknown.
         if (collection.id === "form-submissions" && row.consent == null) values.consent = null;
 
-        return { ...base, createdAt, values };
+        return withStock(collection, { ...base, createdAt, values });
       }));
 
       const kept = options?.onExisting === "skip" ? withoutExistingUniqueValues(collection, imported, records[collectionId] ?? []).kept : imported;
@@ -583,6 +605,8 @@ const backend = {
         const values = { ...(updates.get(record.id) ?? record.values) };
         for (const field of collection.fields) {
           if (field.key === matchField || !(field.key in row) || isReadOnlyField(field)) continue;
+          // An empty stock cell says nothing about the count.
+          if (collectionId === "products" && field.key === "inventory" && !String(row[field.key] ?? "").trim()) continue;
           try {
             values[field.key] = coerceValue(field, row[field.key]);
           } catch (error) {
@@ -673,12 +697,15 @@ const backend = {
         return delay({ published: queued.length }, 200);
       }
       const published = queued.length;
+      const before = targets.map(({ id }) => [id, snapshot(id)] as const);
       for (const [row, values] of normalized) {
         row.values = values;
         row.publishStatus = "published";
         row.liveValues = { ...values };
         row.modifiedAt = new Date(Math.max(Date.now(), Date.parse(row.modifiedAt) + 1)).toISOString();
       }
+
+      for (const [id, rows] of before) moveFollowers(id, rows);
 
       siteHistory.capture({ event: isScheduledPublish(reviewed) ? "scheduled" : "production" });
 
@@ -724,6 +751,7 @@ const backend = {
         if (collectionId === "articles") checkRoutes(collectionId, (records.articles ?? []).filter((record) => idSet.has(record.id)).map((row) => ({ ...row, publishStatus: status })));
       }
 
+      const before = snapshot(collectionId);
       records[collectionId] = (records[collectionId] ?? []).map((record) => {
         if (!idSet.has(record.id)) {
           return record;
@@ -737,6 +765,7 @@ const backend = {
         updatedById.set(record.id, nextRecord);
         return nextRecord;
       });
+      moveFollowers(collectionId, before);
 
       const updated = recordIds.filter((id) => updatedById.has(id)).map((id) => cloneRecord(updatedById.get(id) as CmsRecord));
 
@@ -967,7 +996,6 @@ async function assertValidFormats(collection: CmsCollection, values: Record<stri
       ? validateTranslations(collection, values, { previous, publishing: enforceRequired })
       : validateFieldValue(field, preserveReadOnlyChildren(field, values[field.key], values[field.key]), enforceRequired), values[field.key]);
   }
-  if (enforceRequired) issues.attempt(() => validateStockAvailability(collection, values), undefined);
   issues.throwIfAny();
   await validateReferences(collection.fields, values, async (targetCollectionId, id) => (records[targetCollectionId] ?? []).some(record => record.id === id));
 }
@@ -1075,7 +1103,7 @@ function createEmptyRecord(collection: CmsCollection, id = generateId(collection
     if (field.type === "boolean") {
       nextValues[field.key] = false;
     } else if (field.type === "number") {
-      nextValues[field.key] = 0;
+      nextValues[field.key] = emptyNumber(field);
     } else if (field.type === "readonly" && field.key.toLowerCase().includes("id")) {
       nextValues[field.key] = id;
     } else {

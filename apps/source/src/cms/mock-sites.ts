@@ -100,8 +100,8 @@ function requireHandledPayments({ name }: MockSite): void {
   const count = Number(mockSetting(MOCK_LATE_PAYMENTS_KEY)) || 0;
   if (!count) return;
   throw conflict("payments_unsettled", count === 1
-    ? `Money arrived for 1 checkout on ${name} after it ended. Check it at the top of Orders, then mark it as handled.`
-    : `Money arrived for ${count} checkouts on ${name} after they ended. Check them at the top of Orders, then mark them as handled.`);
+    ? `Money arrived for 1 checkout on ${name} after it ended. Check it at the top of Orders and decide what to do.`
+    : `Money arrived for ${count} checkouts on ${name} after they ended. Check them at the top of Orders and decide what to do.`);
 }
 
 export const updateSite: Command<Target & { name?: string; siteUrl?: string | null }, void> = (doc, context, { key, siteSlug, name, siteUrl }) => {

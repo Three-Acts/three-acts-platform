@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ApiRequestError } from "@three-acts/sdk";
 import type { ApiFetch } from "@three-acts/sdk/auth";
-import { decisionFor, describePayment, listOrder, matchesPayment, noPayments, orderTotal, paidAmount, paymentState, restOrderPayments, type RecoveryAttempt } from "../src/cms/payment-recovery.ts";
+import { decisionsFor, describePayment, listOrder, matchesPayment, noPayments, orderTotal, paidAmount, paymentState, restOrderPayments, type RecoveryAttempt } from "../src/cms/payment-recovery.ts";
 
 const attempt = (values: Partial<RecoveryAttempt> = {}): RecoveryAttempt => ({
   id: "a", provider: "stripe", reference: "cs_1", status: "pending", createdAt: "2026-12-22T08:00:00.000Z",
   overdue: false, checks: 0, nextCheck: null, issue: null,
   amount: 149, currency: "USD", customerName: "Ana", customerEmail: "ana@shop.example", items: [{ name: "Theme", quantity: 1 }], paid: null, ...values
 });
+const decisionFor = (item: RecoveryAttempt) => decisionsFor(item)[0];
 const statuses = ["reserved", "pending", "failed", "expired"] as const;
 const issues = ["credentials", "mismatch", "unavailable", "late_payment", null] as const;
 
@@ -31,15 +32,22 @@ test("an open payment can be closed once it is overdue or can’t become an orde
   for (const values of [{ overdue: true }, { issue: "mismatch" }] as const) assert.equal(decisionFor(attempt(values))?.action, "close_unpaid");
 });
 
-test("a payment for a checkout that ended can only be marked as handled, whatever is wrong with it", () => {
+test("a payment for a checkout that ended can be marked as handled, whatever is wrong with it", () => {
   for (const status of ["failed", "expired"] as const) {
     for (const issue of issues) {
       const item = attempt({ status, issue });
       assert.equal(decisionFor(item)?.action, "late_payment_handled");
-      assert.equal(paymentState(item).label, "Needs review");
-      assert.match(describePayment(item), /so there is no order\. (Refund|Contact)/);
+      assert.equal(paymentState(item).label, issue === "late_payment" ? "Needs a decision" : "Needs review");
+      assert.match(describePayment(item), /so there is no order\. (Refund|Contact|Decide)/);
     }
   }
+});
+
+test("a late payment can also become its order, and only when the API says so", () => {
+  const item = attempt({ status: "expired", issue: "late_payment", canCreateOrder: true });
+  assert.deepEqual(decisionsFor(item).map(({ action }) => action), ["create_order", "late_payment_handled"]);
+  assert.equal(decisionsFor({ ...item, canCreateOrder: undefined }).length, 1);
+  assert.deepEqual(decisionsFor({ ...item, status: "pending" }).map(({ action }) => action), ["create_order"], "it stopped halfway");
 });
 
 test("each situation has its own sentence, with the provider and amounts from the payment", () => {
@@ -51,7 +59,9 @@ test("each situation has its own sentence, with the provider and amounts from th
     [{ issue: "mismatch", paid: { amount: 149, currency: "USD" } }, "The payment in Stripe doesn’t match the order, so the order can’t be placed."],
     [{ issue: "mismatch", status: "expired", provider: "paystack", amount: 1450, currency: "ZAR", paid },
       "Paystack shows ZAR 900.00, but the order total is ZAR 1,450.00, so there is no order. Refund the customer in Paystack first."],
-    [{ issue: "late_payment", status: "expired" }, "The customer paid after the checkout ended, so there is no order. Refund them in Stripe first."],
+    [{ issue: "late_payment", status: "expired" }, "The customer paid after the checkout ended, so there is no order. Decide whether to refund them in Stripe or to do something else, then mark this as handled."],
+    [{ issue: "late_payment", status: "expired", canCreateOrder: true },
+      "The customer paid after the checkout ended, so there is no order. Decide whether to create the order once everything is in stock, or to refund them in Stripe and mark this as handled."],
     [{ issue: "credentials", status: "failed" }, "The customer paid, but the payment couldn’t be checked, so there is no order. Contact whoever looks after the website to refund them."],
     [{ issue: "credentials" }, "This payment couldn’t be checked. Contact whoever looks after the website."],
     [{ issue: "unavailable" }, "Stripe didn’t answer, so this payment couldn’t be checked. The customer may still be paying."],

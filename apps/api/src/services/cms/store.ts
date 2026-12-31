@@ -1,5 +1,4 @@
 import type { InquiryBriefDownload } from "../../contracts/forms/models.js";
-import { effectiveInventory } from "../../contracts/commerce/presentation.js";
 import type { RecordVersion, VersionQuery } from "./versions.js";
 import { collectionRegistry, type CmsCollection, type CmsRecord, type CmsRecordValue, type ListRecordsOptions, type ListRecordsResult, type PublishStatus } from "../../domains/cms-schema/index.js";
 
@@ -20,18 +19,22 @@ import { collectionRegistry, type CmsCollection, type CmsRecord, type CmsRecordV
  * merge the patch into `liveValues` as well as `values`, so a published
  * record stays published instead of becoming a draft. Stores without live
  * snapshots ignore it.
+ *
+ * `stockChange`: how many units an edit of a product adds or takes away. The
+ * store applies it to the count at that moment, whatever `record` holds, so
+ * a sale during the edit is kept.
  */
-export type UpdateRecordOptions = { liveValuesPatch?: Record<string, CmsRecordValue> };
+export type UpdateRecordOptions = { liveValuesPatch?: Record<string, CmsRecordValue>; stockChange?: number };
 
-/** Project both counts from one read, without exposing any working fields. */
-export function publicSnapshot(collection: CmsCollection, record: CmsRecord): CmsRecord {
-  const { liveValues, id, createdAt, modifiedAt, publishStatus } = record;
-  const values = { ...liveValues };
-  if (collection.id === "products" && (values.availability === "in_stock" || values.availability === "low_stock")) {
-    values.inventory = effectiveInventory(values.inventory, record.values.inventory);
-    if (values.inventory === 0) values.availability = "out_of_stock";
-  }
-  return { id, createdAt, modifiedAt, publishStatus, values };
+/** `record` with its stock count moved from the one stored now. It never goes below zero. */
+export function withStockChange(record: CmsRecord, stored: CmsRecord, change: number | undefined): CmsRecord {
+  if (change === undefined) return record;
+  return { ...record, values: { ...record.values, inventory: Math.max(0, Number(stored.values.inventory || 0) + change) } };
+}
+
+/** What the live site shows, without exposing any working fields. */
+export function publicSnapshot({ liveValues, id, createdAt, modifiedAt, publishStatus }: CmsRecord): CmsRecord {
+  return { id, createdAt, modifiedAt, publishStatus, values: { ...liveValues } };
 }
 
 /** A stored file to delete: when its asset was deleted, and when the first publish after that started. */

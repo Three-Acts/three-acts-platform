@@ -49,8 +49,8 @@ function unsettledMessage({ name, archivedAt }: ShopSite, { open, overdue, revie
   }
   if (review) {
     reasons.push(review === 1
-      ? `Money arrived for 1 checkout on ${name} after it ended. Check it at the top of Orders, then mark it as handled.`
-      : `Money arrived for ${review} checkouts on ${name} after they ended. Check them at the top of Orders, then mark them as handled.`);
+      ? `Money arrived for 1 checkout on ${name} after it ended. Check it at the top of Orders and decide what to do.`
+      : `Money arrived for ${review} checkouts on ${name} after they ended. Check them at the top of Orders and decide what to do.`);
   }
   if (payableUntil) {
     const minutes = Math.max(1, Math.ceil((Date.parse(payableUntil) - Date.now()) / 60_000));

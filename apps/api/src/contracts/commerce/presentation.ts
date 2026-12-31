@@ -1,4 +1,4 @@
-import type { Product } from "./models.js";
+import type { Product, ProductAvailability } from "./models.js";
 
 export const MAX_SELLING_PRICE = 999_999.99;
 
@@ -11,9 +11,18 @@ export function isInventoryCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-/** The reservation transaction debits both counts. A draft can withhold units, never add them. */
-export function effectiveInventory(published: unknown, working: unknown): number {
-  return isInventoryCount(published) && isInventoryCount(working) ? Math.min(published, working) : 0;
+/** At this count or below, a product shows as low stock. The database's `cms_product_stock` has the same number. */
+export const LOW_STOCK_UNITS = 5;
+
+/** Staff choose pre-order and discontinued. Every other state follows the count. */
+export function followsStock(availability: unknown): boolean {
+  return availability !== "preorder" && availability !== "discontinued";
+}
+
+export function stockState(availability: unknown, inventory: unknown): ProductAvailability {
+  if (!followsStock(availability)) return availability as ProductAvailability;
+  const units = Number(inventory);
+  return units > LOW_STOCK_UNITS ? "in_stock" : units > 0 ? "low_stock" : "out_of_stock";
 }
 
 export function formatMoney(amount: number, currency: string, locale = "en-US"): string {
@@ -21,7 +30,7 @@ export function formatMoney(amount: number, currency: string, locale = "en-US"):
 }
 
 /** Human label for a product's stock state, folding "in stock but at/under the low-stock threshold" into "Low stock". */
-export function availabilityLabel(product: Product, lowStockThreshold = 5): string {
+export function availabilityLabel(product: Product, lowStockThreshold = LOW_STOCK_UNITS): string {
   if (product.availability !== "discontinued" && !isPurchasable(product)) return "Out of stock";
   switch (product.availability) {
     case "in_stock":

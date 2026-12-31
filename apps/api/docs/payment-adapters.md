@@ -13,7 +13,7 @@ The messages are defined in [website-payments.ts](../src/contracts/commerce/webs
 | The adapter must | Otherwise |
 | --- | --- |
 | Return the same payment when `start` repeats an attempt ID | A shopper could pay twice. |
-| Close the payment page at `expiresAt`, 30 minutes after checkout, or at most three minutes later | A shopper can pay after the stock was released, which is 35 minutes after checkout. It becomes a [late payment](payment-recovery.md#late-payments). |
+| Close the payment page at `expiresAt`, 30 minutes after checkout, or at most three minutes later | A shopper can pay after the stock was released, which is 35 minutes after checkout. It becomes an order only if the items are still in stock. See [late payments](payment-recovery.md#late-payments). |
 | Report a payment's status, amount, currency and attempt ID from the provider in `retrieve` | The API refuses the payment, and nobody gets an order. |
 | Report a payment that ended unpaid as `failed` or `expired` | The stock stays on hold until the [time limit](finance.md#the-time-limit). |
 | Return `null` from `find` only when the provider has proved that no payment exists, and throw when unsure | Stock can be released for a payment that someone may still make. |
@@ -27,7 +27,7 @@ One payment per cart, on the provider's own HTTPS page, in a currency with two d
 
 Neither has an adapter. We reviewed their official documentation on 22 December 2026, without a test account.
 
-The API ends a payment that nobody finishes at the [time limit](finance.md#the-time-limit), and keeps one that arrives late. That makes a provider without a closing time possible, but every late payment is work for a person: refund it or agree on something with the shopper. It doesn't replace a lookup. Without one, the API learns of a payment only from the provider's message.
+The API ends a payment that nobody finishes at the [time limit](finance.md#the-time-limit), and keeps one that arrives late. That makes a provider without a closing time possible, but a late payment for something that sold out in the meantime is work for a person. It doesn't replace a lookup. Without one, the API learns of a payment only from the provider's message.
 
 ### PayFast
 
@@ -36,7 +36,7 @@ PayFast documents how to sign its form and its notifications.
 | Finding | What it means now |
 | --- | --- |
 | The browser posts a signed form to start a payment. There is no session on the server. | `start` must return an address, so the website needs a page of its own that posts the form. |
-| No closing time is documented. A shopper could pay after the stock was released. | The payment is kept as a late payment. Someone has to refund it or arrange it with the shopper. |
+| No closing time is documented. A shopper could pay after the stock was released. | It becomes an order while the items are in stock. Otherwise staff decide what to do. |
 | For a one-time payment only `COMPLETE` is documented. Failed and abandoned payments send nothing. | The time limit ends an abandoned payment and frees its stock. |
 | The transaction query needs PayFast's own payment ID, which doesn't exist until someone pays. | `start` has no reference to return, and `retrieve` can't look up an open payment. |
 | The transaction history lists merchant IDs. Its sandbox use, and how soon a payment appears, are not documented. | `find` can't prove that there is no payment. It must throw. |

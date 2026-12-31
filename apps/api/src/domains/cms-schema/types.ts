@@ -96,8 +96,11 @@ export type PrimitiveField = FieldBase<Exclude<FieldType, "object" | "reference"
    * another collection. The stored value remains the target field's string
    * (usually a slug), so existing API, CSV and public content contracts stay
    * unchanged. This is a choice source, not a database foreign key.
+   *
+   * `follows` marks a value that moves along when the record it names gets
+   * another one on the website, so it never stands in the way of that change.
    */
-  reference?: { collectionId: string; valueField: string };
+  reference?: { collectionId: string; valueField: string; follows?: true };
   /**
    * Structured-text format for `text`/`textarea` fields. `"json-ld"` marks a
    * schema markup field: the value must be empty or a JSON object / array of
@@ -132,6 +135,8 @@ export type PrimitiveField = FieldBase<Exclude<FieldType, "object" | "reference"
 export type SelectField = FieldBase<"select"> & {
   type: "select";
   options: SelectOption[];
+  /** A product's state. In stock, low stock and out of stock follow its count. */
+  commerce?: "availability";
 };
 
 export type SlugField = FieldBase<"slug"> & {
@@ -392,6 +397,8 @@ export type SaveRecordOptions = {
    * `conflict` error if the stored record's `modifiedAt` no longer matches.
    */
   expectedModifiedAt?: string;
+  /** The stock count this save started from. Only the difference is saved, so units sold in the meantime stay sold. */
+  stockFrom?: number;
   onJournalRebuildFailure?: ReportJournalFailures;
 };
 

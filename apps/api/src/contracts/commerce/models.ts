@@ -98,7 +98,9 @@ export type PriceBreakdown = {
   /** Merchandise total, ex VAT, before discount. */
   subtotal: number;
   discountTotal: number;
+  /** VAT on the goods and on the delivery fee. */
   taxTotal: number;
+  /** The delivery fee, ex VAT like the subtotal. */
   shippingTotal: number;
   total: number;
   /** Whether shipping came to R0 (threshold, a free-shipping discount, or roastery collection). */
@@ -135,6 +137,8 @@ export type Order = PriceBreakdown & {
   shippingCountry: string;
   /** Present for physical delivery. Older and digital orders use shipping as their billing address. */
   billing?: { name: string; address: string; city: string; postalCode: string; country: string };
+  /** The buyer collects this order, so there is no delivery address. */
+  collection?: true;
   trackingNumber: string;
 };
 

@@ -18,6 +18,8 @@ export type ConfigPageProps = {
 
 type Options<Draft> = Omit<ConfigPageProps, "config" | "siteName"> & {
   changes: (draft: Draft) => ConfigChanges;
+  /** Asks about a change with consequences, before it is saved. False leaves everything as typed. */
+  confirm?: (draft: Draft) => Promise<boolean>;
   /** The API's names for fields on this page, whose refusals show under them. */
   fields: readonly string[];
   /** "shop settings": what the toasts say was saved. */
@@ -30,7 +32,7 @@ type Options<Draft> = Omit<ConfigPageProps, "config" | "siteName"> & {
 };
 
 /** One page of site settings with its own Save. Problems show under their field, and everything else is a toast. */
-export function useConfigForm<Draft>({ changes, fields, name, onDirtyChange, onReload, same, save, saved, shown, validate }: Options<Draft>) {
+export function useConfigForm<Draft>({ changes, confirm, fields, name, onDirtyChange, onReload, same, save, saved, shown, validate }: Options<Draft>) {
   const { failed, settled, toast } = useActionToasts();
   const [draft, setDraft] = useState(saved);
   const [errors, setErrors] = useState<ConfigErrors>({});
@@ -58,8 +60,9 @@ export function useConfigForm<Draft>({ changes, fields, name, onDirtyChange, onR
     if (Object.keys(found).length) return showErrors(found);
     inFlight.current = true;
     setErrors({});
-    setSaving(true);
     try {
+      if (confirm && !(await confirm(draft))) return;
+      setSaving(true);
       const config = await save(changes(draft));
       settled(failedTitle);
       // Anything typed meanwhile stays, as an unsaved change.

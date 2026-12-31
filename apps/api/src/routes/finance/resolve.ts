@@ -3,7 +3,7 @@ import { checkoutAttemptId, hostedCheckout } from "../../services/finance/checko
 import { requireFinanceAdministrator } from "../../services/finance/recovery-auth.js";
 import { ApiError, ok, readJsonBody, withApi } from "../../services/http.js";
 
-/** The two decisions about a payment that only a person can make, so no service credential can. */
+/** The decisions about a payment that only a person can make, so no service credential can. */
 export default withApi(["POST"], async (request, response) => {
   const actor = requireFinanceAdministrator(request);
   const body = readJsonBody<Partial<Record<keyof ResolvePaymentRequest, unknown>>>(request);
@@ -11,7 +11,8 @@ export default withApi(["POST"], async (request, response) => {
   const checkout = hostedCheckout();
   let result: ResolvePaymentResponse;
   if (body.action === "close_unpaid") result = await checkout.close(attemptId, actor);
+  else if (body.action === "create_order") result = await checkout.createLateOrder(attemptId, actor);
   else if (body.action === "late_payment_handled") result = await checkout.handleLatePayment(attemptId, actor);
-  else throw new ApiError(400, "invalid_payment_action", "Choose close_unpaid or late_payment_handled.");
+  else throw new ApiError(400, "invalid_payment_action", "Choose close_unpaid, create_order or late_payment_handled.");
   ok(response, result);
 }, "required");
