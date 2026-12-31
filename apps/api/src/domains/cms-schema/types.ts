@@ -510,12 +510,47 @@ export type CustomerDataReview = {
   orders: Pick<CmsRecord, "id" | "modifiedAt">[] | null;
 };
 
+/** Exact match on this site. */
+export type PersonDetailsQuery = { email: string };
+
+/** What a website holds under one email address: what deleting it removes, and what stays. */
+export type PersonDetails = {
+  email: string;
+  /** Stands for every record to be deleted, as it is now. A delete that sends an old one is refused. */
+  revision: string;
+  /** Empty when nothing found has a name. */
+  name: string;
+  accountId: string | null;
+  /** Labels of the filled-in profile fields. Null without a profile. */
+  profile: string[] | null;
+  /** Messages and bookings, newest first. A booking that is still `ahead` frees its time. */
+  submissions: { form: string; submittedAt: string; booking?: { type: "appointments" | "reservations" | "sessions" | "multi-day"; start: string; end: string; ahead: boolean } }[];
+  reviews: number;
+  /** Orders with this address. They always stay. */
+  orders: number;
+  /** Checkouts that ended unpaid. They keep who it was for 30 days, unless that is deleted first. */
+  checkouts: number;
+  /** Payments that are still open, or that somebody has to look at. They stay. */
+  payments: number;
+  /** Other submissions with this address in the text, newest first. They stay. `from` is empty when nobody signed. */
+  mentions: { id: string; form: string; submittedAt: string; from: string }[];
+  /** Whether the sign-in can go by itself here. */
+  signInOnly: boolean;
+  /** The project's website that keeps the accounts and orders, when this one doesn't. */
+  accountsAt?: string;
+};
+export type DeletePersonDetails = PersonDetailsQuery & Pick<PersonDetails, "revision">;
+
 /** The site's people (accounts), outside the collection registry. */
 export type CmsPeopleAdapter = {
   listPeople: () => Promise<SitePerson[]>;
   getPerson: (personId: string) => Promise<SitePerson>;
   /** Removes the account; the customer record and its orders stay. */
   deletePerson: (personId: string) => Promise<void>;
+  /** What the site holds under an address, also for someone who never had an account. */
+  personDetails?: (query: PersonDetailsQuery) => Promise<PersonDetails>;
+  /** Deletes the sign-in, profile, submissions, bookings and reviews `personDetails` listed. Orders stay. */
+  deletePersonDetails?: (request: DeletePersonDetails) => Promise<void>;
   /** A read-only scope check, available even after removing the login. */
   reviewCustomerData?: (query: CustomerReviewQuery) => Promise<CustomerDataReview>;
   /** `disable`/`enable` change who can sign in; `password-reset` (active people) and `invite` (invited people) send an email. */

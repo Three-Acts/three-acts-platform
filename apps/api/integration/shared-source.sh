@@ -38,11 +38,13 @@ for _ in first second; do run_query -f schema/shared/017_directory_changes.sql; 
 for _ in first second; do run_query -f schema/shared/018_possible_spam.sql; done
 for _ in first second; do run_query -f schema/shared/019_submission_counts.sql; done
 run_query -f integration/directory-changes.sql
+for _ in first second; do run_query -f schema/shared/021_delete_person.sql; done
 run_query -f integration/content-capacity.sql
 run_query -f integration/member-access.sql
 run_query -f integration/member-events.sql
 run_query -f integration/site-automation.sql
 run_query -f integration/site-services.sql
+run_query -f integration/delete-person.sql
 run_query -c 'create database live template postgres'
 node --import tsx integration/live-data.mjs "$base" live
 # Concurrent sessions. They add template steps, so they use a copy.

@@ -209,7 +209,7 @@ export class FileDataStore implements CmsDataStore {
 
   async listRecords(collection: CmsCollection, options: ListRecordsOptions): Promise<ListRecordsResult> {
     const { engine } = await this.loadState(collection);
-    return engine.list(options);
+    return engine.list(options, collection);
   }
 
   async listLiveRecords(collection: CmsCollection, options: ListRecordsOptions): Promise<ListRecordsResult> {

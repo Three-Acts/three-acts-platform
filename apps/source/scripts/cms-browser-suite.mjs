@@ -59,6 +59,7 @@ const defaultSuite = [
   "bulk-refusal.js",
   "compact-editing.js",
   "reference-slug.js",
+  "delete-details.js",
   "keyboard-flows.js",
   "long-menus.js",
   "order-fields.js",

@@ -29,6 +29,7 @@ import { matchesPayment } from "../cms/payment-recovery";
 import { useDocumentTitle } from "../hooks/use-document-title";
 import { useOrderPayments } from "../hooks/use-order-payments";
 import { CardMenu } from "../components/dashboard/card-menu";
+import { DeleteDetailsDialog, type DeleteDetailsAdapter } from "../components/people/delete-details-dialog";
 import { EmptyState } from "../components/dashboard/empty-state";
 import { CollectionLoadState } from "../components/workspace/collection-load-state";
 import { LanguageSwitcher } from "../components/site/language-switcher";
@@ -1083,7 +1084,9 @@ function FormsSidebar({ manages, onOpen }: { manages?: ManagesForms; onOpen: () 
   const { list, session } = useWorkspaceActions();
   const selectedRecordId = useRecordSession(selectSelectedId);
   const { collection, fieldFilter, filteredRecords, isLoading, loadError, records } = useRecordList(selectListView);
+  const { backend: { people }, site } = useCmsConnection();
   const [backup, setBackup] = useState(false);
+  const [erasing, setErasing] = useState(false);
   const ready = collection?.id === FORM_SUBMISSIONS_ID && !isLoading;
   // Without the messages a form's counts, and what editing it would touch, are unknown.
   const counted = ready && !loadError;
@@ -1115,7 +1118,9 @@ function FormsSidebar({ manages, onOpen }: { manages?: ManagesForms; onOpen: () 
       { label: "Default email recipients…", icon: <EnvelopeSimpleIcon size={14} />, onSelect: manages.onDefaultRecipients },
       { label: "Time zone…", icon: <GlobeSimpleIcon size={14} />, onSelect: manages.onTimeZone }
     ] : []),
-    ...(canBackUp ? [{ label: "Download backup…", icon: <DownloadIcon size={14} />, onSelect: () => setBackup(true) }] : [])
+    ...(canBackUp ? [{ label: "Download backup…", icon: <DownloadIcon size={14} />, onSelect: () => setBackup(true) }] : []),
+    // Also for sites without accounts, where People doesn't show.
+    ...(collection?.submissionAccess === "manage" && people?.personDetails ? [{ label: "Delete someone’s details…", icon: <TrashIcon size={14} />, onSelect: () => setErasing(true) }] : [])
   ];
   return (
     <SitePanel.Root
@@ -1150,6 +1155,15 @@ function FormsSidebar({ manages, onOpen }: { manages?: ManagesForms; onOpen: () 
         open={backup && canBackUp}
         title={`Back up ${filteredRecords.length} ${filteredRecords.length === 1 ? "submission" : "submissions"}?`}
       />
+      {erasing && people?.personDetails && people.deletePersonDetails ? (
+        <DeleteDetailsDialog
+          adapter={people as DeleteDetailsAdapter}
+          onClose={() => setErasing(false)}
+          onDeleted={() => { session.select(null); void list.refresh(); }}
+          onDenied={() => { setErasing(false); void list.refresh(); }}
+          site={site?.name ?? "this site"}
+        />
+      ) : null}
     </SitePanel.Root>
   );
 }

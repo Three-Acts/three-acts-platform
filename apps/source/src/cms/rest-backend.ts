@@ -13,6 +13,7 @@ import type {
   CreateRecordBody,
   CustomerDataReview,
   CustomerReviewQuery,
+  DeletePersonDetails,
   ImportPeopleBody,
   ImportPeopleResult,
   ImportRecordsBody,
@@ -31,6 +32,8 @@ import type {
   PublishScope,
   PublishStatus,
   PublishTarget,
+  PersonDetails,
+  PersonDetailsQuery,
   ReportJournalFailures,
   SaveRecordBody,
   SaveRecordOptions,
@@ -290,6 +293,12 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
       },
       async deletePerson(personId: string) {
         await cmsRequest<{ deleted: true }>(cmsApiPaths.person(personId), { method: "DELETE" });
+      },
+      personDetails(query: PersonDetailsQuery) {
+        return cmsRequest<PersonDetails>(cmsApiPaths.personDetails(), jsonInit(query));
+      },
+      async deletePersonDetails(request: DeletePersonDetails) {
+        await cmsRequest<{ deleted: true }>(cmsApiPaths.deletePersonDetails(), jsonInit(request));
       },
       reviewCustomerData(query: CustomerReviewQuery) {
         return cmsRequest<CustomerDataReview>(cmsApiPaths.reviewCustomerData(), jsonInit(query));

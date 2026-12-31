@@ -128,6 +128,32 @@ export async function recoveryQueue(): Promise<RecoveryQueueResponse> {
   return { available: true, attempts, more: data.length > pageSize };
 }
 
+/** Checkouts under an address: `ended` ones keep a name, email and items for 30 days, `open` ones until they end or somebody handles them. */
+export async function checkoutsOf(email: string): Promise<{ ended: number; open: number }> {
+  const found = { ended: 0, open: 0 };
+  const client = getServiceClient();
+  if (!client) return found;
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await client.from("finance_checkout_attempts").select("id,status,checkout_payload,unpaid_order,recovery_issue")
+      .eq("site_key", siteKey()).or("status.eq.reserved,status.eq.pending,unpaid_order.not.is.null")
+      .order("id").range(offset, offset + 499).abortSignal(AbortSignal.timeout(5000));
+    if (missingTable(error?.code)) return found;
+    if (error || !data) unavailable();
+    for (const row of data as Pick<AttemptRow, "status" | "checkout_payload" | "unpaid_order" | "recovery_issue">[]) {
+      const address = (row.unpaid_order ?? row.checkout_payload?.order)?.customer_email;
+      if (address?.trim().toLowerCase() !== email) continue;
+      if (hasEnded(row) && !row.recovery_issue) found.ended += 1;
+      else found.open += 1;
+    }
+    if (data.length < 500) return found;
+  }
+}
+
+/** Clears who the address's ended checkouts were for, before their 30 days are over. */
+export async function forgetCheckouts(email: string): Promise<{ error: { code?: string } | null }> {
+  return getServiceClient()!.rpc("finance_forget_unpaid_orders", { p_site_key: siteKey(), p_email: email }).abortSignal(AbortSignal.timeout(5000));
+}
+
 /** One pass for the current site. `review` means a person has to look: an attempt is overdue, or money arrived after it ended. */
 export async function recoverSite() {
   // A database without payment tables never had a shop.
