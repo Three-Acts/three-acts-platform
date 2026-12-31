@@ -55,8 +55,7 @@ export type SiteAdministration = {
   /** Site administrators manage forms and see usage. */
   manageSite: boolean;
   content: OpenSite;
-  slug: string;
-  /** Who can open the workspace, to tell which form recipients may read answers. */
+  /** Who can open the workspace, to name the people who published. */
   members: () => Promise<MembersView>;
 };
 
@@ -75,7 +74,6 @@ export function useSiteAdministration(): SiteAdministration | null {
     return {
       manageCollections,
       manageSite,
-      slug,
       members: () => agency.members(key),
       content: {
         schema: () => client.schema(key, slug),

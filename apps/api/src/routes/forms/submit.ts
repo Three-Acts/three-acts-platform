@@ -3,7 +3,7 @@ import { getAuthSecret } from "../../services/auth/config.js";
 import { submissionPermissions } from "../../domains/forms/permissions.js";
 import { inboxRule } from "../../services/forms/inbox-rules.js";
 import { notifyRecipients, notifyResponder } from "../../services/forms/inbox.js";
-import { limitOpenForms, limitPossibleSpam } from "../../services/forms/open-forms.js";
+import { limitPossibleSpam } from "../../services/forms/open-forms.js";
 import { notifyVisitor, storeBooking } from "../../services/forms/bookings.js";
 import { sharedReceipt } from "../../services/forms/shared-submissions.js";
 import { limitRequest } from "../../services/request-limit.js";
@@ -119,7 +119,7 @@ async function hasReceipt(id: string, submissionId: string): Promise<boolean> {
  * - Rate limit: more than 5 submissions from the same email within a rolling
  *   10-minute window -> 429 `rate_limited`.
  * - A site in the shared database also accepts custom forms with no stored
- *   definition, under tighter limits (see `services/forms/open-forms.ts`).
+ *   definition, under the same request limits (see `services/forms/open-forms.ts`).
  * - `?analytics=` is what the website's own recording did with the form (see
  *   `FORM_RECORDINGS`). It isn't part of the answers, so a repeat after the
  *   visitor changed their mind about tracking is still the same submission.
@@ -157,7 +157,7 @@ export default withApi(["POST"], async (request, response) => {
     if (await storeSubmission(() => hasReceipt(id, submissionId))) return received();
   }
 
-  async function save(email: string, values: Parameters<typeof createSystemRecord>[1], options: { briefData?: string; open?: boolean; placement?: BookingPlacement } = {}) {
+  async function save(email: string, values: Parameters<typeof createSystemRecord>[1], options: { briefData?: string; placement?: BookingPlacement } = {}) {
     // The database refuses these, which would read as an outage to try again later.
     for (const [field, key, label] of typedFields) {
       if (typedTextProblem(String(values[key] ?? ""))) {
@@ -167,28 +167,31 @@ export default withApi(["POST"], async (request, response) => {
     }
     const spam = tripped && !options.placement;
     if (!spam) {
-      if (options.open) await limitOpenForms(request);
       await limitRequest(request, "forms", email, 5);
       assertRateLimit(email);
     }
     const rule = spam ? undefined : inboxRule(values.form);
-    let booked: CmsRecord | undefined;
+    let booked: Pick<CmsRecord, "values"> | undefined;
     const created = await storeSubmission(async () => {
-      if (options.placement) {
-        const stored = await storeBooking({
-          id, receipt: submissionId, placement: options.placement,
-          values: { ...values, unread: rule ? "yes" : "", ...recording } as CmsRecord["values"]
-        });
-        if (stored.result === "conflict") throw new ApiError(409, "submission_conflict", "Use a new submission key for changed answers.");
-        booked = stored.record;
-        return stored.result === "created";
-      }
       try {
+        if (options.placement) {
+          const stored = await storeBooking({
+            id, receipt: submissionId, placement: options.placement,
+            values: { ...values, unread: rule ? "yes" : "", ...recording } as CmsRecord["values"]
+          });
+          if (stored.result === "conflict") throw new ApiError(409, "submission_conflict", "Use a new submission key for changed answers.");
+          booked = stored.record;
+          return stored.result === "created";
+        }
         await createSystemRecord("form-submissions", { ...values, submissionId, unread: rule ? "yes" : "", ...(spam && { spam: "yes" }), ...recording }, "not_published", id, options.briefData);
         return true;
       } catch (error) {
-        if (!supplied || !(await hasReceipt(id, submissionId))) throw error;
-        return false;
+        if (!supplied || (error instanceof ApiError && explained.has(error.code)) || !(await hasReceipt(id, submissionId))) throw error;
+        // Another request with this key stored it and sends the emails.
+        if (!sharedCms() || (isCmsError(error) && error.code === "conflict")) return false;
+        // It is stored, but the database's answer was lost. Nobody else will tell the client.
+        if (options.placement) booked = { values: { ...values, booking: JSON.stringify({ resource: "", ...options.placement.booking }) } as CmsRecord["values"] };
+        return true;
       }
     });
     if (created && rule?.recipient) await notifyResponder(rule.recipient, id);
@@ -210,7 +213,7 @@ export default withApi(["POST"], async (request, response) => {
       email: submission.email ?? "",
       customFields: submission.snapshot,
       submittedAt: new Date().toISOString()
-    }, { open: submission.open, placement: submission.placement });
+    }, { placement: submission.placement });
     return;
   }
 

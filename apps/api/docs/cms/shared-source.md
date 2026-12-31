@@ -81,25 +81,37 @@ Run `npm ci --ignore-scripts --prefix tools/source-mcp`. Register `node /absolut
 
 Turn on the `forms` capability for the site. No Supabase keys or environment settings are needed per site. Submissions live in their own table, separate from the content snapshot. Visitors can only add a submission. Reading, exporting and deleting need a signed-in person whose access the database checks again.
 
-A website can post a custom form before anyone defines it in Source. Send `{"form":"custom-visit","email":"…","name":"…","fields":{…}}` without `revision`. Email and name are optional. A form that sends them inside `fields` works too: a usable `email` and `name` also become the contact details. Fields hold text, numbers, `true`, `false`, `null` or lists of those. Answers are kept as sent, except that `null` is stored as empty text. Labels come from the field names. Once a definition exists for the ID, its rules apply without a rebuild.
+A website can post a custom form before anyone defines it in Source. Send `{"form":"custom-visit","email":"…","name":"…","fields":{…}}` without `revision`. Email and name are optional. A form that sends them inside `fields` works too: a usable `email` and `name` also become the contact details, and so does one address under a key such as `emailAddress`, `your-email` or `contactEmail`. Fields hold text, numbers, `true`, `false`, `null` or lists of those. Answers are kept as sent, except that `null` is stored as empty text. Labels come from the field names. Once a definition exists for the ID, its rules apply without a rebuild.
 
 | Limit | Value |
 | --- | --- |
 | Fields in a form with no definition | 40, with up to 5,000 characters each |
 | Request size for a form with no definition | 16 KiB |
-| Submissions to forms with no definition | 10 per address and 100 per site in 10 minutes |
+| Submissions | 80 from one connection, 5 with one email address and 1,000 per site in 10 minutes, whether or not the form has a definition |
 | Form names with no definition | 32 per site. Later names are grouped as Other forms (`custom-other-forms`), and the name sent is kept in `originalForm`. |
 | Messages with the hidden field filled in | 10 per address and 100 per site in 10 minutes, counted apart from other messages |
-| Submissions that send email | 20 per site in 10 minutes. The rest are stored unread without an email. |
+| Submissions that get an email of their own | 100 per site in 10 minutes. The rest share a [summary email](#emails-about-submissions). |
 | Stored submissions | No limit. Nothing is deleted automatically. |
 
-Site administrators set up to five default addresses and up to five per form. A form with its own list uses only that list, and an empty list sends nothing. Each address is checked when the email is sent. Someone who can read submissions at that moment gets the answers and a link. Any other address gets a notice without answers. A site with no stored addresses still uses `FORM_INBOX`, which sends a link only.
+Site administrators set up to five default addresses and up to five per form. A form with its own list uses only that list, and an empty list sends nothing. Everyone listed gets the full answers, whether or not they use Source, and keeps getting them until an administrator takes them off the list. Someone who can open the inbox when the email is sent also gets a link to it. A site with no stored addresses still uses `FORM_INBOX`, which sends a link only.
 
 A message whose hidden `website` field was filled in is kept with `spam: "yes"`. Robots fill that field, and so do some browsers and password managers. Source lists these messages together under Spam, outside their forms' tables and counts. They are never unread, send no email and start no automation. Anyone who reads the inbox can choose Not spam, which moves the message to its form and does nothing else. That needs [018](../../schema/shared/018_possible_spam.sql). They can also mark a message as spam themselves, and whoever manages submissions can mark several at once, which needs [019](../../schema/shared/019_submission_counts.sql). [Analytics](../analytics.md#count-form-submissions) leaves spam out of the number of submissions and shows it apart. A booking is taken as a booking either way.
 
 A form that still has messages can't be deleted (`409 form_in_use`). Delete its messages first.
 
 The [HTTP contract](../http-contract.md) lists the `/forms` and `/usage` routes.
+
+#### Emails about submissions
+
+- **Reply** goes to the person who filled in the form. Their address comes from a public form, so it is only used when it is one plain address. Without one, the email says that Reply won't reach them.
+- **Past 100 submissions in 10 minutes** the rest wait together. Three minutes after the first of them, one email lists everyone who came in the meantime, oldest first, with all their answers. If more arrive after that, they wait for the next one. Each recipient's summary holds only the forms that send to them. Replying to a summary reaches nobody on it: each person's address is a link.
+- **Size.** Gmail cuts an email at about 100 KB, so a longer summary is split and numbered. After ten emails of full answers the remaining people take one line each, with their name, email address and phone number if the form has them, and a link for someone who can open the inbox. Nobody is left out, and 900 long messages at once make about 15 emails.
+- **Failures.** A separate email that can't be sent, for example because the email service refuses more, joins the next summary. A summary that fails is due again after 1, 5, 15 and 60 minutes, and then every 6 hours for two days. After that the submission is only in the inbox, where it stays unread. So is one whose email never got its turn: the API stopped right after storing it, or the database failed twice in a row, first while answering and then when asked whether it had stored it.
+- **What sends it.** The request of the first person past the limit stays alive after answering them, sends the summary, and tries once more a minute later if that failed. `maxDuration` in `api/index.ts` keeps Vercel from ending it sooner. Anything still due after that goes out with the next submission to the site or with `GET /api/cron/automations`. `vercel.json` calls that once a day, which every Vercel plan allows, and it needs `CRON_SECRET`. [Every minute](../site-automation.md#enable-an-active-website) is better where the plan allows it.
+
+Waiting needs [020](../../schema/shared/020_waiting_form_emails.sql). Without it, or on a site with its own database, each recipient gets one email per 10 minutes that says to look in Source. A deleted submission, or one marked as spam, leaves the summary. Someone taken off the list before it goes out doesn't get it.
+
+The email provider counts every recipient. With five addresses, 100 submissions are 500 emails. Resend's free plan stops at 100 emails a day for all sites together, and every plan accepts 10 requests a second.
 
 ### Bookings
 

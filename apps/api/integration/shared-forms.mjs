@@ -97,10 +97,11 @@ try {
   assert.deepEqual(first, retry);
   assert.equal((await call("POST", "/forms/submit", { body: { ...open, fields: { note: "Changed" } }, key, status: 409 })).code, "submission_conflict");
   assert.equal(emails.length, 2, "a retry sends no second notification");
-  const [answers, notice] = [SAMPLE_PEOPLE.hannah.email, "former@example.test"].map(to => emails.find(mail => mail.to[0] === to));
+  const [answers, outside] = [SAMPLE_PEOPLE.hannah.email, "former@example.test"].map(to => emails.find(mail => mail.to[0] === to));
   assert.match(answers.html, /Line one<br>Line &lt;b&gt;two&lt;\/b&gt;/);
   assert.match(answers.text, /Trade types: Retail, Bar/);
-  assert.doesNotMatch(JSON.stringify(notice), /Retail|Line one|forms\//);
+  assert.match(outside.text, /Trade types: Retail, Bar/);
+  assert.doesNotMatch(JSON.stringify(outside), /#forms/);
 
   // A guest's hostile answers are refused with a reason, never stored or reported as an outage.
   for (const [change, status, code] of [

@@ -49,6 +49,11 @@ node --import tsx integration/live-data.mjs "$base" live
 run_query -c 'create database races template postgres'
 node integration/shared-races.mjs "$base" races
 run_query -c 'create database writers template postgres'
+# The second time changes nothing.
+for _ in first second; do run_query -f schema/shared/020_waiting_form_emails.sql; done
+run_query -f integration/form-emails.sql
+run_query -c 'create database emails template postgres'
+node --import tsx integration/form-emails.mjs "$base" emails
 run_query -f integration/shared-forms.sql
 run_query -f integration/bookings.sql
 run_query -f integration/shared-dashboard.sql

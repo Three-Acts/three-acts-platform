@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { XIcon } from "@phosphor-icons/react";
 import { MAX_RECIPIENTS } from "../../cms/site-forms";
 import { cn } from "../../lib/class-names";
-import { BareIconButton, Button, FormField, Input, Tooltip } from "../atoms";
+import { BareIconButton, Button, FormField, Input } from "../atoms";
 import { withTyped } from "./form-draft";
 
 type AddressListProps = {
@@ -12,15 +12,14 @@ type AddressListProps = {
   error?: string;
   label: string;
   onChange: (change: { addresses?: string[]; typed: string }) => void;
-  reach: (address: string) => "full" | "notice" | undefined;
   /** The lines between rows run to the edges of the dialog it fills. */
   flush?: boolean;
   /** Typed but not added yet. Saving adds it too. */
   typed: string;
 };
 
-/** The people who get an email about a form's messages. */
-export function AddressList({ addresses, disabled, error, flush, label, onChange, reach, typed }: AddressListProps) {
+/** The people who get a form's messages by email, in full. */
+export function AddressList({ addresses, disabled, error, flush, label, onChange, typed }: AddressListProps) {
   const [refused, setRefused] = useState<string>();
   const root = useRef<HTMLDivElement>(null);
   const focusInput = () => root.current?.querySelector("input")?.focus();
@@ -39,11 +38,6 @@ export function AddressList({ addresses, disabled, error, flush, label, onChange
           {addresses.map((address) => (
             <li className={cn("flex items-center gap-2 border-b border-cms-line text-ui", flush ? "h-10.25 px-3" : "h-9.25")} key={address}>
               <span className="min-w-0 flex-1 truncate" title={address}>{address}</span>
-              {reach(address) === "notice" ? (
-                <Tooltip content="They’re told a message arrived, without the answers. Admins of this workspace get the answers too.">
-                  <span className="shrink-0 cursor-default text-cms-subtle" tabIndex={0}>Notice only</span>
-                </Tooltip>
-              ) : null}
               <BareIconButton aria-label={`Remove ${address}`} disabled={disabled} onClick={() => {
                 onChange({ addresses: addresses.filter((entry) => entry !== address), typed });
                 focusInput();
@@ -74,6 +68,9 @@ export function AddressList({ addresses, disabled, error, flush, label, onChange
           <Button className="mt-1" disabled={disabled} onClick={() => { if (typed.trim()) add(); else focusInput(); }}>Add</Button>
         </div>
       ) : <p className={cn("m-0 text-ui text-cms-subtle", flush ? "p-3" : "mt-2")}>You’ve added the most addresses allowed ({MAX_RECIPIENTS}).</p>}
+      <p className={cn("m-0 text-ui text-cms-subtle", flush ? "px-3 pb-3" : "mt-2")}>
+        Everyone listed gets the full answers by email, even without an account in Source. Check each address before you save.
+      </p>
     </div>
   );
 }

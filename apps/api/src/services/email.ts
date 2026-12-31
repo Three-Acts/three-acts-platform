@@ -8,6 +8,8 @@ export type EmailMessage = {
   html: string;
   replyTo?: string;
   idempotencyKey?: string;
+  /** Extra headers of the email itself. Never put anything a visitor typed in one. */
+  headers?: Record<string, string>;
 };
 
 export class EmailDeliveryError extends Error {
@@ -65,7 +67,8 @@ async function deliver(message: EmailMessage, { apiKey, from }: { apiKey: string
         subject: message.subject,
         text: message.text,
         html: message.html,
-        ...(message.replyTo ? { reply_to: message.replyTo } : {})
+        ...(message.replyTo ? { reply_to: message.replyTo } : {}),
+        ...(message.headers ? { headers: message.headers } : {})
       }),
       signal: AbortSignal.timeout(timeoutMs)
     });
