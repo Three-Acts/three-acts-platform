@@ -125,7 +125,8 @@ describe("area import previews", () => {
     assert.deepEqual([preview.rows[0].role, preview.rows[0].roleEndsOn], ["gold", "2027-03-31T00:00:00.000Z"]);
     assert.deepEqual(preview.issues, [{ row: 3, field: "Role", message: "This website has no role called “Platinum” that you can give people. Use “Gold” in the file instead, or skip this row." }]);
     assert.deepEqual(read(null).issues, [], "the import itself checks them when the roles couldn't load");
-    assert.match(peopleImport.notice(2, 1, { given: 1, asked: 2 }).description, /1 person was given their role\. People whose roles were already set by hand were left as they were\./);
+    assert.deepEqual(peopleImport.notice(0, 2, { given: 1, asked: 2 }), { title: "Gave 1 person their role", description: "People who were given roles before were left as they were. 2 people were already on the site." });
+    assert.match(peopleImport.notice(2, 1, { given: 1, asked: 2 }).description, /1 person was given their role\. People who were given roles before were left as they were\./);
   });
 });
 

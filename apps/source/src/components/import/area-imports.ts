@@ -182,7 +182,7 @@ export const peopleImportCollection: CmsCollectionSummary = {
     { key: "email", label: "Email", type: "text", required: true, unique: true },
     { key: "phone", label: "Phone", type: "text", helpText: "Optional." },
     { key: "joinedAt", label: "Joined", type: "datetime", helpText: "Kept from the old system. Empty uses the import date." },
-    { key: "role", label: "Role", type: "text", helpText: "The website role each person gets, by its name on this site. People already here get it too, unless someone has set their roles by hand." },
+    { key: "role", label: "Role", type: "text", helpText: "The website role each person gets, by its name on this site. People already here get it too, unless they were given roles before." },
     { key: "roleEndsOn", label: "Role ends", type: "datetime", helpText: "The role’s last day. Empty means it doesn’t end." }
   ],
   listColumns: []
@@ -223,8 +223,13 @@ export const peopleImport = {
     return problems;
   },
   notice: (imported: number, skipped: number, roles?: { given: number; asked: number }) => ({
-    title: imported ? `Imported ${plural(imported, "person", "people")}` : "Nobody new to import",
-    description: `${imported ? "They’re Invited until they claim their account. No emails were sent yet." : ""}${roles?.asked ? ` ${plural(roles.given, "person was", "people were")} given their role.${roles.given < roles.asked ? " People whose roles were already set by hand were left as they were." : ""}` : ""}${skipped ? ` ${plural(skipped, "person was", "people were")} already on the site.` : ""}`.trim()
+    title: imported ? `Imported ${plural(imported, "person", "people")}` : roles?.given ? `Gave ${plural(roles.given, "person", "people")} their role` : "Nobody new to import",
+    description: [
+      imported ? "They’re Invited until they claim their account. No emails were sent yet." : "",
+      imported && roles?.asked ? `${plural(roles.given, "person was", "people were")} given their role.` : "",
+      roles && roles.given < roles.asked ? "People who were given roles before were left as they were." : "",
+      skipped ? `${plural(skipped, "person was", "people were")} already on the site.` : ""
+    ].filter(Boolean).join(" ")
   })
 };
 

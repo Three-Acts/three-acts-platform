@@ -50,7 +50,7 @@ Suspension overrides all membership grants, including new renewals, on the next 
 
 The People import takes a role and its last day for each person. In Source, a **Level** or **Membership** column feeds Role, and **Expires** or **End date** feeds Role ends. Agents send `role` and `roleEndsOn` to `POST /api/cms/people/import`. Set up the roles first, with the same names as the levels in the file. A role this website doesn't have, or that can't be assigned by hand, is named with its row and nothing is imported.
 
-Each person gets one role. It starts working when they claim their account. Someone whose roles were already set by hand, or who is suspended, is left as they are. `roles` in the response counts the people who were given theirs. If an import stops part-way, import the same file again to finish it.
+Each person gets one role. It starts working when they claim their account. Someone who was given roles before, by hand or by an import, or who is suspended, is left as they are. To renew a last day, change it under **Settings → Website members**. `roles` in the response counts the people who were given theirs. If an import stops part-way, import the same file again to finish it.
 
 ## Deliver protected content
 
