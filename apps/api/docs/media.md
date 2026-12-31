@@ -27,13 +27,13 @@ A photo or video loses what it says about the person who took it before it is st
 | Phone or camera, lens, settings and serial numbers | Animation and transparency |
 | Names of the owner, author and people shown | Copyright and credit lines |
 | Captions, keywords, editing software and history | The link to the licence |
-| Embedded previews, and the clip or original that some phones put after the picture | The label that says a picture was made with AI |
+| Embedded previews, and the clip or original that some phones put after the picture | The label in its XMP data that says a picture was made with AI |
 
 This covers JPEG, PNG, WebP, GIF, HEIC, AVIF, MP4 and MOV. One that is too damaged to read is refused. HDR photos that keep their extra brightness after the picture, as Android phones do, become standard ones.
 
 Source does this in the browser, so the original never leaves the device. The API does it for files sent through it and for images an import downloads, and the Source MCP server does it before it uploads. A program that asks for a direct upload URL and sends its own file has to use `removePhotoDetails` first, since the API never sees that file.
 
-It doesn't change documents (a PDF or Word file can name its author), TIFF or RAW photos, private files, or files that visitors send with a form. A video from a drone, dashcam or action camera can hold a separate track with its position, second by second. That track stays.
+It doesn't change documents (a PDF or Word file can name its author), TIFF or RAW photos, WebM, MKV or AVI videos, private files, or files that visitors send with a form. A video from a drone, dashcam or action camera can hold a separate track with its position, second by second. That track stays.
 
 ## Private files
 

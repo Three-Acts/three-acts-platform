@@ -27,8 +27,8 @@ function cleaner(file: Uint8Array) {
   if (text(file, 0, 8) === "\x89PNG\r\n\x1a\n") return cleanPng;
   if (text(file, 0, 4) === "RIFF" && text(file, 8, 4) === "WEBP") return cleanWebp;
   if (/^GIF8[79]a$/.test(text(file, 0, 6))) return cleanGif;
-  // HEIC, AVIF, MP4 and MOV. An audio file keeps its title and artist.
-  if (["ftyp", "moov", "mdat", "wide"].includes(text(file, 4, 4)) && !/^M4[AB]/.test(text(file, 8, 4))) return cleanMedia;
+  // HEIC, AVIF, MP4 and MOV. An audio file keeps its title and artist, and a RAW photo stays as it is.
+  if (["ftyp", "moov", "mdat", "wide", "free", "skip"].includes(text(file, 4, 4)) && !/^(?:M4[AB]|crx)/.test(text(file, 8, 4))) return cleanMedia;
 }
 
 const view = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -65,7 +65,7 @@ function cleanExif(tiff: Uint8Array): Uint8Array | null {
   const little = order === "II";
   const start = data.getUint32(4, little);
   let orientation = 1;
-  let copyright = new Uint8Array();
+  let copyright: Uint8Array | undefined;
   const entries = start + 2 <= tiff.length ? data.getUint16(start, little) : 0;
   for (let index = 0; index < entries; index += 1) {
     const entry = start + 2 + index * 12;
@@ -73,12 +73,13 @@ function cleanExif(tiff: Uint8Array): Uint8Array | null {
     if (entry + 12 > tiff.length) break;
     const tag = data.getUint16(entry, little);
     if (tag === ORIENTATION) orientation = data.getUint16(entry + 8, little);
-    if (tag === COPYRIGHT && !copyright.length && data.getUint16(entry + 2, little) === 2) {
+    if (tag === COPYRIGHT && !copyright && data.getUint16(entry + 2, little) === 2) {
       const length = Math.min(data.getUint32(entry + 4, little), LONGEST_LINE);
       const from = length > 4 ? data.getUint32(entry + 8, little) : entry + 8;
-      if (latin(tiff.subarray(from, from + length)).replace(/[\0\s]/g, "")) copyright = tiff.slice(from, from + length);
+      copyright = tiff.slice(from, from + length);
     }
   }
+  if (!copyright || !/[^\0\s]/.test(latin(copyright))) copyright = new Uint8Array();
   const turned = orientation > 1 && orientation <= 8;
   if (!turned && !copyright.length) return null;
   const count = Number(turned) + Number(copyright.length > 0);
@@ -253,7 +254,9 @@ function cleanWebp(file: Uint8Array): Uint8Array {
   let header: Uint8Array | undefined;
   let flags = 0;
   const chunk = (type: string, body: Uint8Array) => parts.push(bytesOf(type), numbers(4, true, body.length), body, new Uint8Array(body.length % 2));
-  for (let at = 12; at + 8 <= file.length;) {
+  // Whatever follows the picture is left behind.
+  const end = Math.min(file.length, data.getUint32(4, true) + 8);
+  for (let at = 12; at + 8 <= end;) {
     const type = text(file, at, 4);
     const length = data.getUint32(at + 4, true);
     const body = file.subarray(at + 8, at + 8 + length);
@@ -342,7 +345,8 @@ function cleanMedia(original: Uint8Array): Uint8Array {
     const children = boxes(meta.body + 4, meta.end);
     const list = children.find(({ type }) => type === "iinf");
     const places = children.find(({ type }) => type === "iloc");
-    if (!list || !places) return;
+    // A film can hold a block of its own here, in which some cameras write their model and serial number.
+    if (!list || !places || !children.some(({ type }) => type === "pitm")) return blank(meta);
     const kinds = new Map<number, "exif" | "xmp">();
     for (const { type, body, end } of boxes(list.body + (file[list.body] ? 8 : 6), list.end)) {
       if (type !== "infe" || file[body] < 2) continue;
@@ -403,7 +407,7 @@ function cleanMedia(original: Uint8Array): Uint8Array {
     }
   }
 
-  const keep = ["ftyp", "styp", "mdat", "free", "skip", "wide", "pdin", "moof", "mfra", "sidx", "ssix", "prft", "emsg"];
+  const keep = ["ftyp", "styp", "mdat", "wide", "pdin", "moof", "mfra", "sidx", "ssix", "emsg"];
   for (const box of boxes(0, file.length)) {
     if (box.type === "moov") cleanMovie(box);
     else if (box.type === "meta") cleanItems(box);

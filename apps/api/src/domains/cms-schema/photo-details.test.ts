@@ -59,6 +59,15 @@ test("a GIF loses its comment and the names a program stored, and keeps its fram
   assert.equal(after.split("!\xf9").length, 3);
 });
 
+test("a camera's own block in a film goes, wherever it is", () => {
+  const film = Buffer.from(read("phone.mov"));
+  const block = (type: string, body: string) => { const head = Buffer.alloc(8); head.writeUInt32BE(body.length + 8); head.write(type, 4); return Buffer.concat([head, Buffer.from(body, "latin1")]); };
+  const after = latin(removePhotoDetails(new Uint8Array(Buffer.concat([
+    film, block("meta", "\0\0\0\0" + latin(block("xml ", '\0\0\0\0<Device serialNo="SERIAL123"/>'))), block("free", "Jane Owner")
+  ]))));
+  assert.doesNotMatch(after, personal);
+});
+
 test("documents and audio come back exactly as they were", () => {
   const audio = read("phone.mov");
   audio.set(Buffer.from("M4A "), 8);
@@ -101,9 +110,14 @@ test("a file made to be slow is answered quickly", () => {
   // Every Exif item claims the whole file, thousands of times over.
   const items = Array.from({ length: 500 }, (_, id) => Buffer.concat([number(id + 1, 2), number(0, 2), number(2000, 2), Buffer.concat(Array.from({ length: 2000 }, () => Buffer.concat([number(0), number(4e6)])))]));
   const kinds = items.map((_, id) => box("infe", number(0x02000000), number(id + 1, 2), number(0, 2), Buffer.from("Exif\0")));
-  const heic = Buffer.concat([box("ftyp", Buffer.from("heic")), box("meta", number(0), box("iinf", number(0), number(500, 2), ...kinds), box("iloc", number(0), number(0x4400, 2), number(500, 2), ...items))]);
+  const heic = Buffer.concat([box("ftyp", Buffer.from("heic")), box("meta", number(0), box("iinf", number(0), number(500, 2), ...kinds), box("pitm", number(0), number(1, 2)), box("iloc", number(0), number(0x4400, 2), number(500, 2), ...items))]);
   const started = performance.now();
-  for (const file of [packet(million("<dc:rights>")), packet(million("<dc:rights ")), packet(million(" dc:rights='")), packet("<dc:rights>" + million("<") + "</dc:rights>")]) removePhotoDetails(file);
+  // 65,535 blank copyright lines, each pointing at the same long stretch.
+  const line = Buffer.from([0x98, 0x82, 2, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0]);
+  line.writeUInt32LE(10 + 65_535 * 12, 8);
+  const tiff = Buffer.concat([Buffer.from("II*\0\x08\0\0\0\xff\xff", "latin1"), ...Array.from({ length: 65_535 }, () => line), Buffer.alloc(4000, " ")]);
+  const exif = insert(read("phone.png"), 33, number(tiff.length), Buffer.from("eXIf"), tiff, number(0));
+  for (const file of [exif, packet(million("<dc:rights>")), packet(million("<dc:rights ")), packet(million(" dc:rights='")), packet("<dc:rights>" + million("<") + "</dc:rights>")]) removePhotoDetails(file);
   assert.throws(() => removePhotoDetails(new Uint8Array(heic)));
   assert.ok(performance.now() - started < 2000);
 });
