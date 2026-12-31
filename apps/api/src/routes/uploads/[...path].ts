@@ -1,32 +1,8 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { ApiError, withApi } from "../../services/http.js";
+import { contentTypeFor } from "../../services/cms/content-types.js";
 import { resolveDataDir } from "../../services/cms/file-store.js";
-
-/** Content types guessed from the file extension; anything else falls back to `application/octet-stream`. */
-const CONTENT_TYPES: Record<string, string> = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".gif": "image/gif",
-  ".webp": "image/webp",
-  ".svg": "image/svg+xml",
-  ".avif": "image/avif",
-  ".ico": "image/x-icon",
-  ".mp4": "video/mp4",
-  ".webm": "video/webm",
-  ".mov": "video/quicktime",
-  ".pdf": "application/pdf",
-  ".json": "application/json",
-  ".txt": "text/plain",
-  ".csv": "text/csv",
-  ".css": "text/css",
-  ".js": "text/javascript"
-};
-
-function contentTypeFor(filePath: string): string {
-  return CONTENT_TYPES[path.extname(filePath).toLowerCase()] ?? "application/octet-stream";
-}
 
 /** Vercel gives a catch-all segment as an array; the local dev server (see `compileRoute` in scripts/dev-server.ts) normalizes it the same way, but accept a bare string too for safety. */
 function segmentsFrom(raw: unknown): string[] {

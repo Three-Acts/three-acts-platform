@@ -36,7 +36,7 @@ test("a photo uploaded inside an item is in Assets once the item is saved, and c
   assert.equal(others.length, 0);
   const { assetName, altText, file, fileType, fileSize, width, height, license } = asset.values;
   assert.deepEqual({ assetName, altText, file, fileType, fileSize, width, height, license },
-    { assetName: "Sports Day.JPG", altText: "Pupils running", file: url, fileType: "", fileSize: 1, width: 1600, height: 900, license: "owned" });
+    { assetName: "Sports Day.JPG", altText: "Pupils running", file: url, fileType: "image/jpeg", fileSize: 1, width: 1600, height: 900, license: "owned" });
   assert.deepEqual(await store.listFileDeletions(), [], "the upload no longer waits to be reclaimed");
 
   await assert.rejects(deleteRecord("media-library", asset.id), /still in use/);
@@ -68,6 +68,8 @@ test("every kind of field files its uploads, each once, also in blocks, translat
   const names = (await assets()).map(({ values }) => values.assetName);
   assert.ok(names.includes("Care guide.docx"));
   assert.ok(names.includes("old-links.csv"), "a field that stores only an address keeps the storage name");
+  // Replacing a file checks that the new one is of the same kind, so none goes without a type.
+  assert.deepEqual((await assets()).map(({ values }) => values.fileType).sort(), ["application/octet-stream", "image/png", "image/png", "text/csv"]);
 
   // Nested JSON, as blocks and translations store it.
   const [nested, linked] = await Promise.all([photo("Nested.png"), photo("Linked.png")]);
