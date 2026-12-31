@@ -1,8 +1,8 @@
 import { displayLocale, LANGUAGE_RULES, usesCountry, type LanguageRule } from "../../contracts/content/index.js";
-import { isLocalizable, readTranslations, TRANSLATIONS } from "../../contracts/cms/index.js";
+import { isLocalizable, TRANSLATIONS } from "../../contracts/cms/index.js";
 import { hasPublishWorkflow } from "./columns.js";
 import { CmsError } from "./errors.js";
-import type { CmsCollection, CmsRecord, CmsRecordValue, PrimitiveField } from "./types.js";
+import type { CmsCollection, PrimitiveField } from "./types.js";
 
 /** Every language is a build of the whole website. */
 const MAX_SITE_LANGUAGES = 10;
@@ -74,26 +74,4 @@ export function withTranslations(collection: CmsCollection): CmsCollection {
   // A website's own collection may already use this name. It keeps its field.
   if (collection.fields.some(({ key }) => key === TRANSLATIONS)) return collection;
   return { ...collection, fields: [...collection.fields, { key: TRANSLATIONS, label: "Translations", type: "translations" }] };
-}
-
-/**
- * What an imported update leaves an item's translations as. A row holds only the
- * languages its file has, so a language or field it leaves out stays as it is. An
- * empty text removes that one translation. Unreadable text is left for validation to refuse.
- */
-export function addTranslations(collection: CmsCollection, stored: CmsRecord["values"], imported: CmsRecordValue): CmsRecordValue {
-  if (!collection.fields.some(({ key, type }) => key === TRANSLATIONS && type === "translations")) return imported;
-  if (!String(imported ?? "").trim()) return stored[TRANSLATIONS];
-  const added = readTranslations({ [TRANSLATIONS]: imported });
-  let given: unknown;
-  try { given = JSON.parse(String(imported)); } catch { return imported; }
-  if (!given || Object.keys(given).length !== Object.keys(added).length) return imported;
-  const names = Object.keys(added).map((name) => displayLocale(name));
-  if (names.includes(undefined) || new Set(names).size < names.length) return imported;
-  const result = readTranslations(stored);
-  for (const [name, words] of Object.entries(added)) {
-    const language = displayLocale(name)!;
-    result[language] = { ...result[language], ...words };
-  }
-  return JSON.stringify(result);
 }

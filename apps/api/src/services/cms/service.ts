@@ -8,12 +8,12 @@ import { ApiError } from "../http.js";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
-import { TRANSLATIONS } from "../../contracts/cms/index.js";
 import { isCustomFormId, OTHER_FORMS_ID, parseBooking } from "../../contracts/forms/index.js";
 import {
   CmsError,
   MAX_ASSET_UPLOAD_BYTES,
   MAX_DIRECT_ASSET_UPLOAD_BYTES,
+  TRANSLATIONS,
   addTranslations,
   applyComputedFields,
   assertReferencesKept,
