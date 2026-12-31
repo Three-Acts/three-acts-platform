@@ -499,8 +499,10 @@ try {
     await configure(1, {});
     assert.equal((await recover()).checked, 0, "a fresh payment is left to the shopper and the notice");
     for (const shop of [a, b]) query(`update ${shop}.finance_checkout_attempts set created_at = now() - interval '10 minutes' where status = 'pending';`);
-    const { checked, paid, review } = await recover();
-    assert.deepEqual({ checked, paid, review }, { checked: 2, paid: 2, review: [] });
+    // Two runs at once, as when one takes longer than a minute, check each payment once.
+    const runs = await Promise.all([recover(), recover()]);
+    const sum = (count) => runs.reduce((total, run) => total + run[count], 0);
+    assert.deepEqual([sum("checked"), sum("paid"), runs.flatMap(({ review }) => review)], [2, 2, []]);
     assert.deepEqual((await access()).roles, ["paid"], "recovered payment honors the role at reservation");
     for (const [shop, reference] of [[a, "pay_shop"], [b, "pay_journal"]]) {
       assert.equal(query(`select o.payment_status || '|' || t.provider_reference || '|' || o.visit_source from ${shop}.orders o join ${shop}.finance_checkout_attempts t on t.id = o.payment_attempt_id;`), `paid|${reference}|{"ads":[],"pages":["/${reference.slice(4)}"]}`);

@@ -1,6 +1,6 @@
 import { imageSrc, importedPastDate, importedRole, isEmailAddress, namesNoDay, normalizePagePath, redirectSourcePath, redirectStatusCode, slugify, toSiteTime, withoutTime } from "@three-acts/authoring/cms";
 import { isCustomFormId } from "@three-acts/sdk/forms";
-import type { CmsCollectionSummary, CmsRecord, CmsRecordValue, MemberRole, SitePerson } from "../../cms/types";
+import type { CmsCollectionSummary, CmsRecord, CmsRecordValue, MemberRole, SitePerson, SitePersonImport } from "../../cms/types";
 import { formatCellMoney } from "../../lib/table-values";
 import type { ImportFieldCopy, ImportFixedField } from "./import-screen";
 import { plural } from "../../lib/plural";

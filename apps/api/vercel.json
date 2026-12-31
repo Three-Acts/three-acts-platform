@@ -2,7 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "outputDirectory": "public",
   "git": { "deploymentEnabled": { "main": false } },
-  "crons": [{ "path": "/api/cron/automations", "schedule": "15 0 * * *" }],
+  "crons": [
+    { "path": "/api/cron/automations", "schedule": "* * * * *" },
+    { "path": "/api/cron/payments", "schedule": "* * * * *" }
+  ],
   "routes": [
     {
       "src": "^/api/(?<endpoint>.+)$",

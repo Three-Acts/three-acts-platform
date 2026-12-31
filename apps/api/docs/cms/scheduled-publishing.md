@@ -9,13 +9,11 @@ A scheduled publication reserves the reviewed saved versions for one destination
 3. Configure a trusted scheduler to call `GET /api/cron/publish` on the production API over HTTPS every minute. Send `Authorization: Bearer <CRON_SECRET>` from secret storage. Do not include a workspace or site header. The worker reads the current registry and visits each site's dedicated database.
 4. Check for a successful response with the expected `data.sites` count. Alert on missed runs or errors. The worker records a heartbeat in each site database. If the credential is missing or the last heartbeat is over five minutes old, new schedules are refused. Existing jobs remain pending during outages and are picked up on the next successful run.
 
-On [Vercel Pro or Enterprise](https://vercel.com/docs/cron-jobs/usage-and-pricing), one way to set up step 3 is to add this job to the `crons` list in the API's `vercel.json`, keep the daily one, and redeploy. [Vercel supplies the bearer credential](https://vercel.com/docs/cron-jobs/manage-cron-jobs#securing-cron-jobs) from the API deployment. Hobby restricts cron frequency to daily, so use an external minute scheduler with the unmodified configuration there.
+On [Vercel Pro or Enterprise](https://vercel.com/docs/cron-jobs/usage-and-pricing), one way to set up step 3 is to add this job to `crons` in the API's `vercel.json` and redeploy. [Vercel supplies the bearer credential](https://vercel.com/docs/cron-jobs/manage-cron-jobs#securing-cron-jobs) from the API deployment. Hobby restricts cron frequency to daily. [Use another scheduler](../payment-recovery.md#schedule-the-check) there.
 
 ```json
-"crons": [{ "path": "/api/cron/publish", "schedule": "* * * * *" }]
+{ "path": "/api/cron/publish", "schedule": "* * * * *" }
 ```
-
-A shop needs the [payment check](../payment-recovery.md#schedule-the-check) in the same list.
 
 ## Operation and recovery
 
