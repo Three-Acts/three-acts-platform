@@ -96,7 +96,7 @@ async page => {
     await dialog.getByRole('button', { name: 'Queue to unpublish', exact: true }).click();
     await header('To unpublish').waitFor();
     check(await isPublic('article-categories', one.id), 'the item stays public until the next publish');
-    check((await redirects()).some(({ values }) => values.sourcePath === `/blog/category/${one.values.slug}` && values.targetUrl === '/' && values.statusCode === '302'), 'its redirect is ready');
+    check((await redirects()).some(({ values }) => values.sourcePath === `blog/category/${one.values.slug}` && values.targetUrl === '/' && values.statusCode === '302'), 'its redirect is ready');
     await shot('waiting');
     await page.getByText(/^Live until the next publish to Production\. Then visitors go to (Home|\/) for now\./).getByRole('button', { name: 'Change', exact: true }).click();
     await dialog.getByRole('combobox', { name: 'Send them to', exact: true }).fill('https://elsewhere.example/new');
@@ -176,7 +176,7 @@ async page => {
     await header('Queued to publish').waitFor();
     await publish('page-settings');
     check((await call('get', url('page-settings', `records/${faq.id}`))).liveValues.offline !== true, 'queueing it brings it back');
-    check(!(await redirects()).some(({ values }) => values.sourcePath === faq.values.pagePath), 'and ends its redirect');
+    check(!(await redirects()).some(({ values }) => values.sourcePath === faq.values.pagePath.slice(1)), 'and ends its redirect');
     pageId = undefined;
     return { results };
   } finally {
