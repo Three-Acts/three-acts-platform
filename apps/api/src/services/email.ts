@@ -7,13 +7,16 @@ export type EmailMessage = {
   text: string;
   html: string;
   replyTo?: string;
+  /** The site's name, shown as the sender's when nobody chose another for the site. */
+  fromName?: string;
   idempotencyKey?: string;
   /** Extra headers of the email itself. Never put anything a visitor typed in one. */
   headers?: Record<string, string>;
 };
 
 export class EmailDeliveryError extends Error {
-  constructor(message: string) {
+  /** `accepted` says that the provider already took an earlier email with the same idempotency key. */
+  constructor(message: string, readonly accepted = false) {
     super(message);
     this.name = "EmailDeliveryError";
   }
@@ -48,10 +51,19 @@ export function siteEmailConfigured(): boolean {
   return Boolean(process.env.EMAIL_PROVIDER?.trim());
 }
 
+/** `"Cedar Shop" <orders@example.com>`. The name can hold anything a person typed. */
+function named(name: string, from: string): string {
+  const shown = name.replace(/["\\<>\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  return shown ? `"${shown}" <${/<([^<>]+)>\s*$/.exec(from)?.[1] ?? from}>` : from;
+}
+
 /** Sends on behalf of the current site through the agency's account, under the sender saved for the site when there is one. */
 export async function sendSiteEmail(message: EmailMessage, timeoutMs = 10_000): Promise<"email" | "unconfigured"> {
   const sender = currentSite()?.config?.email;
-  return sendEmail(sender ? { ...message, replyTo: message.replyTo ?? sender.replyTo } : message, timeoutMs, sender?.from);
+  const from = sender?.from ?? process.env.EMAIL_FROM?.trim();
+  // The agency's own name would mean nothing to a shop's buyer.
+  const shown = from && message.fromName && !(sender && from.includes("<")) ? named(message.fromName, from) : from;
+  return sendEmail(sender ? { ...message, replyTo: message.replyTo ?? sender.replyTo } : message, timeoutMs, shown);
 }
 
 async function deliver(message: EmailMessage, { apiKey, from }: { apiKey: string; from: string }, timeoutMs: number): Promise<"email"> {
@@ -77,7 +89,9 @@ async function deliver(message: EmailMessage, { apiKey, from }: { apiKey: string
   }
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
-    throw new EmailDeliveryError(`Resend answered ${response.status}: ${detail.slice(0, 200)}`);
+    // The key belongs to an email that was sent with other wording, before its answer got lost.
+    const accepted = response.status === 409 && detail.includes("invalid_idempotent_request");
+    throw new EmailDeliveryError(`Resend answered ${response.status}: ${detail.slice(0, 200)}`, accepted);
   }
   return "email";
 }

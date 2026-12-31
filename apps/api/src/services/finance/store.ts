@@ -1,4 +1,5 @@
 import type { WebsitePayment, WebsiteRefund } from "../../contracts/commerce/website-payments.js";
+import { sendSoon } from "../automation/service.js";
 import { ApiError } from "../http.js";
 import { getServiceClient } from "../supabase.js";
 import { requestScope, sharedCms } from "../workspaces.js";
@@ -216,10 +217,12 @@ export function paymentStore(): AttemptStore {
       if (error) paymentStoreError(error);
     },
     handleLatePayment: (siteKey, id, actor) => rpc("finance_handle_late_payment", { p_site_key: siteKey, p_id: id, p_actor: actor }),
-    settle: (session, provider) => rpc("finance_settle_checkout", {
-      ...verifiedArguments(session, provider),
-      p_status: session.status
-    }),
+    async settle(session, provider) {
+      const attempt = await rpc("finance_settle_checkout", { ...verifiedArguments(session, provider), p_status: session.status });
+      // Every way a payment is confirmed ends here. The settlement queued the sale's emails, once.
+      if (attempt.status === "paid") sendSoon();
+      return attempt;
+    },
     recordRefund: (session, provider, refund) => rpc("finance_record_refund", {
       ...verifiedArguments(session, provider),
       p_refund_reference: refund.reference,

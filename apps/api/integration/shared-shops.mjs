@@ -21,7 +21,7 @@ const query = sql => execFileSync("psql", ["-X", "-qAt", "-h", socket, "-U", "fi
   { input: sql, encoding: "utf8", stdio: "pipe" }).trim();
 const literal = value => value == null ? "null" : "'" + String(value).replaceAll("'", "''") + "'";
 const realFetch = globalThis.fetch;
-const procedures = new Set(["source_cms", "source_forms", "source_history", "source_staging", "source_schema_guard", "source_shop", "source_members", "source_member_reserve", "source_shop_install", "source_shop_publish"]);
+const procedures = new Set(["source_cms", "source_forms", "source_history", "source_staging", "source_schema_guard", "source_shop", "source_members", "source_member_reserve", "source_shop_install", "source_shop_publish", "source_shop_notify", "source_automation"]);
 globalThis.fetch = async (url, init) => {
   const target = new URL(url);
   if (target.hostname === "127.0.0.1") return realFetch(url, init);

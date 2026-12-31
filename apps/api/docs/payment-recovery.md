@@ -27,13 +27,17 @@ Vercel's Hobby plan runs jobs once a day, which is too slow. Use another schedul
 
 ```json
 { "sites": 4, "checked": 2, "paid": 1, "failed": 0, "expired": 0, "pending": 1,
-  "credentials": 0, "mismatch": 0, "unavailable": 0, "review": ["cedar-house/shop"] }
+  "credentials": 0, "mismatch": 0, "unavailable": 0, "review": ["cedar-house/shop"],
+  "actions": { "sites": 4, "errors": 0, "delivered": 1, "retry": 0, "blocked": 0 } }
 ```
+
+`actions` is there on shared Source. The same run sends the [order emails](site-automation.md#order-emails) and other actions that are due.
 
 Send an alert when:
 
 - a run is missing or doesn't answer with 200. `503 payment_check_failed` means that at least one site couldn't be checked. The others were. The API log names the site.
 - `credentials`, `mismatch` or `unavailable` isn't zero.
+- `actions.errors` isn't zero. On that many sites, order emails or other actions couldn't be sent or checked.
 - `review` isn't empty. It names the sites where a payment has been open for two hours, or where money arrived after a checkout ended. If the site is archived, restore it to look at the payment.
 
 ### What each run does

@@ -10,7 +10,8 @@
     "./cms/seed": "./dist/cms/seed/index.js",
     "./agency": "./dist/agency/index.js",
     "./agency/sample": "./dist/agency/sample.js",
-    "./commerce": "./dist/commerce/config.js"
+    "./commerce": "./dist/commerce/config.js",
+    "./order-email": "./dist/commerce/order-email.js"
   },
   "scripts": {
     "build": "node scripts/build.mjs"

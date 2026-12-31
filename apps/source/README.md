@@ -176,7 +176,7 @@ On a connected site, administrators see the sections Three Acts has enabled unde
 ## Shop, emails and usage
 
 - **Settings → Shop** sets the currency, VAT, country and delivery fees. It appears on sites that sell, for client and agency administrators. A new site opens with defaults, which the first save stores. Payment providers are set up in each website.
-- **Settings → Emails** sets the name and address a site's emails come from. Only agency administrators see it. Leave every field empty to use the agency's sender.
+- **Settings → Emails** sets the name and address a site's emails come from, which only agency administrators see. Leave every field empty to use the agency's sender. On a site that sells, client administrators find the [order emails](../api/docs/site-settings.md#order-emails) here too.
 - **Settings → General** shows administrators how many items and form submissions the site holds, and the size of its content.
 
 ## Verify
