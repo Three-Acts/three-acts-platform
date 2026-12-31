@@ -158,7 +158,7 @@ test("a pending article link leaves the original page live until the exact artic
   });
   await createSlugRedirect("articles", item.id, { liveSlug: "post", slug: "renamed" });
   assert.deepEqual(await liveRedirects(), []);
-  await assert.rejects(createRecord(redirects, { sourcePath: "blog/post/", targetUrl: "/contact" }), /would hide/);
+  await assert.rejects(createRecord(redirects, { sourcePath: "blog/post/", targetUrl: "/contact" }), /must be unique/);
   await publishQueued(undefined, [{ collectionId: "articles", id: item.id, modifiedAt: draft.modifiedAt }], "selected");
   assert.deepEqual(await liveRedirects(), [rule("blog/post", "/blog/renamed")]);
 });
@@ -172,9 +172,10 @@ test("a redirect that can never apply is refused, and blank or unsafe rules stay
   for (const target of ["//evil.example", "/\\evil.example", "/ok\r\nSet-Cookie: a=b", "/a\u0001b", "javascript:alert(1)", "mailto:a@b.test", "/$1", "https://user:pw@host.test/", "https:///x", "https://x.test/two words"]) {
     await assert.rejects(add("from-here", target), /Target URL/, JSON.stringify(target));
   }
-  for (const source of ["/", "api/hello", "/sitemap.xml", "a b", "page?id=1", "page#part", "été", "a%20b", "a//b", "https://old.example/x"]) {
-    await assert.rejects(add(source, "/new"), /Source path/, JSON.stringify(source));
-  }
+  for (const source of [
+    "/", "api/hello", "/sitemap.xml", "robots.txt?x=1", "page#part", "a//b", "https://old.example/x", "*", "a:b", "a\\b", "a%5Cb", "a%2Fb", "a%3Fb", "a%23b",
+    "a/%0a", "a\tb", "a%C2%A0b", "%zz", "%e9", "/(?<path>.*)", "?query", "a?", "a?b", "a?b=", "a?b=1?c=2", "a?b=1&b=2", "a?b=%0a", "a?b=%ff"
+  ]) await assert.rejects(add(source, "/new"), /Source path/, JSON.stringify(source));
   // Websites serve these, so they are still accepted.
   for (const [source, target] of [
     [" spaced ", "/new "], ["//doubled", "about"], ["trailing//", "./about"], ["old%2Dpage", "/my page\n"], ["a/../dotted", "../up"]
@@ -188,6 +189,39 @@ test("a redirect that can never apply is refused, and blank or unsafe rules stay
   await saveRecord(redirects, old.id, { ...old, values: { ...old.values, notes: "Looked at" } }, old.modifiedAt);
 
   const served = (await liveRedirects()).map(({ sourcePath }) => sourcePath);
-  assert.ok(served.includes("/finished/"));
+  assert.ok(served.includes("finished"));
   for (const hidden of ["", "half-done", "kept"]) assert.ok(!served.includes(hidden), JSON.stringify(hidden));
+});
+
+test("an old address with symbols is stored once, however it was written", async (t) => {
+  setDataStoreForTests(new MemoryDataStore());
+  t.after(() => setDataStoreForTests(undefined));
+  const forms: Array<[string, ...string[]]> = [
+    ["café", "/caf%C3%A9", "caf%c3%a9/", " /café/ ", "cafe\u0301"],
+    ["می\u200cخواهم", "/%D9%85%DB%8C%E2%80%8C%D8%AE%D9%88%D8%A7%D9%87%D9%85"],
+    ["my%20page", "my page", "/my%20page"],
+    ["a,b+c(d)[e]&f!g'h", "/a%2Cb%2bc(d)%5Be%5D&f%21g%27h"],
+    ["100%25-off", "/100%25-off/"],
+    ["index.php?cat=2&p=12", "/index.php?p=12&cat=2", "index.php?cat=2&p=%312"],
+    ["?p=5", "/?p=5"],
+    ["a?b=%23x", "/a?b=%23x"],
+    ["search?q=caf%20é", "/search?q=caf+%C3%A9", "search/?q=caf é"]
+  ];
+  for (const [stored, ...others] of forms) {
+    const record = await createRecord(redirects, { sourcePath: others[0], targetUrl: "/new" });
+    assert.equal(record.values.sourcePath, stored);
+    for (const other of [stored, ...others]) {
+      await assert.rejects(createRecord(redirects, { sourcePath: other, targetUrl: "/new" }), /must be unique/, other);
+    }
+    assert.deepEqual(await importRecords(redirects, [{ sourcePath: others[0], targetUrl: "/new" }], { onExisting: "skip" }), []);
+  }
+  const twice = [{ sourcePath: "/twice", targetUrl: "/new" }, { sourcePath: "/twice/", targetUrl: "/new" }, { sourcePath: "/once", targetUrl: "/new" }];
+  assert.deepEqual((await importRecords(redirects, twice, { onExisting: "skip" })).map(({ values }) => values.sourcePath).sort(), ["once", "twice"]);
+  await assert.rejects(importRecords(redirects, [{ sourcePath: "/two", targetUrl: "/a" }, { sourcePath: "/two/", targetUrl: "/b" }], { onExisting: "skip" }), /must be unique/);
+  const { records } = await importUpdates(redirects, "sourcePath", [{ sourcePath: "/index.php?p=12&cat=2", targetUrl: "/shop" }, { sourcePath: "/caf%C3%A9", targetUrl: "/coffee" }]);
+  assert.deepEqual(records.map(({ values }) => [values.sourcePath, values.targetUrl]), [["index.php?cat=2&p=12", "/shop"], ["café", "/coffee"]]);
+  // The query goes along to the new address, so the same page would redirect to itself.
+  for (const [source, target] of [["/?p=9", "/"], ["old?x=1", "/old/"], ["old?x=1", "/old?y=2"], ["été?x=1", "/%C3%A9t%C3%A9"]]) {
+    await assert.rejects(createRecord(redirects, { sourcePath: source, targetUrl: target }), /never end/, source);
+  }
 });

@@ -161,3 +161,31 @@ test("a schema-only site ignores stale links to absent collections and still ser
   assert.deepEqual(publicRedirects([rule], { [collection]: [category] }), []);
   await assert.rejects(createSlugRedirect(collection, id, change), { code: "validation" });
 });
+
+test("an accented page the platform published redirects to its new address, through every rename", async t => {
+  fixture(t);
+  const rename = async (slug: string) => {
+    const current = await getRecord(collection, id);
+    await saveRecord(collection, id, { ...current, values: { ...current.values, slug } });
+  };
+  const publish = async () => {
+    await setPublishStatus(collection, [id], "queued_to_publish");
+    await publishQueued(collection);
+  };
+  await rename("reën-jas");
+  await publish();
+  await rename("reën jas (nuut)");
+  const rule = await createSlugRedirect(collection, id, { liveSlug: "reën-jas", slug: "reën jas (nuut)" });
+  assert.deepEqual([rule.values.sourcePath, rule.values.targetUrl], ["blog/category/reën-jas", "/blog/category/reën%20jas%20(nuut)"]);
+  assert.deepEqual(await liveRedirects(), []);
+  await publish();
+  await rename("jas");
+  await createSlugRedirect(collection, id, { liveSlug: "reën jas (nuut)", slug: "jas" });
+  await publish();
+  assert.deepEqual((await liveRedirects()).map(({ sourcePath, targetUrl }) => [sourcePath, targetUrl]).sort(), [
+    ["blog/category/reën%20jas%20(nuut)", "/blog/category/jas"], ["blog/category/reën-jas", "/blog/category/jas"]
+  ]);
+  for (const slug of ["a/b", "..", "a?b", "a%20b", ""]) {
+    await assert.rejects(createSlugRedirect(collection, id, { liveSlug: "jas", slug }), { code: "validation" }, slug);
+  }
+});

@@ -1,3 +1,4 @@
+import { redirectSource, slugAddress } from "@three-acts/authoring/cms";
 import type { ApiFetch } from "@three-acts/sdk/auth";
 import { CmsError, cmsApiPaths, type CmsRecord } from "./types";
 
@@ -11,11 +12,12 @@ export type SlugChange = {
 
 export function slugPaths(prefix: string, { liveSlug, slug, collectionId, recordId }: SlugChange) {
   const path = prefix.replace(/^(?:https?:\/\/)?[^/]+/i, "");
-  const valid = (part: string) => /^[\w~-][\w.~-]{0,254}$/.test(part);
-  if (!path.startsWith("/") || !path.endsWith("/") || !valid(liveSlug) || !valid(slug) || liveSlug === slug) return null;
+  const from = slugAddress(path, liveSlug);
+  const targetUrl = slugAddress(path, slug);
+  if (!path.startsWith("/") || !path.endsWith("/") || !from || !targetUrl || from === targetUrl) return null;
   return {
-    sourcePath: path.slice(1) + liveSlug,
-    targetUrl: path + slug,
+    sourcePath: from.slice(1),
+    targetUrl,
     ruleId: `slug:${collectionId}:${encodeURIComponent(recordId)}:${liveSlug}`
   };
 }
@@ -33,7 +35,7 @@ export function assertManagedPathsKept(collectionId: string, stored: CmsRecord, 
 }
 
 export function matchingRedirects(records: CmsRecord[], sourcePath: string) {
-  return records.filter(rule => String(rule.values.sourcePath).trim().replace(/^\/+|\/+$/g, "") === sourcePath);
+  return records.filter(rule => redirectSource(String(rule.values.sourcePath)) === sourcePath);
 }
 
 export function requestSlugRedirect(apiFetch: ApiFetch, { collectionId, recordId, ...request }: SlugChange) {

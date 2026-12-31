@@ -65,6 +65,9 @@ describe("area import previews", () => {
     const preview = previewImport(table, target, mapping, [], undefined, { transforms: redirectImport.transforms });
     assert.deepEqual(preview.issues, []);
     assert.deepEqual(preview.rows.map((row) => [row.sourcePath, row.statusCode]), [["documentation", "302"], ["partners", "308"]]);
+    // One redirect written twice is imported once. The same address going to two places has to be corrected.
+    const twice = parseCsv("Old URL,New URL\n/old,/new\n/old/,/new\n/two,/a\n/two/,/b");
+    assert.deepEqual(previewImport(twice, target, autoMapColumns(twice.headers, target), [], undefined, { transforms: redirectImport.transforms }).issues.map(({ row }) => row), [5]);
   });
 
   it("matches product categories by name and keeps unknown ones to create", () => {

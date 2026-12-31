@@ -16,7 +16,7 @@ export function SlugRedirect({ prefix, saved, ...change }: Props) {
   const [error, setError] = useState("");
   const summary = useRef<HTMLDivElement>(null);
   const paths = slugPaths(prefix, change);
-  const source = prefix.replace(/^(?:https?:\/\/)?[^/]+/i, "") + change.liveSlug;
+  const source = "/" + (paths?.sourcePath ?? prefix.replace(/^(?:https?:\/\/)?[^/]+\//i, "") + change.liveSlug);
 
   useEffect(() => {
     let current = true;

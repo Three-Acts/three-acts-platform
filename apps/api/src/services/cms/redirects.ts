@@ -1,4 +1,4 @@
-import { isSafeRedirectTarget } from "../../domains/cms-schema/redirects.js";
+import { isSafeRedirectTarget, redirectSource, slugAddress } from "../../domains/cms-schema/redirects.js";
 import {
   CmsError, isPermanentRedirectCode, validateArticleRoutes, type CmsRecord, type SlugRedirectBody
 } from "../../domains/cms-schema/index.js";
@@ -38,12 +38,8 @@ function sitePrefixes() {
   return prefixes;
 }
 
-function safeSlug(value: unknown): value is string {
-  return typeof value === "string" && /^[\w~-][\w.~-]{0,254}$/.test(value);
-}
-
 function sourceOf(record: CmsRecord) {
-  return String(record.values.sourcePath ?? "").trim().replace(/^\/+|\/+$/g, "");
+  return redirectSource(String(record.values.sourcePath ?? ""));
 }
 
 // ruleId is an existing, system-only identifier. Imports and editor saves
@@ -58,15 +54,16 @@ export function createSlugRedirect(collectionId: string, recordId: string, reque
 
 async function slugRedirectOnce(collectionId: string, recordId: string, request: SlugRedirectBody) {
   const prefix = sitePrefixes().get(collectionId);
-  if (!prefix || !safeSlug(request?.liveSlug) || !safeSlug(request.slug) || request.liveSlug === request.slug) {
+  const from = slugAddress(prefix ?? "", request?.liveSlug);
+  const targetUrl = slugAddress(prefix ?? "", request?.slug);
+  if (!prefix || !from || !targetUrl || from === targetUrl) {
     throw new CmsError("validation", "Choose a page with a new, valid slug.");
   }
   const record = await getRecord(collectionId, recordId);
   if (record.liveValues?.slug !== request.liveSlug || record.values.slug !== request.slug) {
     throw new CmsError("conflict", "The saved or published slug changed. Check the page before creating a redirect.");
   }
-  const sourcePath = prefix.slice(1) + request.liveSlug;
-  const targetUrl = prefix + request.slug;
+  const sourcePath = from.slice(1);
   const ruleId = `${owner(collectionId, recordId)}:${request.liveSlug}`;
   const values = { ruleId, sourcePath, targetUrl, statusCode: "301" };
   // Older clients can still request a linked redirect for an article. Do
@@ -114,16 +111,16 @@ export function publicRedirects(records: CmsRecord[], collections: Record<string
   const pages = new Map<string, string>();
   for (const [id, prefix] of prefixes) {
     for (const row of collections[id] ?? []) {
-      if (safeSlug(row.values.slug)) pages.set(prefix + row.values.slug, owner(id, row.id));
+      const address = slugAddress(prefix, row.values.slug);
+      if (address) pages.set(address, owner(id, row.id));
     }
   }
   const linked = new Map<string, { page: string; target: string }>();
   for (const rule of records) {
     const [kind, collection, id, slug] = String(rule.values.ruleId).split(":");
     const prefix = prefixes.get(collection);
-    if (kind !== "slug" || !prefix || !safeSlug(slug)) continue;
-    const path = prefix + slug;
-    if (path !== "/" + sourceOf(rule)) continue;
+    const path = kind === "slug" && prefix ? slugAddress(prefix, slug) : null;
+    if (!path || path !== "/" + sourceOf(rule)) continue;
     if (!pages.has(path)) linked.set(path, { page: `slug:${collection}:${id}`, target: String(rule.values.targetUrl) });
   }
   const redirects: RedirectRule[] = [];

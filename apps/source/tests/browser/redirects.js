@@ -9,6 +9,8 @@ async page => {
   const results = [];
   const check = (condition, message) => { if (!condition) throw new Error(message); results.push(`PASS ${message}`); };
   const from = `/suite-old-${Date.now().toString(36)}`;
+  // The address as redirects store it.
+  const stored = from.slice(1);
   const base = `${env.api}/api/cms/collections/redirect-rules/records`;
   let headers;
   const rules = async () => (await (await page.request.get(base, { headers })).json()).data.records;
@@ -38,7 +40,7 @@ async page => {
     await target.fill('/about');
     let answered = saved();
     await save.click();
-    check((await answered).ok() && (await rules()).some(rule => rule.values.fromPath === from || Object.values(rule.values).includes(from)), 'a new redirect is saved');
+    check((await answered).ok() && (await rules()).some(rule => Object.values(rule.values).includes(stored)), 'a new redirect is saved');
 
     await page.getByRole('button', { name: 'New Redirect', exact: true }).click();
     // The new rule arrives after the server makes it: typed any sooner, the words land in the rule just saved.
@@ -65,14 +67,14 @@ async page => {
     release();
     await answered;
     await page.getByRole('navigation', { name: 'Collections: collections', exact: true }).waitFor();
-    check((await rules()).some(rule => Object.values(rule.values).includes(`${from}-two`)), 'and moves on once it is saved');
+    check((await rules()).some(rule => Object.values(rule.values).includes(`${stored}-two`)), 'and moves on once it is saved');
     await page.screenshot({ path: `${env.out}/redirects.png` });
 
     // An import that saves some rows and refuses others shows the saved ones.
     await env.openSection(page, 'Settings');
     await page.getByRole('navigation', { name: 'Settings sections', exact: true }).getByRole('button', { name: 'Redirects', exact: true }).click();
     await page.getByRole('button', { name: 'Import', exact: true }).click();
-    await page.locator('input[type=file]').setInputFiles({ name: 'rules.csv', mimeType: 'text/csv', buffer: Buffer.from(`Source path,Target URL\n${from}-csv,/about\n${from} bad,/about\n`) });
+    await page.locator('input[type=file]').setInputFiles({ name: 'rules.csv', mimeType: 'text/csv', buffer: Buffer.from(`Source path,Target URL\n${from}-csv,/about\n${from}:bad,/about\n`) });
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await page.getByRole('button', { name: /^Import 2 / }).click();
     await env.toast(page, 'row was imported').first().waitFor({ state: 'attached' });

@@ -1,7 +1,7 @@
 import { daysInMonthOf, defaultValueForField, hasPublishWorkflow, isReadOnlyField, parseMultipleValue, possibleDateOrders, readDateTime, uniqueFieldValue, type DateOrder, type DateReading } from "@three-acts/authoring/cms";
 import { isCustomFormId } from "@three-acts/sdk/forms";
 import { numberFromText } from "./number-text";
-import { normalizeLinkHref, serializeLinkValue, validateFieldValue, type CmsCollection, type CmsField, type CmsRecord, type CmsRecordValue } from "../cms/types";
+import { normalizeLinkHref, redirectKey, serializeLinkValue, validateFieldValue, type CmsCollection, type CmsField, type CmsRecord, type CmsRecordValue } from "../cms/types";
 import type { CsvTable } from "./csv";
 import { transferValue, type ReferenceTransfer } from "./reference-transfer";
 import { parseSubmissionSnapshot } from "./form-submission";
@@ -266,12 +266,14 @@ export function previewImport(
   const issues: ImportIssue[] = [];
   let incompleteCount = 0;
   const uniqueValues = new Map<string, Map<string, number>>();
+  const redirects = new Set<string>();
   const rows = table.rows.map((source, index) => {
     const rowNumber = table.rowNumbers[index] ?? index + 2;
     const row: Record<string, CmsRecordValue> = Object.fromEntries(fields.flatMap((field) => {
       const value = collection.createDefaults?.[field.key];
       return value === undefined ? [] : [[field.key, value]];
     }));
+    const duplicates: ImportIssue[] = [];
     for (const field of mappedFields) {
       const header = table.headers[Number(mapping[field.key])];
       const cell = source[header] ?? "";
@@ -334,13 +336,16 @@ export function previewImport(
         if (existing.some((record) => String(uniqueFieldValue(field, record.values[field.key]) ?? "").trim() === value)) {
           issues.push({ row: rowNumber, field: field.label, message: `${field.label} “${value}” is already used by an existing item. Each value must be unique.` });
         } else if (priorRow !== undefined) {
-          issues.push({ row: rowNumber, field: field.label, message: `${field.label} duplicates row ${priorRow}. Each value must be unique.` });
+          duplicates.push({ row: rowNumber, field: field.label, message: `${field.label} duplicates row ${priorRow}. Each value must be unique.` });
         } else {
           seen.set(value, rowNumber);
         }
         uniqueValues.set(field.key, seen);
       }
     }
+    // The same redirect written twice is imported once.
+    if (collection.id !== "redirect-rules" || !redirects.has(redirectKey(row))) issues.push(...duplicates);
+    redirects.add(redirectKey(row));
     const missingRequired = fields.filter((field) => {
       if (!field.required) return false;
       try {
