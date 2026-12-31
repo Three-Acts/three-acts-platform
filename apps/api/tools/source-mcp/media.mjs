@@ -10,7 +10,12 @@ const file = {
 /** `clean` takes the place, device and names out of a photo. A direct upload doesn't pass through the API, which does the same. */
 export async function upload(request, a, clean = bytes => bytes) {
   const path = cms + "/collections/media-library/assets/file";
-  const bytes = Buffer.from(clean(Buffer.from(a.data, "base64")));
+  let bytes;
+  try {
+    bytes = Buffer.from(clean(Buffer.from(a.data, "base64")));
+  } catch (error) {
+    throw new SourceError("photo_unreadable", error.message);
+  }
   const metadata = { fileName: a.fileName, contentType: a.contentType, size: bytes.length };
   const prepared = await request(a, path, "POST", { mode: "prepare", ...metadata });
   if (prepared.mode === "bridge") return request(a, path, "POST", { ...metadata, data: bytes.toString("base64") });

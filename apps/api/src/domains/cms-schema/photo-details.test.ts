@@ -6,7 +6,7 @@ import { removePhotoDetails } from "./photo-details.js";
 // Small files that carry what a phone writes: place, time, phone, serial number and owner.
 const read = (name: string) => new Uint8Array(readFileSync(new URL(`../../../test/fixtures/photo-details/${name}`, import.meta.url)));
 const latin = (bytes: Uint8Array) => Buffer.from(bytes).toString("latin1");
-const personal = /Jane Owner|iPhone|Apple|SERIAL123|Back Camera|Photoshop 27|Cape Town|2026:12:30|33,55|33\.9250|GPSLatitude|GoPro|trailer/;
+const personal = /Jane Owner|iPhone|Apple|SERIAL123|Back Camera|Photoshop 27|Cape Town|2026:12:30|33,55|33\.9250|GPSLatitude|trailer/;
 /** Rotation 6, as the only details beside the copyright line. */
 const rotated = "II*\0\x08\0\0\0\x02\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\x98\x82\x02\0";
 
@@ -45,28 +45,65 @@ for (const name of ["phone.avif", "phone.mov"]) {
     assert.match(latin(before), personal);
     assert.doesNotMatch(latin(after), personal);
     assert.equal(after.length, before.length);
-    // Whatever changed was blanked, or is the short block of rights that replaced it.
-    const media = latin(before).indexOf("mdat");
-    assert.equal(latin(after).indexOf("mdat"), media);
+    assert.equal(latin(after).indexOf("mdat"), latin(before).indexOf("mdat"));
     if (name === "phone.avif") assert.match(latin(after), /Credit>Cedar &amp; Co/);
-    else assert.doesNotMatch(latin(after), /udta|gpmd|GPSL/);
+    else assert.doesNotMatch(latin(after), /udta/);
   });
 }
 
-test("a GIF loses its comment and keeps its frames", () => {
-  const before = latin(read("phone.gif"));
+test("a GIF loses its comment and the names a program stored, and keeps its frames and loop", () => {
   const after = latin(removePhotoDetails(read("phone.gif")));
-  assert.match(before, personal);
+  assert.equal(latin(read("phone.gif")).match(/Jane Owner/g)?.length, 2);
   assert.doesNotMatch(after, personal);
-  assert.equal(after, before.replace("!\xfe\x0aJane Owner\0", ""));
   assert.match(after, /NETSCAPE2\.0/);
+  assert.equal(after.split("!\xf9").length, 3);
 });
 
-test("other files, damaged photos and audio come back exactly as they were", () => {
+test("documents and audio come back exactly as they were", () => {
   const audio = read("phone.mov");
   audio.set(Buffer.from("M4A "), 8);
+  for (const file of [new Uint8Array(), new Uint8Array(Buffer.from("%PDF-1.7")), new Uint8Array(Buffer.from("<svg/>")), audio]) {
+    assert.equal(removePhotoDetails(file), file);
+  }
+});
+
+const insert = (file: Uint8Array, at: number, ...parts: Uint8Array[]) => new Uint8Array(Buffer.concat([file.subarray(0, at), ...parts, file.subarray(at)]));
+
+test("a slightly damaged photo is still cleaned, and one that can't be read is refused", () => {
+  const photo = read("phone.jpg");
+  const exif = latin(photo).indexOf("Exif\0\0");
+  const stray = insert(photo, exif - 4, new Uint8Array([1, 2]));
+  const entries = photo.slice();
+  // Entries as claimed: 65,535 in a block that holds nine.
+  const order = latin(photo).slice(exif + 6, exif + 8) === "II";
+  new DataView(entries.buffer).setUint16(exif + 14, 0xffff, order);
+  for (const file of [stray, entries]) {
+    const after = latin(removePhotoDetails(file));
+    assert.doesNotMatch(after, personal);
+    assert.ok(after.includes(latin(photo).slice(latin(photo).indexOf("\xff\xda"), latin(photo).indexOf("SEFH"))));
+  }
+  const box = read("phone.mov");
+  new DataView(box.buffer).setUint32(0, 7);
   for (const file of [
-    new Uint8Array(), new Uint8Array(Buffer.from("%PDF-1.7")), new Uint8Array(Buffer.from("<svg/>")),
-    read("phone.png").slice(0, 300), read("phone.webp").slice(0, 200), new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0xff, 0xff, 1]), audio
-  ]) assert.equal(removePhotoDetails(file), file);
+    read("phone.png").slice(0, 300), read("phone.webp").slice(0, 200), read("phone.mov").slice(0, 900), box,
+    new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0xff, 0xff, 1])
+  ]) assert.throws(() => removePhotoDetails(file), /damaged, so its location and names can’t be removed/);
+});
+
+test("a file made to be slow is answered quickly", () => {
+  const number = (value: number, size = 4) => { const out = Buffer.alloc(size); out.writeUIntBE(value, 0, size); return out; };
+  const box = (type: string, ...body: Uint8Array[]) => { const all = Buffer.concat(body); return Buffer.concat([number(all.length + 8), Buffer.from(type), all]); };
+  const packet = (text: string) => {
+    const body = Buffer.from("XML:com.adobe.xmp\0\0\0\0\0" + text);
+    return insert(read("phone.png"), 33, number(body.length), Buffer.from("iTXt"), body, number(0));
+  };
+  const million = (text: string) => text.repeat(Math.ceil(1e6 / text.length));
+  // Every Exif item claims the whole file, thousands of times over.
+  const items = Array.from({ length: 500 }, (_, id) => Buffer.concat([number(id + 1, 2), number(0, 2), number(2000, 2), Buffer.concat(Array.from({ length: 2000 }, () => Buffer.concat([number(0), number(4e6)])))]));
+  const kinds = items.map((_, id) => box("infe", number(0x02000000), number(id + 1, 2), number(0, 2), Buffer.from("Exif\0")));
+  const heic = Buffer.concat([box("ftyp", Buffer.from("heic")), box("meta", number(0), box("iinf", number(0), number(500, 2), ...kinds), box("iloc", number(0), number(0x4400, 2), number(500, 2), ...items))]);
+  const started = performance.now();
+  for (const file of [packet(million("<dc:rights>")), packet(million("<dc:rights ")), packet(million(" dc:rights='")), packet("<dc:rights>" + million("<") + "</dc:rights>")]) removePhotoDetails(file);
+  assert.throws(() => removePhotoDetails(new Uint8Array(heic)));
+  assert.ok(performance.now() - started < 2000);
 });

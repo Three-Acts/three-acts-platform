@@ -1,9 +1,9 @@
-import { DeleteObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client, S3ServiceException } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client, S3ServiceException } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { CmsError } from "../../domains/cms-schema/index.js";
 import { MAIN_SITE_SLUG, currentSite, currentWorkspace, siteKey } from "../workspaces.js";
 import { ensureSiteBucket, siteFileKey, siteBucket, siteClient, siteObject } from "./site-buckets.js";
-import { cmsBuckets, type CmsBlobStore, type StoredBlob, type BlobFile, type StoredFileInfo } from "./store.js";
+import { cmsBuckets, type CmsBlobStore, type StoredBlob } from "./store.js";
 
 // Browsers keep a file for a year. Cloudflare asks storage again after an hour,
 // so a deleted file stops being served within that time.
@@ -134,47 +134,13 @@ export class R2BlobStore implements CmsBlobStore {
   }
 
   async exists(blob: StoredBlob): Promise<boolean> {
-    return Boolean(await this.stat(blob));
-  }
-
-  async stat(blob: StoredBlob): Promise<StoredFileInfo | null> {
     try {
-      const file = await this.objectClient(blob).send(new HeadObjectCommand({ Bucket: blob.bucket, Key: blob.path }));
-      return { size: file.ContentLength ?? 0, contentType: file.ContentType, modifiedAt: (file.LastModified ?? new Date()).toISOString() };
+      await this.objectClient(blob).send(new HeadObjectCommand({ Bucket: blob.bucket, Key: blob.path }));
+      return true;
     } catch (error) {
-      if (error instanceof S3ServiceException && error.$metadata.httpStatusCode === 404) return null;
+      if (error instanceof S3ServiceException && error.$metadata.httpStatusCode === 404) return false;
       throw error;
     }
-  }
-
-  /** A site can have files in the shared bucket from before it got its own. */
-  async list(): Promise<BlobFile[]> {
-    const shared = [...cmsBuckets()].map((bucket) => this.listObjects(this.client, this.bucket, this.origin, `${this.sitePrefix()}${bucket}/`));
-    const own = siteBucket(siteKey());
-    return (await Promise.all([
-      ...shared,
-      ...(own ? [this.listObjects(this.dedicated ??= siteClient(), own.bucket, own.origin)] : [])
-    ])).flat();
-  }
-
-  private async listObjects(client: S3Client, bucket: string, origin: string, prefix?: string): Promise<BlobFile[]> {
-    const files: BlobFile[] = [];
-    let after: string | undefined;
-    do {
-      const page = await client.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: after })).catch((error: unknown) => {
-        // A site that never had an upload has no bucket of its own yet.
-        if (error instanceof S3ServiceException && error.$metadata.httpStatusCode === 404) return null;
-        throw error;
-      });
-      for (const { Key, LastModified, Size } of page?.Contents ?? []) {
-        if (!Key || !Size) continue;
-        const url = `${origin}/${Key.split("/").map(encodeURIComponent).join("/")}`;
-        const blob = this.locate(url);
-        if (blob) files.push({ ...blob, url, size: Size, modifiedAt: (LastModified ?? new Date()).toISOString() });
-      }
-      after = page?.IsTruncated ? page.NextContinuationToken : undefined;
-    } while (after);
-    return files;
   }
 
   async delete(blob: StoredBlob): Promise<void> {

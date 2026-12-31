@@ -303,6 +303,7 @@ test("a photo is cleaned before it is sent, straight to storage or through the A
     }, { data: Buffer.from("jpgGPS").toString("base64"), fileName: "a.jpg", contentType: "image/jpeg" }, clean);
   }
   assert.deepEqual(sent, ["jpg", "jpg"]);
+  await assert.rejects(upload(() => assert.fail("nothing is sent"), { data: "YQ==", fileName: "a.jpg" }, () => { throw new Error("Damaged."); }), error => error.result.code === "photo_unreadable");
 });
 
 /** A fixture API with one large editorial queue, as an agent meets it. */

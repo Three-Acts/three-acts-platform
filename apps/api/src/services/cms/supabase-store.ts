@@ -18,7 +18,7 @@ import {
 } from "../../domains/cms-schema/index.js";
 import { getServiceClient } from "../supabase.js";
 import type { RecordVersion, VersionQuery } from "./versions.js";
-import { articlePublicationTime, cmsBuckets, keepPaused, publicSnapshot, type CmsBlobStore, type CmsDataStore, type FileDeletionQuery, type NewRecordRow, type PublicationQueues, type QueuedFileDeletion, type StoredBlob, type StoredFileInfo, type UpdateRecordOptions } from "./store.js";
+import { articlePublicationTime, cmsBuckets, keepPaused, publicSnapshot, type CmsBlobStore, type CmsDataStore, type FileDeletionQuery, type NewRecordRow, type PublicationQueues, type QueuedFileDeletion, type StoredBlob, type UpdateRecordOptions } from "./store.js";
 
 /** Field types whose backing column is free text and safe to `ilike` search over. */
 const SEARCHABLE_FIELD_TYPES = new Set<CmsField["type"]>(["text", "textarea", "slug"]);
@@ -596,13 +596,6 @@ export class SupabaseBlobStore implements CmsBlobStore {
       }
     }
     return null;
-  }
-
-  async stat(blob: StoredBlob): Promise<StoredFileInfo | null> {
-    if (!await this.exists(blob)) return null;
-    const { data, error } = await requireClient().storage.from(blob.bucket).info(blob.path);
-    if (error) throw error;
-    return { size: data.size ?? 0, contentType: data.contentType, modifiedAt: data.lastModified ?? data.createdAt };
   }
 
   async exists(blob: StoredBlob): Promise<boolean> {

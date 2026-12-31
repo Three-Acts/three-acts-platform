@@ -9,14 +9,16 @@
  *
  * Stays: rotation, colour profile, animation, and the photographer's copyright
  * line, credit line, link to the licence and AI label, which Google Images reads.
+ *
+ * Throws when a photo or video can't be read, since its place would go public.
+ * Any other file comes back as it was.
  */
 export function removePhotoDetails(file: Uint8Array): Uint8Array {
   try {
     const clean = cleaner(file)?.(file);
     return clean && !same(clean, file) ? clean : file;
   } catch {
-    // A damaged file is the uploader's to notice. Refusing it here would only hide why.
-    return file;
+    throw new Error("This photo or video is damaged, so its location and names can’t be removed. Open it, save a new copy and upload that.");
   }
 }
 
@@ -52,22 +54,27 @@ function numbers(size: 2 | 4, little: boolean, ...values: number[]): Uint8Array 
 
 const ORIENTATION = 0x0112;
 const COPYRIGHT = 0x8298;
+/** Longer than any copyright or credit line. It bounds the work on a file made to be slow. */
+const LONGEST_LINE = 2000;
 
 /** The same EXIF block with only the rotation and copyright line. Null when it had neither. */
 function cleanExif(tiff: Uint8Array): Uint8Array | null {
   const order = text(tiff, 0, 2);
-  if (order !== "II" && order !== "MM") return null;
+  if (order !== "II" && order !== "MM" || tiff.length < 8) return null;
   const data = view(tiff);
   const little = order === "II";
   const start = data.getUint32(4, little);
   let orientation = 1;
   let copyright = new Uint8Array();
-  for (let index = 0; index < data.getUint16(start, little); index += 1) {
+  const entries = start + 2 <= tiff.length ? data.getUint16(start, little) : 0;
+  for (let index = 0; index < entries; index += 1) {
     const entry = start + 2 + index * 12;
+    // Whatever a damaged block still says is enough. The rest is dropped with it.
+    if (entry + 12 > tiff.length) break;
     const tag = data.getUint16(entry, little);
     if (tag === ORIENTATION) orientation = data.getUint16(entry + 8, little);
-    if (tag === COPYRIGHT && data.getUint16(entry + 2, little) === 2) {
-      const length = data.getUint32(entry + 4, little);
+    if (tag === COPYRIGHT && !copyright.length && data.getUint16(entry + 2, little) === 2) {
+      const length = Math.min(data.getUint32(entry + 4, little), LONGEST_LINE);
       const from = length > 4 ? data.getUint32(entry + 8, little) : entry + 8;
       if (latin(tiff.subarray(from, from + length)).replace(/[\0\s]/g, "")) copyright = tiff.slice(from, from + length);
     }
@@ -96,13 +103,23 @@ const RIGHTS = {
   Iptc4xmpExt: ["http://iptc.org/std/Iptc4xmpExt/2008-02-29/", "DigitalSourceType"]
 } as const;
 
+/** A property's text, written as an element or an attribute. Reads forward only, so a hostile packet can't slow it down. */
+function readXmp(xmp: string, name: string): string {
+  const open = xmp.indexOf(`<${name}`);
+  const close = open < 0 ? -1 : xmp.indexOf(`</${name}>`, open);
+  if (close > 0) return xmp.slice(xmp.indexOf(">", open) + 1, close).replace(/<[^<>]*>/g, " ").trim();
+  const attribute = new RegExp(`\\s${name}=["']`).exec(xmp);
+  if (!attribute) return "";
+  const from = attribute.index + attribute[0].length;
+  return xmp.slice(from, Math.max(from, xmp.indexOf(xmp[from - 1], from))).trim();
+}
+
 /** The same XMP packet with only the photographer's rights and the AI label. Null when it had none. */
 function cleanXmp(packet: Uint8Array): Uint8Array | null {
   const xmp = latin(packet);
   const found = Object.entries(RIGHTS).flatMap(([prefix, [namespace, name]]) => {
-    const element = new RegExp(`<${prefix}:${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${prefix}:${name}>`).exec(xmp)?.[1].replace(/<[^>]*>/g, " ");
-    const value = (element ?? new RegExp(`\\s${prefix}:${name}=(["'])([\\s\\S]*?)\\1`).exec(xmp)?.[2] ?? "").trim();
-    if (!value) return [];
+    const value = readXmp(xmp, `${prefix}:${name}`);
+    if (!value || value.length > LONGEST_LINE) return [];
     const written = prefix === "dc" ? `<rdf:Alt><rdf:li xml:lang="x-default">${value}</rdf:li></rdf:Alt>` : value;
     return [{ namespace: ` xmlns:${prefix}="${namespace}"`, element: `<${prefix}:${name}>${written}</${prefix}:${name}>` }];
   });
@@ -154,8 +171,10 @@ function cleanJpeg(file: Uint8Array): Uint8Array {
     parts.push(Uint8Array.of(0xff, marker), numbers(2, false, content.length + 2), content);
   };
   let at = 2;
+  let picture = false;
   while (at + 4 <= file.length) {
-    if (file[at] !== 0xff) throw new Error("Not a JPEG segment");
+    // Stray bytes between segments are skipped, as any viewer does.
+    if (file[at] !== 0xff || !file[at + 1]) { at += 1; continue; }
     const marker = file[at + 1];
     if (marker === 0xff) { at += 1; continue; }
     // Phones put more after the end: a short video, or the picture before editing.
@@ -179,10 +198,12 @@ function cleanJpeg(file: Uint8Array): Uint8Array {
     }
     at = end;
     if (marker !== 0xda) continue;
+    picture = true;
     // The picture itself runs to the next marker. 00 and the restart markers belong to it.
     while (at < file.length && !(file[at] === 0xff && file[at + 1] !== 0 && file[at + 1] !== 0xff && !(file[at + 1] >= 0xd0 && file[at + 1] <= 0xd7))) at += 1;
     parts.push(file.subarray(end, at));
   }
+  if (!picture) throw new Error("No picture");
   parts.push(Uint8Array.of(0xff, 0xd9));
   return join(parts);
 }
@@ -267,7 +288,8 @@ function cleanGif(file: Uint8Array): Uint8Array {
     if (file[at] === 0x2c) end = blocks(at + 11 + colours(file[at + 9]));
     else if (file[at] === 0x21) {
       end = blocks(at + 2);
-      keep = file[at + 1] !== 0xfe && !(file[at + 1] === 0xff && text(file, at + 3, 8) === "XMP Data");
+      // Timing, looping and the colour profile. Programs put names in any other block.
+      keep = file[at + 1] === 0xf9 || file[at + 1] === 0xff && ["NETSCAPE2.0", "ANIMEXTS1.0", "ICCRGBG1012"].includes(text(file, at + 3, 11));
     } else throw new Error("Not a GIF block");
     if (end > file.length) throw new Error("A GIF block is cut short");
     if (keep) parts.push(file.subarray(at, end));
@@ -295,7 +317,7 @@ function cleanMedia(original: Uint8Array): Uint8Array {
     for (let at = from; at + 8 <= to;) {
       const size = data.getUint32(at);
       const end = size === 0 ? to : at + (size === 1 ? long(at + 8) : size);
-      if (end < at + 8 || end > to) break;
+      if (end < at + 8 || end > to) throw new Error("A box is cut short");
       found.push({ type: text(file, at + 4, 4), at, body: at + (size === 1 ? 16 : 8), end });
       at = end;
     }
@@ -340,6 +362,8 @@ function cleanMedia(original: Uint8Array): Uint8Array {
       return value;
     };
     const embedded = children.find(({ type }) => type === "idat")?.body ?? 0;
+    // Each block has bytes of its own, so together they can't be larger than the file.
+    let room = file.length;
     for (let count = read(version < 2 ? 2 : 4); count > 0; count -= 1) {
       const kind = kinds.get(read(version < 2 ? 2 : 4));
       const method = version ? read(2) & 15 : 0;
@@ -349,7 +373,9 @@ function cleanMedia(original: Uint8Array): Uint8Array {
       for (let extents = read(2); extents > 0; extents -= 1) {
         if (version) read(sizes & 15);
         const from = base + read(sizes >> 12);
-        ranges.push([from, Math.min(from + read(sizes >> 8 & 15), file.length)]);
+        const to = from + read(sizes >> 8 & 15);
+        if (kind) ranges.push([from, to]);
+        if (kind && (room -= to - from) < 0 || to > file.length || !(sizes >> 8)) throw new Error("An item is out of place");
       }
       if (!kind || method > 1) continue;
       const before = join(ranges.map(([from, to]) => file.slice(from, to)));
@@ -361,28 +387,6 @@ function cleanMedia(original: Uint8Array): Uint8Array {
     }
   }
 
-  /** A phone can record its place, or its movements, second by second in a track of their own. */
-  function blankSamples(track: Box) {
-    const table = inside(track, "mdia", "minf", "stbl");
-    const at = (type: string) => inside(table, type)?.body;
-    const [sizes, groups, chunks, wide] = [at("stsz"), at("stsc"), at("stco"), at("co64")];
-    const offsets = chunks ?? wide;
-    if (sizes === undefined || groups === undefined || offsets === undefined) return;
-    const fixed = data.getUint32(sizes + 4);
-    const samples = data.getUint32(sizes + 8);
-    let sample = 0;
-    let group = 0;
-    for (let chunk = 0; chunk < data.getUint32(offsets + 4) && sample < samples; chunk += 1) {
-      while (group + 1 < data.getUint32(groups + 4) && data.getUint32(groups + 8 + (group + 1) * 12) <= chunk + 1) group += 1;
-      let length = 0;
-      for (let left = data.getUint32(groups + 12 + group * 12); left > 0 && sample < samples; left -= 1, sample += 1) {
-        length += fixed || data.getUint32(sizes + 12 + sample * 4);
-      }
-      const from = wide === undefined ? data.getUint32(offsets + 8 + chunk * 4) : long(offsets + 8 + chunk * 8);
-      file.fill(0, from, from + length);
-    }
-  }
-
   const undate = (box: Box | undefined) => { if (box) file.fill(0, box.body + 4, box.body + (file[box.body] ? 20 : 12)); };
 
   function cleanMovie(movie: Box) {
@@ -391,11 +395,6 @@ function cleanMedia(original: Uint8Array): Uint8Array {
       if (box.type === "mvhd") undate(box);
       if (box.type !== "trak") continue;
       const handler = inside(box, "mdia", "hdlr");
-      if (handler && text(file, handler.body + 8, 4) === "meta") {
-        blankSamples(box);
-        blank(box);
-        continue;
-      }
       undate(inside(box, "tkhd"));
       undate(inside(box, "mdia", "mdhd"));
       // Some cameras sign the track with their name.
