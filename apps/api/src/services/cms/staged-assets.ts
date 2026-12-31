@@ -1,4 +1,5 @@
 import { requireAvailableFiles } from "./asset-uses.js";
+import { contentTypeFor } from "./content-types.js";
 import { uploadId } from "./site-buckets.js";
 import { CmsError, type CmsCollection, type CmsRecord } from "../../domains/cms-schema/index.js";
 import { getBlobStore, getDataStore } from "./resolve-store.js";
@@ -60,7 +61,7 @@ export async function savedUploads(records: CmsRecord[]) {
     return [{ entry, id, values: {
       // An address alone keeps only a simplified name.
       assetName: text(known.fileName) || entry.url.split("/").at(-1)!.replace("_" + id, ""),
-      altText: text(known.alt), license: "owned", sensitive: false, file: entry.url, fileType: text(known.contentType),
+      altText: text(known.alt), license: "owned", sensitive: false, file: entry.url, fileType: text(known.contentType) || contentTypeFor(entry.url),
       fileSize: Number(known.size) || 0, width: Number(known.width) || 0, height: Number(known.height) || 0,
       uploadedAt: new Date().toISOString()
     } }];
