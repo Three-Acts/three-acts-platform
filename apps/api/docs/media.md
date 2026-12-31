@@ -29,7 +29,7 @@ A photo or video loses what it says about the person who took it before it is st
 | Captions, keywords, editing software and history | The link to the licence |
 | Embedded previews, and the clip or original that some phones put after the picture | The label in its XMP data that says a picture was made with AI |
 
-This covers JPEG, PNG, WebP, GIF, HEIC, AVIF, MP4 and MOV. One that is too damaged to read is refused. HDR photos that keep their extra brightness after the picture, as Android phones do, become standard ones.
+This covers JPEG, PNG, WebP, GIF, HEIC, AVIF, MP4 and MOV. One that is too damaged to read is refused, and so is an MP4 with a camera maker's own data after its end. HDR photos that keep their extra brightness after the picture, as Android phones do, become standard ones.
 
 Source does this in the browser, so the original never leaves the device. The API does it for files sent through it and for images an import downloads, and the Source MCP server does it before it uploads. A program that asks for a direct upload URL and sends its own file has to use `removePhotoDetails` first, since the API never sees that file.
 
