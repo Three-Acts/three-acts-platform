@@ -125,7 +125,7 @@ try {
   assert.deepEqual([to(owner).length, to(desk).length, waiting()], [1, 1, 0]);
   assert.equal(to(finance).length, 1);
   assert.equal(to(finance)[0].reply_to, "payer@people.example");
-  assert.match(to(finance)[0].text, /INV-7/);
+  assert.match(to(finance)[0].text, /^Form: Finance\n[^]*INV-7/);
   assert.doesNotMatch(to(finance)[0].text, /Visitor/);
   for (const [summary] of [to(owner), to(desk)]) {
     assert.doesNotMatch(summary.text, /Payer|INV-7/);

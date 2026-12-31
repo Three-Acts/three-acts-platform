@@ -27,6 +27,12 @@ test("a separate email replies to the person, and says so when it can't", () => 
   assert.notDeepEqual(mail.headers, answersEmail("Cedar", person(1), address).headers, "Gmail never stacks two people");
 });
 
+test("the email names the form, whether it is built in, set up in Source or only on the website", () => {
+  const text = (values: Parameters<typeof personOf>[1]) => answersEmail("Cedar", personOf("x", { message: "Hi", ...values })).text;
+  assert.match(text({ form: "contact" }), /^Form: Contact\n/);
+  assert.match(text({ form: "custom-invoices", customFields: JSON.stringify({ formLabel: "Invoices & refunds", fields: [] }) }), /^Form: Invoices & refunds\n/);
+});
+
 test("one person alone gets the normal email", () => {
   const [{ ids, mail }, ...rest] = summaryEmails("Cedar", [person(7)], address);
   assert.deepEqual([ids, rest.length, mail.replyTo, mail.subject], [["id-7"], 0, "p7@example.test", "New form submission from Cedar"]);

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { parseBooking, type SubmissionAnswer } from "../../contracts/forms/index.js";
+import { formLabels, parseBooking, type FormType, type SubmissionAnswer } from "../../contracts/forms/index.js";
 import type { CmsRecord } from "../../domains/cms-schema/index.js";
 import { escapeHtml, type EmailMessage } from "../email.js";
 import { bookingLines } from "./bookings.js";
@@ -16,16 +16,17 @@ function answerText({ value, optionLabel }: SubmissionAnswer): string {
 
 function answersOf(values: Partial<CmsRecord["values"]>): Answer[] {
   const custom = typeof values.customFields === "string" && values.customFields
-    ? (JSON.parse(values.customFields) as { fields: SubmissionAnswer[] }).fields : [];
+    ? JSON.parse(values.customFields) as { formLabel: string; fields: SubmissionAnswer[] } : undefined;
   const booking = parseBooking(values.booking);
   return [
+    { label: "Form", text: custom?.formLabel ?? formLabels[values.form as FormType] ?? "" },
     ...(booking ? bookingLines(booking) : []),
     { label: "Name", text: String(values.submittedBy ?? "") },
     { label: "Email", text: String(values.email ?? "") },
     { label: "Company", text: String(values.company ?? "") },
     { label: "Phone", text: String(values.phone ?? "") },
     { label: "Message", text: String(values.message ?? "") },
-    ...custom.map((answer) => ({ label: answer.label, text: answerText(answer) })),
+    ...(custom?.fields ?? []).map((answer) => ({ label: answer.label, text: answerText(answer) })),
     { label: "Attached PDF (in Source)", text: String(values.briefName ?? "") }
   ].filter(({ text }) => text.trim());
 }

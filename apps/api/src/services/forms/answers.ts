@@ -11,8 +11,6 @@ import { resolveFormDefinition } from "./publication.js";
 
 type CustomSubmission = {
   id: string; revision: string; email?: string; name?: string; snapshot: string;
-  /** No definition exists for this form, so tighter limits apply. */
-  open?: true;
   /** The time it asks for. It isn't taken until the submission is stored. */
   placement?: BookingPlacement;
 };
