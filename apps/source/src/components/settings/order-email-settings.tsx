@@ -66,7 +66,7 @@ export function OrderEmailSettings({ config, draft, errors, example, managesSend
               <AddressList
                 addresses={draft.recipients} disabled={saving} error={errors[ORDER_EMAIL_FIELDS.recipients]} label="Send alerts to"
                 onChange={({ addresses, typed }) => onEdit({ typed, ...(addresses && { recipients: addresses }) }, ORDER_EMAIL_FIELDS.recipients)}
-                reach={() => "full"} typed={draft.typed}
+                typed={draft.typed}
               />
             </div>
             <Button onClick={() => setPreview("alert")}>Preview alert</Button>
