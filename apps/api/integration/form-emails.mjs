@@ -53,8 +53,10 @@ const doc = sampleAgency();
 const site = doc.workspaces.find(({ key }) => key === "cedar-house").sites.find(({ slug }) => slug === "journal");
 site.features = ["forms"];
 site.config = { ...site.config, email: { from: "Journal <hello@journal.example>", replyTo: "team@journal.example" } };
+const quiet = doc.workspaces.find(({ key }) => key === "cedar-house").sites.find(({ slug }) => slug === "shop");
+quiet.features = ["forms"];
 const directory = recipients => {
-  site.forms = { version: 1, recipients: { default: recipients, forms: {} } };
+  site.forms = quiet.forms = { version: 1, recipients: { default: recipients, forms: {} } };
   query(`update public.agency_documents set document=${literal(JSON.stringify(doc))}, version=version+1 where id='agency';`);
 };
 directory([owner, desk]);
@@ -68,9 +70,9 @@ const enquiry = index => index % 2
   ? { form: "custom-enrolment", name: `Visitor ${index}`, email: `visitor${index}@people.example`, fields: { phone: `+27 82 555 ${index}`, message: `Can I book for ${index} people?` } }
   : contact(index);
 const contact = index => ({ form: "contact", name: `Visitor ${index}`, email: `visitor${index}@people.example`, phone: `+27 82 555 ${index}`, message: `Can I book for ${index} people?` });
-async function submit(body) {
+async function submit(body, slug = "journal") {
   const response = await realFetch(url + "/forms/submit", {
-    method: "POST", headers: { "Content-Type": "application/json", "x-workspace": "cedar-house", "x-site": "journal", "Idempotency-Key": randomUUID() }, body: JSON.stringify(body)
+    method: "POST", headers: { "Content-Type": "application/json", "x-workspace": "cedar-house", "x-site": slug, "Idempotency-Key": randomUUID() }, body: JSON.stringify(body)
   });
   assert.equal(response.status, 201, await response.text());
 }
@@ -100,13 +102,20 @@ try {
     assert.equal(mail.reply_to, "team@journal.example", "the notice never gives the visitor away");
     assert.doesNotMatch(JSON.stringify(mail), /visitor|555|people\?/i);
   }
-  // Three minutes after the 101st, without any other request.
+  // Three minutes after the 101st, without any other request or a schedule. The email service refuses the
+  // first try, and the same wait tries again a minute later.
   emails = [];
   over();
   mock.timers.tick(180_000);
   await settle(() => false);
   assert.equal(emails.length, 0);
+  let refused = 0;
+  refuse = () => ++refused <= 2;
   mock.timers.tick(1_000);
+  await settle(() => query("select count(*) from source_private.form_emails where attempts=1 and lease is null;") === "52");
+  assert.deepEqual([refused, emails.length], [2, 0]);
+  over();
+  mock.timers.tick(61_000);
   mock.timers.reset();
   await settle(() => emails.length === 2 && !waiting());
   assert.deepEqual([to(owner).length, to(desk).length, waiting()], [1, 1, 0]);
@@ -130,9 +139,17 @@ try {
   refuse = () => false;
   assert.equal(await check(), 0, "not again before its minute is over");
   over();
-  // Any later visitor sends what a cut-off sender left behind.
   assert.equal(await check(), 1);
   assert.deepEqual([to(owner).length, to(desk).length, waiting(), to(owner)[0].reply_to], [1, 1, 0, "visitor127@people.example"]);
+
+  // On a quiet website without a schedule, the next visitor's request sends what a cut-off sender left behind.
+  emails = [];
+  await submit(enquiry(1), "shop");
+  query(`insert into source_private.form_emails(workspace,site,submission,recipient,due)
+    select workspace,site,id,${literal(owner)},now() from source_private.form_submissions where site='shop';`);
+  await submit(enquiry(2), "shop");
+  await settle(() => !waiting());
+  assert.deepEqual([to(owner).map(mail => mail.reply_to), waiting()], [["visitor1@people.example", "visitor2@people.example", "visitor1@people.example"], 0]);
 
   // 3. Someone is taken off the list during the wait.
   emails = [];

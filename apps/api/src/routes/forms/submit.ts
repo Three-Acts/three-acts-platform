@@ -163,23 +163,27 @@ export default withApi(["POST"], async (request, response) => {
       assertRateLimit(email);
     }
     const rule = spam ? undefined : inboxRule(values.form);
-    let booked: CmsRecord | undefined;
+    let booked: Pick<CmsRecord, "values"> | undefined;
     const created = await storeSubmission(async () => {
-      if (options.placement) {
-        const stored = await storeBooking({
-          id, receipt: submissionId, placement: options.placement,
-          values: { ...values, unread: rule ? "yes" : "" } as CmsRecord["values"]
-        });
-        if (stored.result === "conflict") throw new ApiError(409, "submission_conflict", "Use a new submission key for changed answers.");
-        booked = stored.record;
-        return stored.result === "created";
-      }
       try {
+        if (options.placement) {
+          const stored = await storeBooking({
+            id, receipt: submissionId, placement: options.placement,
+            values: { ...values, unread: rule ? "yes" : "" } as CmsRecord["values"]
+          });
+          if (stored.result === "conflict") throw new ApiError(409, "submission_conflict", "Use a new submission key for changed answers.");
+          booked = stored.record;
+          return stored.result === "created";
+        }
         await createSystemRecord("form-submissions", { ...values, submissionId, unread: rule ? "yes" : "", ...(spam && { spam: "yes" }) }, "not_published", id, options.briefData);
         return true;
       } catch (error) {
-        if (!supplied || !(await hasReceipt(id, submissionId))) throw error;
-        return false;
+        if (!supplied || (error instanceof ApiError && explained.has(error.code)) || !(await hasReceipt(id, submissionId))) throw error;
+        // Another request with this key stored it and sends the emails.
+        if (!sharedCms() || (isCmsError(error) && error.code === "conflict")) return false;
+        // It is stored, but the database's answer was lost. Nobody else will tell the client.
+        if (options.placement) booked = { values: { ...values, booking: JSON.stringify({ resource: "", ...options.placement.booking }) } as CmsRecord["values"] };
+        return true;
       }
     });
     if (created && rule?.recipient) await notifyResponder(rule.recipient, id);

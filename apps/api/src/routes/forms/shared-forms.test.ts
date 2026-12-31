@@ -21,7 +21,7 @@ import workspaces from "../cms/workspaces.js";
 import submit from "./submit.js";
 
 type Row = { id: string; receipt: string; record: CmsRecord };
-type Options = { forms?: SiteForms; hosted?: boolean; rejectSubmit?: string; allow?: (maximum: number) => boolean; seen?: string };
+type Options = { forms?: SiteForms; hosted?: boolean; rejectSubmit?: string; loseAnswer?: boolean; allow?: (maximum: number) => boolean; seen?: string };
 
 /**
  * The database rules are proved against PostgreSQL in integration/shared-forms.*.
@@ -48,7 +48,7 @@ function fixture(t: TestContext, options: Options = {}) {
   setAgencyStoreForTests(new MemoryAgencyStore(doc));
 
   const rows = new Map<string, Row[]>();
-  const emails: { to: string[]; subject: string; text: string; html: string }[] = [];
+  const emails: { to: string[]; subject: string; text: string; html: string; reply_to?: string }[] = [];
   const maxima: number[] = [];
   const submitted: { undefined: boolean; defined: string[] }[] = [];
   let reads = 0;
@@ -74,6 +74,7 @@ function fixture(t: TestContext, options: Options = {}) {
       if (!record) return Response.json("missing");
       stored.push({ id, receipt, record });
       submitted.push(input.input);
+      if (options.loseAnswer) throw new TypeError("connection reset");
       return Response.json("created");
     }
     assert.equal(name, "source_forms");
@@ -205,6 +206,10 @@ test("an open form can send the person's email and name among its answers", asyn
   assert.deepEqual(await contact({ email: "other@example.test" }, { email: "a@example.test", name: "Ada" }), ["a@example.test", "Ada", 1]);
   assert.deepEqual(await contact({ email: "call me", name: "two\nlines" }), ["", "Form respondent", 2]);
   assert.deepEqual(await contact({ email: ["a@example.test"], name: 4 }), ["", "Form respondent", 2]);
+  for (const key of ["emailAddress", "Email address", "your-email", "E-mail", "contact_email"]) assert.equal((await contact({ [key]: "lee@example.test" }))[0], "lee@example.test", key);
+  assert.equal((await contact({ friendEmail: "friend@example.test", "email me": true }))[0], "", "someone else's address is only an answer");
+  assert.equal((await contact({ workEmail: "a@example.test", personalEmail: "b@example.test" }))[0], "", "nothing says which one to answer");
+  assert.equal((await contact({ workEmail: "a@example.test", email: "b@example.test" }))[0], "b@example.test");
 });
 
 test("a stored definition takes over from the open rules without a rebuild", async (t) => {
@@ -252,6 +257,14 @@ test("hosted websites use the shared request limits, and a spent email allowance
   allowed = (maximum) => maximum !== 1000;
   assert.equal((await call(submit, site, { body: contact })).status, 429);
   assert.equal(rows.get(site)?.length, 3);
+});
+
+test("a submission whose stored answer got lost on the way still reaches the client, once", async (t) => {
+  const { site, rows, emails } = fixture(t, { loseAnswer: true, forms: { version: 1, recipients: { default: [P.hannah.email], forms: {} } } });
+  const key = randomUUID();
+  const body = open({ note: "Hello" }, { email: "lee@example.test" });
+  for (let i = 0; i < 2; i++) assert.equal((await call(submit, site, { body, key })).status, 201);
+  assert.deepEqual([rows.get(site)?.length, emails.length, emails[0].reply_to], [1, 1, "lee@example.test"]);
 });
 
 test("answers reach current readers only, and everyone else gets a notice", async (t) => {

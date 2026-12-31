@@ -47,7 +47,7 @@ const escaped = (value: string) => escapeHtml(value).replace(/\r\n?|\n/g, "<br>"
 const apart = () => ({ "X-Entity-Ref-ID": crypto.randomUUID() });
 
 export function answersEmail(site: string, { answers, email }: Person, url: string): Mail {
-  const unreachable = email ? [] : ["This person left no email address that works, so a reply won't reach them."];
+  const unreachable = email ? [] : ["Pressing Reply won't reach this person. Use the contact details above, if they left any."];
   return {
     subject: `New form submission from ${site}`,
     text: [...answers.map(({ label, text }) => `${label}: ${text}`), ...unreachable, `Open it in Source: ${url}`].join("\n\n"),
@@ -75,15 +75,21 @@ export function limitEmail(site: string): Mail {
 
 /** Gmail hides what comes after about 100 KB of an email. */
 const EMAIL_BYTES = 80_000;
-/** Full answers per summary. A flood of long messages gets short lines after this. */
-const FULL_BYTES = 10 * EMAIL_BYTES;
+/** Emails with full answers per summary. In a flood of long messages the people after that take a short line. */
+const FULL_EMAILS = 10;
 
 /** Email apps open a new message to this person. */
 const writeTo = (email: string) => `<a href="mailto:${escapeHtml(encodeURIComponent(email).replaceAll("%40", "@"))}">${escapeHtml(email)}</a>`;
 
+/** A short line has one of each at most, so nobody can fill it up with fields of their own. */
+function contactDetails({ answers, email }: Person): string[] {
+  const first = (label: RegExp, length: number) => answers.find((answer) => label.test(answer.label))?.text.trim().slice(0, length);
+  return [first(/^name$/i, 80), email ?? first(/^e-?mail/i, 254), first(/phone|mobile|cell|whats ?app/i, 40)].filter((text) => text !== undefined);
+}
+
 /**
  * Everyone who got no email of their own, oldest first, in as few emails as the
- * inbox shows whole. Nobody is left out: past `FULL_BYTES` a person takes one
+ * inbox shows whole. Nobody is left out: after `FULL_EMAILS` a person takes one
  * line with their name, contact details and the link to their answers.
  */
 export function summaryEmails(site: string, people: Person[], address: string): { mail: Mail; ids: string[] }[] {
@@ -92,38 +98,40 @@ export function summaryEmails(site: string, people: Person[], address: string): 
 
   type Part = { ids: string[]; text: string[]; html: string[]; bytes: number; short: boolean };
   const parts: Part[] = [];
-  let used = 0;
+  let short = false;
   for (const [index, person] of people.entries()) {
     const url = link(person);
-    const short = used >= FULL_BYTES;
     const position = `${index + 1} of ${people.length}`;
-    const answers = short
-      ? person.answers.filter(({ label }) => ["Name", "Email", "Phone"].includes(label)).map(({ label, text }) => ({ label, text: text.slice(0, 254) }))
-      : person.answers;
-    const shown = ({ label, text }: Answer) => label === "Email" && person.email ? writeTo(person.email) : escaped(text);
     const open = `<a href="${escapeHtml(url)}">Open it in Source</a>`;
-    const html = short
-      ? `<p><strong>${position}</strong> ${[...answers.map(shown), open].join(", ")}</p>`
-      : `<hr><h3>${position}</h3>${answers.map((answer) => `<p><strong>${escapeHtml(answer.label)}</strong><br>${shown(answer)}</p>`).join("")}<p>${open}</p>`;
-    const text = short
-      ? [`${position}: ${answers.map((answer) => answer.text).join(", ")}`, url].join("\n")
-      : [`--- ${position} ---`, ...answers.map((answer) => `${answer.label}: ${answer.text}`), `Open it in Source: ${url}`].join("\n\n");
-    const bytes = Buffer.byteLength(html);
-    if (!short) used += bytes;
+    // Only the person's own address is a link. Another answer about an email address stays as it was given.
+    const shown = (text: string) => text.trim() === person.email ? writeTo(person.email) : escaped(text);
+    const entry = () => short ? {
+      html: `<p><strong>${position}</strong> ${[...contactDetails(person).map(shown), open].join(", ")}</p>`,
+      text: [`${position}: ${contactDetails(person).join(", ")}`, url].join("\n")
+    } : {
+      html: `<hr><h3>${position}</h3>${person.answers.map(({ label, text }) => `<p><strong>${escapeHtml(label)}</strong><br>${shown(text)}</p>`).join("")}<p>${open}</p>`,
+      text: [`--- ${position} ---`, ...person.answers.map(({ label, text }) => `${label}: ${text}`), `Open it in Source: ${url}`].join("\n\n")
+    };
+    let next = entry();
     let part = parts.at(-1);
-    if (!part || part.short !== short || part.bytes + bytes > EMAIL_BYTES) {
+    const fits = () => part && part.short === short && part.bytes + Buffer.byteLength(next.html) <= EMAIL_BYTES;
+    if (!short && parts.length === FULL_EMAILS && !fits()) {
+      short = true;
+      next = entry();
+    }
+    if (!part || !fits()) {
       part = { ids: [], text: [], html: [], bytes: 0, short };
       parts.push(part);
     }
     part.ids.push(person.id);
-    part.text.push(text);
-    part.html.push(html);
-    part.bytes += bytes;
+    part.text.push(next.text);
+    part.html.push(next.html);
+    part.bytes += Buffer.byteLength(next.html);
   }
-  return parts.map(({ html, ids, short, text }, index) => {
+  return parts.map(({ html, ids, short: brief, text }, index) => {
     const intro = [
       `${people.length} form submissions from ${site} got no email of their own, usually because many came at once. ` +
-        (short ? "There are too many to write out in full, so these have a link to their answers." : "This is what each person sent, oldest first."),
+        (brief ? "There are too many to write out in full, so these have a link to their answers." : "This is what each person sent, oldest first."),
       "Replying to this email doesn't reach the people below. Tap someone's email address to write to them."
     ];
     return {

@@ -38,32 +38,40 @@ export async function holdEmail(submission: string, recipients: string[]): Promi
   if (opened) sendWaitingLater(GATHER_SECONDS + 1);
 }
 
+/** A summary that fails is tried once more while the server is still up. After that the next submission or the scheduled check does it. */
+const RETRY_SECONDS = 61;
+
 /** Runs after the visitor has their answer. If it is cut off, the next submission or the scheduled check sends what is due. */
 export function sendWaitingLater(seconds = 0): void {
   if (!sharedCms()) return;
   const { workspace, site } = requestScope();
   const headers = { "x-workspace": workspace.key, "x-site": site.slug };
   waitUntil((async () => {
-    if (seconds) await new Promise((resolve) => { setTimeout(resolve, seconds * 1000).unref(); });
-    await sendWaiting(headers);
+    if (seconds) await pause(seconds);
+    if ((await sendWaiting(headers)).left) {
+      await pause(RETRY_SECONDS);
+      await sendWaiting(headers);
+    }
   })().catch(() => console.warn("[forms] Could not send the submissions that wait for an email. They are tried again.")));
 }
+
+const pause = (seconds: number) => new Promise((resolve) => { setTimeout(resolve, seconds * 1000).unref(); });
 
 /** 1,000 people at a time. A website accepts about that many submissions in 10 minutes. */
 const PAGE = 100;
 const PAGES = 10;
 
-/** Emails everyone whose wait is over and says how many submissions that were. */
-async function sendWaiting(headers: Record<string, string>): Promise<number> {
+/** Emails everyone whose wait is over. Says how many submissions that were, and whether some are left to try again. */
+async function sendWaiting(headers: Record<string, string>): Promise<{ count: number; left: boolean }> {
   const lease = randomUUID();
   const claim = () => rpc<Waiting[]>("claim", { lease, limit: PAGE });
   let page = await claim();
-  if (!page.length) return 0;
+  if (!page.length) return { count: 0, left: false };
   // The settings may have changed during the wait: who gets an email, and who may read answers.
   return withWorkspace({ headers }, true, async () => {
     const lists = new Map<string, Person[]>();
     const removed = new Map<string, Person[]>();
-    let failed = false;
+    let left = false;
     let count = 0;
     try {
       for (let pages = 1; ; pages++) {
@@ -76,29 +84,45 @@ async function sendWaiting(headers: Record<string, string>): Promise<number> {
             list.set(to, [...list.get(to) ?? [], person]);
           }
         }
-        if (page.length < PAGE || pages === PAGES) break;
+        if (page.length < PAGE) break;
+        if (pages === PAGES) {
+          left = true;
+          break;
+        }
         page = await claim();
       }
-      for (const [recipient, people] of removed) await rpc("sent", { lease, recipient, submissions: people.map(({ id }) => id) });
+      for (const [recipient, people] of removed) await markSent({ lease, recipient, submissions: people.map(({ id }) => id) });
       // One after another: the email service takes a limited number a second from all websites together.
       for (const [to, people] of lists) {
         try {
           for (const { ids, mail } of await emailsFor(to, people)) {
             if (await sendSiteEmail({ to, ...mail }) !== "email") throw new Error("Email isn't set up.");
-            await rpc("sent", { lease, recipient: to, submissions: ids });
+            await markSent({ lease, recipient: to, submissions: ids });
           }
         } catch {
           // Provider details may contain recipient data or answers.
-          failed = true;
+          left = true;
         }
       }
     } finally {
       const dropped = await rpc<number>("release", { lease });
-      if (dropped) console.error(`[forms] Gave up on ${dropped} emails after five attempts. The submissions remain unread.`);
+      if (dropped) console.error(`[forms] Gave up on ${dropped} emails after eight attempts. The submissions remain unread.`);
     }
-    if (failed) console.warn("[forms] Could not email every waiting submission. They are tried again.");
-    return count;
+    if (left) console.warn("[forms] Could not email every waiting submission. They are tried again.");
+    return { count, left };
   }, true);
+}
+
+/** The email is out. Losing this would send it again. */
+async function markSent(input: { lease: string; recipient: string; submissions: string[] }): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await rpc("sent", input);
+      return;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
 }
 
 async function emailsFor(to: string, people: Person[]): Promise<{ mail: Mail; ids: string[] }[]> {
@@ -112,8 +136,8 @@ export async function sendEveryWaiting(): Promise<{ sites: number; errors: numbe
   let submissions = 0;
   const totals = await eachSite("form-emails", () => sharedCms(), async () => {
     const { workspace, site } = requestScope();
-    const sent = await sendWaiting({ "x-workspace": workspace.key, "x-site": site.slug });
-    submissions += sent;
+    const { count } = await sendWaiting({ "x-workspace": workspace.key, "x-site": site.slug });
+    submissions += count;
   });
   return { ...totals, submissions };
 }

@@ -56,11 +56,11 @@ begin
   x := public.source_form_emails(ws,website,'claim',jsonb_build_object('lease',second_lease,'limit',10));
   if x#>>'{0,record,id}'<>'m2' then raise exception 'Lost with its sender'; end if;
   perform public.source_form_emails(ws,website,'release',jsonb_build_object('lease',second_lease));
-  for i in 4..5 loop
+  for i in 4..8 loop
     update source_private.form_emails set due=now() where submission='m2';
     perform public.source_form_emails(ws,website,'claim',jsonb_build_object('lease',first_lease,'limit',10));
     x := public.source_form_emails(ws,website,'release',jsonb_build_object('lease',first_lease));
-    if x<>to_jsonb(case i when 5 then 1 else 0 end) then raise exception 'Attempt % gave up on %', i, x; end if;
+    if x<>to_jsonb(case i when 8 then 1 else 0 end) then raise exception 'Attempt % gave up on %', i, x; end if;
   end loop;
 
   -- A deleted submission takes its waiting email along, and spam never goes out.

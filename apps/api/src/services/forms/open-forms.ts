@@ -38,11 +38,24 @@ export function answerLabel(key: string): string {
 const isContactEmail = (email: string) => !containsControlCharacters(email) && validateSubmission({ form: "newsletter", email }).ok;
 const isContactName = (name: string) => name.length <= MAX_NAME_LENGTH && !/[\r\n\t\u2028\u2029]/.test(name) && !typedTextProblem(name);
 
-/** Many forms send the person's email and name among the answers. They stay there too, and an unusable one is only an answer. */
+/** "emailAddress", "your-email" and "Contact e-mail" ask for the person's own address. "friendEmail" doesn't. */
+const contactKeys = {
+  email: /^(?:your|my|contact|work|personal|business)?e?mail(?:address)?$/,
+  name: /^name$/
+};
+
+/**
+ * Many forms send the person's email and name among the answers. They stay
+ * there too, and an unusable one is only an answer. The plain key wins, and
+ * two different addresses under other keys say nothing about whose they are.
+ */
 function contactAnswer(fields: SubmissionAnswer[], key: "email" | "name", usable: (value: string) => boolean): string {
-  const value = fields.find((field) => field.key.toLowerCase() === key)?.value;
-  const text = typeof value === "string" ? value.trim() : "";
-  return usable(text) ? text : "";
+  const values = (matches: (key: string) => boolean) => new Set(fields.filter((field) => matches(field.key.toLowerCase()))
+    .map(({ value }) => typeof value === "string" ? value.trim() : "").filter((text) => text && usable(text)));
+  const [exact] = values((name) => name === key);
+  if (exact) return exact;
+  const [other, another] = values((name) => contactKeys[key].test(name.replace(/[^a-z]/g, "")));
+  return other && !another ? other : "";
 }
 
 /** Keep the answers as sent. Only their size, number and JSON types are restricted. */

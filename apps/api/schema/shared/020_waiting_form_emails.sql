@@ -38,7 +38,7 @@ begin
   elsif operation='claim' then
     delete from source_private.form_emails e using source_private.form_submissions s
       where e.workspace=ws and e.site=website and s.workspace=ws and s.site=website and s.id=e.submission
-        and (e.attempts>=10 or s.payload#>>'{values,spam}'='yes');
+        and (e.attempts>=15 or s.payload#>>'{values,spam}'='yes');
     -- A sender that stops halfway loses its lease after five minutes.
     with next as (
       select e.submission from source_private.form_emails e
@@ -64,10 +64,11 @@ begin
     return to_jsonb(changed);
 
   elsif operation='release' then
-    -- What is left couldn't be sent. After the fifth attempt it is only in the inbox.
-    delete from source_private.form_emails where workspace=ws and site=website and lease=holder and attempts>=5;
+    -- What is left couldn't be sent. The attempts go past two days, because an email plan's
+    -- daily limit starts again the next day. After the eighth it is only in the inbox.
+    delete from source_private.form_emails where workspace=ws and site=website and lease=holder and attempts>=8;
     get diagnostics changed = row_count;
-    update source_private.form_emails set lease=null, due=now()+make_interval(mins=>(array[1,5,15,60])[attempts])
+    update source_private.form_emails set lease=null, due=now()+make_interval(mins=>(array[1,5,15,60,360,1440,1440])[attempts])
       where workspace=ws and site=website and lease=holder;
     return to_jsonb(changed);
   end if;
