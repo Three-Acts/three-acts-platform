@@ -106,7 +106,7 @@ async function sendWaiting(headers: Record<string, string>): Promise<{ count: nu
       }
     } finally {
       const dropped = await rpc<number>("release", { lease });
-      if (dropped) console.error(`[forms] Gave up on ${dropped} emails after eight attempts. The submissions remain unread.`);
+      if (dropped) console.error(`[forms] Gave up on ${dropped} emails after two days. The submissions remain unread.`);
     }
     if (left) console.warn("[forms] Could not email every waiting submission. They are tried again.");
     return { count, left };
