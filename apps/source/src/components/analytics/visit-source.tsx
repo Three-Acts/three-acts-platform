@@ -41,10 +41,10 @@ export function VisitPages({ pages, skipped = 0 }: { pages: string[]; skipped?: 
   const quietly = (text: string) => <span className={quiet}>{text}</span>;
   return (<>
     {long ? (
-      <span className="mt-1 flex flex-wrap gap-x-1.5">
-        {quietly(`Visited ${pages.length + skipped} pages ·`)}
+      <span className="mt-1">
+        {quietly(`Visited ${pages.length + skipped} pages · `)}
         <button aria-expanded={open} className={cn("cursor-pointer rounded-cms-sm underline underline-offset-2 hover:text-cms-text", focusRing)} onClick={() => setOpen(!open)} type="button">
-          {open ? "Hide the list" : "Show the list"}
+          {open ? "Hide pages" : "Show pages"}
         </button>
       </span>
     ) : null}

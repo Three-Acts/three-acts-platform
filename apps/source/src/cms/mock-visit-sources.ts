@@ -18,13 +18,13 @@ const visits: ((record: CmsRecord, end: string) => VisitSource | null)[] = [
     ],
     pages: ["/menu", "/", "/about", "/gallery", "/journal/cooking-with-fire", end]
   }),
-  (_record, end) => ({ ads: [], referrer: "google.com", pages: ["/journal/cooking-with-fire", end] }),
+  (record, end) => ({ ads: [], referrer: "google.com", day: day(record, 2), pages: ["/journal/cooking-with-fire", end] }),
   (record, end) => ({
     ads: [{ source: "newsletter", medium: "email", campaign: "december-news", day: day(record, 0) }],
     pages: ["/journal/december", ...longVisit, end], skipped: 4
   }),
   () => null,
-  (_record, end) => ({ ads: [], pages: ["/", end] })
+  (record, end) => ({ ads: [], day: day(record, 0), pages: ["/", end] })
 ];
 
 /** Gives the samples what brought each of them. Their visits end on the page they were sent from. */

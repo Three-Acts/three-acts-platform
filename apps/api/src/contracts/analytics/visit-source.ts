@@ -20,6 +20,8 @@ export type VisitSource = {
   ads: VisitCampaign[];
   /** The website that linked to them, when no link had tags. */
   referrer?: string;
+  /** The day they first came, when no link had tags. */
+  day?: string;
   /** Paths without a query, in the order they were opened. */
   pages: string[];
   /** Pages left out after the first one, to keep the list short. */
@@ -45,6 +47,8 @@ const list = (value: unknown, longest: number): unknown[] => Array.isArray(value
 
 const count = (value: unknown) => Number.isInteger(value) && Number(value) > 0 ? Math.min(Number(value), 9_999) : 0;
 
+const isDay = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value));
+
 function campaign(value: unknown): VisitCampaign | undefined {
   if (!isObject(value)) return undefined;
   const source = line(value.source, 100);
@@ -53,7 +57,7 @@ function campaign(value: unknown): VisitCampaign | undefined {
   return {
     source,
     ...Object.fromEntries(tags.map((tag) => [tag, line(value[tag], 100)] as const).filter(([, text]) => text)),
-    ...(typeof day === "string" && /^\d{4}-\d\d-\d\d$/.test(day) && !Number.isNaN(Date.parse(day)) && { day }),
+    ...(isDay(day) && { day }),
     ...(count(value.after) && { after: count(value.after) })
   };
 }
@@ -83,7 +87,7 @@ export function readVisitSource(input: unknown): VisitSource | null {
   const referrer = typeof sent.referrer === "string" && /^(?=.{4,100}$)[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(sent.referrer) ? sent.referrer : undefined;
   if (!ads.length && !referrer && !pages.length) return null;
   return {
-    ads, ...(!ads.length && referrer && { referrer }), pages, ...(count(sent.skipped) && { skipped: count(sent.skipped) })
+    ads, ...(!ads.length && referrer && { referrer }), ...(!ads.length && isDay(sent.day) && { day: sent.day }), pages, ...(count(sent.skipped) && { skipped: count(sent.skipped) })
   };
 }
 

@@ -40,8 +40,8 @@ test("pages that are left out don't move the others to another ad", () => {
 
 test("a referrer only counts without an ad", () => {
   const facebook = { source: "facebook" };
-  assert.deepEqual(read({ ads: [facebook], referrer: "news.example", pages: [] }), { ads: [facebook], pages: [] });
-  assert.deepEqual(read({ referrer: "news.example", pages: ["/"], skipped: 12 }), { ads: [], referrer: "news.example", pages: ["/"], skipped: 12 });
+  assert.deepEqual(read({ ads: [facebook], referrer: "news.example", day: "2026-12-31", pages: [] }), { ads: [facebook], pages: [] });
+  assert.deepEqual(read({ referrer: "news.example", day: "2026-12-31", pages: ["/"], skipped: 12 }), { ads: [], referrer: "news.example", day: "2026-12-31", pages: ["/"], skipped: 12 });
 });
 
 test("a table names up to three in order, and a spreadsheet every ad with its campaign", () => {

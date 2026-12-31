@@ -12,13 +12,14 @@ export type VisitSourceRow = { key: string; kind: "ad" | "link" | "unknown"; lab
 export function visitSourceRows(input: CmsRecordValue | undefined): VisitSourceRow[] {
   const visit = readVisitSource(input);
   if (!visit) return [];
-  const { ads, pages, referrer, skipped } = visit;
+  const { ads, day: firstDay, pages, referrer, skipped } = visit;
+  const dateOf = (day?: string) => day && formatDateTime(`${day}T12:00`, { dateOnly: true });
   // Pages left out of a long visit came right after the first one.
   const opened = (from: number, to = pages.length) => from < Math.min(to, pages.length) ? <VisitPages pages={pages.slice(from, to)} skipped={from ? 0 : skipped} /> : null;
   if (!ads.length) return [{
     key: "website", kind: referrer ? "link" : "unknown", label: "Came from",
-    value: referrer ? <Arrival name={referrer}>{opened(0)}</Arrival>
-      : <Arrival name="Not known"><span className="text-cms-muted">They may have typed the address or used a saved link.</span>{opened(0)}</Arrival>
+    value: referrer ? <Arrival date={dateOf(firstDay)} name={referrer}>{opened(0)}</Arrival>
+      : <Arrival date={dateOf(firstDay)} name="Not known"><span className="text-cms-muted">They may have typed the address or used a saved link.</span>{opened(0)}</Arrival>
   }];
 
   /** The link's own tags stay as they were written, so they can be found in the ad account. */
@@ -28,8 +29,7 @@ export function visitSourceRows(input: CmsRecordValue | undefined): VisitSourceR
     // The usual kinds only repeat what the name says.
     const type = paid || /^(?:email|organic|referral|social)$/i.test(medium ?? "") ? undefined : medium;
     const details = Object.entries({ Type: type, Campaign: name, Ad: content, Keyword: term }).flatMap(([key, value]): [string, string][] => value ? [[key, value]] : []);
-    const date = day && formatDateTime(`${day}T12:00`, { dateOnly: true });
-    return { key: `ad-${index}`, kind: paid ? "ad" : "link", label, value: <Arrival date={date} details={details} name={campaignName(campaign)}>{visited}</Arrival> };
+    return { key: `ad-${index}`, kind: paid ? "ad" : "link", label, value: <Arrival date={dateOf(day)} details={details} name={campaignName(campaign)}>{visited}</Arrival> };
   }
   const starts = ads.map(({ after = 0 }) => after);
   return [

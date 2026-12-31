@@ -27,14 +27,14 @@ test("each ad is shown with the pages it led to", () => {
 
 test("without an ad it names the website, or says that it isn't known", () => {
   assert.deepEqual(rows({ referrer: "news.example", pages: ["/2026/12", "/caf%C3%A9-notes"] }), ["Came from: news.example Visited: /2026/12 → Café notes"]);
-  assert.match(rows({ pages: ["/"] })[0], /^Came from: Not known They may .* Visited: Home$/);
+  assert.match(rows({ day: "2026-12-01", pages: ["/"] })[0], /^Came from: Not known · 1 Dec 2026 They may .* Visited: Home$/);
   assert.deepEqual(rows({}), []);
   assert.deepEqual(visitSourceRows(undefined), []);
 });
 
 test("a long visit starts folded, with every page counted", () => {
   const pages = Array.from({ length: 20 }, (_, index) => `/page-${index + 1}`);
-  assert.match(rows({ pages, skipped: 4 })[0], /Visited 24 pages · ?Show the list ?Page 1 → … → Page 18 → Page 19 → Page 20$/);
+  assert.match(rows({ pages, skipped: 4 })[0], /Visited 24 pages · ?Show pages ?Page 1 → … → Page 18 → Page 19 → Page 20$/);
 });
 
 test("an export has a column to read, and only when a record came with it", () => {
