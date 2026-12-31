@@ -1,6 +1,6 @@
 import { requireAvailableFiles } from "./asset-uses.js";
 import { contentTypeFor } from "./content-types.js";
-import { uploadId } from "./site-buckets.js";
+import { mentionsUpload, uploadId } from "./site-buckets.js";
 import { CmsError, type CmsCollection, type CmsRecord } from "../../domains/cms-schema/index.js";
 import { getBlobStore, getDataStore } from "./resolve-store.js";
 import { isStagedUpload, type QueuedFileDeletion } from "./store.js";
@@ -51,11 +51,11 @@ function describe(value: unknown, id: string): Record<string, unknown> | undefin
 
 /** The uploads these saved records use that aren't in Assets yet, each with its entry for Assets. */
 export async function savedUploads(records: CmsRecord[]) {
-  const saved = JSON.stringify(records.map(({ values }) => values));
+  const saved = JSON.stringify(records.map(({ values }) => values)).replace(/\\+\//g, "/");
   if (!/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/.test(saved)) return [];
   return (await getDataStore().listFileDeletions()).flatMap(entry => {
     const id = isStagedUpload(entry) && uploadId(entry.url);
-    if (!id || !saved.includes(id)) return [];
+    if (!id || !mentionsUpload(saved, id)) return [];
     const known = records.map(({ values }) => describe(values, id)).find(Boolean) ?? {};
     const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
     return [{ entry, id, values: {

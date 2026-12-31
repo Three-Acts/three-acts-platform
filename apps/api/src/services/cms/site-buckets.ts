@@ -18,6 +18,11 @@ export function uploadId(url: string): string | undefined {
   return (libraryPath.exec(url) ?? libraryKey.exec(url.slice(url.lastIndexOf("/") + 1)))?.[1];
 }
 
+/** Whether a text holds that upload's address, also an encoded one. A copy of the file can carry the ID in its name, which isn't a use. */
+export function mentionsUpload(text: string, id: string) {
+  return text.includes(id) && new RegExp("(?:/|%2f)(?:file(?:/|%2f)" + id + "(?:/|%2f)|[a-z0-9.-]+_" + id + "(?![a-z0-9]))", "i").test(text);
+}
+
 export function siteObject(key: string) {
   return libraryKey.test(key) || fieldKey.test(key);
 }
