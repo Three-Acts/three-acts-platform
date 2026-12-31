@@ -495,10 +495,11 @@ const MAX_LANGUAGES = 40;
  */
 export function addTranslations(collection: CmsCollection, stored: CmsRecord["values"], imported: CmsRecordValue): CmsRecordValue {
   if (!collection.fields.some(({ key, type }) => key === TRANSLATIONS && type === "translations")) return imported;
-  if (!String(imported ?? "").trim()) return stored[TRANSLATIONS];
-  const added = readTranslations({ [TRANSLATIONS]: imported });
+  const text = String(imported ?? "").trim();
+  if (!text) return stored[TRANSLATIONS];
+  const added = readTranslations({ [TRANSLATIONS]: text });
   let given: unknown;
-  try { given = JSON.parse(String(imported)); } catch { return imported; }
+  try { given = JSON.parse(text); } catch { return imported; }
   if (!given || Object.keys(given).length !== Object.keys(added).length) return imported;
   const names = Object.keys(added).map((name) => displayLocale(name));
   if (names.includes(undefined) || new Set(names).size < names.length) return imported;
