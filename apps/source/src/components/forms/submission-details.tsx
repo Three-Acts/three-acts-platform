@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import {
-  BuildingsIcon, CalendarBlankIcon, CheckCircleIcon, ClockIcon, DownloadIcon, EnvelopeSimpleIcon, FileTextIcon, GaugeIcon, HashIcon, InfoIcon, ListBulletsIcon,
-  PaperclipIcon, PhoneIcon, SparkleIcon, SquaresFourIcon, TextAlignLeftIcon, TextTIcon, TrayIcon, UserIcon, UsersIcon, type Icon
+  BuildingsIcon, CalendarBlankIcon, CheckCircleIcon, ClockIcon, DownloadIcon, EnvelopeSimpleIcon, FileTextIcon, GaugeIcon, GlobeSimpleIcon, HashIcon, InfoIcon, ListBulletsIcon,
+  LinkSimpleIcon, MegaphoneSimpleIcon, PaperclipIcon, PhoneIcon, SparkleIcon, SquaresFourIcon, TextAlignLeftIcon, TextTIcon, TrayIcon, UserIcon, UsersIcon, type Icon
 } from "@phosphor-icons/react";
 import { formatClock, formatDay } from "@three-acts/sdk/forms";
 import { useSiteTimeZone } from "../../cms/backend-context";
@@ -10,10 +10,14 @@ import { bookingHours, bookingOf } from "../../lib/bookings";
 import { cn } from "../../lib/class-names";
 import { formatDateTime } from "../../lib/format";
 import { answerText, parseSubmissionSnapshot, type Answer } from "../../lib/form-submission";
+import { visitSourceRows, VISIT_SOURCE_TITLE } from "../analytics/visit-source-rows";
+import { Section } from "../atoms";
 import { focusRing } from "../atoms/styles";
 import { DetailLine } from "../bookings/side-panel";
 import { BriefDownload } from "./brief-download";
 import { attachmentName, consentText, emailHref, senderOf } from "./submissions";
+
+const visitIcons = { ad: MegaphoneSimpleIcon, link: LinkSimpleIcon, unknown: GlobeSimpleIcon };
 
 function iconOf({ key, optionLabel, value }: Answer): Icon {
   if (key === "phone") return PhoneIcon;
@@ -62,7 +66,9 @@ export function SubmissionDetails({ collection, onDenied, record, stacked }: Sub
   const line = (key: string, LineIcon: Icon, label: string, value: ReactNode) => <DetailLine icon={<LineIcon size={16} />} key={key} label={label} stacked={stacked}>{value}</DetailLine>;
   const answerLine = (answer: Answer) => line(`answer-${answer.key}`, goesLast(answer) ? TextAlignLeftIcon : iconOf(answer), answer.label, <AnswerValue answer={answer} />);
 
-  return (
+  const visit = visitSourceRows(values.visitSource);
+
+  return (<>
     <dl className={cn("m-0", stacked ? "px-3" : "px-4 py-1")}>
       {booking?.status === "cancelled" ? line("status", InfoIcon, "Status", "Cancelled") : null}
       {!booking ? null : booking.type === "multi-day" ? <>
@@ -94,7 +100,12 @@ export function SubmissionDetails({ collection, onDenied, record, stacked }: Sub
       {answers.filter(goesLast).map(answerLine)}
       {message ? line("message", TextAlignLeftIcon, "Message", message) : null}
     </dl>
-  );
+    {visit.length ? (
+      <Section className={cn("border-t border-cms-line pt-4", stacked ? "px-3" : "px-4")} inset={false} level={stacked ? 3 : 2} title={VISIT_SOURCE_TITLE}>
+        <dl className="m-0">{visit.map(({ key, kind, label, value }) => line(key, visitIcons[kind], label, value))}</dl>
+      </Section>
+    ) : null}
+  </>);
 }
 
 /** The file the sender attached: its name, opening it in a new tab or downloading it. */

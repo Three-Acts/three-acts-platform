@@ -398,7 +398,8 @@ function orderValues(
   orderNumber: string,
   request: CheckoutRequest,
   priced: PricedCheckout,
-  user: AuthUser | null
+  user: AuthUser | null,
+  visitSource?: string
 ) {
   const { resolvedLines, currency, discount, breakdown } = priced;
   return {
@@ -431,7 +432,8 @@ function orderValues(
     } : {}),
     customerPhone: request.customer.phone ?? "",
     trackingNumber: "",
-    notes: request.notes ?? ""
+    notes: request.notes ?? "",
+    ...(visitSource && { visitSource })
   };
 }
 
@@ -449,7 +451,8 @@ function checkoutOrderRow(values: ReturnType<typeof orderValues>): CheckoutPlan[
 export async function prepareHostedCheckout(
   input: CheckoutRequest,
   user: AuthUser | null,
-  attemptId: string
+  attemptId: string,
+  visitSource?: string
 ): Promise<CheckoutPlan> {
   const urls = hostedReturnUrls(attemptId);
   const request = attributedCheckout(input, user);
@@ -465,7 +468,7 @@ export async function prepareHostedCheckout(
     currency,
     orderNumber,
     snapshot: {
-      order: checkoutOrderRow(orderValues(orderNumber, request, priced, user)),
+      order: checkoutOrderRow(orderValues(orderNumber, request, priced, user, visitSource)),
       customer: {
         updateProfile: Boolean(user?.scope === "shop" && user.customerId),
         marketingOptIn: preference.marketingOptIn ?? false,
@@ -492,7 +495,9 @@ export async function prepareHostedCheckout(
 export async function checkout(
   input: CheckoutRequest, user: AuthUser | null, idempotencyKey?: unknown,
   /** Runs only when this would make a new order, never for a retry of one. */
-  admit?: () => Promise<void>
+  admit?: () => Promise<void>,
+  /** Kept out of the request, so a retry after opening another page is still the same order. */
+  visitSource?: string
 ): Promise<CheckoutResponse> {
   const request = attributedCheckout(input, user);
   const provider = getPaymentProvider();
@@ -504,7 +509,7 @@ export async function checkout(
       amount: breakdown.total, currency, method: request.paymentMethod, orderNumber, customerEmail: request.customer.email
     });
     const values = {
-      ...orderValues(orderNumber, request, priced, user),
+      ...orderValues(orderNumber, request, priced, user, visitSource),
       status: paymentStatus === "paid" ? "paid" : "pending", paymentStatus, placedAt: new Date().toISOString()
     };
     return {

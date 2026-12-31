@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { VISIT_SOURCE_HEADER } from "../contracts/analytics/index.js";
 
 const defaultAllowedOrigins = [
   "http://localhost:5173",
@@ -38,7 +39,7 @@ export const applyCors = (
   }
 
   response.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
-  response.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Workspace, X-Site, Idempotency-Key");
+  response.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Workspace, X-Site, Idempotency-Key, " + VISIT_SOURCE_HEADER);
 };
 
 export const handleOptions = (

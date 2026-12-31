@@ -8,7 +8,7 @@ import { ApiError } from "../http.js";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
-import { isFormRecording } from "../../contracts/analytics/index.js";
+import { isFormRecording, readVisitSource } from "../../contracts/analytics/index.js";
 import { isCustomFormId, OTHER_FORMS_ID, parseBooking } from "../../contracts/forms/index.js";
 import {
   CmsError,
@@ -990,8 +990,10 @@ function withFormOption(collection: CmsCollection, form: unknown): CmsCollection
 
 async function restoreFormSubmission(collection: CmsCollection, row: Record<string, CmsRecordValue>): Promise<Record<string, CmsRecordValue>> {
   row = { ...row, ...restoredPermissions(row), unread: "" };
+  const visit = readVisitSource(row.visitSource);
   const marks = sharedCms() && {
-    ...(row.spam === "yes" && { spam: "yes" }), ...((isFormRecording(row.analytics) || row.analytics === "desk") && { analytics: row.analytics })
+    ...(row.spam === "yes" && { spam: "yes" }), ...((isFormRecording(row.analytics) || row.analytics === "desk") && { analytics: row.analytics }),
+    ...(visit && { visitSource: JSON.stringify(visit) })
   };
   const form = row.form;
   const providedSnapshot = row.customFields;

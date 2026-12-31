@@ -1,5 +1,7 @@
 /** What every website records, and the reports Source shows from it. */
 
+export * from "./visit-source.js";
+
 export type AnalyticsEvent = { name: string; label: string; when: string };
 
 /** Sent by every website, with no setup in the provider. */

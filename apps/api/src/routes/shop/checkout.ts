@@ -4,6 +4,7 @@ import { ApiError, json, readJsonBody, withApi } from "../../services/http.js";
 import { limitDiscountGuesses } from "../../services/request-limit.js";
 import { checkout, prepareHostedCheckout, validateCheckout } from "../../services/shop/checkout.js";
 import { requireShopWriteOwner } from "../../services/shop/project-shop.js";
+import { visitSourceOf } from "../../services/visit-source.js";
 
 export default withApi(["POST"], async (request, response) => {
   await requireShopWriteOwner();
@@ -23,11 +24,12 @@ export default withApi(["POST"], async (request, response) => {
   // Removing the code would start another payment while this one may be starting.
   const admit = () => limitDiscountGuesses(request, input.discountCode,
     "Too many discount code checks. Try again. If this keeps happening, wait a few minutes or remove the code to check out without it.");
+  const visitSource = visitSourceOf(request);
   if (hosted) {
     const result = await hostedCheckout().start(input, user, idempotencyKey,
-      (id) => prepareHostedCheckout(input, user, id), admit);
+      (id) => prepareHostedCheckout(input, user, id, visitSource), admit);
     json(response, 201, { ok: true, data: result });
     return;
   }
-  json(response, 201, { ok: true, data: await checkout(input, user, idempotencyKey, admit) });
+  json(response, 201, { ok: true, data: await checkout(input, user, idempotencyKey, admit, visitSource) });
 }, "required", "commerce");

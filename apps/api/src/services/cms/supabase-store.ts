@@ -180,8 +180,8 @@ function mapRecordToRow(collection: CmsCollection, values: Record<string, CmsRec
     if (collection.id === "form-submissions" && field.key === "customFields" && !value) continue;
     // The same applies to newer fields. Turning one off again is still written.
     if (Object.hasOwn(addedFields, field.key) && !value && !stored?.[field.key]) continue;
-    // Only the payment functions set this. Order edits stay compatible with databases without the column.
-    if (collection.id === "orders" && field.key === "testPayment" && !value) continue;
+    // Only checkout sets these. Order edits stay compatible with databases without the columns.
+    if (collection.id === "orders" && (field.key === "testPayment" || field.key === "visitSource") && !value) continue;
     row[column] = value === undefined || ((field.type === "datetime" || field.storageType === "uuid") && value === "") ? null : value;
   }
 

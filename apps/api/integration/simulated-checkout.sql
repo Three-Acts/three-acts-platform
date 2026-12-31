@@ -10,7 +10,8 @@ declare
   details jsonb := jsonb_build_object(
     'id', guest, 'order_number', 'SIM-001', 'customer_email', 'demo@fixture.test',
     'shop_ownership_required', true, 'payment_method', 'eft', 'currency', 'USD', 'total', 0,
-    'status', 'pending', 'payment_status', 'awaiting', 'placed_at', now(), 'discount_code', 'SIM100'
+    'status', 'pending', 'payment_status', 'awaiting', 'placed_at', now(), 'discount_code', 'SIM100',
+    'visit_source', '{"pages":["/shop"]}'
   );
   receipt jsonb := '{"orderNumber":"SIM-001"}';
   lines jsonb := jsonb_build_array(jsonb_build_object(
@@ -35,6 +36,7 @@ begin
     or (select published_data->>'inventory' from public.products where id = stock) <> '2'
     or (select times_used from public.discount_codes where id = promo) <> 1
     or exists (select from public.customers where email = 'demo@fixture.test')
+    or (select visit_source from public.orders where id = guest) is distinct from '{"pages":["/shop"]}'
   then raise exception 'Guest replay duplicated an effect'; end if;
   begin
     perform public.commit_simulated_checkout('demo/shop', repeat('1',64), repeat('b',64), details, receipt, lines, code, true, 5);

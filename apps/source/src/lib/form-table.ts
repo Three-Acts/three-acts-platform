@@ -2,6 +2,7 @@ import type { CmsCollectionSummary, CmsRecord, CmsRecordValue, ListColumn } from
 import { bookingOf, type BookingForm } from "./bookings";
 import type { FieldDraft } from "./field-drafts";
 import { answerText, parseSubmissionSnapshot } from "./form-submission";
+import { visitSourceText } from "@three-acts/sdk/analytics";
 import { formatClock, formatDay } from "@three-acts/sdk/forms";
 
 const NONE = "—";
@@ -62,6 +63,7 @@ export function formTable(collection: CmsCollectionSummary, questions: readonly 
     fields: [
       ...offered.map(({ key, label }) => ({ key: key ? answerKey(key) : "email", label, type: "text" as const })),
       ...(form ? [] : collection.fields.filter(({ key }) => key === "score")),
+      ...collection.fields.filter(({ key }) => key === "visitSource").map((field) => ({ ...field, type: "text" as const })),
       ...collection.fields.filter(({ key }) => key === "marketingConsent" && !form).map((field) => ({ ...field, label: "Marketing emails" }))
     ]
   };
@@ -89,6 +91,7 @@ export function formRow(record: CmsRecord): CmsRecord {
     values: {
       ...values,
       email: text(values.email),
+      visitSource: text(visitSourceText(values.visitSource)),
       marketingConsent: values.marketingConsent === "yes" ? "Yes" : values.marketingConsent === "no" ? "No" : NONE,
       // The website's own forms keep these beside their other answers.
       ...Object.fromEntries(["company", "phone", "message", "attachment", "briefName"].map((key) => [answerKey(key), text(values[key])])),

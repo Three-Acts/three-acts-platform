@@ -350,3 +350,23 @@ test("the admit check stops a new demo order before it is made, and never a retr
   assert.deepEqual(await checkout(input, null, id, refuse), first);
   assert.deepEqual(await counts(), [0, 1, 1, 1]);
 });
+
+test("an order keeps where the buyer came from, and a retry from another page is the same order", async (t) => {
+  const { input } = await fixture(t);
+  const id = key();
+  const send = async (source: string) => {
+    let answer: ApiResponse<CheckoutResponse> | undefined;
+    const response = { headersSent: false, setHeader() { return this; }, status() { return this; }, json(body: ApiResponse<CheckoutResponse>) { answer = body; } };
+    await checkoutRoute({
+      method: "POST", url: "/api/shop/checkout", body: input, query: {}, headers: { "idempotency-key": id, "x-visit-source": source }
+    } as unknown as VercelRequest, response as unknown as VercelResponse);
+    assert(answer?.ok);
+    return answer.data;
+  };
+  const visit = { ads: [{ source: "google", medium: "cpc" }], pages: ["/shop"] };
+  const first = await send(JSON.stringify(visit));
+  assert.deepEqual(await send("{broken"), first);
+  assert.doesNotMatch(JSON.stringify(first), /visitSource|cpc/, "the buyer isn't shown it");
+  const [order] = await findRecords("orders", ({ values }) => values.customerEmail === input.customer.email);
+  assert.deepEqual(JSON.parse(String(order.values.visitSource)), visit);
+});
