@@ -287,13 +287,15 @@ begin
       if row->>'recovery_issue' <> 'late_payment' or again->>'recovery_issue' <> 'late_payment' or again->>'late_payment_at' is null
         or (select inventory from public.products where id = item) <> 9
       then raise exception 'A payment that is known to be there was forgotten: %', again; end if;
+      -- Their details are deleted meanwhile. It can still become the order, which doesn't say what brought them.
+      perform public.finance_forget_person(site, 'late@example.test');
       row := public.finance_reopen_checkout(site, watched, 'late_kept', 'admin@example.test');
       again := pg_temp.settle(watched, 'late_kept', 'paid');
       if row->>'status' <> 'pending' or row->>'late_payment_at' is not null or again->>'recovery_issue' is not null
         or row->>'late_payment_handled_by' <> 'admin@example.test' or (select inventory from public.products where id = item) <> 8
         or (select inventory from public.products where id = other) <> 0 or (select inventory from public.products where id = soon) <> 0
         or (select published_data->>'availability' from public.products where id = other) <> 'out_of_stock'
-        or again->>'status' <> 'paid' or not exists (select from public.orders where payment_attempt_id = watched)
+        or again->>'status' <> 'paid' or not exists (select from public.orders where payment_attempt_id = watched and visit_source is null and customer_phone = '555')
       then raise exception 'A person could not turn it into its order: %', row; end if;
     end if;
   end loop;

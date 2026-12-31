@@ -43,8 +43,9 @@ begin
     -- Triggers without their own search path see this shop and nothing else.
     perform set_config('search_path',shop,true);
     -- Payments first, as settling one does. One that settles meanwhile leaves no source for its order.
-    execute format('update %I.finance_checkout_attempts set checkout_payload=checkout_payload #- ''{order,visit_source}''
-      where lower(btrim(checkout_payload#>>''{order,customer_email}''))=$1',shop) using address;
+    execute format('update %I.finance_checkout_attempts set checkout_payload=checkout_payload #- ''{order,visit_source}'',
+        unpaid_order=unpaid_order #- ''{checkout,payload,order,visit_source}''
+      where lower(btrim(coalesce(unpaid_order->>''customer_email'',checkout_payload#>>''{order,customer_email}'')))=$1',shop) using address;
     for part in select * from (values ('customers','email','customers'),('product_reviews','customer_email','reviews')) as parts(source,held,shown) loop
       execute format('with found as (select id::text as id, updated_at from %I.%I where lower(btrim(%I))=$1 for update)
         select not exists (select from found full join jsonb_each_text($2) as seen(id,modified) using (id)

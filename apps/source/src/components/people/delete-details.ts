@@ -38,7 +38,7 @@ function recordRows(details: PersonDetails, timeZone?: string): DetailRowCopy[] 
     ...(messages.length ? [{ label: count(messages.length, "form submission"), value: listed(messages.map(({ form, submittedAt }) => `${form}, ${day(submittedAt, timeZone)}`)) }] : []),
     ...(bookings.length ? [{ label: count(bookings.length, "booking"), value: listed(bookings.map((booking) => `${booking.form}, ${when(booking)}`)) }] : []),
     ...(reviews ? [{ label: count(reviews, "review"), value: "Taken off the product pages" }] : []),
-    ...(checkouts ? [{ label: count(checkouts, "unpaid checkout"), value: "The name, email address and items" }] : []),
+    ...(checkouts ? [{ label: count(checkouts, "unpaid checkout"), value: "Their name, contact details and items" }] : []),
     ...(broughtBy ? [{ label: "Ads and pages that brought them", value: "On their orders and open payments" }] : [])
   ];
 }

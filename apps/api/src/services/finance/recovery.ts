@@ -83,7 +83,7 @@ type AttemptRow = {
   id: string; provider: string; provider_reference: string | null; status: RecoveryAttempt["status"]; created_at: string;
   mode: string | null; order_number: string; amount_minor: number; currency: string;
   reported_minor: number | null; reported_currency: string | null;
-  checkout_payload: { order?: StoredOrder } | null; unpaid_order: StoredOrder & { checkout?: unknown } | null;
+  checkout_payload: { order?: StoredOrder } | null; unpaid_order: StoredOrder & { checkout?: { payload?: { order?: StoredOrder } } } | null;
   recovery_count: number; recovery_after: string | null; recovery_issue: RecoveryAttempt["issue"];
 };
 type StoredOrder = { customer_name?: string | null; customer_email?: string | null; items?: unknown; visit_source?: string | null };
@@ -144,9 +144,12 @@ export async function checkoutsOf(email: string): Promise<{ ended: number; open:
     for (const row of data as Pick<AttemptRow, "status" | "checkout_payload" | "unpaid_order" | "recovery_issue">[]) {
       const address = (row.unpaid_order ?? row.checkout_payload?.order)?.customer_email;
       if (address?.trim().toLowerCase() !== email) continue;
-      if (row.checkout_payload?.order?.visit_source) found.broughtBy = true;
-      if (hasEnded(row) && !row.recovery_issue) found.ended += 1;
-      else found.open += 1;
+      if (hasEnded(row) && !row.recovery_issue) {
+        found.ended += 1;
+        continue;
+      }
+      found.open += 1;
+      if ((row.unpaid_order?.checkout?.payload ?? row.checkout_payload)?.order?.visit_source) found.broughtBy = true;
     }
     if (data.length < 500) return found;
   }

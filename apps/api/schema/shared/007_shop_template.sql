@@ -5923,15 +5923,16 @@ select source_private.add_shop_step(55, '20261231090000_forget_unpaid_checkouts'
 -- Clears what orders and checkouts hold beyond a sales record when a person's
 -- details are deleted: who an ended, unpaid checkout was for, before its 30 days
 -- are over, and the ads and pages that brought them. A payment that somebody
--- still has to look at keeps the name, email and items. The API may only read
--- payments, so it calls this.
+-- still has to look at keeps what its order needs. The API may only read payments,
+-- so it calls this.
 
 
 create or replace function {{shop}}.finance_forget_person(p_site_key text, p_email text)
 returns void language sql security definer set search_path = '' as $$
   -- Payments before orders, as settling one does. One that settles meanwhile leaves no source for its order.
-  update {{shop}}.finance_checkout_attempts set checkout_payload = checkout_payload #- '{order,visit_source}'
-    where site_key = p_site_key and lower(btrim(checkout_payload#>>'{order,customer_email}')) = lower(btrim(p_email));
+  update {{shop}}.finance_checkout_attempts set checkout_payload = checkout_payload #- '{order,visit_source}',
+      unpaid_order = unpaid_order #- '{checkout,payload,order,visit_source}'
+    where site_key = p_site_key and lower(btrim(coalesce(unpaid_order->>'customer_email', checkout_payload#>>'{order,customer_email}'))) = lower(btrim(p_email));
   update {{shop}}.finance_checkout_attempts set unpaid_order = null
     where site_key = p_site_key and status in ('failed', 'expired') and recovery_issue is null
       and lower(btrim(unpaid_order->>'customer_email')) = lower(btrim(p_email));
