@@ -2,6 +2,7 @@ import { isInventoryCount, isSellingPrice, MAX_SELLING_PRICE } from "../../contr
 import { displayLocale } from "../../contracts/content/index.js";
 import { isLocalizable, readTranslations, TRANSLATIONS, type Translations } from "../../contracts/cms/index.js";
 import { isUniqueField, uniqueFieldValue } from "./columns.js";
+import { readDateTime, type DateOrder } from "./dates.js";
 import { discountCodeKey } from "./discounts.js";
 import { CmsError, isCmsError } from "./errors.js";
 import type { CmsCollection, CmsField, CmsRecord, CmsRecordValue, ImageGalleryField, LinkField, SelectField } from "./types.js";
@@ -192,35 +193,6 @@ export function defaultValueForField(field: CmsField): CmsRecordValue {
 const UNSTORABLE_TEXT = /\0|\p{Surrogate}/u;
 /** Unique values are indexed, and the database refuses an index entry over about 2,700 bytes. */
 const MAX_INDEXED_BYTES = 2000;
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-
-/** The calendar day written in a date, when it's in a form we can read: year, month and day. */
-function writtenDay(text: string): [number, number, number] | null {
-  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(text);
-  if (iso) return [Number(iso[1]), Number(iso[2]), Number(iso[3])];
-  const slashed = /^(\d{1,2})\/(\d{1,2})\/(\d{4})\b/.exec(text);
-  if (slashed) return [Number(slashed[3]), Number(slashed[1]), Number(slashed[2])];
-  const year = /\b\d{4}\b/.exec(text)?.[0];
-  const named = /\b(\d{1,2})\s+([a-z]{3,})/i.exec(text);
-  const day = named ?? /\b([a-z]{3,})\.?\s+(\d{1,2})\b(?!:)/i.exec(text);
-  const month = day ? MONTHS.indexOf(day[named ? 2 : 1].slice(0, 3).toLowerCase()) : -1;
-  return year && month >= 0 ? [Number(year), month + 1, Number(day![named ? 1 : 2])] : null;
-}
-
-/**
- * A date as ISO UTC, or null when it isn't a real one. `Date.parse` alone rolls
- * 30 February into March and reads "1" as a day in 2001.
- */
-function parseDateTime(text: string): string | null {
-  const parsed = Date.parse(text);
-  // Either a full year, or day, month and year written out.
-  if (Number.isNaN(parsed) || !/\d{4}|\d+\D+\d+\D+\d+/.test(text)) return null;
-  const day = writtenDay(text);
-  if (day && day[2] > new Date(Date.UTC(day[0], day[1], 0)).getUTCDate()) return null;
-  const iso = new Date(parsed).toISOString();
-  // Years outside 0001 to 9999 aren't stored by the database.
-  return /^(?!0000)\d{4}-/.test(iso) ? iso : null;
-}
 
 /** Nothing was given, so there is nothing to lose. */
 function isNoMedia(value: unknown): boolean {
@@ -275,7 +247,9 @@ function named<T>(field: CmsField, read: () => T, message?: string): T {
 export function validateFieldValue(
   field: CmsField, raw: CmsRecordValue, enforceRequired: boolean,
   /** The value is the one already stored, so it mustn't stop the other fields being saved. */
-  unchanged = false
+  unchanged = false,
+  /** How dates like 01/02/2027 are written, when somebody said so. Without it they're refused. */
+  dateOrder?: DateOrder
 ): CmsRecordValue {
   if (typeof raw === "string") {
     if (UNSTORABLE_TEXT.test(raw)) throw validationError(field, `${field.label} contains characters that can’t be saved. Delete them or type the text again.`);
@@ -291,7 +265,7 @@ export function validateFieldValue(
     const single = { ...field, cardinality: "single" as const, required: field.itemRequired } as CmsField;
     const normalized = items.map((item, index) => {
       try {
-        const value = validateFieldValue(single, item, enforceRequired, unchanged);
+        const value = validateFieldValue(single, item, enforceRequired, unchanged, dateOrder);
         if (["image", "video", "file"].includes(field.type) && item && (!value || (typeof item === "string" && !item.trim().startsWith("{") && !/^(https?:\/\/|\/|blob:)/.test(item)))) throw validationError(field, `${field.label} contains invalid media.`);
         return value;
       }
@@ -305,7 +279,7 @@ export function validateFieldValue(
     if (!item) { if (enforceRequired && field.required) throw validationError(field, `${field.label} is required.`); return ""; }
     const values: Record<string, CmsRecordValue> = {};
     for (const child of field.fields) {
-      try { values[child.key] = validateFieldValue(child, item.values[child.key], enforceRequired, unchanged); }
+      try { values[child.key] = validateFieldValue(child, item.values[child.key], enforceRequired, unchanged, dateOrder); }
       catch (error) {
         if (isCmsError(error) && error.code === "validation") throw new CmsError("validation", error.message, { details: { field: field.key } });
         throw error;
@@ -475,11 +449,11 @@ export function validateFieldValue(
         }
         return "";
       }
-      const parsed = parseDateTime(text);
-      if (parsed === null) {
-        throw validationError(field, `${field.label} must be a valid date/time.`);
-      }
-      return parsed;
+      const read = readDateTime(text, dateOrder);
+      if ("iso" in read) return read.iso;
+      throw validationError(field, read.problem === "unclear"
+        ? `${field.label} “${text}” doesn’t say whether the day or the month comes first. Write it year first, such as 2027-02-01.`
+        : `${field.label} must be a valid date/time.`);
     }
     default:
       return raw ?? "";

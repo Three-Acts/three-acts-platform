@@ -52,7 +52,8 @@ Run `npm ci --ignore-scripts --prefix tools/source-mcp`. Register `node /absolut
 3. Choose **Refresh collections** in the empty CMS or reload the editor. Title and slug are automatic for custom collections. Add optional fields and change labels in place. Use `delete_field` or `delete_collection` with the latest version and explicit confirmation. The API rejects referenced or populated collections and fields with draft or live data, including false and zero. Collection and field counts have no fixed product quota. Send the complete schema within the API request size limit. The equivalent HTTP path is `GET` or `PATCH /api/cms/agency/workspaces/{key}/sites/{slug}/schema`.
    | Field `type` | Stored value |
    | --- | --- |
-   | `text`, `textarea`, `number`, `boolean`, `datetime` | The value itself. A textarea can set `"format": "rich-text"`. |
+   | `text`, `textarea`, `number`, `boolean` | The value itself. A textarea can set `"format": "rich-text"`. |
+   | `datetime` | ISO 8601 in UTC. Write the year first: `2027-02-01` is that day, and `2027-02-01T19:30:00Z` that moment. Months can be words. `01/02/2027` is refused with `400 validation`, because it doesn't say which part is the day. |
    | `image`, `video`, `file` | An uploaded file from the site's media storage. |
    | `link` | An `https`, `http`, `mailto` or `tel` address, or a path on the site such as `/contact`. Other schemes, `//host` and bare `#fragment` values are refused. |
    | `select` | One value from `options`, a list of 1 to 24 `{"value", "label"}` pairs. A value has 1 to 40 lowercase letters, digits and hyphens. |

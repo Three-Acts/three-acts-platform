@@ -1,4 +1,4 @@
-import { defaultValueForField, hasPublishWorkflow, isReadOnlyField, parseMultipleValue, uniqueFieldValue } from "@three-acts/authoring/cms";
+import { daysInMonthOf, defaultValueForField, hasPublishWorkflow, isReadOnlyField, parseMultipleValue, possibleDateOrders, readDateTime, uniqueFieldValue, type DateOrder } from "@three-acts/authoring/cms";
 import { isCustomFormId } from "@three-acts/sdk/forms";
 import { numberFromText } from "./number-text";
 import { normalizeLinkHref, serializeLinkValue, validateFieldValue, type CmsCollection, type CmsField, type CmsRecord, type CmsRecordValue } from "../cms/types";
@@ -182,13 +182,38 @@ function csvValue(field: CmsField, value: string): CmsRecordValue {
   return value;
 }
 
-function validateImportField(collection: CmsCollection, field: CmsField, value: CmsRecordValue, required: boolean): CmsRecordValue {
+/** The problem of every date that waits for an answer: one question, not one mistake per row. */
+export const DATE_ORDER_NEEDED = "Choose how these dates are written.";
+
+const monthAndYear = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" });
+
+/** The orders a cell can be read in, or null when it needs none. A range of days can't be read in any. */
+export const readableOrders = (value: string): DateOrder[] | null =>
+  possibleDateOrders(value)?.filter((order) => "iso" in readDateTime(value, order)) ?? null;
+
+/** What is wrong with a date cell and what to do about it, or null. */
+function dateProblem(value: string, order: DateOrder | undefined): string | null {
+  const orders = readableOrders(value);
+  if (orders?.length && !order) return DATE_ORDER_NEEDED;
+  if (!value.trim() || "iso" in readDateTime(value, order)) return null;
+  const short = daysInMonthOf(value, order);
+  const reason = short ? `doesn’t exist: ${monthAndYear.format(new Date(short.year, short.month - 1))} has ${short.days} days`
+    : orders?.length && order && !orders.includes(order) ? `isn’t a real date with the ${order.replace("-first", "")} first`
+    : "isn’t a real date, or can’t be read";
+  return `“${value.trim()}” ${reason}. Correct it in your spreadsheet and replace the file, or turn on “Skip this row”.`;
+}
+
+function validateImportField(collection: CmsCollection, field: CmsField, value: CmsRecordValue, required: boolean, dateOrder?: DateOrder): CmsRecordValue {
+  if (field.type === "datetime" && field.cardinality !== "multiple" && typeof value === "string") {
+    const problem = dateProblem(value, dateOrder);
+    if (problem) throw new Error(problem);
+  }
   // A restored custom form may have been retired and be absent from current site options.
   if (collection.id === "form-submissions" && field.key === "form" && typeof value === "string") {
     const form = value.trim();
     if (isCustomFormId(form)) return form;
   }
-  return validateFieldValue(field, value, required);
+  return validateFieldValue(field, value, required, false, dateOrder);
 }
 
 /**
@@ -213,6 +238,8 @@ export type ImportPreviewOptions = {
   imageLinks?: boolean;
   /** Extra checks on a whole row (an email's format), reported like any other problem. */
   checkRow?: (row: Record<string, CmsRecordValue>) => Array<{ field: string; message: string }>;
+  /** How each date field's column is written, by field key (`importDateColumns`). A date that needs it and has none is a problem. */
+  dateOrders?: Readonly<Record<string, DateOrder | undefined>>;
 };
 
 export function previewImport(
@@ -262,7 +289,7 @@ export function previewImport(
         const input = options.transfer && field.type === "reference"
           ? transferValue(field, cell, options.transfer, references?.get(field.key))
           : raw;
-        row[field.key] = validateImportField(collection, field, input, false);
+        row[field.key] = validateImportField(collection, field, input, false, options.dateOrders?.[field.key]);
       } catch (error) {
         row[field.key] = raw;
         issues.push({ row: rowNumber, field: field.label, message: error instanceof Error ? error.message : "Invalid value." });

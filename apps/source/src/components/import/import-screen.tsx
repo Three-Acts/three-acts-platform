@@ -7,9 +7,13 @@ import { decodeCsv, readCsvRecords, tableFromRecords, UNREADABLE, unsplitHeader,
 import { readSubmissionBackup } from "../../lib/submission-backup";
 import { ImportFailedError } from "../../workspace/record-list";
 import { supportsTransfer, transferLabel, type ReferenceTransfer } from "../../lib/reference-transfer";
+import { DateFormats } from "./date-formats";
+import { RadioOption } from "./radio-option";
 import { ReferenceTransferPanel } from "./reference-transfer";
+import { dateInOrder, importDateColumns, importedDateText } from "../../lib/import-dates";
 import {
   autoMapColumns,
+  DATE_ORDER_NEEDED,
   clearMapping,
   fieldForColumn,
   guessHeaderRow,
@@ -22,7 +26,7 @@ import {
   type ImportPreviewOptions,
   type ImportReferenceIndexes
 } from "../../lib/import-preview";
-import { isUniqueField, matchImportRows } from "@three-acts/authoring/cms";
+import { isUniqueField, matchImportRows, possibleDateOrders, type DateOrder } from "@three-acts/authoring/cms";
 import { buildReferenceLabelIndex } from "../../lib/reference-labels";
 import { hasPublishWorkflow } from "../../lib/records";
 import { importedText } from "../../lib/table-values";
@@ -203,12 +207,15 @@ export function ImportScreen({
   const title = titleProp ?? `Import into ${source.label}`;
   const [transfer, setTransfer] = useState<ReferenceTransfer>();
   const [referenceAttempt, setReferenceAttempt] = useState(0);
-  const options = useMemo<ImportPreviewOptions>(() => ({ transforms, createReferences, checkRow, imageLinks, transfer }), [checkRow, createReferences, imageLinks, transforms, transfer]);
   const id = useId();
   const [step, setStep] = useState<Step>("choose");
   const [records, setRecords] = useState<CsvRecords | null>(null);
   const [headerChoice, setHeaderChoice] = useState<HeaderChoice>("yes");
   const [mapping, setMapping] = useState<ImportMapping>({});
+  // How each column's dates are written, for the columns somebody answered for.
+  const [dateOrders, setDateOrders] = useState<Readonly<Record<string, DateOrder>>>({});
+  // Someone tried to go on without answering.
+  const [datesAsked, setDatesAsked] = useState(false);
   const [skipped, setSkipped] = useState<ReadonlySet<number>>(new Set());
   const [rowIndex, setRowIndex] = useState(0);
   const [isImporting, setIsImporting] = useState(false);
@@ -242,6 +249,11 @@ export function ImportScreen({
   const guess = useMemo(() => (records ? guessHeaderRow(records.records, collection) : null), [records, collection]);
   const hasHeader = headerChoice === "yes" || (headerChoice === "unsure" && Boolean(guess?.isHeader));
   const table = useMemo(() => (records ? tableFromRecords(records, { header: hasHeader }) : null), [records, hasHeader]);
+  const dateColumns = useMemo(() => (table ? importDateColumns(table, fields, mapping, dateOrders) : []), [dateOrders, fields, mapping, table]);
+  const options = useMemo<ImportPreviewOptions>(() => ({
+    transforms, createReferences, checkRow, imageLinks, transfer,
+    dateOrders: Object.fromEntries(dateColumns.map(({ fieldKey, order }) => [fieldKey, order]))
+  }), [checkRow, createReferences, dateColumns, imageLinks, transforms, transfer]);
   // Every row as it would import (for the row preview), and the rows that will
   // import (skips removed: their values, the issues that block, the count).
   const shown = useMemo(() => (table ? previewImport(table, collection, mapping, uniqueAgainst, referenceIndexes, options) : null), [table, collection, mapping, uniqueAgainst, referenceIndexes, options]);
@@ -305,9 +317,13 @@ export function ImportScreen({
   // Row indexes with problems (skipped rows never block), in file order.
   const problemRows = useMemo(() => {
     if (!table || !preview) return [];
-    const numbers = new Set(preview.issues.map((issue) => issue.row));
+    // Dates waiting for an answer are one question, which the mapping asks.
+    const numbers = new Set(preview.issues.flatMap(({ message, row }) => message === DATE_ORDER_NEEDED ? [] : [row]));
     return table.rowNumbers.flatMap((number, index) => (numbers.has(number) ? [index] : []));
   }, [preview, table]);
+  // Skipped rows need no answer.
+  const unanswered = preview?.issues.some(({ message }) => message === DATE_ORDER_NEEDED) ? dateColumns.filter(({ order }) => !order) : [];
+  const undecided = unanswered[0];
   const unmappedTitle = step === "map" && table ? unmappedTitleField(collection, mapping, table.headers.length) : null;
   const current = Math.min(rowIndex, Math.max(rowCount - 1, 0));
   const nextProblem = problemRows.find((index) => index > current) ?? problemRows[0];
@@ -356,8 +372,8 @@ export function ImportScreen({
 
   // Problems found when Import was pressed clear themselves once fixed or skipped.
   useEffect(() => {
-    if (problemRows.length === 0 && formatErrorCount === 0) toasts.clear("problems");
-  }, [formatErrorCount, problemRows.length, toasts]);
+    if (problemRows.length === 0 && formatErrorCount === 0 && !undecided) toasts.clear("problems");
+  }, [formatErrorCount, problemRows.length, toasts, undecided]);
 
   function handleFile(file: File | undefined) {
     if (!file) return;
@@ -397,6 +413,8 @@ export function ImportScreen({
       // Start from the likelier answer; the editor confirms it on the next step.
       setHeaderChoice(decoded || guessHeaderRow(read.records, collection).isHeader ? "yes" : "no");
       setMapping(decoded ? autoMapColumns(decoded.records[0], source) : {});
+      setDateOrders({});
+      setDatesAsked(false);
       setSkipped(new Set());
       setRowIndex(0);
       setStep(decoded ? "map" : "header");
@@ -413,15 +431,33 @@ export function ImportScreen({
     if (!table) return;
     // Header names let columns match fields by name; without them every column starts unmapped.
     setMapping(hasHeader ? autoMapColumns(table.headers, collection) : clearMapping(collection));
+    setDateOrders({});
+    setDatesAsked(false);
     setSkipped(new Set());
     setRowIndex(0);
     setStep("map");
+  }
+
+  function askForDates() {
+    setDatesAsked(true);
+    document.getElementById(`${id}-dates`)?.querySelector<HTMLInputElement>("fieldset[data-undecided] input")?.focus();
   }
 
   async function handleImport() {
     if (!table || !preview || importInFlight.current) return;
     if (formatErrorCount) {
       toasts.notify("problems", { tone: "error", emphasis: "tinted", title: "Fix the file before importing", description: firstFormatError });
+      return;
+    }
+    if (undecided) {
+      const [one, other] = undecided.orders.map((order) => dateInOrder(undecided.sample, order));
+      toasts.notify("problems", {
+        tone: "error",
+        emphasis: "tinted",
+        title: "Choose how the dates are written",
+        description: `${one && other ? `“${undecided.sample}” in ${undecided.header} could be ${one} or ${other}. ` : ""}Nothing was imported.`
+      });
+      askForDates();
       return;
     }
     if (problemRows.length) {
@@ -462,8 +498,8 @@ export function ImportScreen({
     if (!importInFlight.current) onClose();
   };
 
-  const replaceFile = (
-    <label className={cn(buttonVariants({ variant: "ghost" }), "cursor-pointer", fileLabelFocusRing)}>
+  const replaceFile = (variant: "ghost" | "normal" = "ghost") => (
+    <label className={cn(buttonVariants({ variant }), "cursor-pointer", fileLabelFocusRing)}>
       Replace file
       <input accept=".csv,text/csv" aria-label="Replace CSV file" className="sr-only" disabled={isImporting} onChange={chooseFile} type="file" />
     </label>
@@ -511,7 +547,7 @@ export function ImportScreen({
       <section aria-label={title} className="flex min-h-0 min-w-0 flex-1 flex-col">
         {header(
           <>
-            {replaceFile}
+            {replaceFile()}
             <Button onClick={close}>Cancel</Button>
             <Button onClick={continueToMapping} variant="primary">
               Continue
@@ -621,7 +657,12 @@ export function ImportScreen({
       <IconButton aria-label={`Next ${one}`} disabled={current >= rowCount - 1} onClick={() => setRowIndex(current + 1)} size="sm">
         <CaretRightIcon aria-hidden="true" size={14} />
       </IconButton>
-      {problemRows.length && nextProblem !== undefined ? (
+      {undecided ? (
+        <Button onClick={askForDates}>
+          <WarningCircleIcon aria-hidden="true" className="text-cms-danger" size={13} />
+          {undecided.clash ? "Check the dates" : `${plural(unanswered.length, "question")} to answer`}
+        </Button>
+      ) : problemRows.length && nextProblem !== undefined ? (
         <Button aria-label={`Show the next row with problems (${plural(problemRows.length, "row")})`} onClick={() => setRowIndex(nextProblem)} variant="ghost">
           <WarningCircleIcon aria-hidden="true" className="text-cms-danger" size={13} />
           {plural(problemRows.length, "problem row")}
@@ -645,7 +686,12 @@ export function ImportScreen({
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,30rem)_minmax(0,1fr)] text-ui">
         <section aria-labelledby={`${id}-mapping`} className="flex min-h-0 flex-col border-r border-cms-line">
           <Bar
-            end={backup ? replaceFile : <Button disabled={isImporting || mappedCount === 0} onClick={() => setMapping(clearMapping(collection))} variant="ghost">Clear all</Button>}
+            end={
+              <div className="flex items-center gap-1">
+                {replaceFile()}
+                {backup ? null : <Button disabled={isImporting || mappedCount === 0} onClick={() => setMapping(clearMapping(collection))} variant="ghost">Clear all</Button>}
+              </div>
+            }
             render={<header />}
             start={<h2 className="m-0 text-ui font-semibold" id={`${id}-mapping`}>{backup ? "Backup fields" : "Field mapping"}</h2>}
           />
@@ -669,12 +715,23 @@ export function ImportScreen({
                 <p className="m-0 text-cms-subtle" role="status">{importCount} of {rowCount} selected · {skipped.size} skipped</p>
               </div>
             ) : null}
+            <DateFormats
+              asked={datesAsked}
+              columns={dateColumns}
+              disabled={isImporting}
+              id={`${id}-dates`}
+              replaceFile={replaceFile("normal")}
+              onChoose={(header, order) => setDateOrders((previous) => ({ ...previous, [header]: order }))}
+            />
             <ul aria-label="Columns" className="m-0 list-none p-0">
               {table.headers.map((name, column) => {
                 const fieldKey = fieldForColumn(mapping, column);
                 const sample = table.rows[current]?.[name] ?? "";
                 const fieldLabel = fields.find((field) => field.key === fieldKey)?.label;
                 const issue = fieldLabel ? rowIssues.find((item) => item.field === fieldLabel) : undefined;
+                const dateField = fields.find((field) => field.key === fieldKey && field.type === "datetime");
+                const clash = dateField && dateColumns.some((item) => item.clash && item.header === name);
+                const date = dateField && !issue ? importedDateText(displayValue(shownRow?.[dateField.key]), sample) : "";
                 if (backup) return (
                   <li className="flex items-center gap-2 border-b border-cms-line px-3 py-2" key={name}>
                     <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", issue ? "bg-cms-danger" : "bg-cms-success")} />
@@ -710,6 +767,13 @@ export function ImportScreen({
                         value={fieldKey ?? ""}
                       />
                     </span>
+                    {dateField ? (
+                      <span className={issue ? "text-cms-danger" : "text-cms-muted"}>{
+                        issue ? clash && issue.message === DATE_ORDER_NEEDED ? "This file writes its dates in two ways." : issue.message
+                          : !sample.trim() ? "No date in this row"
+                          : `Imports as ${date}${clash && (possibleDateOrders(sample)?.length ?? 0) > 1 ? ". Check this one, because the file writes dates in two ways." : ""}`
+                      }</span>
+                    ) : null}
                   </li>
                 );
               })}
@@ -740,6 +804,7 @@ export function ImportScreen({
                 const invalidPrice = field.type === "number" && field.commerce === "selling-price" && typeof shownRow?.[field.key] === "string";
                 const value = transfer && field.type === "reference" && !issue
                   ? transferLabel(field, raw, referenceIndexes?.get(field.key))
+                  : field.type === "datetime" && mapped && raw && !issue ? importedDateText(raw, table.rows[current]?.[columnOf(field.key) ?? ""] ?? "")
                   : display && raw && !invalidPrice ? display(raw) : issue ? raw : importedText(field, raw);
                 const isMatchField = match?.field === field.key;
                 const matchedRecord = isMatchField ? matchedRecords?.[current] : undefined;
@@ -790,17 +855,4 @@ function RowValue({ mapped, value }: { mapped: boolean; value: string }): ReactN
   if (!mapped) return <span className="text-cms-subtle">Not imported</span>;
   if (!value) return <span className="text-cms-subtle">Empty</span>;
   return <span className="truncate text-cms-text">{value}</span>;
-}
-
-/** One answer in the header-row question: a native radio, styled as a dot. */
-function RadioOption({ checked, label, name, onSelect }: { checked: boolean; label: string; name: string; onSelect: () => void }) {
-  return (
-    <label className="cursor-default">
-      <input checked={checked} className="peer sr-only" name={name} onChange={onSelect} type="radio" />
-      <span className="flex items-center gap-2 rounded-cms-sm px-1.5 py-1.5 text-cms-text hover:bg-cms-raised peer-focus-visible:outline-2 peer-focus-visible:-outline-offset-2 peer-focus-visible:outline-solid peer-focus-visible:outline-cms-accent">
-        <span aria-hidden="true" className={cn("size-3.5 shrink-0 rounded-full border bg-cms-surface", checked ? "border-4 border-cms-accent" : "border-cms-track")} />
-        {label}
-      </span>
-    </label>
-  );
 }

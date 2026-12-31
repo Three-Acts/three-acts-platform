@@ -257,10 +257,15 @@ test("writes that would be silently changed or invented are refused", async (t) 
   setDataStoreForTests(new MemoryDataStore());
   t.after(() => setDataStoreForTests(undefined));
   const date = (publishedAt: string) => createRecord("articles", { publishedAt });
-  for (const impossible of ["2026-02-30", "2026-04-31T10:00:00Z", "2/30/2026", "30 Feb 2026", "February 30, 2026", "1", "March 5"]) {
+  for (const impossible of ["2026-02-30", "2026-04-31T10:00:00Z", "2026/02/30", "30 Feb 2026", "February 30, 2026", "1", "March 5"]) {
     await assert.rejects(date(impossible), /valid date/, impossible);
   }
-  for (const [given, stored] of [["2028-02-29", "2028-02-29"], ["3/5/2026", "2026-03-05"], ["5 March 2026", "2026-03-05"], ["2026", "2026-01-01"], ["2026-03-05T23:00:00-05:00", "2026-03-06"]]) {
+  // Read either way, one of the two days would be wrong without a word.
+  for (const unclear of ["3/5/2026", "13/2/2026", "2/30/2026", "3.5.26 19:30"]) {
+    await assert.rejects(date(unclear), (/doesn’t say whether the day or the month comes first\. Write it year first/), unclear);
+  }
+  await assert.rejects(importRecords("articles", [{ title: "Fine", publishedAt: "2027-02-01" }, { title: "Unclear", publishedAt: "01/02/2027" }]), /Import row 2: .*“01\/02\/2027”/);
+  for (const [given, stored] of [["2028-02-29", "2028-02-29"], ["5 March 2026", "2026-03-05"], ["2026", "2026-01-01"], ["2026-03-05T23:00:00-05:00", "2026-03-06"]]) {
     assert.match(String((await date(given)).values.publishedAt), /^\d{4}-/, given);
     if (/[TZ-]/.test(given)) assert.ok(String((await date(given)).values.publishedAt).startsWith(stored), given);
   }
