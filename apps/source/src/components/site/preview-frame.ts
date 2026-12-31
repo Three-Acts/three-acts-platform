@@ -1,5 +1,5 @@
 import bridge from "./preview-bridge.js?raw";
-import { displayLocale } from "@three-acts/sdk/content";
+import { languageTag } from "@three-acts/sdk/content";
 import { previewPolicy, type PreviewPage } from "./preview-document";
 
 function websiteUrl(page: PreviewPage, siteUrl?: string) {
@@ -20,8 +20,8 @@ export function previewDocument(page: PreviewPage, channel: string, siteUrl?: st
   // losing both the page language and the site's distinct formatting locale.
   const doc = new DOMParser().parseFromString(page.html, "text/html");
   const root = doc.documentElement;
-  const language = displayLocale(root.getAttribute("lang") ?? undefined);
-  const siteLocale = displayLocale(root.getAttribute("data-site-locale") ?? undefined);
+  const language = languageTag(root.getAttribute("lang") ?? undefined);
+  const siteLocale = languageTag(root.getAttribute("data-site-locale") ?? undefined);
   for (const name of root.getAttributeNames()) root.removeAttribute(name);
   if (language) root.setAttribute("lang", language);
   if (siteLocale) root.setAttribute("data-site-locale", siteLocale);

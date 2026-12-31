@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mockCmsBackend } from "../src/cms/mock-adapter.ts";
 import { readTranslations, type CmsRecord, type CmsStorageAdapter } from "../src/cms/types.ts";
+import { languageCode } from "../src/components/analytics/codes.ts";
 import { countryOptions } from "../src/lib/countries.ts";
-import { editValues, inLanguage, keepCleared, languageLabel, languageName, languagePath, ownWords, pagePath, rulesFor, siteLanguages } from "../src/lib/languages.ts";
+import { editValues, englishName, inLanguage, keepCleared, languageLabel, languageName, languagePath, languagesIn, ownWords, pagePath, rulesFor, siteLanguages } from "../src/lib/languages.ts";
 import { createWorkspaceController } from "../src/workspace/controller.ts";
 import { namedFieldErrors } from "../src/workspace/record-session.ts";
 
@@ -21,6 +22,29 @@ test("languages go by their own name, with a region only to tell two apart", () 
   assert.equal(languageName("fr-CA", ["fr", "fr-CA"]), "Français (Canada)");
   assert.equal(languageLabel("pt-BR"), "Português (Brasil) · Portuguese (Brazil)");
   assert.equal(languageLabel("en"), "English");
+});
+
+test("a language the browser doesn't know stays on the site, with a name", (t) => {
+  // As in Chrome, which has no dates or prices in most of South Africa's languages, and falls back to its own for their names.
+  for (const format of [Intl.DateTimeFormat, Intl.NumberFormat]) {
+    t.mock.method(format, "supportedLocalesOf", (tags: string | string[]) => [tags].flat().filter((tag) => /^(af|en|fr)\b/.test(tag)));
+  }
+  t.mock.method(Intl.DisplayNames.prototype, "of", (code: string) => code);
+
+  const languages = "af, nr, nso, ss, st, tn, ts, ve, xh, zu";
+  assert.deepEqual(siteLanguages({ locale: "en", languages }), { original: "en", others: languages.split(", ") });
+  assert.equal(siteLanguages({ locale: "zu" }).original, "zu");
+  assert.equal(languagesIn(`${languages}, fr`).join(", "), `${languages}, fr`, "adding one keeps the rest");
+  assert.deepEqual(languagesIn("zu, en__ZA, qaa, FR, fr,"), ["zu", "en__ZA", "qaa", "fr"], "nor does one that nobody knows disappear");
+  assert.equal(languageLabel("en__ZA"), "en__ZA");
+  assert.deepEqual(["nr", "nso", "ss", "st", "tn", "ts", "ve", "xh", "zu"].map(languageLabel), [
+    "isiNdebele · South Ndebele", "Sepedi · Northern Sotho", "siSwati · Swati", "Sesotho · Southern Sotho", "Setswana · Tswana",
+    "Xitsonga · Tsonga", "Tshivenḓa · Venda", "isiXhosa · Xhosa", "isiZulu · Zulu"
+  ]);
+  assert.equal(languageName("zu", ["en", "zu"]), "isiZulu");
+  assert.equal(englishName("ts"), "Tsonga");
+  assert.equal(languagePath("/about", "xh"), "/xh/about");
+  assert.equal(languageCode("Xhosa"), "XH");
 });
 
 test("a page has one address per language, and leads back to the same page", () => {
