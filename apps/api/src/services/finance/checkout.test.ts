@@ -723,6 +723,9 @@ test("guest status shows paid order lines and refunds only to the original guest
   assert.equal(before.refund, undefined);
   f.current().refunded_minor = 300;
   assert.deepEqual((await f.status()).payment, { ...before, refund: { currency: "ZAR", total: 12, refundedTotal: 3 } });
+  const read = f.store.receipt!;
+  f.store.receipt = async (attempt) => ({ ...(await read(attempt))!, billing_name: "Ada", shipping_address: "" });
+  assert.equal((await f.status()).payment.receipt?.collection, true);
   f.store.receipt = async () => { throw new Error("Receipt lookup unavailable"); };
   assert.equal((await f.status()).payment.orderNumber, before.orderNumber);
   assert.equal((await f.status()).payment.receipt, null);

@@ -31,6 +31,7 @@ import {
 import { rememberAssetMeta } from "../components/atoms/asset-meta";
 import { assertShowableImage, getImageDimensions } from "../lib/image-dimensions";
 import { editValues, fieldLanguage, inLanguage, keepCleared, languageName, ownWords } from "../lib/languages";
+import { stockChanged } from "../lib/stock-changed";
 import { mergeRecordResponse } from "../lib/merge-record-response";
 import { canCreate, createDefaultsFor, hasPublishWorkflow, isEditable } from "../lib/records";
 import { invalidateReferenceLabels } from "../hooks/use-reference-labels";
@@ -453,7 +454,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
     if (!saved || !slugField || !referencedValueFields(collection.id).includes(slugField.key)) return false;
     const value = saved.values[slugField.key];
     const uses = referenceUsesOf(data, collection.id, slugField.key, value);
-    return uses === null ? String(value ?? "") !== "" : usesHolding(collection.id, uses).length > 0;
+    return uses === null ? String(value ?? "") !== "" : usesHolding(collection.id, uses, Boolean(saved.liveValues)).length > 0;
   }
 
   const sameUses = (a: ReferenceUse[] | null, b: ReferenceUse[] | null) =>
@@ -639,15 +640,15 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
     }));
 
     try {
-      const stockOf = (record: CmsRecord | null) => collectionId === "products" ? Number(record?.values.inventory) : undefined;
+      const stockFrom = collectionId === "products" ? Number(lastSavedRecord?.values.inventory) : undefined;
       const request = ownSaves.send(collection, recordToSave, lastSavedRecord?.modifiedAt, {
-        save: (expectedModifiedAt, earlier) => data.saveRecord(collectionId, recordToSave, {
+        save: (expectedModifiedAt) => data.saveRecord(collectionId, recordToSave, {
           expectedModifiedAt,
-          stockFrom: stockOf(earlier ?? lastSavedRecord),
+          stockFrom,
           onJournalRebuildFailure: (journalRebuildFailures) => deps.setNotice({ journalRebuildFailures })
         }),
         isOpen: () => isCurrentTarget(target),
-        stockFrom: stockOf(lastSavedRecord)
+        stockFrom
       });
       trackSave(target, request);
       const stored = await request;
@@ -660,6 +661,9 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         invalidateReferenceUses(collectionId);
       }
 
+      if (stockFrom !== undefined && recordToSave.values.inventory !== lastSavedRecord?.values.inventory && Number(savedRecord.values.inventory) !== Number(recordToSave.values.inventory)) {
+        deps.setNotice(stockChanged(Number(recordToSave.values.inventory), Number(savedRecord.values.inventory)));
+      }
       // Merged only into the session that sent it: after a switch (even back to
       // the same record) the reopened session reads its own, newer copy.
       if (isCurrentTarget(target) && savedRecord.id === target.recordId) {

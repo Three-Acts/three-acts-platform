@@ -7,7 +7,7 @@ import { assertTypedDeleteAllowed, withTypedReferenceLock } from "@three-acts/au
 import { cloneSeedCollections, seedBrand } from "@three-acts/authoring/cms/seed";
 import { discountCodeKey, emptyNumber, withStock } from "./types";
 import { isCustomFormId, type AddBookingRequest, type ChangeBookingRequest } from "@three-acts/sdk/forms";
-import { CmsError, MAX_ASSET_UPLOAD_BYTES, applyComputedFields, assertReferencesKept, canCreateRecords, followedMoves, referencingFields, createValidationCollector, defaultValueForField, hasPublishWorkflow, importUpdateStatus, isUniqueField, matchImportRows, resolveSavedStatus, isReadOnlyField, validateFieldValue, validateTranslations, validateUniqueFieldValues, preserveReadOnlyChildren, resolveFieldPath, serializeImageGallery, serializeImageValue, validateReferences, withoutExistingUniqueValues } from "./types";
+import { CmsError, MAX_ASSET_UPLOAD_BYTES, applyComputedFields, assertFollowersKept, assertReferencesKept, canCreateRecords, followedMoves, referencingFields, createValidationCollector, defaultValueForField, hasPublishWorkflow, importUpdateStatus, isUniqueField, matchImportRows, resolveSavedStatus, isReadOnlyField, validateFieldValue, validateTranslations, validateUniqueFieldValues, preserveReadOnlyChildren, resolveFieldPath, serializeImageGallery, serializeImageValue, validateReferences, withoutExistingUniqueValues } from "./types";
 import type {
   AssetUploadResult,
   CmsBackend,
@@ -401,6 +401,7 @@ const backend = {
 
       validateUniqueFieldValues(collection, [nextRecord], collectionRecords);
       await assertReferencesKept(collection, stored.values, values, (referencing) => records[referencing.id] ?? []);
+      if (!stored.liveValues || record.publishStatus === "not_published") await assertFollowersKept(collection, stored, values, (other) => records[other.id] ?? []);
       // A restore, edit or delete can win the race while validation is pending.
       const current = records[collectionId];
       const position = current.indexOf(stored);
@@ -412,9 +413,7 @@ const backend = {
       // external address must not bypass the in-use guard.
       if (replacing && !storedFiles.has(String(values.file))) requireUnusedMockAsset(records, stored);
       history.capture(collection, stored, nextRecord);
-      const before = snapshot(collectionId);
       current[position] = nextRecord;
-      moveFollowers(collectionId, before);
       return delay(cloneRecord(nextRecord), 220);
     },
 
@@ -728,7 +727,9 @@ const backend = {
         if (collectionId === "articles") checkRoutes(collectionId, (records.articles ?? []).filter((record) => idSet.has(record.id)).map((row) => ({ ...row, publishStatus: status })));
       }
 
-      const before = snapshot(collectionId);
+      if (status === "not_published") {
+        for (const record of records[collectionId] ?? []) if (idSet.has(record.id)) await assertFollowersKept(collection, record, record.values, (other) => records[other.id] ?? []);
+      }
       records[collectionId] = (records[collectionId] ?? []).map((record) => {
         if (!idSet.has(record.id)) {
           return record;
@@ -742,7 +743,6 @@ const backend = {
         updatedById.set(record.id, nextRecord);
         return nextRecord;
       });
-      moveFollowers(collectionId, before);
 
       const updated = recordIds.filter((id) => updatedById.has(id)).map((id) => cloneRecord(updatedById.get(id) as CmsRecord));
 

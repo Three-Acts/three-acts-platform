@@ -130,6 +130,17 @@ export function referenceUses(collection: CmsCollection, records: CmsRecord[], f
     }));
 }
 
+const usesOf = async (
+  { collection, field }: ReturnType<typeof referencingFields>[number], value: string,
+  loadRecords: (collection: CmsCollection) => Promise<CmsRecord[]> | CmsRecord[]
+) => {
+  const uses = referenceUses(collection, await loadRecords(collection), field.key, value);
+  const noun = uses.length === 1 ? collection.label.toLowerCase().replace(/s$/, "") : collection.label.toLowerCase();
+  const named = uses.slice(0, 3).map((use) => `“${use.title}”`).join(", ") + (uses.length > 3 ? ` and ${uses.length - 3} more` : "");
+  return { uses, text: `${uses.length} ${noun} (${named})` };
+};
+const labelOf = (collection: CmsCollection, key: string) => collection.fields.find((field) => field.key === key)?.label ?? key;
+
 /**
  * Refuses a save that would change a value other records point at (usually a
  * slug), because references are stored by value: renaming it would silently
@@ -147,14 +158,12 @@ export async function assertReferencesKept(
     if (reference.follows) continue;
     const previous = String(before[reference.valueField] ?? "");
     if (!previous || previous === String(after[reference.valueField] ?? "")) continue;
-    const uses = referenceUses(reference.collection, await loadRecords(reference.collection), reference.field.key, previous);
+    const { uses, text } = await usesOf(reference, previous, loadRecords);
     if (uses.length === 0) continue;
-    const label = collection.fields.find((field) => field.key === reference.valueField)?.label ?? reference.valueField;
-    const noun = uses.length === 1 ? reference.collection.label.toLowerCase().replace(/s$/, "") : reference.collection.label.toLowerCase();
-    const named = uses.slice(0, 3).map((use) => `“${use.title}”`).join(", ") + (uses.length > 3 ? ` and ${uses.length - 3} more` : "");
+    const label = labelOf(collection, reference.valueField);
     throw new CmsError(
       "validation",
-      `${label} “${previous}” is used by ${uses.length} ${noun} (${named}). Choose a different ${reference.field.label.toLowerCase()} on ${uses.length === 1 ? "it" : "them"} first, or keep this ${label.toLowerCase()}.`,
+      `${label} “${previous}” is used by ${text}. Choose a different ${reference.field.label.toLowerCase()} on ${uses.length === 1 ? "it" : "them"} first, or keep this ${label.toLowerCase()}.`,
       { details: { field: reference.valueField, references: uses } }
     );
   }
@@ -164,39 +173,41 @@ export async function assertReferencesKept(
 export const namedBy = ({ values, liveValues }: CmsRecord, key: string) => String((liveValues ?? values)[key] ?? "");
 
 /**
- * Where values that follow a record have to move after its collection changed
- * from `before` to `after`: old value to new. All moves apply at once, so two
- * records can swap. An item that was never live leaves a value alone that
- * another one goes by, and nothing moves to a name that another one goes by. `cms_move_product_reviews` does the same in Postgres.
+ * What follows a record moves only when a live record is published under another name. So one that is off the
+ * website, or is being taken off it with `values`, keeps the name that its followers use.
+ */
+export async function assertFollowersKept(
+  collection: CmsCollection, record: CmsRecord, values: Record<string, CmsRecordValue>,
+  loadRecords: (collection: CmsCollection) => Promise<CmsRecord[]> | CmsRecord[],
+  registry: CmsCollection[] = collectionRegistry
+): Promise<void> {
+  for (const reference of referencingFields(collection.id, registry)) {
+    const key = reference.valueField;
+    const previous = namedBy(record, key);
+    if (!reference.follows || !previous || previous === String(values[key] ?? "")) continue;
+    const { uses, text } = await usesOf(reference, previous, loadRecords);
+    // A draft may already have the name of a live record that is about to change it. They follow that one.
+    if (!uses.length || (await loadRecords(collection)).some((other) => other.id !== record.id && other.liveValues && namedBy(other, key) === previous)) continue;
+    const label = labelOf(collection, key).toLowerCase();
+    throw new CmsError(
+      "validation",
+      `The ${label} “${previous}” is used by ${text}. Keep it, or publish this item first: a new ${label} takes ${uses.length === 1 ? "it" : "them"} along only when the item is live.`,
+      { details: { field: key, references: uses } }
+    );
+  }
+}
+
+/**
+ * Where values that follow a record have to move after a publish changed its collection from `before` to
+ * `after`: old value to new. All moves apply at once, so two records can swap. `cms_move_product_reviews` does the same in Postgres.
  */
 export function followedMoves(before: CmsRecord[], after: CmsRecord[], key: string): Map<string, string> {
   const now = new Map(after.map((record) => [record.id, record]));
   return new Map(before.flatMap((old): Array<[string, string]> => {
-    const record = now.get(old.id);
-    const from = namedBy(old, key);
-    const to = record ? namedBy(record, key) : "";
-    if (!from || !to || from === to) return [];
-    const taken = (name: string) => after.some((other) => other.id !== old.id && namedBy(other, key) === name);
-    return !taken(to) && (old.liveValues || !taken(from)) ? [[from, to]] : [];
+    const from = String(old.liveValues?.[key] ?? "");
+    const to = String(now.get(old.id)?.liveValues?.[key] ?? "");
+    return from && to && from !== to ? [[from, to]] : [];
   }));
-}
-
-/**
- * A record that is taken down goes by its saved name. While that is the live name of another record, what follows
- * the two could no longer be told apart, so the other one's change has to go live first.
- */
-export function assertNamesFree(collection: CmsCollection, takenDown: CmsRecord[], records: CmsRecord[], registry: CmsCollection[] = collectionRegistry): void {
-  const ids = new Set(takenDown.map(({ id }) => id));
-  for (const { follows, valueField } of referencingFields(collection.id, registry)) {
-    if (!follows) continue;
-    for (const { values } of takenDown) {
-      const holder = records.find((other) => other.liveValues && !ids.has(other.id) && String(other.liveValues[valueField] ?? "") === String(values[valueField] ?? ""));
-      if (!holder) continue;
-      const title = (from: CmsRecord["values"]) => `“${String(from[collection.titleField ?? "name"] || from[valueField])}”`;
-      const label = collection.fields.find(({ key }) => key === valueField)?.label.toLowerCase() ?? valueField;
-      throw new CmsError("validation", `${title(values)} waits to take the ${label} “${String(values[valueField])}”, which ${title(holder.values)} still has on the website. Publish that change first, or give ${title(values)} another ${label}.`, { details: { field: valueField } });
-    }
-  }
 }
 
 /** One value that points at another record: a typed reference's ID, or a slug field's slug. */
