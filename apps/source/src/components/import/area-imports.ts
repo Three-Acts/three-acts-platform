@@ -1,4 +1,4 @@
-import { imageSrc, importedPastDate, importedRole, isEmailAddress, namesNoDay, normalizePagePath, redirectSourcePath, redirectStatusCode, slugify, withoutTime } from "@three-acts/authoring/cms";
+import { imageSrc, importedPastDate, importedRole, isEmailAddress, namesNoDay, normalizePagePath, redirectSourcePath, redirectStatusCode, slugify, toSiteTime, withoutTime } from "@three-acts/authoring/cms";
 import { isCustomFormId } from "@three-acts/sdk/forms";
 import type { CmsCollectionSummary, CmsRecord, CmsRecordValue, MemberRole, SitePerson } from "../../cms/types";
 import { formatCellMoney } from "../../lib/table-values";
@@ -218,6 +218,15 @@ export const peopleImport = {
     modifiedAt: person.createdAt,
     values: { name: person.name, email: person.email.toLowerCase() }
   })),
+  /** A row as the API takes it. The import read the last day as midnight on the site's clock. */
+  toPerson(row: Record<string, CmsRecordValue>, timeZone: string): SitePersonImport {
+    const cell = (key: string) => (typeof row[key] === "string" ? row[key].trim() : "");
+    const roleEndsOn = toSiteTime(cell("roleEndsOn"), timeZone).slice(0, 10);
+    return {
+      name: cell("name"), email: cell("email"), ...(cell("phone") && { phone: cell("phone") }), ...(cell("joinedAt") && { joinedAt: cell("joinedAt") }),
+      ...(cell("role") && { role: cell("role") }), ...(roleEndsOn && { roleEndsOn })
+    };
+  },
   /** `roles` is null while they load, or when they couldn’t: the import itself still checks them. */
   checkRow: (roles: readonly MemberRole[] | null) => (row: Record<string, CmsRecordValue>) => {
     const problems: Array<{ field: string; message: string }> = [];

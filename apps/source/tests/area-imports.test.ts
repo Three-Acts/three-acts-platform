@@ -127,6 +127,9 @@ describe("area import previews", () => {
     const preview = read([{ id: "gold-member", label: "Gold" }]);
     assert.deepEqual([preview.rows[0].role, preview.rows[0].roleEndsOn], ["gold", "2027-03-31T00:00:00.000Z"]);
     assert.deepEqual(preview.issues, [{ row: 3, field: "Role", message: "This website has no role called “Platinum” that you can give people. Use “Gold” in the file instead, or skip this row." }]);
+    // On a site ahead of UTC that midnight is still the day before in UTC.
+    const inJohannesburg = previewImport(table, peopleImportCollection, mapping, [], undefined, { transforms: peopleImport.transforms, timeZone: "Africa/Johannesburg" });
+    assert.deepEqual(peopleImport.toPerson(inJohannesburg.rows[0], "Africa/Johannesburg"), { name: "Ada", email: "ada@studio.example", role: "gold", roleEndsOn: "2027-03-31" });
     const month = parseCsv("Name,Email,Membership level,Expiry date\nAda,ada@studio.example,Gold,December 2027");
     assert.deepEqual(previewImport(month, peopleImportCollection, mapping, [], undefined, { checkRow: peopleImport.checkRow([{ id: "g", label: "Gold" }]), transforms: peopleImport.transforms }).issues,
       [{ row: 2, field: "Role ends", message: "“December 2027” has no day. Correct it in your spreadsheet and replace the file, or turn on “Skip this row”." }]);
