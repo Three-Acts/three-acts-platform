@@ -96,6 +96,11 @@ async page => {
     check(await isPublic('article-categories', one.id), 'the item stays public until the next publish');
     check((await redirects()).some(({ values }) => values.sourcePath === `/blog/category/${one.values.slug}` && values.targetUrl === '/' && values.statusCode === '302'), 'its redirect is ready');
     await shot('waiting');
+    await page.locator('[data-publish-actions]').locator('xpath=..').getByRole('button', { name: /home|^\/$/i }).click();
+    await dialog.getByRole('combobox', { name: 'Send them to', exact: true }).fill('https://elsewhere.example/new');
+    await dialog.getByRole('button', { name: 'Queue to unpublish', exact: true }).click();
+    await page.getByRole('button', { name: 'https://elsewhere.example/new', exact: true }).waitFor();
+    check((await redirects()).map(({ values }) => values.targetUrl).join() === 'https://elsewhere.example/new', 'the page chosen for visitors can be changed while the item waits');
     await page.getByRole('button', { name: 'Cancel unpublish', exact: true }).click();
     await header('Published').waitFor();
     await menu('Unpublish');

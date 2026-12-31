@@ -3,7 +3,9 @@ import type { AwayRedirect, LinkUse, UnpublishReview } from "@three-acts/authori
 import { useCmsBackend } from "../../cms/backend-context";
 import { describeCmsError } from "../../cms/errors";
 import { WarningCircleIcon } from "@phosphor-icons/react";
+import { pagePrefix } from "../../cms/types";
 import { cn } from "../../lib/class-names";
+import { useHeldCollections } from "../../workspace";
 import { Button, focusRing, FormField, Modal, SegmentedControl, SegmentedControlText } from "../atoms";
 import { PagePathInput } from "./page-path-input";
 
@@ -41,7 +43,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
   const { data } = useCmsBackend();
   const [review, setReview] = useState<UnpublishReview | null>();
   const [attempt, setAttempt] = useState(0);
-  const [choice, setChoice] = useState<Choice>("302");
+  const [picked, setChoice] = useState<Choice>();
   const [typed, setTyped] = useState<string>();
   const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState<{ target: string; message: string; allowed: boolean }>();
@@ -63,13 +65,17 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
   }, [attempt, collectionId, data, key]);
 
   const paths = review?.items.flatMap(({ path }) => path ?? []) ?? [];
-  const target = typed ?? review?.redirectTo ?? "";
+  const choice = picked ?? review?.chosen?.statusCode ?? "302";
+  const target = typed ?? review?.chosen?.targetUrl ?? review?.redirectTo ?? "/";
+  // Without the check, only the collection says whether its items have a page.
+  const held = useHeldCollections()().find(({ id }) => id === collectionId);
+  const pageCount = review === null ? (collectionId === "page-settings" || (held && pagePrefix(held)) ? ids.length : 0) : paths.length;
   // Few enough to name. A single one is in the title.
   const names = review && ids.length > 1 && ids.length <= 5 ? new Intl.ListFormat("en-GB").format(review.items.map(({ title: name }) => name)) : null;
   const shown = problem?.target === target && choice !== "none" ? problem : undefined;
 
   async function confirm() {
-    if (choice === "none" || !paths.length || shown?.allowed) return finish();
+    if (!review || choice === "none" || !paths.length || shown?.allowed) return finish();
     setChecking(true);
     try {
       const { targetFound } = await data.reviewUnpublish(collectionId, ids, { targetUrl: target, statusCode: choice });
@@ -84,7 +90,7 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
   }
 
   function finish() {
-    onUnpublish(choice === "none" || !paths.length ? null : { targetUrl: target.trim(), statusCode: choice });
+    onUnpublish(choice === "none" || !pageCount ? null : { targetUrl: target.trim(), statusCode: choice });
     onClose();
   }
 
@@ -95,12 +101,9 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          {/* Without the check there is no address to send anyone on from. */}
-          {review === null ? <Button onClick={finish}>Queue without checking</Button> : (
-            <Button disabled={!review || checking} onClick={() => void confirm()} variant={shown?.allowed ? "normal" : "primary"}>
-              {shown?.allowed ? "Queue anyway" : "Queue to unpublish"}
-            </Button>
-          )}
+          <Button disabled={review === undefined || checking} onClick={() => void confirm()} variant={review === null || shown?.allowed ? "normal" : "primary"}>
+            {review === null ? "Queue without checking" : shown?.allowed ? "Queue anyway" : "Queue to unpublish"}
+          </Button>
         </>
       }
       onClose={onClose}
@@ -112,25 +115,25 @@ export function UnpublishDialog({ collectionId, ids, note, onClose, onOpen, onUn
         <div className="flex items-center justify-between gap-2">
           <p className="m-0 flex gap-2 text-cms-danger" role="alert">
             <WarningCircleIcon aria-hidden="true" className="mt-0.5 shrink-0" size={14} />
-            <span>Couldn’t check what links here. If you continue, links to {ids.length === 1 ? "it" : "them"} may end at “page not found”.</span>
+            <span>Couldn’t check what links to {ids.length === 1 ? "it" : "them"}.</span>
           </p>
-          <Button className="shrink-0" onClick={() => { setReview(undefined); setAttempt((count) => count + 1); }}>Try again</Button>
+          <Button className="shrink-0" variant="primary" onClick={() => { setReview(undefined); setAttempt((count) => count + 1); }}>Try again</Button>
         </div>
       ) : (
         <Links collectionId={collectionId} onOpen={onOpen && ((use) => { onClose(); onOpen(use); })} review={review} sentOn={paths.length ? choice !== "none" : undefined} />
       )}
-      {paths.length ? (
+      {pageCount ? (
         <section className="grid gap-3">
-          <SectionTitle>{paths.length === 1 ? <>Where visitors of <span className="break-all font-mono">{paths[0]}</span> go</> : `Where visitors of these ${paths.length} pages go`}</SectionTitle>
+          <SectionTitle>{pageCount > 1 ? `Where visitors of these ${pageCount} pages go` : <>Where visitors of <span className={cn("break-all", paths[0] && "font-mono")}>{paths[0] ?? "its page"}</span> go</>}</SectionTitle>
           <div className="grid justify-items-start gap-1.5">
             <SegmentedControl<Choice> aria-label="What happens to visitors" onValueChange={setChoice} value={choice}>
               {(["302", "301", "none"] as const).map((value) => <SegmentedControlText key={value} value={value}>{choices[value].label}</SegmentedControlText>)}
             </SegmentedControl>
-            <p className="m-0 text-cms-muted" role="status">{paths.length === 1 ? choices[choice].means : means[choice]}</p>
+            <p className="m-0 text-cms-muted" role="status">{pageCount === 1 ? choices[choice].means : means[choice]}</p>
           </div>
           {choice === "none" ? null : (
-            <FormField description={review?.targets.find(({ path }) => path === target.trim())?.title} descriptionBelow error={shown?.message} label="Send them to">
-              <PagePathInput onChange={setTyped} pages={review?.targets ?? []} value={target} />
+            <FormField error={shown?.message} label="Send them to">
+              <PagePathInput onChange={setTyped} pages={review?.targets ?? [{ path: "/", title: "Home" }]} value={target} />
             </FormField>
           )}
         </section>
@@ -179,12 +182,13 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
         <SectionTitle id={headingId}>Still linked from {sources.join(" and ")}</SectionTitle>
         <p className="m-0 text-cms-muted">
           {[
-            sentOn !== undefined && `Links to ${them} will lead to ${end}.`,
-            collectionId !== "page-settings" && uses.size && `Where ${several ? "they’re" : "it’s"} shown, ${several ? "they disappear" : "it disappears"}.`
+            collectionId !== "page-settings" && uses.size && `${uses.size === 1 ? "It stays" : "They stay"} live without ${them}.`,
+            sentOn !== undefined && `Links to ${them} go to ${end}.`,
+            inMenu.length && `The menu drops ${them} automatically.`
           ].filter(Boolean).join(" ")}
         </p>
         {/* Says which of them need a look, and which nothing links to. */}
-        {several && items.length <= 5 ? <p className="m-0 text-cms-muted">{items.map((item) => `${item.title} ${item.links.length + item.pageCount}`).join(" · ")}</p> : null}
+        {several && items.length <= 5 ? <p className="m-0 text-cms-muted">Links to each: {items.map((item) => `${item.title} ${item.links.length + item.pageCount}`).join(", ")}</p> : null}
       </div>
       {uses.size ? <ul className={cn("m-0 grid list-none gap-2 p-0", all && "max-h-64 overflow-y-auto")}>
         {[...uses.values()].slice(0, all ? undefined : 5).map(({ use, to }) => (
@@ -203,7 +207,6 @@ function Links({ collectionId, onOpen, review: { items, pagesChecked }, sentOn }
           <span className="text-cms-muted">Website pages · Only a developer can change these links</span>
         </div>
       ) : null}
-      {inMenu.length ? <p className="m-0 text-cms-muted">The menu drops {inMenu.length === 1 ? "it" : "them"} automatically.</p> : null}
       {unsure ? <p className="m-0 text-cms-muted">The website’s own pages couldn’t be checked.</p> : null}
     </section>
   );

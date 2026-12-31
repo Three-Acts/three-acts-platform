@@ -6,7 +6,7 @@ import { CardMenu, type CardMenuItem } from "../dashboard/card-menu";
 import { cn } from "../../lib/class-names";
 import { useClientSiteOrigin, useOptionalCmsBackend } from "../../cms/backend-context";
 import type { AwayRedirect, CmsField, CmsRecord, CmsRecordValue, ImageGalleryField, RequestedStatus } from "../../cms/types";
-import { awayOwner, isOnSite, isSitePage, shownStatus } from "../../cms/types";
+import { isOnSite, isSitePage, shownStatus } from "../../cms/types";
 import { comparableFieldValue, isLocalizable, isReadOnlyField } from "../../cms/types";
 import { hasVersionHistory } from "../../cms/version-history";
 import { VersionHistoryDialog } from "./version-history";
@@ -621,19 +621,30 @@ function LeavingNote({ text }: { text: string }) {
   const collection = useEditor(selectCollection);
   const id = useEditor(selectRecordId);
   const modifiedAt = useEditor(selectModifiedAt);
-  const [target, setTarget] = useState<string>();
+  const { confirm } = useEditorUi();
+  const [page, setPage] = useState<{ name: string; hint: string }>();
   useEffect(() => {
+    if (!data || !collection || !id) return;
     let active = true;
-    void data?.listRecords("redirect-rules").then(({ records }) => {
-      const rule = records.find(({ values }) => {
-        const owner = awayOwner(values.ruleId);
-        return owner?.collectionId === collection?.id && owner?.recordId === id;
+    void data.reviewUnpublish(collection.id, [id]).then(({ chosen, targets }) => {
+      if (!active) return;
+      setPage(chosen && {
+        name: targets.find(({ path }) => path === chosen.targetUrl)?.title ?? chosen.targetUrl,
+        hint: `${chosen.targetUrl}, ${chosen.statusCode === "301" ? "for good" : "for now"}`
       });
-      if (active) setTarget(rule && String(rule.values.targetUrl));
     }, () => {}); // It only adds to what the status says.
     return () => { active = false; };
-  }, [collection?.id, data, id, modifiedAt]);
-  return <span className="min-w-0 truncate text-cms-muted">{text}{target ? `, then visitors go to ${target === "/" ? "the home page" : target}` : null}</span>;
+  }, [collection, data, id, modifiedAt]);
+  return (
+    <span className="min-w-0 truncate text-cms-muted">
+      {text}
+      {page ? (
+        <>, then visitors go to <Tooltip content={page.hint}>
+          <button className={cn("rounded-cms-sm text-cms-text underline decoration-cms-muted underline-offset-2 hover:decoration-cms-text", focusRing)} onClick={() => confirm("unpublish")} type="button">{page.name}</button>
+        </Tooltip></>
+      ) : null}
+    </span>
+  );
 }
 
 const actionLabels: Record<PublishActionKind, string> = {

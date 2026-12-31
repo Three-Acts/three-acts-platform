@@ -78,6 +78,16 @@ export function awayRuleId(collectionId: string, recordId: string, path: string)
   return `away:${collectionId}:${encodeURIComponent(recordId)}:${path}`;
 }
 
+/** The choice made for these items before, going by their rules. */
+export function awayChoice(collectionId: string, records: readonly CmsRecord[], rules: readonly CmsRecord[]): AwayRedirect | undefined {
+  const ids = new Set(records.filter((record) => shownStatus(collectionId, record) === "queued_to_unpublish").map(({ id }) => id));
+  const rule = rules.find(({ values }) => {
+    const owner = awayOwner(values.ruleId);
+    return owner?.collectionId === collectionId && ids.has(owner.recordId);
+  });
+  return rule && { targetUrl: String(rule.values.targetUrl), statusCode: rule.values.statusCode === "301" ? "301" : "302" };
+}
+
 export function awayOwner(ruleId: unknown): { collectionId: string; recordId: string; path: string } | null {
   const [, collectionId, id, path] = /^away:([^:]+):([^:]+):(\/.*)$/.exec(String(ruleId ?? "")) ?? [];
   if (!collectionId) return null;
@@ -115,6 +125,8 @@ export type UnpublishReview = {
   redirectTo: string;
   /** The pages from the website's code that stay, to choose from. An item's page or another website can be typed. */
   targets: { path: string; title: string }[];
+  /** What was chosen before, for items that already wait to come off. */
+  chosen?: AwayRedirect;
   /** Only for a review that names a redirect. False when no page of this website is known at its target. */
   targetFound?: boolean;
 };

@@ -7,7 +7,7 @@ import { assertTypedDeleteAllowed, withTypedReferenceLock } from "@three-acts/au
 import { cloneSeedCollections, seedBrand } from "@three-acts/authoring/cms/seed";
 import { discountCodeKey, validateStockAvailability } from "./types";
 import { isCustomFormId, type AddBookingRequest, type ChangeBookingRequest } from "@three-acts/sdk/forms";
-import { CmsError, MAX_ASSET_UPLOAD_BYTES, applyComputedFields, assertReferencesKept, awayOwner, awayRuleId, canCreateRecords, createValidationCollector, defaultValueForField, hasPublishWorkflow, importUpdateStatus, isLeaving, isOnSite, isQueued, isSitePage, isUniqueField, linkUses, liveAddresses, matchImportRows, pageChange, publishedState, resolveSavedStatus, sameRecordValues, shownStatus, isReadOnlyField, validateFieldValue, validateTranslations, validateUniqueFieldValues, preserveReadOnlyChildren, resolveFieldPath, serializeImageGallery, serializeImageValue, validateReferences, withoutExistingUniqueValues } from "./types";
+import { CmsError, MAX_ASSET_UPLOAD_BYTES, applyComputedFields, assertReferencesKept, awayChoice, awayOwner, awayRuleId, canCreateRecords, createValidationCollector, defaultValueForField, hasPublishWorkflow, importUpdateStatus, isLeaving, isOnSite, isQueued, isSitePage, isUniqueField, linkUses, liveAddresses, matchImportRows, pageChange, publishedState, resolveSavedStatus, sameRecordValues, shownStatus, isReadOnlyField, validateFieldValue, validateTranslations, validateUniqueFieldValues, preserveReadOnlyChildren, resolveFieldPath, serializeImageGallery, serializeImageValue, validateReferences, withoutExistingUniqueValues } from "./types";
 import type {
   AssetUploadResult,
   AwayRedirect,
@@ -750,6 +750,7 @@ const backend = {
       const selected = (records[collectionId] ?? []).filter(({ id }) => wanted.has(id));
       if (selected.length !== wanted.size) throw new CmsError("not_found", "Some of these items were deleted. Reload and try again.");
       if (redirect) awayRules(collection, selected, redirect);
+      const chosen = awayChoice(collectionId, selected, records["redirect-rules"] ?? []);
       const sources = mockRegistry().filter((source) => source.settingsView !== "site" && (hasPublishWorkflow(source) || source.id === "redirect-rules"))
         .map((source) => ({ collection: source, records: records[source.id] ?? [] }));
       const uses = linkUses(collection, selected, sources, "https://" + seedBrand.domain);
@@ -764,6 +765,7 @@ const backend = {
         redirectTo: parents.reverse().find((path) => pages.has(path)) ?? "/",
         targets: (records["page-settings"] ?? []).filter(({ values }) => pages.has(String(values.pagePath)))
           .map(({ values }) => ({ path: String(values.pagePath), title: String(values.pageName) })).sort((a, b) => Number(b.path === "/") - Number(a.path === "/") || a.title.localeCompare(b.title)),
+        ...(chosen && { chosen }),
         ...(target && { targetFound: target.host !== seedBrand.domain || pages.has(target.pathname.replace(/(.)\/+$/, "$1")) }),
         items: selected.map((record) => {
           const [path] = liveAddresses(collection, record);

@@ -20,6 +20,7 @@ import {
   createValidationCollector,
   hasPublishWorkflow,
   isLeaving,
+  awayChoice,
   isOnSite,
   isQueued,
   isSitePage,
@@ -1982,14 +1983,15 @@ export async function reviewUnpublish(
   ].filter(([path]) => !offline.has(path) && !leaving.has(path)));
   const target = redirect ? localTarget(redirect.targetUrl) : null;
   const isFound = async (path: string) => pages.has(path) || await isLiveItem(path, live);
-  if (redirect) {
-    const redirects = redirectRules();
-    if (redirects) awayRules(collection, records, redirect, (await store.listRecords(redirects, {})).records, prefix);
-  }
+  const redirects = redirectRules();
+  const rules = redirects ? (await store.listRecords(redirects, {})).records : [];
+  if (redirect && redirects) awayRules(collection, records, redirect, rules, prefix);
+  const chosen = awayChoice(collection.id, records, rules);
   return {
     pagesChecked: Boolean(live),
     redirectTo: nearestPage([...leaving][0], pages),
     targets: [...pages].map(([path, title]) => ({ path, title: title || path })).sort((a, b) => Number(b.path === "/") - Number(a.path === "/") || a.title.localeCompare(b.title)),
+    ...(chosen && { chosen }),
     ...(redirect && { targetFound: target === null || await isFound(target) || (!offline.has(target) && await isFound(withoutLanguage(target))) }),
     items: records.map((record) => {
       const [path] = isOnSite(collection.id, record) ? liveAddresses(collection, record, prefix) : [];

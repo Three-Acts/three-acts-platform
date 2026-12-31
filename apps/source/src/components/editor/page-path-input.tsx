@@ -12,12 +12,18 @@ export function PagePathInput({ onChange, pages, value }: { onChange: (path: str
   // Opening the list offers every page. Typing narrows it, until the address is complete.
   const [typing, setTyping] = useState(false);
   const typed = value.trim().toLowerCase();
+  // Shown by its name once chosen.
+  const page = typing ? undefined : pages.find(({ path }) => path === value.trim());
   const found = !typing ? pages : pages.some(({ path }) => path === typed) ? []
     : pages.filter(({ path, title }) => `${title} ${path}`.toLowerCase().includes(typed));
   return (
-    <Autocomplete.Root filter={null} itemToStringValue={({ path }: Page) => path} items={found} onOpenChange={(next) => { setOpen(next); if (!next) setTyping(false); }} onValueChange={(next) => { setTyping(true); onChange(next); }} open={open && found.length > 0} openOnInputClick value={value}>
+    <Autocomplete.Root filter={null} itemToStringValue={({ path }: Page) => path} items={found} onOpenChange={(next) => { setOpen(next); if (!next) setTyping(false); }} onValueChange={(next, { reason }) => { setTyping(reason !== "item-press"); onChange(next); }} open={open && found.length > 0} openOnInputClick value={page?.title ?? value}>
       <div className="relative">
-        <Autocomplete.Input className={cn(inputVariants(), "h-control-sm", pages.length > 0 && "pr-7")} placeholder="Choose a page, or type an address" />
+        <Autocomplete.Input className={cn(inputVariants(), "h-control-sm", pages.length > 0 && "pr-7", page && "pr-1/2")}
+          onBlur={() => { setOpen(false); setTyping(false); }}
+          onFocus={(event) => event.currentTarget.select()}
+          placeholder="Choose a page, or type an address" />
+        {page ? <span className="pointer-events-none absolute top-1/2 right-7 max-w-2/5 -translate-y-1/2 truncate text-cms-muted">{page.path}</span> : null}
         {pages.length ? <CaretDownIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-cms-subtle" size={12} /> : null}
       </div>
       <Autocomplete.Portal>

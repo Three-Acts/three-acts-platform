@@ -195,11 +195,11 @@ test("a site's own collection has pages where its website says", () => {
   assert.equal(linkUses(rooms, [row], [{ collection: registry("faqs"), records: [faq] }], undefined, "/rooms/").get("a")!.length, 1);
   const manifest = {
     version: 1, source: "api", site: "default/main", detailRoutes: { "custom-rooms": "/rooms/", bad: "https://x" },
-    routes: [{ path: "/faq", linkedFrom: [{ path: "/", title: "Home" }, { path: "//x", title: "Bad" }], linkCount: 12, inMenu: true }, { path: "/about" }]
+    routes: [{ path: "/faq", title: "FAQ", linkedFrom: [{ path: "/", title: "Home" }, { path: "//x", title: "Bad" }], linkCount: 12, inMenu: true }, { path: "/about" }]
   };
   const parsed = parsePageLinks(manifest, "default/main");
   assert.deepEqual([...parsed.prefixes], [["custom-rooms", "/rooms/"]]);
-  assert.deepEqual([...parsed.links.values()], [{ pages: [{ path: "/", title: "Home" }], pageCount: 12, menu: true }, { pages: [], pageCount: 0, menu: false }]);
+  assert.deepEqual([...parsed.links.values()], [{ title: "FAQ", pages: [{ path: "/", title: "Home" }], pageCount: 12, menu: true }, { title: "", pages: [], pageCount: 0, menu: false }]);
   for (const wrong of [{ site: "other/main" }, { source: "mock" }, { detailRoutes: undefined }]) {
     assert.throws(() => parsePageLinks({ ...manifest, ...wrong }, "default/main"), { code: "unavailable" });
   }
@@ -232,6 +232,9 @@ test("the review suggests where visitors go and says when nothing is known there
   const review = (redirect?: string) => reviewUnpublish("article-categories", [news], () => true, redirect === undefined ? null : { targetUrl: redirect, statusCode: "302" });
   assert.deepEqual([(await review()).redirectTo, (await review()).targetFound], ["/blog", undefined]);
   const journal = await reviewUnpublish("page-settings", [pages[1].id], () => true);
+  await setPublishStatus("article-categories", [tips], "not_published", { targetUrl: "/faq", statusCode: "301" });
+  assert.deepEqual((await reviewUnpublish("article-categories", [tips], () => true)).chosen, { targetUrl: "/faq", statusCode: "301" });
+  await setPublishStatus("article-categories", [tips], "draft");
   assert.deepEqual([journal.redirectTo, journal.targets], ["/", [{ path: "/", title: "Home" }, { path: "/faq", title: "FAQ" }]]);
   const found = async (target: string) => (await review(target)).targetFound;
   for (const known of ["/", "/faq/", "/fr/faq?x=1", "/blog/category/tips", "https://elsewhere.example/x"]) assert.equal(await found(known), true, known);
