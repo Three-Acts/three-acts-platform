@@ -640,8 +640,9 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
 
     try {
       const request = ownSaves.send(collection, recordToSave, lastSavedRecord?.modifiedAt, {
-        save: (expectedModifiedAt) => data.saveRecord(collectionId, recordToSave, {
+        save: (expectedModifiedAt, earlier) => data.saveRecord(collectionId, recordToSave, {
           expectedModifiedAt,
+          ...(collectionId === "products" && { stockFrom: Number((earlier ?? lastSavedRecord)?.values.inventory) }),
           onJournalRebuildFailure: (journalRebuildFailures) => deps.setNotice({ journalRebuildFailures })
         }),
         isOpen: () => isCurrentTarget(target)
@@ -662,7 +663,10 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
       if (isCurrentTarget(target) && savedRecord.id === target.recordId) {
         setSession((session) => ({
           draft: session.draft?.id === savedRecord.id ? mergeRecordResponse(options.values ? recordToSave : draftRecord, session.draft, savedRecord, { preserveConcurrentStatus: !status }) : session.draft,
-          lastSaved: session.lastSaved?.id === savedRecord.id ? savedRecord : session.lastSaved,
+          lastSaved: session.lastSaved?.id !== savedRecord.id ? session.lastSaved
+            // A count typed while this was saving was typed over the number sent, not over what has sold since.
+            : collectionId === "products" && session.draft && session.draft.values.inventory !== draftRecord.values.inventory
+              ? { ...savedRecord, values: { ...savedRecord.values, inventory: draftRecord.values.inventory } } : savedRecord,
           // A status change that went through settles any earlier refusal.
           ...(options.asStatusAction ? { statusIssue: null } : {})
         }));

@@ -43,6 +43,25 @@ test("our own save is recognised when the API stores the value its own way", asy
   }
 });
 
+test("a stock change that was stored isn't added again", async () => {
+  const collection = collectionOf("products");
+  const stored = { ...record({ title: "Mug", inventory: 14, availability: "in_stock" }), modifiedAt: "v2" };
+  const ownSaves = createOwnSaves({ getRecord: async () => stored });
+  const counts: unknown[] = [];
+  let lost = true;
+  const options = { isOpen: () => true, save: async (expected?: string, earlier?: CmsRecord) => {
+    if (lost) { lost = false; throw new CmsError("unavailable", "No answer"); }
+    if (expected !== "v2") throw new CmsError("conflict", "Changed");
+    counts.push(earlier?.values.inventory);
+    return stored;
+  } };
+  const sent = record({ title: "Mug", inventory: 15, availability: "low_stock" });
+  await assert.rejects(ownSaves.send(collection, sent, "v1", options), { code: "unavailable" });
+  // One sold since. The next save starts from the 15 that was stored.
+  await ownSaves.send(collection, sent, "v1", options);
+  assert.deepEqual(counts, [15]);
+});
+
 test("someone else's save is still a conflict", async () => {
   const article = { title: "Mine", slug: "mine" };
   await assert.rejects(saveAgain("articles", article, { ...article, title: "Theirs" }), { code: "conflict" });

@@ -135,6 +135,8 @@ export type PrimitiveField = FieldBase<Exclude<FieldType, "object" | "reference"
 export type SelectField = FieldBase<"select"> & {
   type: "select";
   options: SelectOption[];
+  /** A product's state. In stock, low stock and out of stock follow its count. */
+  commerce?: "availability";
 };
 
 export type SlugField = FieldBase<"slug"> & {
@@ -395,6 +397,8 @@ export type SaveRecordOptions = {
    * `conflict` error if the stored record's `modifiedAt` no longer matches.
    */
   expectedModifiedAt?: string;
+  /** The stock count this save started from. Only the difference is saved, so units sold in the meantime stay sold. */
+  stockFrom?: number;
   onJournalRebuildFailure?: ReportJournalFailures;
 };
 

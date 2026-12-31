@@ -111,7 +111,7 @@ export class MemoryDataStore implements CmsDataStore {
     options?: UpdateRecordOptions
   ): Promise<CmsRecord | "conflict" | null> {
     await this.init();
-    return this.engineFor(collection).update(record, expectedModifiedAt, options?.liveValuesPatch);
+    return this.engineFor(collection).update(record, expectedModifiedAt, options);
   }
 
   async deleteRecord(collection: CmsCollection, recordId: string, expectedModifiedAt?: string): Promise<boolean> {

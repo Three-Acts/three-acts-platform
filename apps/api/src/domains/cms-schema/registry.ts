@@ -192,12 +192,14 @@ const definitions: CmsCollection[] = [
       { key: "price", label: "Price", type: "number", required: true, commerce: "selling-price", helpText: "Selling price in the product currency, up to two decimal places." },
       { key: "compareAtPrice", label: "Compare-at price", type: "number", helpText: "Original price shown struck through when on sale. Leave 0 or empty when not on sale." },
       { key: "currency", label: "Currency", type: "select", required: true, options: currencyOptions },
-      { key: "inventory", label: "Inventory", type: "number", commerce: "inventory", helpText: "Enter whole units. Saving fewer units limits sales immediately. Extra units go on sale when published." },
+      { key: "inventory", label: "Inventory", type: "number", commerce: "inventory", helpText: "Units you can sell. On a live product a change counts as soon as it’s saved, without publishing. Set 0 to stop sales. Cancelled orders put their units back." },
       {
         key: "availability",
         label: "Availability",
         type: "select",
+        commerce: "availability",
         required: true,
+        helpText: "In stock, low stock and out of stock follow the inventory. Pre-orders sell without it.",
         options: [
           { label: "In stock", value: "in_stock" },
           { label: "Low stock", value: "low_stock" },

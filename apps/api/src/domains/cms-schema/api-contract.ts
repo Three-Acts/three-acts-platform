@@ -1,4 +1,4 @@
-import type { AssetUploadResult, CmsRecord, CmsRecordValue, ListRecordsOptions, PublishStatus, PublishTarget, ReviewedRecord, SiteDomainAction, SitePersonAction, SitePersonImport } from "./types.js";
+import type { AssetUploadResult, CmsRecord, CmsRecordValue, ListRecordsOptions, PublishStatus, PublishTarget, ReviewedRecord, SaveRecordOptions, SiteDomainAction, SitePersonAction, SitePersonImport } from "./types.js";
 
 /**
  * Wire contract for the CMS REST bridge (`/api/cms/*`), consumed by
@@ -95,7 +95,7 @@ export const SITE_PERSON_ACTIONS: readonly SitePersonAction[] = ["disable", "ena
 
 export type CreateRecordBody = { values?: Partial<Record<string, CmsRecordValue>> };
 export type SlugRedirectBody = { liveSlug: string; slug: string; replaceModifiedAt?: string };
-export type SaveRecordBody = { record: CmsRecord; expectedModifiedAt?: string };
+export type SaveRecordBody = { record: CmsRecord } & Pick<SaveRecordOptions, "expectedModifiedAt" | "stockFrom">;
 /** Previous working values. Never include live snapshots or publication state. */
 export type RecordVersion = { id: string; createdAt: string; values: CmsRecord["values"] };
 export type VersionPage = { versions: RecordVersion[]; hasMore: boolean };

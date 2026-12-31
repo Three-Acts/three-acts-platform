@@ -1,6 +1,7 @@
 import { type ComponentProps, type ReactNode } from "react";
 import { ArrowSquareOutIcon, CalculatorIcon, LockIcon, WarningIcon } from "@phosphor-icons/react";
 import type { ReferenceUse } from "@three-acts/authoring/cms";
+import { followsStock } from "@three-acts/sdk/commerce";
 import { cn } from "../../lib/class-names";
 import { languageFolder } from "../../lib/languages";
 import type {
@@ -92,7 +93,6 @@ export type FieldControlProps = {
   value: CmsRecordValue;
   /** This field's value in the live snapshot; omitted when the record has no live version. */
   liveValue?: CmsRecordValue;
-  inventoryHelp?: string;
   /** The record's id: control ids and legacy synthetic record ID displays. */
   recordId: string;
   uploadingField: string | null;
@@ -481,7 +481,7 @@ export function FieldControl(props: FieldControlProps) {
       }
     }
     return (
-      <FormField error={problem} description={props.inventoryHelp ?? field.helpText} label={label} required={field.required}>
+      <FormField error={problem} description={field.helpText} label={label} required={field.required}>
         <NumberInput onValueChange={(next) => onUpdateValue(field.key, next)} required={field.required} value={typeof value === "number" ? value : String(value)} />
       </FormField>
     );
@@ -489,13 +489,16 @@ export function FieldControl(props: FieldControlProps) {
 
   if (field.type === "select") {
     const selectField = field as SelectField;
+    // The states that follow the stock count are one choice.
+    const byStock = selectField.commerce === "availability";
+    const options = byStock ? [{ label: "Sell from stock", value: "in_stock" }, ...selectField.options.filter((option) => !followsStock(option.value))] : selectField.options;
 
     return (
       <FormField error={error} description={field.helpText} label={label} required={field.required}>
         <Select
           onValueChange={(next) => onUpdateValue(field.key, next)}
-          options={[{ label: choosePrompt(field.label), placeholder: true, value: "" }, ...selectField.options]}
-          value={String(value)}
+          options={[{ label: choosePrompt(field.label), placeholder: true, value: "" }, ...options]}
+          value={byStock && followsStock(value) ? "in_stock" : String(value)}
         />
       </FormField>
     );

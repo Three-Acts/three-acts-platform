@@ -87,7 +87,7 @@ export function content({ read, create, change, request }) {
     a => request(a, records(a.collectionId) + "/" + a.recordId));
   create("create_item", "Create an item using field keys from list_collections. Editorial content starts unpublished. Data collections take effect immediately. " + richText,
     { ...collection, values }, a => save(request, a, a.collectionId, a.values));
-  change("update_item", "Patch only the supplied fields. Preserves live content and removes editorial items from the queue. Data collections update immediately. " + richText,
+  change("update_item", "Patch only the supplied fields. Preserves live content, apart from a product's inventory, which is live at once, and removes editorial items from the queue. Data collections update immediately. " + richText,
     { ...edit, collectionId: id }, a => update(request, a, a.collectionId, a.values));
   change("delete_item", "Delete the selected item including its live copy. Refused while other records use it, naming them. " +
     "Change those first. Set deleteReferenced only when the user accepts that records naming it by slug will point at nothing. " +

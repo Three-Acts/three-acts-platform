@@ -5,7 +5,7 @@ import { mockRegistry, mockSiteContent } from "./mock-site-store";
 import { validateArticleRoutes, validateRouteChanges } from "./types";
 import { assertTypedDeleteAllowed, withTypedReferenceLock } from "@three-acts/authoring/cms";
 import { cloneSeedCollections, seedBrand } from "@three-acts/authoring/cms/seed";
-import { discountCodeKey, validateStockAvailability } from "./types";
+import { discountCodeKey, withStock } from "./types";
 import { isCustomFormId, type AddBookingRequest, type ChangeBookingRequest } from "@three-acts/sdk/forms";
 import { CmsError, MAX_ASSET_UPLOAD_BYTES, applyComputedFields, assertReferencesKept, canCreateRecords, followedMoves, referencingFields, createValidationCollector, defaultValueForField, hasPublishWorkflow, importUpdateStatus, isUniqueField, matchImportRows, resolveSavedStatus, isReadOnlyField, validateFieldValue, validateTranslations, validateUniqueFieldValues, preserveReadOnlyChildren, resolveFieldPath, serializeImageGallery, serializeImageValue, validateReferences, withoutExistingUniqueValues } from "./types";
 import type {
@@ -385,14 +385,19 @@ const backend = {
       if (collectionId === "media-library") trackAssetReplacement(stored.values, values);
       applyComputedFields(collection, values, stored.values, stored.liveValues);
 
-      const nextRecord: CmsRecord = {
+      if (collectionId === "products") {
+        const count = Number(stored.values.inventory || 0);
+        values.inventory = Math.max(0, count + Number(values.inventory) - (options?.stockFrom ?? count));
+      }
+
+      const nextRecord: CmsRecord = withStock(collection, {
         ...cloneRecord(stored),
         ...resolveSavedStatus(collection, stored, record.publishStatus, values),
         values,
         // Two mock writes can land in the same millisecond. A stale restore
         // must still see a different modification time on the second one.
         modifiedAt: new Date(Math.max(Date.now(), Date.parse(stored.modifiedAt) + 1)).toISOString()
-      };
+      });
 
       validateUniqueFieldValues(collection, [nextRecord], collectionRecords);
       await assertReferencesKept(collection, stored.values, values, (referencing) => records[referencing.id] ?? []);
@@ -432,8 +437,9 @@ const backend = {
       validateUniqueFieldValues(collection, [record], records[collectionId] ?? []);
       checkRoutes(collectionId, [record]);
       requireAvailableMockFiles(record.values);
-      records[collectionId] = [record, ...(records[collectionId] ?? [])];
-      return delay(cloneRecord(record), 160);
+      const created = withStock(collection, record);
+      records[collectionId] = [created, ...(records[collectionId] ?? [])];
+      return delay(cloneRecord(created), 160);
     },
 
     async deleteRecord(collectionId: string, recordId: string) {
@@ -535,7 +541,7 @@ const backend = {
         // Generic checkbox validation defaults null to false. Legacy consent may be unknown.
         if (collection.id === "form-submissions" && row.consent == null) values.consent = null;
 
-        return { ...base, createdAt, values };
+        return withStock(collection, { ...base, createdAt, values });
       }));
 
       const kept = options?.onExisting === "skip" ? withoutExistingUniqueValues(collection, imported, records[collectionId] ?? []).kept : imported;
@@ -576,6 +582,8 @@ const backend = {
         const values = { ...(updates.get(record.id) ?? record.values) };
         for (const field of collection.fields) {
           if (field.key === matchField || !(field.key in row) || isReadOnlyField(field)) continue;
+          // An empty stock cell says nothing about the count.
+          if (collectionId === "products" && field.key === "inventory" && !String(row[field.key] ?? "").trim()) continue;
           try {
             values[field.key] = coerceValue(field, row[field.key]);
           } catch (error) {
@@ -955,7 +963,6 @@ async function assertValidFormats(collection: CmsCollection, values: Record<stri
       ? validateTranslations(collection, values, { previous, publishing: enforceRequired })
       : validateFieldValue(field, preserveReadOnlyChildren(field, values[field.key], values[field.key]), enforceRequired), values[field.key]);
   }
-  if (enforceRequired) issues.attempt(() => validateStockAvailability(collection, values), undefined);
   issues.throwIfAny();
   await validateReferences(collection.fields, values, async (targetCollectionId, id) => (records[targetCollectionId] ?? []).some(record => record.id === id));
 }

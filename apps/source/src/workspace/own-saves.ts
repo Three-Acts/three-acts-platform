@@ -29,14 +29,15 @@ export function createOwnSaves(data: Pick<CmsDataAdapter, "getRecord">) {
       unanswered = [];
     },
     async send(collection: CmsCollection, record: CmsRecord, expectedModifiedAt: string | undefined, options: {
-      save: (expectedModifiedAt?: string) => Promise<CmsRecord>;
+      /** `earlier` is the save without an answer that this one follows, when the API turns out to have stored it. */
+      save: (expectedModifiedAt?: string, earlier?: CmsRecord) => Promise<CmsRecord>;
       /** Whether the item is still open, as it was when this began. */
       isOpen: () => boolean;
     }): Promise<CmsRecord> {
       const signedIn = editorGeneration();
-      const attempt = async (modifiedAt?: string) => {
+      const attempt = async (modifiedAt?: string, earlier?: CmsRecord) => {
         try {
-          const stored = await options.save(modifiedAt);
+          const stored = await options.save(modifiedAt, earlier);
           if (options.isOpen()) unanswered = [];
           return stored;
         } catch (error) {
@@ -51,12 +52,13 @@ export function createOwnSaves(data: Pick<CmsDataAdapter, "getRecord">) {
         const sent = unanswered.filter(({ id }) => id === record.id);
         if (!isCmsError(error) || error.code !== "conflict" || !sent.length) throw error;
         const current = await data.getRecord(collection.id, record.id);
-        if (!sent.some((earlier) => isStoredCopy(collection, earlier, current))) throw error;
+        const earlier = sent.reverse().find((one) => isStoredCopy(collection, one, current));
+        if (!earlier) throw error;
         // Whoever queued it, a save that takes it out again isn't sent without asking.
         if (current.publishStatus === "queued_to_publish" && record.publishStatus !== "queued_to_publish") throw error;
         // Someone else may have signed in by now.
         if (isEditorLocked() || signedIn !== editorGeneration()) throw error;
-        return attempt(current.modifiedAt);
+        return attempt(current.modifiedAt, earlier);
       }
     }
   };

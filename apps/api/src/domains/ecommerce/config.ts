@@ -1,3 +1,5 @@
+import { LOW_STOCK_UNITS } from "../../contracts/commerce/index.js";
+
 /**
  * Default shop configuration for the Three Acts storefront — the template
  * selling its own pieces (apps, packages, modules, themes, integrations,
@@ -42,7 +44,7 @@ export const shopConfig = {
   /** Prefix for generated order numbers, e.g. "TA" -> "TA-10822". */
   orderNumberPrefix: "TA",
   /** Inventory at or below which an in-stock product is shown as low stock. */
-  lowStockThreshold: 5
+  lowStockThreshold: LOW_STOCK_UNITS
 } as const;
 
 export type ShopConfig = typeof shopConfig;

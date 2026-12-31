@@ -11,7 +11,6 @@ import { hasVersionHistory } from "../../cms/version-history";
 import { VersionHistoryDialog } from "./version-history";
 import { formatDateTime } from "../../lib/format";
 import { fieldIn, fieldLanguage } from "../../lib/languages";
-import { inventoryGuidance } from "../../lib/product-inventory";
 import { canCreate, getRecordTitle, hasPublishWorkflow, isEditable } from "../../lib/records";
 import { formatCellMoney, selectOptionLabel } from "../../lib/table-values";
 import { UNSAVED_ID } from "../../lib/unsaved-record";
@@ -970,8 +969,6 @@ function FieldSlot({ editable, error, field: definition, fields }: { editable: b
   const liveValue = useEditor(useCallback((view: RecordSessionView) => view.record?.liveValues?.[key], [key]));
   const currency = useEditor(useCallback((view: RecordSessionView) =>
     view.collection?.id === "orders" && ORDER_MONEY.has(key) ? view.record?.values.currency : undefined, [key]));
-  const inventoryHelp = useEditor(useCallback((view: RecordSessionView) =>
-    key === "inventory" && view.collection?.id === "products" && view.record ? inventoryGuidance(view.record, view.lastSaved) : undefined, [key]));
   const slugSaved = useEditor(useCallback((view: RecordSessionView) => key === "slug" && !view.hasConflict &&
     view.lastSaved?.values.slug === view.record?.values.slug, [key]));
   const linkedRedirect = useEditor(useCallback((view: RecordSessionView) =>
@@ -1015,7 +1012,6 @@ function FieldSlot({ editable, error, field: definition, fields }: { editable: b
       onTrackUpload={actions.trackUpload}
       onUpdateValue={actions.updateValue}
       liveValue={liveValue}
-      inventoryHelp={inventoryHelp}
       linkedRedirect={linkedRedirect}
       slugSaved={slugSaved}
       readOnly={!editable}

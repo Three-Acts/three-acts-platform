@@ -31,9 +31,8 @@ test("updateSystemRecord({ live: true }) patches the live snapshot of a publishe
 test("updateSystemRecord without { live } keeps the editorial draft semantics", async (t) => {
   freshStore(t);
   const [product] = await findRecords("products", (record) => record.publishStatus === "published");
-  const before = Number(product.values.inventory);
-  await updateSystemRecord("products", product.id, { inventory: before + 5 });
+  await updateSystemRecord("products", product.id, { title: "Next season" });
   const stored = await getRecord("products", product.id);
   assert.equal(stored.publishStatus, "draft");
-  assert.equal(stored.liveValues?.inventory, before, "snapshot untouched");
+  assert.equal(stored.liveValues?.title, product.values.title, "snapshot untouched");
 });

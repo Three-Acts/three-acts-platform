@@ -22,6 +22,8 @@ const query = sql => execFileSync("psql", ["-X", "-qAt", "-h", socket, "-U", "fi
 const literal = value => value == null ? "null" : "'" + String(value).replaceAll("'", "''") + "'";
 const realFetch = globalThis.fetch;
 const procedures = new Set(["source_cms", "source_forms", "source_history", "source_staging", "source_schema_guard", "source_shop", "source_members", "source_member_reserve", "source_shop_install", "source_shop_publish"]);
+/** What happens between a product being read and written, once. */
+let beforeProductWrite;
 globalThis.fetch = async (url, init) => {
   const target = new URL(url);
   if (target.hostname === "127.0.0.1") return realFetch(url, init);
@@ -37,7 +39,13 @@ globalThis.fetch = async (url, init) => {
   }
   const method = target.pathname.split("/").at(-1);
   assert.ok(target.pathname.startsWith("/rest/v1/rpc/") && procedures.has(method), target.pathname);
-  const args = Object.entries(JSON.parse(init.body)).map(([name, value]) =>
+  const sent = JSON.parse(init.body);
+  if (beforeProductWrite && sent.operation === "update" && sent.input.table === "products") {
+    const interrupt = beforeProductWrite;
+    beforeProductWrite = undefined;
+    await interrupt();
+  }
+  const args = Object.entries(sent).map(([name, value]) =>
     `${name}=>${literal(value && typeof value === "object" ? JSON.stringify(value) : value)}`);
   try {
     return json(query(`set role service_role; select to_json(public.${method}(${args.join(",")}));`));
@@ -288,6 +296,41 @@ try {
   await call("GET", `/shop/orders/${order.orderNumber}`, { token: account.token, site: "journal", status: 401 });
   assert.equal(query(`select inventory from ${a}.products;`), "3");
   assert.equal(contents(b), other, "a checkout left the other shop alone");
+
+  // Editing a product while it sells ------------------------------------------
+  {
+    const path = `${records("products")}/${made.id}`;
+    const read = () => call("GET", path, { token: admin });
+    const save = (from, values, more) => call("PUT", path, { token: admin, body: { expectedModifiedAt: from.modifiedAt, stockFrom: from.values.inventory,
+      record: { ...from, values: { ...from.values, ...values }, ...more } } });
+    // What a checkout does to stock, without an order.
+    const sell = quantity => query(`select ${a}.simulated_stock(${literal(JSON.stringify([{ id: made.id, slug: "teapot", price: 25, currency: "USD", quantity, preorder: false }]))}::jsonb, 5, false);`);
+    const live = async () => (await call("GET", "/shop/products")).products[0];
+    const opened = await read();
+    assert.deepEqual([opened.values.inventory, opened.publishStatus], [3, "published"]);
+    // The last units sell while the editor is open, and one more between the save's own read and write.
+    sell(2);
+    beforeProductWrite = () => sell(1);
+    const renamed = await save(opened, { title: "Tall teapot" });
+    assert.deepEqual([renamed.values.inventory, renamed.values.availability, renamed.publishStatus], [0, "out_of_stock", "draft"]);
+    assert.deepEqual([(await live()).title, (await live()).availability], ["Teapot", "out_of_stock"]);
+    // Ten arrive. They sell at once, and the new title still waits.
+    const restocked = await save(renamed, { inventory: 10 });
+    assert.deepEqual([(await live()).title, (await live()).inventory, (await live()).availability], ["Teapot", 10, "in_stock"]);
+    // Five more, typed over the 10, while one sells before the save and two during it.
+    sell(1);
+    beforeProductWrite = () => sell(2);
+    assert.equal((await save(restocked, { inventory: 15 })).values.inventory, 12);
+    const queued = await save(await read(), {}, { publishStatus: "queued_to_publish" });
+    sell(12);
+    await call("POST", "/cms/publish", { token: admin, body: { collectionId: "products", reviewed: [{ collectionId: "products", id: made.id, modifiedAt: queued.modifiedAt }] } });
+    assert.deepEqual([(await live()).title, (await live()).inventory, (await live()).availability], ["Tall teapot", 0, "out_of_stock"]);
+    // Without the count it was read with, the number is the new count.
+    const last = await read();
+    await call("PUT", path, { token: admin, body: { expectedModifiedAt: last.modifiedAt, record: { ...last, values: { ...last.values, title: "Teapot", inventory: 3 }, publishStatus: "queued_to_publish" } } });
+    await call("POST", "/cms/publish", { token: admin, body: { collectionId: "products" } });
+    assert.deepEqual([(await live()).title, (await live()).inventory], ["Teapot", 3]);
+  }
   assert.equal(query("select count(*) from source_private.records where collection in ('orders','customers','products');"), "0", "no shop record reaches the content store");
   assert.equal((await call("GET", records("orders"), { token: admin })).total, 1);
   assert.equal((await call("GET", records("orders"), { token: admin, site: "journal" })).total, 0);

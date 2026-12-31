@@ -8,6 +8,7 @@ import { ApiError } from "../http.js";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
+import { isInventoryCount } from "../../contracts/commerce/index.js";
 import { isCustomFormId, OTHER_FORMS_ID, parseBooking } from "../../contracts/forms/index.js";
 import {
   CmsError,
@@ -34,7 +35,6 @@ import {
   validateCanonicalUrl,
   type ReferenceUse,
   validateSlugSegment,
-  validateStockAvailability,
   validateUniqueFieldValues,
   validateReferences,
   preserveReadOnlyChildren,
@@ -262,7 +262,6 @@ async function buildRecordValues(
   }
 
   if (enforceRequired && !allowReadOnlyInput) {
-    issues.attempt(() => validateStockAvailability(collection, values), undefined);
     issues.attempt(() => validateSlugSegment(collection, values, liveValues), undefined);
     if (hasPublishWorkflow(collection)) {
       for (const field of collection.fields) issues.attempt(() => requireLoadableImages(field, values[field.key], liveValues?.[field.key]), undefined);
@@ -626,21 +625,23 @@ async function updateSystemOnce(
   return result;
 }
 
+/** `stockFrom` is the stock count the caller last read. Without it, the count it sends replaces the one stored now. */
 export async function saveRecord(
   collectionId: string,
   recordId: string,
   record: CmsRecord,
   expectedModifiedAt?: string,
-  report?: ReportJournalFailures
+  report?: ReportJournalFailures,
+  stockFrom?: unknown
 ): Promise<CmsRecord> {
-  const { result, receipt, withdrawn } = await siteWrite(() => saveOnce(collectionId, recordId, record, expectedModifiedAt));
+  const { result, receipt, withdrawn } = await siteWrite(() => saveOnce(collectionId, recordId, record, expectedModifiedAt, stockFrom));
   if (receipt) await confirmAsset(receipt);
   if (withdrawn) await rebuildAfterWithdrawal(collectionId, report);
   return result;
 }
 
 /** Everything a save does up to and including its commit. */
-async function saveOnce(collectionId: string, recordId: string, record: CmsRecord, expectedModifiedAt?: string) {
+async function saveOnce(collectionId: string, recordId: string, record: CmsRecord, expectedModifiedAt?: string, stockFrom?: unknown) {
   const collection = assertWritable(getCollectionOrThrow(collectionId));
 
   if (record.id !== undefined && record.id !== recordId) {
@@ -678,7 +679,10 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
     await assertUniqueValues(collection, [nextRecord]);
   }
   await assertReferencesKept(collection, existing.values, normalizedValues, async (referencing) => (await store.listRecords(referencing, {})).records, enabledRegistry());
-  // Preserve concurrent inventory changes and the server-maintained file history even for older clients.
+  // Units sell while a product is being edited, so its count moves by what this save changes.
+  const stockChange = collection.id !== "products" ? undefined : record.values?.inventory === undefined ? 0
+    : Number(normalizedValues.inventory) - Number(isInventoryCount(stockFrom) ? stockFrom : existing.values.inventory);
+  // Preserve other people's edits and the server-maintained file history even for older clients.
   const guarded = collection.id === "products" || collection.id === MEDIA_LIBRARY || isLinkedRedirect(collection.id, existing.values);
   const revision = expectedModifiedAt ?? (guarded ? record.modifiedAt || existing.modifiedAt : undefined);
   const receipt = collection.id === MEDIA_LIBRARY && normalizedValues.file !== existing.values.file
@@ -695,7 +699,7 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
   }
   const result = collection.id === "orders" && !hasOrderDatabase(store)
     ? await saveLocalOrder(store, nextRecord, revision)
-    : await withFollowers(store, [collection], () => commitRows(store, collection, [nextRecord], () => store.updateRecord(collection, nextRecord, revision)));
+    : await withFollowers(store, [collection], () => commitRows(store, collection, [nextRecord], () => store.updateRecord(collection, nextRecord, revision, { stockChange })));
 
   if (result === "conflict") {
     throw new CmsError("conflict", "This record was changed elsewhere. Reload and try again.");
@@ -1422,8 +1426,8 @@ export async function importUpdates(collectionId: string, matchField: string, ro
       unmatched += 1;
       continue;
     }
-    // The URL identifies the page; an import never changes it.
-    const changes = Object.fromEntries(Object.entries(row).filter(([key]) => key !== matchField));
+    // The URL identifies the page; an import never changes it. An empty stock cell says nothing about the count.
+    const changes = Object.fromEntries(Object.entries(row).filter(([key, value]) => key !== matchField && !(collection.id === "products" && key === "inventory" && !String(value ?? "").trim())));
     const current = updates.get(record.id)?.values ?? record.values;
     const publishStatus = hasPublishWorkflow(collection) ? importUpdateStatus(record.publishStatus) : record.publishStatus;
     try {
@@ -1468,7 +1472,7 @@ async function saveImportUpdates(collection: CmsCollection, updates: Array<{ rec
     }
     try {
       const publishStatus = hasPublishWorkflow(collection) ? importUpdateStatus(record.publishStatus) : record.publishStatus;
-      updated.push(await saveRecord(collection.id, record.id, { ...record, publishStatus, values }, record.modifiedAt));
+      updated.push(await saveRecord(collection.id, record.id, { ...record, publishStatus, values }, record.modifiedAt, undefined, record.values.inventory));
       saved.push(...entries);
     } catch (error) {
       failure ??= error;

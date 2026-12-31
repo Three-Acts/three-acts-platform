@@ -52,13 +52,6 @@ export function validateIndexedLength(collection: CmsCollection, values: CmsReco
   }
 }
 
-/** A zero count is a valid draft. Only an explicit preorder can sell without units. */
-export function validateStockAvailability(collection: CmsCollection, values: CmsRecord["values"]): void {
-  if (collection.id === "products" && values.inventory === 0 && (values.availability === "in_stock" || values.availability === "low_stock")) {
-    throw new CmsError("validation", "Enter available units or choose Out of stock or Pre-order.", { details: { field: "inventory" } });
-  }
-}
-
 /** One field's refusal, as listed in a combined validation error's `details.fields`. */
 export type FieldValidationIssue = { field?: string; message: string };
 
