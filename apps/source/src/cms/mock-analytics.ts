@@ -1,5 +1,5 @@
 import { ApiRequestError } from "@three-acts/sdk";
-import { ANALYTICS_BREAKDOWNS, ANALYTICS_REPORTS, isAnalyticsBreakdown, periodBefore, SCROLL_DEPTHS, trafficKind, type AnalyticsBreakdownId, type AnalyticsReport, type AnalyticsReportId, type ChartAnnotation, type ReportFilter, type ReportRow } from "@three-acts/sdk/analytics";
+import { addChecks, ANALYTICS_BREAKDOWNS, ANALYTICS_REPORTS, checkForm, emptyTally, isAnalyticsBreakdown, periodBefore, SCROLL_DEPTHS, trafficKind, type AnalyticsBreakdownId, type AnalyticsReport, type AnalyticsReportId, type ChartAnnotation, type FormTally, type ReportFilter, type ReportRow } from "@three-acts/sdk/analytics";
 import type { CmsAnalyticsAdapter } from "./analytics";
 import { mockSetting } from "./mock-faults";
 
@@ -105,10 +105,60 @@ function requireConnection(): string {
   return mode;
 }
 
+/** The platform's own count for a form the provider counted `provider` times. */
+function keptBy(form: string, provider: number, seed: string): FormTally {
+  const part = (name: string, share: number) => round(provider * share * (0.6 + chance(`${form} ${name} ${seed}`) * 0.8));
+  return {
+    ...emptyTally(), recorded: provider, refused: part("refused", 0.09), unanswered: part("unanswered", 0.12), blocked: part("blocked", 0.06),
+    unrecorded: form === "newsletter" ? part("unrecorded", 0.05) : 0, untold: part("untold", 0.02), spam: form === "contact" ? part("spam", 0.16) : 0
+  };
+}
+
+/** Shares a period's count out over its days, so that they add up to it. */
+function spread(total: number, dates: string[]): number[] {
+  const weights = dates.map(visitorsOn);
+  const whole = weights.reduce((sum, weight) => sum + weight, 0);
+  let passed = 0;
+  return weights.map((weight) => {
+    const before = Math.round(total * passed / whole);
+    passed += weight;
+    return Math.round(total * passed / whole) - before;
+  });
+}
+
+/** Puts the platform's own count where the provider's was, as the API does. */
+function withForms(answer: AnalyticsReport, sent: ReportRow[], sentBefore: ReportRow[], unavailable?: string): AnalyticsReport {
+  const checksOf = (rows: ReportRow[], seed: string) => new Map(rows.map((row) => {
+    const provider = Number(row.submissions);
+    return [String(row.form), checkForm(keptBy(String(row.form), provider, seed), unavailable ? undefined : provider)] as const;
+  }));
+  const [now, then] = [checksOf(sent, answer.from), checksOf(sentBefore, periodBefore(answer).from)];
+  const [total, earlier] = [now, then].map((checks) => addChecks([...checks.values()]));
+  const base = { report: answer.report, from: answer.from, to: answer.to, forms: { total, byForm: Object.fromEntries(now), zone: "Africa/Johannesburg" }, ...(unavailable && { unavailable }) };
+  if (answer.report === "submissions") {
+    const line = (row: ReportRow, checks: typeof now): ReportRow => {
+      const { provider, spam, submissions } = checks.get(String(row.form))!;
+      return { ...(unavailable ? { form: row.form } : row), submissions, ...(provider !== undefined && { provider }), spam };
+    };
+    return { ...base, rows: sent.map((row) => line(row, now)), before: sentBefore.map((row) => line(row, then)) };
+  }
+  const daily = (rows: ReportRow[], count: number) => {
+    const counts = spread(count, rows.map(({ date }) => String(date)));
+    return rows.map((row, index) => ({ ...(unavailable ? { date: row.date } : row), submissions: counts[index] }));
+  };
+  return {
+    ...base, rows: daily(answer.rows, total.submissions), before: daily(answer.before!, earlier.submissions),
+    totals: { ...(!unavailable && answer.totals), submissions: total.submissions }, previous: { ...(!unavailable && answer.previous), submissions: earlier.submissions }
+  };
+}
+
 export const mockAnalytics: CmsAnalyticsAdapter = {
   async report({ report, from, to, filters: { form, landing, ...filters } }) {
     await wait();
-    const mode = requireConnection();
+    const counted = (report === "overview" || report === "submissions") && !Object.keys(filters).length;
+    // The platform's own count doesn't need the provider.
+    const unavailable = counted ? mockSetting(MOCK_ANALYTICS_KEY).replace("empty", "") || undefined : undefined;
+    const mode = unavailable ? "" : requireConnection();
     const kept = { ...shares };
     let share = mode === "empty" ? 0 : 1;
     for (const [key, value] of Object.entries(filters) as Array<[ReportFilter, string]>) {
@@ -138,7 +188,9 @@ export const mockAnalytics: CmsAnalyticsAdapter = {
       const rows = share ? reportRows[report](now, kept, from) : [];
       // The newest and smallest rows had nothing to compare with.
       const past = new Map(reportRows[report](then, kept, earlier.from).filter((row) => row.source !== "grok.com" && row.landing !== "/privacy").map((row) => [name(row), row]));
-      return { ...base, rows: rows.map(shown), before: rows.map((row) => past.has(name(row)) ? shown(past.get(name(row))!) : {}) } satisfies AnalyticsReport;
+      const before = rows.map((row) => past.has(name(row)) ? shown(past.get(name(row))!) : {});
+      if (counted && share) return withForms(base as AnalyticsReport, rows, before, unavailable);
+      return { ...base, rows: rows.map(shown), before } satisfies AnalyticsReport;
     }
 
     const withEvents = (row: ReportRow): ReportRow => {
@@ -146,13 +198,14 @@ export const mockAnalytics: CmsAnalyticsAdapter = {
       return { ...row, submissions, submissionRate: Number(row.sessions) ? submissions / Number(row.sessions) : 0, starts: round(submissions * 1.4), clicks: round(Number(row.views) * 0.23) };
     };
     const daily = (period: { from: string; to: string }) => days(period).map((date) => withEvents({ date, ...measures(visitorsOn(date) * share, date) }));
-    return {
+    const answer = {
       ...base,
       rows: daily({ from, to }),
       before: daily(earlier),
       totals: withEvents(measures(now, `${from}${to}`)),
       previous: withEvents(measures(then, `before ${from}${to}`))
     } satisfies AnalyticsReport;
+    return counted && share ? withForms(answer, reportRows.submissions(now, kept, from), reportRows.submissions(then, kept, earlier.from), unavailable) : answer;
   },
 
   async annotations({ from, to }) {

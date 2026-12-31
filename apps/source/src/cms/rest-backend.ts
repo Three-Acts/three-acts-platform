@@ -153,6 +153,9 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
         return cmsRequest<CmsRecord>(cmsApiPaths.record("form-submissions", recordId), jsonInit({ action: "mark-read" }));
       },
 
+      markSubmissionSpam(recordId: string) {
+        return cmsRequest<CmsRecord>(cmsApiPaths.record("form-submissions", recordId), jsonInit({ action: "spam" }));
+      },
       markSubmissionNotSpam(recordId: string) {
         return cmsRequest<CmsRecord>(cmsApiPaths.record("form-submissions", recordId), jsonInit({ action: "not-spam" }));
       },

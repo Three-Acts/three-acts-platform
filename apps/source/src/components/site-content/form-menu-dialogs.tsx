@@ -53,7 +53,7 @@ export default function FormMenuDialog({ action, content, form: { id, label, mes
     <ConfirmDialog
       confirmDisabled={messages > 0}
       description={messages
-        ? `It still has ${plural(messages, "message")}${spam ? `, ${spam === messages ? "" : `${spam} of them `}in Possible spam` : ""}. Delete ${messages === 1 ? "it" : "them"} first. To stop new ones, edit the form and switch off “Accept new messages”.`
+        ? `It still has ${plural(messages, "message")}${spam ? `, ${spam === messages ? "" : `${spam} of them `}in Spam` : ""}. Delete ${messages === 1 ? "it" : "them"} first. To stop new ones, edit the form and switch off “Accept new messages”.`
         : "This can’t be undone."}
       onConfirm={() => void remove()}
       onOpenChange={(open) => { if (!open) onClose(); }}

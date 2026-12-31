@@ -175,7 +175,7 @@ export type AnalyticsReport = {
    * every other message the platform kept. Without it, `submissions` is only what the provider counted: a filter is
    * about a visitor, and a submission doesn't say anything about them.
    */
-  forms?: { total: FormCheck; byForm: Record<string, FormCheck> };
+  forms?: { total: FormCheck; byForm: Record<string, FormCheck>; /** Where the days start and end, such as Europe/Paris. */ zone: string };
   /** Why the provider's reports can't be read, as an error code. The report then only has the platform's own count. */
   unavailable?: string;
   /** The provider had more rows than one report returns. */

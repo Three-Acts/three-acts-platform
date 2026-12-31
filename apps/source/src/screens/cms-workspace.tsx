@@ -46,7 +46,7 @@ import { CapacityText } from "../components/bookings/capacity-ring";
 import { askedQuestions } from "../components/forms/answers";
 import { bookedFor, bookingForm, bookingGroups, bookingNote, bookingOf, isCancelled } from "../lib/bookings";
 import { formRow, formTable, spamQuestions, spamRow, tableQuestions } from "../lib/form-table";
-import { POSSIBLE_SPAM, submissionList } from "../lib/form-submission";
+import { SPAM, submissionList } from "../lib/form-submission";
 import { matchesField } from "../lib/record-query";
 import { canExportRecords, countByForm, formFilter, formLabel, isDefinedForm, listedForms, recordCountLabel, type FormOption } from "../components/forms/submissions";
 // Not needed for the first paint: settings screens and the CSV import dialog load on demand.
@@ -280,7 +280,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     // Every item's title and web address aren't fields someone added.
     ? editMenu(() => editCollection(id), (action) => setContentMenu({ kind: "collection", action, collection: { id, label, fields: fields.length - 2 } })) : undefined : undefined;
   const formMenuFor = ({ label, value: id }: FormOption, defined: boolean, messages: number, spam: number) => {
-    if (id === OTHER_FORMS_ID || id === POSSIBLE_SPAM) return undefined;
+    if (id === OTHER_FORMS_ID || id === SPAM) return undefined;
     const items = editMenu(() => editForm(id), (action) => setContentMenu({ kind: "form", action, form: { id, label, messages, spam } }));
     // The website sets up the others, so only who hears about them can change here.
     return defined ? items : items.slice(0, 1);
@@ -574,6 +574,14 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     onAllWorkspaces: siteSwitcher.onAllWorkspaces && (() => guard(() => siteSwitcher.onAllWorkspaces?.()))
   };
 
+  function openSpam() {
+    guard(() => {
+      setArea("forms");
+      actions.collections.select(FORM_SUBMISSIONS_ID);
+      actions.list.setFieldFilter(formFilter(SPAM));
+    });
+  }
+
   /** Settings opens on the section in the address. */
   function openSettings(section: SettingsSection) {
     guard(() => {
@@ -695,7 +703,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
         ) : standalone ? (
           <main className="relative flex min-h-0 min-w-0 flex-1">
             <LazyArea fallback={settingsFallback} resetKey={area}>
-              {standalone === "people" ? <PeopleView key={addressReads} onOpenedChange={setOpened} /> : <AnalyticsView key={addressReads} onOpenSettings={() => openSettings("analytics")} />}
+              {standalone === "people" ? <PeopleView key={addressReads} onOpenedChange={setOpened} /> : <AnalyticsView key={addressReads} onOpenSettings={() => openSettings("analytics")} onOpenSpam={inboxAvailable ? openSpam : undefined} />}
             </LazyArea>
           </main>
         ) : settingsCollection ? (
@@ -1081,7 +1089,7 @@ function FormsSidebar({ manages, onOpen }: { manages?: ManagesForms; onOpen: () 
   // A cancelled booking no longer counts, but it is still something the form holds.
   const counts = countByForm(records);
   const held = countByForm(records, true);
-  const spam = records.filter((record) => submissionList(record) === POSSIBLE_SPAM);
+  const spam = records.filter((record) => submissionList(record) === SPAM);
   const unreadCounts = countByForm(counted ? records.filter((record) => record.values.unread === "yes") : []);
   const forms = listedForms(collection, held);
   const defined = forms.filter(({ value }) => isDefinedForm(collection, value)).length;
@@ -1246,11 +1254,11 @@ function RecordsView({ collection, onLayout, payments }: CollectionViewProps) {
   // Every form is a table of its own: its questions are the columns.
   const table = useMemo(() => {
     if (!isForms) return collection;
-    if (formId === POSSIBLE_SPAM) return formTable(collection, spamQuestions);
+    if (formId === SPAM) return formTable(collection, spamQuestions);
     const messages = records.filter((record) => submissionList(record) === formId);
     return formTable(collection, tableQuestions(askedQuestions(collection, messages), bookingForm(collection, formId, records)), bookingForm(collection, formId, records));
   }, [collection, formId, isForms, records]);
-  const rows = useMemo(() => !isForms ? filteredRecords : formId === POSSIBLE_SPAM ? filteredRecords.map((record) => spamRow(record, formLabel(collection, record.values.form))) : filteredRecords.map(formRow), [collection, filteredRecords, formId, isForms]);
+  const rows = useMemo(() => !isForms ? filteredRecords : formId === SPAM ? filteredRecords.map((record) => spamRow(record, formLabel(collection, record.values.form))) : filteredRecords.map(formRow), [collection, filteredRecords, formId, isForms]);
   const canExport = canExportRecords(collection);
   const [pendingUnpublish, setPendingUnpublish] = useState<{ ids: string[]; selected: number; uses: ReferenceUse[]; reviewed?: typeof selectedRecords } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{ ids: string[]; live: number; impact: string | null; reviewed?: typeof selectedRecords } | null>(null);
@@ -1314,6 +1322,7 @@ function RecordsView({ collection, onLayout, payments }: CollectionViewProps) {
               {canExport && selectedRecords.length > 0 && !(articlePage && (articlePage.error || isLoading)) ? (
                 <>
                   <Toolbar.ExportSelected onClick={() => list.exportRecords(selectedRecords)} />
+                  {isForms && formId !== SPAM && !booking && collection.fields.some(({ key }) => key === "spam") ? <Toolbar.MarkSpam onClick={() => void list.markSelectedSpam()} /> : null}
                   {selectedRecords.every((record) => canDeleteEditorRecord(collection.id, record)) ? <Toolbar.DeleteSelected
                     onClick={() => review(() => {
                       const uses = selectedRecords.flatMap((record) => recordReferenceUses(data, collection.id, record) ?? []);
@@ -1369,7 +1378,7 @@ function RecordsView({ collection, onLayout, payments }: CollectionViewProps) {
               // Importing creates new records, so it follows the same permission as New ….
               create={canCreate(collection) ? { label: singularize(collection.label), onClick: () => guard(() => void session.create()) } : null}
               onExport={canExport && !loadError ? () => list.exportRecords(filteredRecords) : undefined}
-              onImport={!loadError && (canCreate(collection) || (collection.importable && isForms && canExport && !booking && formId !== POSSIBLE_SPAM)) ? () => list.setImportOpen(true) : null}
+              onImport={!loadError && (canCreate(collection) || (collection.importable && isForms && canExport && !booking && formId !== SPAM)) ? () => list.setImportOpen(true) : null}
               onSearch={list.setSearch}
               onSelect={canExport && !loadError ? () => {
                 pendingFocus.current = "rows";

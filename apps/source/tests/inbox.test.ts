@@ -34,15 +34,15 @@ test("ambiguous flags remain unconfirmed on screen, in spreadsheet exports and i
 
 const suspect: CmsRecord = { ...row, id: "suspect", values: { ...row.values, spam: "yes" } };
 
-test("possible spam has a list of its own and stays out of its form's", () => {
+test("spam has a list of its own and stays out of its form's", () => {
   const all = [row, suspect];
   const counts = countByForm(all);
-  assert.deepEqual([counts.get("contact"), counts.get("possible-spam")], [1, 1]);
-  assert.equal(listedForms(inbox, counts).at(-1)?.label, "Possible spam");
-  assert.ok(!listedForms(inbox, countByForm([row])).some(({ value }) => value === "possible-spam"), "without any there is no list");
+  assert.deepEqual([counts.get("contact"), counts.get("spam")], [1, 1]);
+  assert.equal(listedForms(inbox, counts).at(-1)?.label, "Spam");
+  assert.ok(!listedForms(inbox, countByForm([row])).some(({ value }) => value === "spam"), "without any there is no list");
   const listed = (form: string) => queryRecords(inbox, all, { ...defaultRecordQuery, field: formFilter(form) }).map(({ id }) => id);
-  assert.deepEqual([listed("contact"), listed("possible-spam")], [["request"], ["suspect"]]);
-  const spamField = { key: "spam", label: "Possible spam", type: "readonly" as const };
+  assert.deepEqual([listed("contact"), listed("spam")], [["request"], ["suspect"]]);
+  const spamField = { key: "spam", label: "Spam", type: "readonly" as const };
   assert.match(submissionBackup({ ...inbox, fields: [...inbox.fields, spamField] }, [suspect]), /spam[\s\S]*v:""yes""/);
 });
 

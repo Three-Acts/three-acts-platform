@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { Menu } from "@base-ui/react/menu";
 import { ChartLineIcon, CheckIcon, PlugsIcon, SquaresFourIcon, TableIcon } from "@phosphor-icons/react";
@@ -13,6 +13,7 @@ import { RecordResultCount } from "../workspace/record-filters";
 import { LoadFailure } from "../workspace/record-table";
 import * as Toolbar from "../workspace/toolbar";
 import { hasDetail } from "./details";
+import { FormsComparison } from "./form-check";
 import { Overview } from "./overview";
 import { periodDates, presetPeriod, type Period } from "./period";
 import { PeriodPicker } from "./period-picker";
@@ -40,7 +41,13 @@ function openingReport(): AnalyticsReportId {
 /** The number a report is ordered by until someone picks another. Days run in order. */
 const defaultSort = (report: AnalyticsReportId): Sort => ({ key: report === "overview" ? "date" : ANALYTICS_REPORTS[report].columns.find(({ format }) => format !== "text")!.key, descending: true });
 
-export function AnalyticsView({ onOpenSettings }: { onOpenSettings: () => void }) {
+type AnalyticsViewProps = {
+  onOpenSettings: () => void;
+  /** Opens the messages kept as spam. Only for someone who may read them. */
+  onOpenSpam?: () => void;
+};
+
+export function AnalyticsView({ onOpenSettings, onOpenSpam }: AnalyticsViewProps) {
   const [report, setReport] = useState(openingReport);
   const [period, setPeriod] = useState<Period>(() => presetPeriod("month"));
   const [filters, setFilters] = useState<ReportFilters>({});
@@ -71,7 +78,7 @@ export function AnalyticsView({ onOpenSettings }: { onOpenSettings: () => void }
           </SitePanel.Group>
         ))}
       </SitePanel.Root>
-      <Report filters={filters} key={report} onFilters={setFilters} onNarrow={narrow} onOpen={follow} onOpenSettings={onOpenSettings} onPeriod={setPeriod} period={period} region={region} report={report} />
+      <Report filters={filters} key={report} onFilters={setFilters} onNarrow={narrow} onOpen={follow} onOpenSettings={onOpenSettings} onOpenSpam={onOpenSpam} onPeriod={setPeriod} period={period} region={region} report={report} />
     </>
   );
 }
@@ -82,13 +89,14 @@ type ReportProps = {
   onNarrow: (key: ReportFilter, value: string) => void;
   onOpen: (report: AnalyticsReportId) => void;
   onOpenSettings: () => void;
+  onOpenSpam?: () => void;
   onPeriod: (period: Period) => void;
   period: Period;
   region: RefObject<HTMLElement | null>;
   report: AnalyticsReportId;
 };
 
-function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onPeriod, period, region, report }: ReportProps) {
+function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onOpenSpam, onPeriod, period, region, report }: ReportProps) {
   const { label, columns: allColumns } = ANALYTICS_REPORTS[report];
   const { from, to } = period;
   const query: ReportQuery = { report, from, to, filters };
@@ -99,12 +107,17 @@ function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onPeriod
   const [opened, setOpened] = useState<string>();
   const { tiles, toggle: toggleTile } = useTiles();
   const [charted, setCharted] = useState(report === "overview");
-  const columns = allColumns.filter(({ key }) => !hidden.includes(key));
+  // The provider's columns need its reports, and the platform's own need its count.
+  const known = report !== "submissions" ? allColumns
+    : allColumns.filter(({ key }) => data?.unavailable ? ["form", "submissions", "spam"].includes(key) : data?.forms || !["provider", "spam"].includes(key));
+  const columns = known.filter(({ key }) => !hidden.includes(key));
   const lines = data ? reportLines(data) : [];
   const found = sortRows(searchRows(lines, columns, search), allColumns, sort);
   const problem = error ? requestProblem(error) : undefined;
   const searched = report === "submissions" ? "forms" : label.toLowerCase();
-  const nothing = data && (report === "overview" ? !data.totals?.views : !data.rows.length);
+  const nothing = data && (report === "overview" ? !data.totals?.views && !data.totals?.submissions : !data.rows.length);
+  const filtered = Object.keys(filters).length > 0;
+  const connect = data?.unavailable ? <Unavailable code={data.unavailable} onOpenSettings={onOpenSettings} onRetry={retry} /> : undefined;
 
   // A form or page that has nothing in a new period closes, and opens again once it has.
   const detail = hasDetail(report) && opened !== undefined ? lines.find(({ row }) => row[allColumns[0].key] === opened) : undefined;
@@ -140,30 +153,41 @@ function Report({ filters, onFilters, onNarrow, onOpen, onOpenSettings, onPeriod
       </Toolbar.Root>
       {problem ? <Problem {...problem} onOpenSettings={onOpenSettings} onRetry={retry} />
         : !data ? <Loading />
+        : nothing && connect ? <ScrollArea className="min-h-0 flex-1" viewportClassName="p-4">{connect}</ScrollArea>
         : nothing ? (
           <div className="p-4">
             <EmptyState
-              action={Object.keys(filters).length ? <Button onClick={clearFilters}>Clear filters</Button> : null}
-              description={Object.keys(filters).length ? "Nothing matches these filters in this period." : "Choose a longer period. A new website can take a day to show its first visits."}
+              action={filtered ? <Button onClick={clearFilters}>Clear filters</Button> : null}
+              description={filtered ? "Nothing matches these filters in this period." : "Choose a longer period. A new website can take a day to show its first visits."}
               icon={<ChartLineIcon size={16} />}
               title={`No ${report === "overview" ? "visits" : label.toLowerCase()} from ${periodDates(period)}`}
             />
           </div>
         ) : (
           <div className={cn("flex min-h-0 flex-1 transition-opacity", !detail && "flex-col", loading && "opacity-50")}>
-            {charted ? <Overview data={data} filters={filters} onNarrow={onNarrow} onOpen={onOpen} tiles={tiles} /> : (
+            {charted ? <Overview connect={connect} data={data} filters={filters} onNarrow={onNarrow} onOpen={onOpen} tiles={tiles} /> : (
               <>
                 {/* The same table all along, so opening a row beside it keeps the focus and the scroll. */}
-                <div className={cn("flex min-h-0 flex-col", detail ? "w-72 shrink-0" : "flex-1")}>
+                <div className={cn("flex min-h-0 flex-col overflow-y-auto overscroll-contain", detail ? "w-72 shrink-0" : "flex-1")}>
+                  {report !== "submissions" || detail ? null : data.forms ? <FormsComparison forms={data.forms} onOpenSpam={onOpenSpam} /> : (
+                    <Note action={filtered ? <Button onClick={clearFilters}>Clear filters</Button> : null}>
+                      {filtered ? "With a filter on, these are only the submissions Google Analytics counted. A form doesn’t say which page, country or device it came from."
+                        : "These are only the submissions Google Analytics counted. The website’s own count couldn’t be read."}
+                    </Note>
+                  )}
+                  {data.unavailable && !detail ? <Note action={<UnavailableActions code={data.unavailable} onOpenSettings={onOpenSettings} onRetry={retry} />}>{unavailableText(data.unavailable).title}. {unavailableText(data.unavailable).description}</Note> : null}
                   {found.length ? (
-                    <ReportTable
-                      columns={columns} days={data} hidden={hidden} label={label} lines={found} onFilter={onNarrow} onOpen={hasDetail(report) ? setOpened : undefined}
-                      onSort={setSort} onToggleColumn={toggle} opened={detail && opened} report={report} sort={sort}
-                    />
+                    // Under the comparison it keeps room for a few rows, and the page scrolls instead.
+                    <div className={cn("flex flex-1 flex-col", report === "submissions" && !detail ? "min-h-56" : "min-h-0")}>
+                      <ReportTable
+                        columns={columns} days={data} hidden={hidden} label={label} lines={found} onFilter={onNarrow} onOpen={hasDetail(report) ? setOpened : undefined}
+                        onSort={setSort} onToggleColumn={toggle} opened={detail && opened} report={report} sort={sort}
+                      />
+                    </div>
                   ) : <p className="m-0 p-8 text-center text-ui text-cms-muted">Nothing matches “{search}”.</p>}
                 </div>
                 {detail && opened !== undefined && hasDetail(report) ? (
-                  <RowDetail days={data} filters={filters} key={opened} line={detail} onClose={() => { closing.current = opened; setOpened(undefined); }} report={report} value={opened} />
+                  <RowDetail check={data.forms?.byForm[opened]} compared={!data.unavailable} days={data} filters={filters} key={opened} line={detail} onClose={() => { closing.current = opened; setOpened(undefined); }} report={report} value={opened} />
                 ) : null}
               </>
             )}
@@ -222,16 +246,36 @@ const CONNECT: Record<string, { title: string; description: string }> = {
   feature_disabled: { title: "Analytics is off for this website", description: "Ask your agency to turn it on." }
 };
 
-function Problem({ code, message, onOpenSettings, onRetry }: { code?: string; message: string; onOpenSettings: () => void; onRetry: () => void }) {
-  const connect = code ? CONNECT[code] : undefined;
-  if (!connect) return <LoadFailure error={message} noun="this report" onRetry={onRetry} />;
+/** The rest are Google's own trouble, which passes. */
+const unavailableText = (code: string) => CONNECT[code] ?? { title: "Google Analytics couldn’t be read", description: "Its numbers come back once it answers." };
+
+type UnavailableProps = { code: string; onOpenSettings: () => void; onRetry: () => void };
+
+function UnavailableActions({ code, onOpenSettings, onRetry }: UnavailableProps) {
+  return <>{code in CONNECT ? <Button onClick={onOpenSettings}>Open settings</Button> : null}<Button onClick={onRetry}>Try again</Button></>;
+}
+
+function Unavailable({ code, onOpenSettings, onRetry }: UnavailableProps) {
   return (
-    <ScrollArea className="min-h-0 flex-1" viewportClassName="p-4">
-      <EmptyState
-        action={code === "feature_disabled" ? null : <><Button onClick={onOpenSettings} variant="primary">Open settings</Button><Button onClick={onRetry}>Try again</Button></>}
-        icon={<PlugsIcon size={16} />}
-        {...connect}
-      />
-    </ScrollArea>
+    <EmptyState
+      action={code === "feature_disabled" ? null : <UnavailableActions code={code} onOpenSettings={onOpenSettings} onRetry={onRetry} />}
+      icon={<PlugsIcon size={16} />}
+      {...unavailableText(code)}
+    />
   );
+}
+
+/** What the numbers under it leave out. */
+function Note({ action, children }: { action: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex shrink-0 items-center justify-between gap-4 border-b border-cms-line px-4 py-2 text-ui text-cms-muted">
+      <p className="m-0">{children}</p>
+      <span className="flex shrink-0 gap-1.5">{action}</span>
+    </div>
+  );
+}
+
+function Problem({ code, message, onOpenSettings, onRetry }: { code?: string; message: string; onOpenSettings: () => void; onRetry: () => void }) {
+  if (!code || !(code in CONNECT)) return <LoadFailure error={message} noun="this report" onRetry={onRetry} />;
+  return <ScrollArea className="min-h-0 flex-1" viewportClassName="p-4"><Unavailable code={code} onOpenSettings={onOpenSettings} onRetry={onRetry} /></ScrollArea>;
 }

@@ -312,7 +312,7 @@ const daysOf = ({ from, to }: { from: string; to: string }): ReportRow[] =>
   Array.from({ length: (Date.parse(to) - Date.parse(from)) / DAY_MS + 1 }, (_, index) => ({ date: day(Date.parse(from) + index * DAY_MS) }));
 
 /** Puts the platform's own count where Google's was. The submission rate stays Google's, because its visits leave out the same people. */
-function withForms({ report, from, to }: ReportRequest, counts: SubmissionCount[], google?: GoogleAnswer): AnalyticsReport {
+function withForms({ report, from, to }: ReportRequest, counts: SubmissionCount[], zone: string, google?: GoogleAnswer): AnalyticsReport {
   const seen = google?.report;
   const [past, now] = [counts.filter((count) => count.day < from), counts.filter((count) => count.day >= from)];
   const names = new Set([...now.map(({ form }) => form), ...google?.sent?.map(({ form }) => String(form)) ?? []]);
@@ -322,7 +322,7 @@ function withForms({ report, from, to }: ReportRequest, counts: SubmissionCount[
   )]));
   const total = addChecks(Object.values(byForm));
   if (google) total.provider ??= 0;
-  const base = { report, from, to, forms: { total, byForm } };
+  const base = { report, from, to, forms: { total, byForm, zone } };
 
   if (report === "overview") {
     const daily = (rows: ReportRow[], some: SubmissionCount[]) => rows.map((row) => ({ ...row, submissions: received(some.filter((count) => count.day === row.date)) }));
@@ -353,8 +353,9 @@ export async function readReport(request: ReportRequest, zone = "UTC"): Promise<
     refusal = error;
   }) ?? undefined;
   // Read each time: marking spam or deleting a message changes the number at once.
-  const counts = await countSubmissions(periodBefore(request).from, request.to, google?.zone ?? zone);
-  if (counts) return { ...withForms(request, counts, google), ...(refusal && { unavailable: refusal.code }) };
+  const days = google?.zone ?? zone;
+  const counts = await countSubmissions(periodBefore(request).from, request.to, days);
+  if (counts) return { ...withForms(request, counts, days, google), ...(refusal && { unavailable: refusal.code }) };
   if (!google) throw refusal;
   return google.report;
 }

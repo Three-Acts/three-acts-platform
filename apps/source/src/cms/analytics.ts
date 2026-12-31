@@ -15,9 +15,11 @@ export type CmsAnalyticsAdapter = {
 };
 
 /** Like every other path here, without `/api`: the client adds it. */
-export function reportPath({ report, from, to, filters }: ReportQuery): `/${string}` {
+export function reportPath({ report, from, to, filters }: ReportQuery, zone = Intl.DateTimeFormat().resolvedOptions().timeZone): `/${string}` {
   const params = new URLSearchParams({ report, from, to });
   for (const [key, value] of Object.entries(filters)) params.append("filter", `${key}:${value}`);
+  // The reader's zone only counts for a website whose reports have none of their own.
+  params.append("zone", zone);
   return `/cms/analytics?${params}`;
 }
 

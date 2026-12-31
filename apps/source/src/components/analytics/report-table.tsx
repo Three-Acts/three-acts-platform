@@ -23,7 +23,7 @@ const WIDTHS: Record<AnalyticsReportId, Record<string, number>> = {
   languages: { language: 224, visitors: 249, sessions: 208, engaged: 203, time: 271 },
   clicks: { text: 239, link: 339, page: 221, clicks: 198, visitors: 158 },
   scroll: { page: 393, views: 150, depth25: 153, depth50: 153, depth75: 153, depth90: 153 },
-  submissions: { form: 210, submissions: 280, completed: 140, topPage: 190, topSource: 165, topCountry: 170 },
+  submissions: { form: 200, submissions: 240, provider: 110, spam: 90, completed: 130, topPage: 180, topSource: 155, topCountry: 160 },
   landing: { landing: 250, sessions: 190, search: 105, direct: 105, links: 105, email: 105, ai: 105, submissionRate: 190 }
 };
 const OTHER_WIDTH = 150;
@@ -140,7 +140,8 @@ type NumberCellProps = { bar?: number; before?: ReportRow; column: ReportColumn;
 function NumberCell({ bar, before, column, remember, row, share, strong }: NumberCellProps) {
   const now = Number(row[column.key]) || 0;
   const then = Number(before?.[column.key]) || 0;
-  const change = changeSince(now, then, column.format);
+  // Less spam is neither good nor bad news about a form, so it gets no arrow.
+  const change = column.key === "spam" ? undefined : changeSince(now, then, column.format);
   const number: ReactNode = (
     <span className="inline-flex items-center justify-end gap-1">
       {change ? <ChangeArrow change={change} shaded={share !== undefined} was={cellText(column, before!)} /> : null}
