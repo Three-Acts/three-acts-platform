@@ -97,7 +97,7 @@ for round in 1 2; do
   if [[ "$round" == 1 ]]; then statements=("$reopen" "$reopen" "$next"); else statements=("$next" "$reopen" "$reopen"); fi
   race "select from public.products where id = '$race_item' for update" 3 "${statements[@]}"
   race_expect "$race_stock" 0
-  race_expect "select count(*) from public.finance_checkout_attempts where status = 'reserved' and order_number in ('RACE-late$round', 'RACE-next$round')" 1
+  race_expect "select count(*) from public.finance_checkout_attempts where status in ('reserved', 'pending') and order_number in ('RACE-late$round', 'RACE-next$round')" 1
 done
 
 # A refund that succeeded, then failed. Both arriving at once, in either order

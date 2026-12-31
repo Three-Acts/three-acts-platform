@@ -232,10 +232,14 @@ begin
   if public.finance_reopen_checkout(site, watched, 'late_5') <> row then raise exception 'Another attempt''s payment reopened a checkout'; end if;
   perform pg_temp.refused(format('select public.finance_reopen_checkout(''fixture/other'', %L, ''late_again'')', watched), 'PT404');
   row := public.finance_reopen_checkout(site, watched, 'late_again');
-  if row->>'status' <> 'reserved' or row->>'unpaid_order' is not null or row->>'payable_until' is not null
+  if row->>'status' <> 'pending' or row->>'provider_reference' <> 'late_again' or row->>'unpaid_order' is not null or row->>'payable_until' is not null
     or (select inventory from public.products where id = item) <> 8 or (select times_used from public.discount_codes where id = promo) <> 1
   then raise exception 'A late payment did not hold its items again: %', row; end if;
   if public.finance_reopen_checkout(site, watched, 'late_again') <> row then raise exception 'It held its items twice'; end if;
+  -- It wasn't settled at once, and the next check can't reach the website.
+  perform public.finance_defer_recovery(site, watched, (select lease_id from public.finance_claim_recovery(site, interval '0') where attempt_id = watched), 'unavailable', interval '35 minutes');
+  if not exists (select from public.finance_checkout_attempts where id = watched and recovery_lease is null and recovery_issue = 'late_payment')
+  then raise exception 'A failed check forgot that the money is there'; end if;
   row := pg_temp.settle(watched, 'late_again', 'paid');
   if row->>'status' <> 'paid' or row->>'late_payment_at' is not null or row->'checkout_payload' <> '{}'::jsonb
     or (select count(*) from public.orders where payment_attempt_id = watched and order_number = 'LATE-again' and customer_phone = '555' and payment_status = 'paid') <> 1

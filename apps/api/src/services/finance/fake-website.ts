@@ -227,7 +227,7 @@ export function memoryAttempts(createdAt = () => new Date().toISOString()) {
       counts.reopened++;
       issue = null;
       return (attempt = {
-        ...row, status: row.provider_reference ? "pending" : "reserved", late_payment_at: null, recovery_issue: "late_payment", payable_until: null
+        ...row, status: "pending", provider_reference: row.provider_reference ?? reference, late_payment_at: null, recovery_issue: "late_payment", payable_until: null
       });
     },
     async handleLatePayment() {

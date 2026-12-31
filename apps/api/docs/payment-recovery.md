@@ -98,7 +98,7 @@ A payment is late when the provider reports it as paid after the API closed its 
 
 **Something is sold out.** There is no order, nothing is refunded and the customer isn't told. The payment goes on the review list, and stays there until staff decide by the shop's own policy:
 
-- **Refund it.** Find the payment in the provider's dashboard with its reference and refund it there. When the website reports the full refund, the payment leaves the list by itself. Otherwise mark it as handled.
+- **Refund it.** Find the payment in the provider's dashboard with its reference and refund it there. When the website reports the full refund, the payment leaves the list by itself. Otherwise, and after refunds in parts, mark it as handled.
 - **Keep the sale.** Agree on it with the customer, and leave the payment on the list. Once the items are in stock, create the order: `POST /api/finance/resolve` with `{ "attemptId": "…", "action": "create_order" }`. It takes the stock and answers `{ "attemptId", "status": "paid" }`. Doing it twice makes one order. Don't create an order for a payment you refunded.
 - **Settle it another way.** Mark it as handled.
 

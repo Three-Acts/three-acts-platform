@@ -47,6 +47,7 @@ test("a late payment can also become its order, and only when the API says so", 
   const item = attempt({ status: "expired", issue: "late_payment", canCreateOrder: true });
   assert.deepEqual(decisionsFor(item).map(({ action }) => action), ["create_order", "late_payment_handled"]);
   assert.equal(decisionsFor({ ...item, canCreateOrder: undefined }).length, 1);
+  assert.deepEqual(decisionsFor({ ...item, status: "pending" }).map(({ action }) => action), ["create_order"], "it stopped halfway");
 });
 
 test("each situation has its own sentence, with the provider and amounts from the payment", () => {

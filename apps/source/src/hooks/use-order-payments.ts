@@ -84,7 +84,7 @@ export function useOrderPayments(enabled: boolean) {
     if (before.some(({ id }) => !next.attempts.some((payment) => payment.id === id))) refreshOrders();
     // A payment can also drop off the end of a long list; then it isn't known to be settled.
     if (closed && !next.more && !next.hidden) {
-      toast.push({ tone: "info", title: "This payment has been settled", description: "If the customer paid, their order is in the list.", duration: 8000 });
+      toast.push({ tone: "info", title: "This payment has been settled", description: "If it became an order, it’s in the list.", duration: 8000 });
     }
   }, [load, refreshOrders, showWithout, toast]);
 

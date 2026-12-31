@@ -18,7 +18,7 @@ async page => {
     attempt({ id: 'stuck' }),
     attempt({ id: 'open-now', overdue: false, createdAt: new Date().toISOString() }),
     attempt({ id: 'mismatch', issue: 'mismatch', paid: { amount: 129, currency: 'USD' } }),
-    attempt({ id: 'late', status: 'expired', overdue: false, issue: 'late_payment' }),
+    attempt({ id: 'late', canCreateOrder: true, status: 'expired', overdue: false, issue: 'late_payment' }),
     attempt({ id: 'paid-after-all' }),
     attempt({ id: 'broken', provider: 'paystack' }),
     bare

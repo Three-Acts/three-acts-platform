@@ -165,7 +165,9 @@ export function decisionsFor(attempt: RecoveryAttempt): DecisionCopy[] {
       done: "Payment marked as handled",
       failed: "Couldn’t mark the payment as handled"
     };
-    return attempt.canCreateOrder ? [createOrder, handled] : [handled];
+    if (!attempt.canCreateOrder) return [handled];
+    // Half created: the items are taken already, so only the order is left to do.
+    return attempt.status === "pending" ? [createOrder] : [createOrder, handled];
   }
   if (!attempt.overdue && !needsReview(attempt)) return [];
   // The customer may well have paid a wrong amount, so closing doesn't ask for proof that they didn't.
