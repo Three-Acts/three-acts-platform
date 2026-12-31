@@ -30,6 +30,8 @@ import type { AssetUploadResult, CmsRecord, CmsRecordValue, ListRecordsOptions, 
  *   POST   /api/cms/people/import                                 body ImportPeopleBody   -> ImportPeopleResult
  *   POST   /api/cms/people/invite                                 body InvitePeopleBody   -> InvitePeopleResult
  *   POST   /api/cms/people/data-review                            body CustomerReviewQuery -> CustomerDataReview
+ *   POST   /api/cms/people/details                                body PersonDetailsQuery -> PersonDetails
+ *   POST   /api/cms/people/details/delete                         body DeletePersonDetails -> { deleted: true }
  *   POST   /api/cms/people/:personId/(disable|enable|password-reset|invite) -> SitePersonActionResult
  *   GET    /api/cms/publishing                                    -> SitePublishing
  *   POST   /api/cms/publishing/domains                            body AddDomainBody      -> SitePublishing
@@ -77,6 +79,8 @@ export const cmsApiPaths = {
   importPeople: () => "/cms/people/import" as const,
   invitePeople: () => "/cms/people/invite" as const,
   reviewCustomerData: () => "/cms/people/data-review" as const,
+  personDetails: () => "/cms/people/details" as const,
+  deletePersonDetails: () => "/cms/people/details/delete" as const,
   publishing: () => "/cms/publishing" as const,
   branches: (target: PublishTarget) => `/cms/publishing/${target}/branches` as const,
   domains: (target?: PublishTarget) => `${publishingPath(target)}/domains` as const,

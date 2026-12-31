@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { collectionRegistry, type CustomerDataReview, type ImportPeopleResult, type InvitePeopleResult, type SitePerson, type SitePersonActionResult } from "../../domains/cms-schema/index.js";
+import { collectionRegistry, type CustomerDataReview, type ImportPeopleResult, type InvitePeopleResult, type PersonDetails, type SitePerson, type SitePersonActionResult } from "../../domains/cms-schema/index.js";
 import { SAMPLE_PEOPLE, sampleAgency } from "../../domains/agency/sample.js";
 import { signSessionToken } from "../../domains/auth/server/index.js";
 import { MemoryAgencyStore } from "../agency/store.js";
@@ -13,6 +13,7 @@ import account from "../../routes/auth/account.js";
 import passwordReset from "../../routes/auth/password-reset.js";
 import type { ApiHandler, ApiResponse } from "../http.js";
 import { signIn, signUp } from "../auth/service.js";
+import { confirmDeleted } from "./person-details.js";
 import { MemoryIdentityStore, getIdentityStore, setIdentityStoreForTests } from "../auth/identity-store.js";
 import { signAccountLink } from "../auth/account-links.js";
 import { MemoryDataStore } from "../cms/memory-store.js";
@@ -349,4 +350,129 @@ test("a CMS member without operator access cannot look up customer data by email
   const { id: sub, name, email } = SAMPLE_PEOPLE.daniel;
   const token = signSessionToken({ sub, name, email, scope: "cms" }, SECRET).token;
   refused(await call(person, { method: "POST", path: "data-review", workspace: "cedar-house", token, body: { email: "nia@example.com" } }), 403, "forbidden");
+});
+
+test("deleting someone's details removes all but their orders, exactly as shown", async (t) => {
+  const { editor } = await setup(t);
+  process.env.CMS_ADMINS = "editor@example.com";
+  const email = "nia@example.com";
+  const store = new MemoryDataStore();
+  setDataStoreForTests(store);
+  const session = await signUp({ name: "Nia Roast", email, password: PASSWORD, marketingOptIn: true });
+  const other = await signUp({ name: "Sam Dube", email: "sam@example.com", password: PASSWORD });
+  const collection = (id: string) => collectionRegistry.find((entry) => entry.id === id)!;
+  const booking = JSON.stringify({ type: "reservations", start: "2099-01-04T19:00", end: "2099-01-04T21:00", people: 2, amount: 1, resource: "table" });
+  await store.insertRecords(collection("form-submissions"), [
+    { id: "message", publishStatus: "not_published", values: { submittedBy: "Nia", email: " NIA@example.com ", form: "contact", message: "private words", submittedAt: "2026-12-01T10:00:00.000Z" } },
+    { id: "booked", publishStatus: "not_published", values: { submittedBy: "Nia", email, form: "custom-tables", booking, customFields: JSON.stringify({ formLabel: "Book a table", fields: [] }), submittedAt: "2026-12-02T10:00:00.000Z" } },
+    { id: "friend", publishStatus: "not_published", values: { submittedBy: "Sam", email: "sam@example.com", submittedAt: "2026-12-03T10:00:00.000Z", form: "custom-refer", customFields: JSON.stringify({ formLabel: "Refer a friend", fields: [{ key: "friend", label: "Friend", value: `Ask my friend:\n${email}` }] }) } },
+    // Holds the address only as the end of a longer one.
+    { id: "longer", publishStatus: "not_published", values: { submittedBy: "Tania", email: "tania@example.com", form: "contact" } },
+    { id: "unrelated", publishStatus: "not_published", values: { submittedBy: "Nia Roast", email: "someone@example.com", form: "contact" } }
+  ]);
+  await store.insertRecords(collection("product-reviews"), [
+    { id: "hers", publishStatus: "published", values: { customerName: "Nia", customerEmail: email, title: "Good" } },
+    { id: "his", publishStatus: "published", values: { customerName: "Sam", customerEmail: "sam@example.com", title: "Fine" } }
+  ]);
+  await store.insertRecords(collection("orders"), [{ id: "order", publishStatus: "published", values: { customerEmail: email, customerName: "Nia Roast", shopCustomerId: session.user.customerId!, shopOwnershipRequired: true, total: 300 } }]);
+
+  const read = (body: unknown = { email: "Nia@Example.com" }, token = editor) => call<PersonDetails>(person, { method: "POST", path: "details", token, body });
+  const remove = (body: unknown, token = editor) => call(person, { method: "POST", path: "details/delete", token, body });
+  refused(await read({ email }, session.token), 401);
+  refused(await read({}), 400, "validation");
+  refused(await read({ email: "nia" }), 400, "validation");
+  refused(await call(person, { path: "details", token: editor }), 405);
+  delete process.env.CMS_ADMINS;
+  refused(await read(), 403, "forbidden");
+  process.env.CMS_ADMINS = "editor@example.com";
+
+  const shown = data(await read());
+  assert.equal(shown.name, "Nia Roast");
+  assert.deepEqual(shown.profile, ["Name", "Email", "Marketing opt-in"]);
+  assert.ok(shown.accountId);
+  assert.deepEqual(shown.submissions, [
+    { form: "Book a table", submittedAt: "2026-12-02T10:00:00.000Z", booking: { type: "reservations", start: "2099-01-04T19:00", end: "2099-01-04T21:00", ahead: true } },
+    { form: "Contact", submittedAt: "2026-12-01T10:00:00.000Z" }
+  ]);
+  assert.deepEqual([shown.reviews, shown.orders, shown.checkouts, shown.payments, shown.signInOnly], [1, 1, 0, 0, true]);
+  assert.deepEqual(shown.mentions, [{ id: "friend", form: "Refer a friend", submittedAt: "2026-12-03T10:00:00.000Z", from: "Sam" }]);
+  assert.doesNotMatch(JSON.stringify(shown), /private words|passwordHash|total/);
+
+  // Something new since it was shown stops the whole delete.
+  await store.insertRecords(collection("form-submissions"), [{ id: "later", publishStatus: "not_published", values: { email, form: "contact" } }]);
+  refused(await remove({ email, revision: shown.revision }), 409, "conflict");
+  refused(await remove({ email }), 409, "conflict");
+  assert.equal((await findRecords("form-submissions", () => true)).length, 6);
+
+  data(await remove({ email, revision: data(await read()).revision }));
+  const left = async (id: string) => (await findRecords(id, () => true)).map((record) => record.id).sort();
+  assert.deepEqual(await left("form-submissions"), ["friend", "longer", "unrelated"]);
+  assert.deepEqual(await left("product-reviews"), ["his"]);
+  assert.deepEqual(await left("customers"), [other.user.customerId]);
+  assert.equal((await findRecords("orders", () => true))[0].values.customerName, "Nia Roast", "an order keeps its details");
+  assert.deepEqual((await getIdentityStore().list()).map((identity) => identity.email), ["sam@example.com"]);
+  refused(await call(account, { token: session.token }), 401);
+  const empty = data(await read());
+  assert.deepEqual({ ...empty, revision: "" }, { email, revision: "", name: "", accountId: null, profile: null, submissions: [], reviews: 0, orders: 1, checkouts: 0, payments: 0, mentions: shown.mentions, signInOnly: false });
+  assert.ok((await signUp({ name: "Nia Roast", email, password: PASSWORD })).token, "they can join again");
+});
+
+test("a website that only has forms can delete someone's details", async (t) => {
+  const { editor } = await setup(t);
+  process.env.CMS_ADMINS = "editor@example.com";
+  process.env.PLATFORM_FEATURES = "forms";
+  const store = new MemoryDataStore();
+  setDataStoreForTests(store);
+  await store.insertRecords(collectionRegistry.find(({ id }) => id === "form-submissions")!, [{ id: "message", publishStatus: "not_published", values: { email: "nia@example.com", form: "contact" } }]);
+  const ask = <T>(path: string, body: unknown) => call<T>(person, { method: "POST", path, token: editor, body });
+  refused(await ask("data-review", { email: "nia@example.com" }), 404, "feature_disabled");
+  const shown = data(await ask<PersonDetails>("details", { email: "nia@example.com" }));
+  assert.deepEqual([shown.profile, shown.accountId, shown.signInOnly, shown.submissions.length], [null, null, false, 1]);
+  data(await ask("details/delete", { email: "nia@example.com", revision: shown.revision }));
+  assert.equal((await store.listRecords(collectionRegistry.find(({ id }) => id === "form-submissions")!, {})).total, 0);
+});
+
+test("a delete that stops halfway says so, and the rest can still be deleted", async (t) => {
+  const { editor } = await setup(t);
+  process.env.CMS_ADMINS = "editor@example.com";
+  const store = new MemoryDataStore();
+  setDataStoreForTests(store);
+  await signUp({ name: "Nia", email: "nia@example.com", password: PASSWORD });
+  await store.insertRecords(collectionRegistry.find(({ id }) => id === "form-submissions")!, [
+    { id: "named", publishStatus: "not_published", values: { email: "nia@example.com", form: "contact" } }
+  ]);
+  const ask = <T>(path: string, body: unknown) => call<T>(person, { method: "POST", path, token: editor, body });
+  const shown = data(await ask<PersonDetails>("details", { email: "nia@example.com" }));
+  const identities = getIdentityStore();
+  t.mock.method(identities, "delete", async () => { throw new Error("offline"); }, { times: 1 });
+  t.mock.method(console, "error", () => {});
+  refused(await ask("details/delete", { email: "nia@example.com", revision: shown.revision }), 503, "people_partly_deleted");
+  const left = data(await ask<PersonDetails>("details", { email: "nia@example.com" }));
+  assert.deepEqual([left.submissions, left.name, Boolean(left.accountId)], [[], "Nia", true]);
+  data(await ask("details/delete", { email: "nia@example.com", revision: left.revision }));
+  assert.equal(data(await ask<PersonDetails>("details", { email: "nia@example.com" })).profile, null);
+});
+
+test("someone without a name isn't called what the form stored instead", async (t) => {
+  const { editor } = await setup(t);
+  process.env.CMS_ADMINS = "editor@example.com";
+  const store = new MemoryDataStore();
+  setDataStoreForTests(store);
+  const send = (id: string, submittedBy: string, submittedAt: string) => ({ id, publishStatus: "not_published" as const, values: { submittedBy, submittedAt, email: "nia@example.com", form: "contact" } });
+  const look = async () => data(await call<PersonDetails>(person, { method: "POST", path: "details", token: editor, body: { email: "nia@example.com" } })).name;
+  const inbox = collectionRegistry.find(({ id }) => id === "form-submissions")!;
+  await store.insertRecords(inbox, [send("a", "Newsletter signup request", "2026-12-03T10:00:00.000Z")]);
+  assert.equal(await look(), "");
+  await store.insertRecords(inbox, [send("b", "N. Roast", "2026-12-01T10:00:00.000Z"), send("c", "Nia Roast", "2026-12-02T10:00:00.000Z")]);
+  assert.equal(await look(), "Nia Roast");
+});
+
+test("only the database's own yes counts as deleted", () => {
+  const outcome = (data: unknown, error: { code?: string } | null) => {
+    try { confirmDeleted({ data, error }); return "deleted"; } catch (problem) { return (problem as { code: string }).code; }
+  };
+  assert.equal(outcome({ deleted: true }, null), "deleted");
+  // An empty answer, a proxy's error page and a timeout.
+  assert.deepEqual([outcome(null, null), outcome(null, {}), outcome(null, { code: "" })], ["people_unconfirmed", "people_unconfirmed", "people_unconfirmed"]);
+  assert.deepEqual(["PT403", "PT409", "PGRST202", "40001"].map((code) => outcome(null, { code })), ["forbidden", "conflict", "people_not_installed", "people_unavailable"]);
 });

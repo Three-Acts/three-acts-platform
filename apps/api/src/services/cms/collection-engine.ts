@@ -88,12 +88,13 @@ export class RecordCollectionEngine {
     validateRouteChanges(id, candidates, rows("articles"), rows("redirect-rules"), currentSite()?.siteUrl);
   }
 
-  list(options: ListRecordsOptions): ListRecordsResult {
+  /** `collection` can name other fields to search than the ones this engine started with, as the database stores allow. */
+  list(options: ListRecordsOptions, collection = this.collection): ListRecordsResult {
     if (options.articlePage && this.collection.id === "articles") {
       const page = pageArticles(this.records, options);
       return { ...page, records: page.records.map(cloneRecord) };
     }
-    return this.query(this.records.map(cloneRecord), options);
+    return this.query(this.records.map(cloneRecord), options, collection);
   }
 
   /**
@@ -116,7 +117,7 @@ export class RecordCollectionEngine {
     });
   }
 
-  private query(input: CmsRecord[], options: ListRecordsOptions): ListRecordsResult {
+  private query(input: CmsRecord[], options: ListRecordsOptions, collection = this.collection): ListRecordsResult {
     let records = input;
 
     if (options.publishStatus) {
@@ -125,7 +126,7 @@ export class RecordCollectionEngine {
 
     if (options.search) {
       const term = options.search.toLowerCase();
-      const searchableKeys = this.collection.fields.filter((field) => SEARCHABLE_FIELD_TYPES.has(field.type)).map((field) => field.key);
+      const searchableKeys = collection.fields.filter((field) => SEARCHABLE_FIELD_TYPES.has(field.type)).map((field) => field.key);
       records = records.filter((record) => searchableKeys.some((key) => String(record.values[key] ?? "").toLowerCase().includes(term)));
     }
 

@@ -5,6 +5,8 @@ import { useCmsConnection } from "../../cms/backend-context";
 import { describeCmsError } from "../../cms/errors";
 import { isCmsError, type CmsPeopleAdapter, type CmsRecordValue, type CustomerReviewQuery, type SitePerson, type SitePersonAction, type SitePersonImport } from "../../cms/types";
 import { CustomerReviewDialog } from "./customer-review-dialog";
+import { DeleteDetailsDialog } from "./delete-details-dialog";
+import type { DeleteScope } from "./delete-details";
 import { exportRecords } from "../../lib/export-records";
 import { formatDateTime } from "../../lib/format";
 import { BareIconButton, Button, ConfirmDialog, DetailList, DetailRow, NavItem, ScrollArea, Section, StatusBadge, Tooltip, useToast, type ToastOptions } from "../atoms";
@@ -94,7 +96,10 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
   const [deleting, setDeleting] = useState<SitePerson[] | null>(null);
   const [removedLogin, setRemovedLogin] = useState<CustomerReviewQuery | null>(null);
   const [review, setReview] = useState<CustomerReviewQuery | "lookup" | null>(null);
+  /** Whose details to delete: a known person, or someone to look up. */
+  const [erasing, setErasing] = useState<{ email?: string } | null>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
+  const eraseButton = useRef<HTMLButtonElement>(null);
   const [focusId, setFocusId] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
@@ -275,6 +280,18 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
     }
   }
 
+  const { personDetails, deletePersonDetails, deletePerson } = adapter;
+  const eraser = useMemo(() => personDetails && deletePersonDetails ? { personDetails, deletePersonDetails, deletePerson } : null, [deletePerson, deletePersonDetails, personDetails]);
+
+  /** The dialog says what happened. Here the person leaves the list, and notices about them go. */
+  function erased({ accountId, email, scope }: { accountId: string | null; email: string; scope: DeleteScope }) {
+    notices.current.forEach((dismiss, id) => { if (dismiss) toast.dismiss(id); });
+    const customerId = people?.find(({ id }) => id === accountId)?.customerId;
+    setRemovedLogin(scope === "sign-in" && customerId && adapter.reviewCustomerData ? { email, customerId } : null);
+    setPeople((current) => current?.filter(({ id }) => id !== accountId) ?? current);
+    if (openId === accountId) setOpenId(null);
+  }
+
   async function exportView(list: SitePerson[]) {
     if (busy) return;
     setBusy(true);
@@ -366,12 +383,20 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
             </NavItem>
           ))}
         </SitePanel.List>
-        {adapter.reviewCustomerData && people && !loadError ? (
+        {(adapter.reviewCustomerData || eraser) && people && !loadError ? (
           <SitePanel.Group>
+            {adapter.reviewCustomerData ? (
             <Button className="w-full justify-start" disabled={busy} onClick={() => startReview("lookup")} ref={reviewButton} variant="ghost">
               <ClipboardTextIcon aria-hidden="true" size={14} />
               Review customer data
             </Button>
+            ) : null}
+            {eraser ? (
+              <Button className="w-full justify-start" disabled={busy} onClick={() => setErasing({})} ref={eraseButton} variant="ghost">
+                <TrashIcon aria-hidden="true" size={14} />
+                Delete someone’s details…
+              </Button>
+            ) : null}
           </SitePanel.Group>
         ) : null}
       </SitePanel.Root>
@@ -468,7 +493,7 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
             refused={refused}
             onAction={(action) => void act(open, action)}
             onBack={close}
-            onDelete={() => setDeleting([open])}
+            onDelete={() => eraser ? setErasing({ email: open.email }) : setDeleting([open])}
             onReview={open.status === "disabled" && adapter.reviewCustomerData ? () => startReview({ email: open.email, customerId: open.customerId }) : undefined}
             person={open}
           />
@@ -484,6 +509,9 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
           read={adapter.reviewCustomerData}
           site={site}
         />
+      ) : null}
+      {erasing && eraser ? (
+        <DeleteDetailsDialog adapter={eraser} email={erasing.email} finalFocus={() => eraseButton.current ?? true} onClose={() => setErasing(null)} onDeleted={erased} onDenied={onDenied} site={site} />
       ) : null}
       {deleting ? (
         <ConfirmDialog
@@ -591,7 +619,7 @@ function PersonDetail({
           end={
             <Button disabled={busy} onClick={onDelete} variant="danger-subtle">
               <TrashIcon aria-hidden="true" size={13} />
-              Delete account
+              Delete their details…
             </Button>
           }
           start={onReview ? (

@@ -21,7 +21,7 @@ const query = sql => execFileSync("psql", ["-X", "-qAt", "-h", socket, "-U", "fi
   { input: sql, encoding: "utf8", stdio: "pipe" }).trim();
 const literal = value => value == null ? "null" : "'" + String(value).replaceAll("'", "''") + "'";
 const realFetch = globalThis.fetch;
-const procedures = new Set(["source_cms", "source_forms", "source_history", "source_staging", "source_schema_guard", "source_shop", "source_members", "source_member_reserve", "source_shop_install", "source_shop_publish"]);
+const procedures = new Set(["source_cms", "source_forms", "source_history", "source_staging", "source_schema_guard", "source_shop", "source_members", "source_member_reserve", "source_shop_install", "source_shop_publish", "source_form_submit", "source_bookings", "source_delete_person"]);
 globalThis.fetch = async (url, init) => {
   const target = new URL(url);
   if (target.hostname === "127.0.0.1") return realFetch(url, init);
@@ -519,6 +519,46 @@ try {
   assert.equal(contents(a), kept, "archiving and restoring keeps every shop record");
   assert.equal((await call("GET", "/shop/products")).products[0].title, "Teapot");
   await call("GET", `/shop/orders/${order.orderNumber}`, { token: account.token });
+
+  // Deleting a person's details ---------------------------------------------------
+  // The forms suite ends with an installation without 005. This one has forms again.
+  query("alter function public.source_forms_off(text,text,text,text,text,jsonb) rename to source_forms; alter function public.source_form_submit_off(text,text,jsonb) rename to source_form_submit;");
+  const contact = (email, name = "Ada") => call("POST", "/forms/submit", { body: { form: "contact", name, email, message: "Ask ada@example.test" }, key: randomUUID(), status: 201 });
+  await contact(shopper.email);
+  await contact("someone@example.test", "Someone");
+  const details = (body, options) => call("POST", "/cms/people/details", { token: admin, body, ...options });
+  const erase = (body, options) => call("POST", "/cms/people/details/delete", { token: admin, body, ...options });
+  await details({ email: shopper.email }, { token: editor, status: 403 });
+  assert.equal((await details({ email: shopper.email }, { site: "journal" })).profile, null, "the other shop never had this account");
+  // One checkout ended unpaid. Another has money that somebody still has to look at.
+  const unpaid = (issue) => query(`update ${a}.finance_checkout_attempts set recovery_issue=${issue}, unpaid_order='{"customer_name":"Ada","customer_email":"ADA@example.test","items":"[]"}'
+    where id=(select id from ${a}.finance_checkout_attempts where status in ('failed','expired') and unpaid_order is null and recovery_issue is null order by id limit 1);`);
+  unpaid("null"); unpaid("'late_payment'");
+  const seen = await details({ email: "ADA@example.test" });
+  assert.deepEqual([seen.name, Boolean(seen.accountId), seen.signInOnly, seen.submissions.map(({ form }) => form), seen.mentions.map(({ form, from }) => [form, from]), seen.checkouts, seen.payments],
+    ["Ada", true, true, ["Contact"], [["Contact", "Someone"]], 1, 1]);
+  assert.ok(seen.profile.includes("Email") && seen.orders > 0);
+  const orderRows = () => query(`select md5(string_agg((to_jsonb(o) - 'shop_customer_id' - 'updated_at')::text,'' order by id)) from ${a}.orders o;`);
+  const ordersBefore = orderRows();
+  await contact(shopper.email);
+  await erase({ email: shopper.email, revision: seen.revision }, { token: editor, status: 403 });
+  assert.equal((await erase({ email: shopper.email, revision: seen.revision }, { status: 409 })).code, "conflict");
+  // Without the database update nothing goes, and the message says why.
+  query("alter function public.source_delete_person(text,text,text,text,jsonb) rename to source_delete_person_off;");
+  const latest = await details({ email: shopper.email });
+  assert.equal((await erase({ email: shopper.email, revision: latest.revision }, { status: 503 })).code, "people_not_installed");
+  query("alter function public.source_delete_person_off(text,text,text,text,jsonb) rename to source_delete_person;");
+  assert.equal((await details({ email: shopper.email })).revision, latest.revision);
+  await erase({ email: shopper.email, revision: latest.revision });
+  const after = await details({ email: shopper.email });
+  assert.deepEqual([after.name, after.accountId, after.profile, after.submissions, after.orders, after.mentions.length, after.checkouts, after.payments], ["", null, null, [], seen.orders, 1, 0, 1]);
+  // Somebody handles that payment, and its details go too.
+  query(`update ${a}.finance_checkout_attempts set recovery_issue=null, unpaid_order=null where recovery_issue='late_payment' and unpaid_order->>'customer_email'='ADA@example.test';`);
+  assert.equal(orderRows(), ordersBefore, "orders only lose the link to the profile");
+  assert.equal(query(`select count(*) from ${a}.shop_saved_carts;`), "0");
+  await call("GET", "/shop/orders", { token: account.token, status: 401 });
+  const again = await call("POST", "/auth/sign-up", { body: shopper });
+  assert.deepEqual((await call("GET", "/shop/orders", { token: again.token })).orders, [], "a new account doesn't get the earlier orders");
 
   // An empty shop turns off through the API, and stays installed.
   await call("PATCH", site("second") + "/features", { token: admin, body: { features: ["forms"] } });

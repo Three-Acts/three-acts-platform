@@ -721,7 +721,7 @@ const backend = {
     }
   },
 
-  people: createMockPeople(records),
+  people: createMockPeople(records, () => mockRegistry().find(({ id }) => id === "form-submissions")),
 
   publishing: createMockPublishing(countPublished, collectDeletedFiles),
 

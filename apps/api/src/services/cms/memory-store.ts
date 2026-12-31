@@ -63,7 +63,7 @@ export class MemoryDataStore implements CmsDataStore {
 
   async listRecords(collection: CmsCollection, options: ListRecordsOptions): Promise<ListRecordsResult> {
     await this.init();
-    return this.engineFor(collection).list(options);
+    return this.engineFor(collection).list(options, collection);
   }
 
   async listLiveRecords(collection: CmsCollection, options: ListRecordsOptions): Promise<ListRecordsResult> {

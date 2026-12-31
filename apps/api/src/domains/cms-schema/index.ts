@@ -6,6 +6,7 @@ export * from "./computed.js";
 export * from "./discounts.js";
 export * from "./people.js";
 export * from "./customer-review.js";
+export * from "./person-details.js";
 export * from "./publishing.js";
 export * from "./analytics.js";
 export * from "./imports.js";
