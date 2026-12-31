@@ -69,7 +69,7 @@ describe("redirect import", () => {
   it("skips rows whose unique value is already used and a redirect written twice, but not one address going to two places", () => {
     const redirects = collectionRegistry.find(({ id }) => id === "redirect-rules")!;
     const existing = [record("r1", { sourcePath: "documentation" })];
-    const rows = [{ values: { sourcePath: "documentation" } }, ...["/a", "/b", "/a"].map((targetUrl) => ({ values: { sourcePath: "partners", targetUrl } }))];
+    const rows = [{ values: { sourcePath: "documentation", targetUrl: "/" } }, ...["/a", "/b", "/a"].map((targetUrl) => ({ values: { sourcePath: "partners", targetUrl } }))];
     const { kept, skipped } = withoutExistingUniqueValues(redirects, rows, existing);
     assert.equal(skipped, 2);
     assert.deepEqual(kept.map(({ values }) => values.targetUrl), ["/a", "/b"]);
