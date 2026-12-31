@@ -41,7 +41,8 @@ async page => {
     check((await answered).ok() && (await rules()).some(rule => rule.values.fromPath === from || Object.values(rule.values).includes(from)), 'a new redirect is saved');
 
     await page.getByRole('button', { name: 'New Redirect', exact: true }).click();
-    await page.waitForFunction(() => document.querySelector('input') && [...document.querySelectorAll('input')].some(input => input.value === ''));
+    // The new rule arrives after the server makes it: typed any sooner, the words land in the rule just saved.
+    for (const end = Date.now() + 30000; await source.inputValue() !== ''; await page.waitForTimeout(50)) if (Date.now() > end) throw new Error('the new rule never opened');
     await source.fill(from);
     await target.fill('/contact');
     answered = saved();
