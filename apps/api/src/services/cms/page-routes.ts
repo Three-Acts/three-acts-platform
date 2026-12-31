@@ -32,26 +32,21 @@ export function parsePageRoutes(value: unknown, site: string, canonicalOrigin: s
 }
 
 type PageLink = { pages: { path: string; title: string }[]; pageCount: number; menu: boolean };
-/** `prefixes`: where this website puts each collection's own pages, such as /blog/. */
+/** `links`: what leads to each page from the website's code. `prefixes`: where it puts each collection's own pages, such as /blog/. */
 export type PageLinks = { links: Map<string, PageLink>; prefixes: Map<string, string> };
 
-/** What the live build found while it went through its own pages: which of them link to each page. */
+/** What the live build found while it went through its own pages. */
 export function parsePageLinks(value: unknown, site: string): PageLinks {
-  if (!record(value) || value.version !== 1 || value.source !== "api" || value.site !== site ||
-      !Array.isArray(value.pages) || !record(value.links) || !record(value.prefixes)) unavailable();
-  const pages = value.pages.map((page: unknown) => {
-    if (!Array.isArray(page) || typeof page[0] !== "string" || !page[0].startsWith("/") || typeof page[1] !== "string") unavailable();
-    return { path: page[0], title: page[1] };
-  });
-  const prefixes = new Map(Object.entries(value.prefixes).flatMap(([id, prefix]) =>
+  if (!record(value) || value.version !== 1 || value.source !== "api" || value.site !== site || !Array.isArray(value.routes) || !record(value.detailRoutes)) unavailable();
+  const prefixes = new Map(Object.entries(value.detailRoutes).flatMap(([id, prefix]) =>
     typeof prefix === "string" && /^\/(?:[\w-]+\/)*$/.test(prefix) ? [[id, prefix] as const] : []));
-  const links = new Map(Object.entries(value.links).map(([path, link]) => {
-    if (!record(link) || !Array.isArray(link.from) || !Number.isSafeInteger(link.count)) unavailable();
-    return [path, {
-      pages: link.from.flatMap((index: unknown) => typeof index === "number" && pages[index] ? [pages[index]] : []),
-      pageCount: link.count as number,
-      menu: link.menu === true
-    }];
+  const links = new Map(value.routes.map((route: unknown) => {
+    if (!record(route) || !validPath(route.path)) unavailable();
+    const from: unknown[] = Array.isArray(route.linkedFrom) ? route.linkedFrom : [];
+    const pages = from.flatMap((page) => record(page) && typeof page.path === "string" && /^\/(?!\/)/.test(page.path) && typeof page.title === "string"
+      ? [{ path: page.path, title: page.title }] : []);
+    const count = Number.isSafeInteger(route.linkCount) ? route.linkCount as number : 0;
+    return [route.path, { pages, pageCount: Math.max(count, pages.length), menu: route.inMenu === true }] as const;
   }));
   return { links, prefixes };
 }
@@ -62,7 +57,7 @@ export async function readPageLinks(): Promise<PageLinks | null> {
   if (!origin) return null;
   try {
     const { readLiveMarker, verificationOrigin } = await import("../publishing/revision.js");
-    return parsePageLinks(await readLiveMarker(verificationOrigin(origin), "three-acts-links.json"), siteKey());
+    return parsePageLinks(await readLiveMarker(verificationOrigin(origin), "three-acts-pages.json"), siteKey());
   } catch {
     return null;
   }

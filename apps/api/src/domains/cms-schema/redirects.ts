@@ -29,7 +29,7 @@ export function articleHistory(values: CmsRecord["values"], previous?: CmsRecord
 }
 
 /** The website's own addresses, which a redirect can't take over. */
-const RESERVED_PATHS = /^\/(?:api|_astro|_vercel|index\.html$|\.well-known|robots\.txt|llms\.txt|sitemap\.xml|three-acts-(?:(?:publication|staging|pages|links)\.json|thumbnail\.jpg))(?:\/|$)/i;
+const RESERVED_PATHS = /^\/(?:api|_astro|_vercel|index\.html$|\.well-known|robots\.txt|llms\.txt|sitemap\.xml|three-acts-(?:(?:publication|staging|pages)\.json|thumbnail\.jpg))(?:\/|$)/i;
 
 /** A target that can't point somewhere unexpected: no control characters, backslashes or leading "//". */
 export function isSafeRedirectTarget(target: string): boolean {

@@ -86,7 +86,7 @@ export type UnpublishReviewItem = {
   path?: string;
   /** Items to change so that nothing keeps linking here. */
   links: LinkUse[];
-  /** Pages of the live website that link to it, by title. `pageCount` counts all of them. */
+  /** Other pages of the live website whose code links to this one. `pageCount` counts all of them. */
   pages: { path: string; title: string }[];
   pageCount: number;
   /** Also linked from the header or footer of the website. */

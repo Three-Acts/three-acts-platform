@@ -94,15 +94,8 @@ export async function deploymentRevision(requested: unknown, address?: string): 
   return token;
 }
 
-const markerBytes = {
-  "three-acts-publication.json": 1024,
-  "three-acts-staging.json": 1024,
-  "three-acts-pages.json": 256 * 1024,
-  "three-acts-links.json": 2 * 1024 * 1024
-};
-
-export async function readLiveMarker(origin: URL, file: keyof typeof markerBytes = "three-acts-publication.json"): Promise<unknown> {
-  const maxMarkerBytes = markerBytes[file];
+export async function readLiveMarker(origin: URL, file: "three-acts-publication.json" | "three-acts-staging.json" | "three-acts-pages.json" = "three-acts-publication.json"): Promise<unknown> {
+  const maxMarkerBytes = file === "three-acts-pages.json" ? 256 * 1024 : 1024;
   // No redirects or credentials. Resolve only public addresses at connection
   // time and bound a chunked response just as strictly as a declared length.
   const url = new URL("/" + file, origin);

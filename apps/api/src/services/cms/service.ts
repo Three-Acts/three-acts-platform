@@ -55,6 +55,7 @@ import {
   withTypedReferenceLock,
   type AssetUploadResult,
   type AwayRedirect,
+  type LinkUse,
   type CmsCollection,
   type CmsCollectionSummary,
   type CmsField,
@@ -1934,17 +1935,27 @@ export async function reviewUnpublish(collectionId: string, recordIds: string[],
   const live = await readPageLinks();
   const prefix = pagePrefix(collection) ?? live?.prefixes.get(collection.id);
   const uses = linkUses(collection, records, sources, currentSite()?.siteUrl, prefix);
+  // An item that links here is named itself, so its page isn't listed as well.
+  const pagesOf = (links: LinkUse[]) => new Set(links.flatMap(({ collectionId, id }) => {
+    const source = sources.find((entry) => entry.collection.id === collectionId);
+    const row = source?.records.find((record) => record.id === id);
+    return source && row ? liveAddresses(source.collection, row, live?.prefixes.get(collectionId)) : [];
+  }));
   return {
     pagesChecked: Boolean(live),
     items: records.map((record) => {
       const [path] = isOnSite(collection.id, record) ? liveAddresses(collection, record, prefix) : [];
-      const pages = path ? live?.links.get(path) : undefined;
+      const page = path ? live?.links.get(path) : undefined;
+      const links = uses.get(record.id) ?? [];
+      const named = pagesOf(links);
+      const pages = page?.pages.filter((from) => !named.has(from.path)) ?? [];
       return {
         id: record.id,
         title: String((collection.titleField ? record.values[collection.titleField] : "") || "Untitled"),
         ...(path && { path }),
-        links: uses.get(record.id) ?? [],
-        pages: pages?.pages ?? [], pageCount: pages?.pageCount ?? 0, menu: pages?.menu ?? false
+        links, pages,
+        pageCount: page ? page.pageCount - (page.pages.length - pages.length) : 0,
+        menu: page?.menu ?? false
       };
     })
   };

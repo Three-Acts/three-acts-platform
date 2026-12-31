@@ -193,11 +193,14 @@ test("a site's own collection has pages where its website says", () => {
   assert.deepEqual([liveAddresses(rooms, row), liveAddresses(rooms, row, "/rooms/")], [[], ["/rooms/attic"]]);
   const faq = { id: "f", publishStatus: "published", values: { question: "Q", answer: "[a](/rooms/attic)" }, liveValues: null } as unknown as CmsRecord;
   assert.equal(linkUses(rooms, [row], [{ collection: registry("faqs"), records: [faq] }], undefined, "/rooms/").get("a")!.length, 1);
-  const parsed = parsePageLinks({
-    version: 1, source: "api", site: "default/main", prefixes: { "custom-rooms": "/rooms/", bad: "https://x" },
-    pages: [["/", "Home"], ["/faq", "FAQ"]], links: { "/rooms/attic": { from: [1, 9], count: 12, menu: true } }
-  }, "default/main");
+  const manifest = {
+    version: 1, source: "api", site: "default/main", detailRoutes: { "custom-rooms": "/rooms/", bad: "https://x" },
+    routes: [{ path: "/faq", linkedFrom: [{ path: "/", title: "Home" }, { path: "//x", title: "Bad" }], linkCount: 12, inMenu: true }, { path: "/about" }]
+  };
+  const parsed = parsePageLinks(manifest, "default/main");
   assert.deepEqual([...parsed.prefixes], [["custom-rooms", "/rooms/"]]);
-  assert.deepEqual(parsed.links.get("/rooms/attic"), { pages: [{ path: "/faq", title: "FAQ" }], pageCount: 12, menu: true });
-  assert.throws(() => parsePageLinks({ version: 1, source: "api", site: "other", prefixes: {}, pages: [], links: {} }, "default/main"));
+  assert.deepEqual([...parsed.links.values()], [{ pages: [{ path: "/", title: "Home" }], pageCount: 12, menu: true }, { pages: [], pageCount: 0, menu: false }]);
+  for (const wrong of [{ site: "other/main" }, { source: "mock" }, { detailRoutes: undefined }]) {
+    assert.throws(() => parsePageLinks({ ...manifest, ...wrong }, "default/main"), { code: "unavailable" });
+  }
 });
