@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { collectionRegistry, serializeFileValue, serializeImageGallery, serializeImageValue, serializeLinkValue } from "../../domains/cms-schema/index.js";
+import { mentionsUpload } from "./site-buckets.js";
 import { MemoryBlobStore, MemoryDataStore } from "./memory-store.js";
 import { setBlobStoreForTests, setDataStoreForTests } from "./resolve-store.js";
 import { collectDeletedFiles, createRecord, deleteRecord, importRecords, saveRecord, uploadAsset } from "./service.js";
@@ -145,6 +146,28 @@ test("a file whose name holds an ID of its own is filed, and so is one a sentenc
   assert.deepEqual(await store.listFileDeletions(), []);
   for (const { id } of await assets()) await assert.rejects(deleteRecord("media-library", id), /still in use/);
   assert.equal(blobs.urls().length, 4);
+});
+
+test("a photo can be deleted when a newer copy of it carries its name", async (t) => {
+  const { assets } = setup(t);
+  const id = (digit: number) => `42b16320-8808-480b-8231-83302a784ba${digit}`;
+  // As a visitor would save them, from storage that keeps the ID in the folder or in the name.
+  for (const [name, own] of [["pupils.jpg", `/${id(1)}/pupils.jpg`], [`pupils_${id(1)}.jpg`, `/media/pupils_${id(1)}.jpg`]]) {
+    assert.ok(mentionsUpload(`{"src":"https://a.test/media_library/file${own}"}`, id(1)), name);
+    assert.ok(mentionsUpload(encodeURIComponent(`https://a.test/media_library/file${own}`), id(1)), name);
+  }
+  assert.ok(!mentionsUpload(`{"src":"https://a.test/media/pupils-${id(1)}_${id(2)}.jpg","fileName":"pupils_${id(1)}.jpg"}`, id(1)));
+
+  const original = await photo("Pupils.jpg");
+  const item = await createRecord("articles", { title: "Sports day", ...cover(original.url) });
+  const [asset] = await assets();
+  const name = `pupils_${asset.id}.jpg`;
+  const blurred = await photo(name);
+  await saveRecord("articles", item.id, { ...item, values: { ...item.values, ...cover(blurred.url, { fileName: name }) } });
+  await deleteRecord("media-library", asset.id);
+  const [left] = await assets();
+  assert.equal(left.values.file, blurred.url);
+  await assert.rejects(deleteRecord("media-library", left.id), /still in use/);
 });
 
 test("saving never waits for file storage", async (t) => {
