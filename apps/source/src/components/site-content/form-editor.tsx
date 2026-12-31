@@ -63,7 +63,7 @@ export default function FormEditor({ administration, collection, id, messages, o
   const problems = checked && next ? next.problems : {};
   const label = draft.label.trim();
   const books = draft.defined && draft.availability !== undefined && draft.availability.enabled !== false;
-  // On a site without a time zone, the first form to take bookings sets it. "Time zone…" changes it.
+  // On a site without a time zone, the first form to take bookings sets it. Settings changes it.
   const timeZone = settings?.timeZone ?? deviceTimeZone();
   const booked = useMemo(() => id ? bookedFor(messages, id) : [], [id, messages]);
   const now = localNow(timeZone);

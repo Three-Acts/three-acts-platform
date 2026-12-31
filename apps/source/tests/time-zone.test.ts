@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { localNow, parseDate } from "../src/lib/calendar";
 import { formatDateTime, formatDayMonth } from "../src/lib/format";
-import { zoneName } from "../src/lib/time-zone";
+import { deviceTimeZone, zoneName } from "../src/lib/time-zone";
 
 const evening = "2027-02-01T17:30:00.000Z";
 
@@ -24,4 +24,12 @@ test("a time zone goes by its city", () => {
   assert.equal(zoneName("America/New_York"), "New York");
   assert.equal(zoneName("America/Argentina/Buenos_Aires"), "Buenos Aires");
   assert.equal(zoneName("UTC"), "UTC");
+});
+
+test("a device that names no known time zone counts as UTC", t => {
+  const names = (timeZone?: string) => t.mock.method(Intl.DateTimeFormat.prototype, "resolvedOptions", () => ({ timeZone }));
+  for (const [says, zone] of [["Etc/Unknown", "UTC"], [undefined, "UTC"], ["Africa/Johannesburg", "Africa/Johannesburg"]] as const) {
+    names(says);
+    assert.equal(deviceTimeZone(), zone);
+  }
 });

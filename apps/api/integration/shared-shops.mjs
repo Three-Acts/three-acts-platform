@@ -567,7 +567,8 @@ try {
   const erase = (body, options) => call("POST", "/cms/people/details/delete", { token: admin, body, ...options });
   await details({ email: shopper.email }, { token: editor, status: 403 });
   assert.equal((await details({ email: shopper.email }, { site: "journal" })).profile, null, "the other shop never had this account");
-  // One checkout ended unpaid. Another has money that somebody still has to look at.
+  // The payments above left ended checkouts of hers. Here one ended unpaid, and another has money that somebody still has to look at.
+  query(`update ${a}.finance_checkout_attempts set unpaid_order=null where status in ('failed','expired');`);
   const unpaid = (issue) => query(`update ${a}.finance_checkout_attempts set recovery_issue=${issue}, unpaid_order='{"customer_name":"Ada","customer_email":"ADA@example.test","items":"[]"}'
     where id=(select id from ${a}.finance_checkout_attempts where status in ('failed','expired') and unpaid_order is null and recovery_issue is null order by id limit 1);`);
   unpaid("null"); unpaid("'late_payment'");
