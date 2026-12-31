@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { isAnswerKey } from "../forms/open-forms.js";
+import { orderEmailRules, type OrderEmailRule } from "../shop/order-email-rules.js";
 import { requestScope, sharedCms, siteEnv, type Scope } from "../workspaces.js";
 
 // Only the agency's server configuration supplies a destination. The transaction
@@ -42,6 +43,8 @@ const route = z.strictObject({
     (rule.event === "form.submitted" && key.startsWith("answer.") && isAnswerKey(key.slice(7))));
 });
 export type Route = z.infer<typeof route>;
+/** Set by the agency on the server, or by the shop in Source. */
+export type Rule = Route | OrderEmailRule;
 
 export function readRoutes(input: string): Route[] {
   const rules = z.array(route).parse(JSON.parse(input));
@@ -51,11 +54,12 @@ export function readRoutes(input: string): Route[] {
 
 /** Bind old work to its original recipient, event, filters and field selection,
  * even across deployments. A signing key can be rotated independently. */
-export function binding(rule: Route): string {
-  const { id, event, fields, form, when, action } = rule;
+export function binding(rule: Rule): string {
+  const { id, event, fields, action } = rule;
+  const { form, when } = "form" in rule || "when" in rule ? rule : {};
   return createHash("sha256").update(JSON.stringify([
     id, event, form, when, [...fields].sort(), action.type,
-    ...(action.type === "webhook" ? [action.url] : [action.to, action.subject])
+    ...(action.type === "webhook" ? [action.url] : action.type === "email" ? [action.to, action.subject] : [action.to])
   ])).digest("hex");
 }
 
@@ -70,16 +74,23 @@ export function configuredRoutes({ workspace, site }: Scope = requestScope()) {
   }
 }
 
+/** Everything that may send for a site. A broken agency setting never takes the shop's own emails with it. */
+export function siteRules(scope: Scope = requestScope()): Rule[] {
+  return [...orderEmailRules(scope.site), ...(configuredRoutes(scope) ?? [])];
+}
+
 export function automationsConfigured(): boolean {
-  return sharedCms() && configuredRoutes()?.length !== 0;
+  return sharedCms() && (configuredRoutes()?.length !== 0 || siteRules().length > 0);
 }
 
 export function capturePlan(scope: Scope, event: Event, form?: unknown) {
-  const rules = configuredRoutes(scope);
-  // Record a visible failure if configured incorrectly. Never reject an
-  // otherwise valid signup, payment or form because an action is malformed.
-  if (!rules) return [{ id: "!invalid", label: "Automation setup", fields: [] }];
-  if (!rules.length) return;
-  return rules.filter(rule => rule.event === event && rule.form === form)
-    .map(rule => ({ id: rule.id, label: rule.label, fields: rule.fields, when: rule.when, binding: binding(rule) }));
+  const configured = configuredRoutes(scope);
+  const matching = siteRules(scope).filter(rule => rule.event === event && ("form" in rule ? rule.form : undefined) === form);
+  if (configured?.length === 0 && !matching.length) return;
+  return [
+    ...matching.map(rule => ({ id: rule.id, label: rule.label, fields: rule.fields, when: "when" in rule ? rule.when : undefined, binding: binding(rule) })),
+    // Record a visible failure if configured incorrectly. Never reject an
+    // otherwise valid signup, payment or form because an action is malformed.
+    ...(configured ? [] : [{ id: "!invalid", label: "Automation setup", fields: [] }])
+  ];
 }

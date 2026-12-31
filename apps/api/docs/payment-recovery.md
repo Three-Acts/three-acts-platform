@@ -27,8 +27,11 @@ Vercel's Hobby plan runs jobs once a day, which is too slow. Use another schedul
 
 ```json
 { "sites": 4, "checked": 2, "paid": 1, "failed": 0, "expired": 0, "pending": 1,
-  "credentials": 0, "mismatch": 0, "unavailable": 0, "review": ["cedar-house/shop"] }
+  "credentials": 0, "mismatch": 0, "unavailable": 0, "review": ["cedar-house/shop"],
+  "actions": { "sites": 4, "errors": 0, "delivered": 1, "retry": 0, "blocked": 0 } }
 ```
+
+`actions` is there on shared Source. The same run sends the [order emails](site-automation.md#order-emails) and other actions that are due.
 
 Send an alert when:
 

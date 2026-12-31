@@ -145,6 +145,7 @@ export function SiteSettingsView({
   const manageSite = administration?.manageSite ?? false;
   const { services, failed, retry } = useSiteServices(manageSite && name === "rest" ? apiFetch : undefined);
   // The sender uses the agency's email account, and the reports its Google account, so only the agency sets them.
+  // A shop's own administrators choose what a sale sends.
   const managesAgencySettings = Boolean(administration && capabilities?.delete);
   const isService = activeSection === "members" || activeSection === "activity" || activeSection === "live";
   const available: Record<SettingsSection, boolean> = {
@@ -157,7 +158,7 @@ export function SiteSettingsView({
     analytics: true,
     redirects: Boolean(redirectCollection),
     shop: manageSite && sells,
-    emails: managesAgencySettings,
+    emails: managesAgencySettings || (manageSite && sells),
     history: manageSite
   };
   // Preserve direct links while the server checks which tools this site uses.
@@ -272,7 +273,10 @@ export function SiteSettingsView({
   if (section === "shop" || section === "emails") {
     return (
       <SiteSettingsLayout {...layoutProps}>
-        <ConfigPage key={section} onDirtyChange={setNestedDirty} page={section} />
+        <ConfigPage
+          key={section} onDirtyChange={setNestedDirty} page={section}
+          siteName={String((lastSaved?.liveValues ?? lastSaved?.values)?.siteName || siteName || "Your shop")}
+        />
       </SiteSettingsLayout>
     );
   }

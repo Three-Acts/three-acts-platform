@@ -80,3 +80,15 @@ test("only the agency connects a site’s reports, by the property’s number", 
   await assert.rejects(clientAdmin.updateSiteConfig(key, site, { expectedVersion: saved.version, analytics: null }), refused(403, "forbidden"));
   assert.deepEqual([(await save({ analytics: null })).analytics], [null]);
 });
+
+test("a shop on the shared database chooses what a sale sends", async () => {
+  settings.set("three-acts:mock-shared", "on");
+  const { orderEmails, sending } = await clientAdmin.siteConfig(key, site);
+  assert.deepEqual([orderEmails, sending], [{ confirmation: { on: true }, alert: { on: false, recipients: [] } }, { ready: true, replyTo: null }]);
+  const chosen = { confirmation: { on: false }, alert: { on: true, recipients: ["orders@cedarhouse.example"] } };
+  const saved = await clientAdmin.updateSiteConfig(key, site, { expectedVersion: 0, orderEmails: chosen });
+  assert.deepEqual([saved.orderEmails, saved.source.orderEmails], [chosen, "stored"]);
+  await assert.rejects(save({ orderEmails: { ...chosen, alert: { on: true, recipients: [] } } }), refused(422, "invalid"));
+  assert.equal((await save({ email })).sending?.replyTo, "shop@cedarhouse.example");
+  assert.equal((await save({ orderEmails: null })).source.orderEmails, "none");
+});

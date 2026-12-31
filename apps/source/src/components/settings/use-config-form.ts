@@ -12,9 +12,11 @@ export type ConfigPageProps = {
   /** Loads the latest settings and starts the page again from them. */
   onReload: () => void;
   save: (changes: ConfigChanges) => Promise<SiteConfig>;
+  /** What the website calls itself. */
+  siteName: string;
 };
 
-type Options<Draft> = Omit<ConfigPageProps, "config"> & {
+type Options<Draft> = Omit<ConfigPageProps, "config" | "siteName"> & {
   changes: (draft: Draft) => ConfigChanges;
   /** The API's names for fields on this page, whose refusals show under them. */
   fields: readonly string[];
@@ -47,7 +49,7 @@ export function useConfigForm<Draft>({ changes, fields, name, onDirtyChange, onR
   function showErrors(found: ConfigErrors) {
     setErrors(found);
     // After the errors render, take the person to the first one.
-    requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>("input[data-invalid], button[data-invalid]")?.focus());
+    requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>("input[data-invalid], textarea[data-invalid], button[data-invalid]")?.focus());
   }
 
   async function submit() {

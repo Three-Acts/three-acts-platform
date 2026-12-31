@@ -4,7 +4,8 @@ import { ApiRequestError } from "@three-acts/sdk";
 import type { ShopPricing } from "../src/cms/site-config.ts";
 import {
   configFieldErrors, countryOptions, currencyOptions, emailDraft, emailFromDraft, exampleAddress, isConfigChanged,
-  sameShopDraft, shopDraft, shopFromDraft, tidyShopDraft, validateEmail, validateShop
+  ORDER_EMAIL_FIELDS, orderEmailsDraft, orderEmailsFromDraft, sameShopDraft, shopDraft, shopFromDraft, tidyShopDraft, validateEmail, validateOrderEmails,
+  validateShop
 } from "../src/components/settings/site-config-text.ts";
 
 const shop: ShopPricing = {
@@ -122,4 +123,21 @@ test("a refused save goes under its field when the page has it", () => {
   assert.equal(configFieldErrors(refusal("forbidden", 403, "The reason."), ["email.from"]), undefined);
   assert.equal(isConfigChanged(refusal("config_changed", 409, "Reload before saving.")), true);
   assert.equal(isConfigChanged(new Error("offline")), false);
+});
+
+test("order emails save what was typed, and what is off never stops a save", () => {
+  const draft = orderEmailsDraft({ confirmation: { on: true }, alert: { on: false, recipients: [] } });
+  const check = (change: Partial<typeof draft>) => Object.keys(validateOrderEmails({ ...draft, ...change }, "name@studio.com"));
+  assert.deepEqual(orderEmailsFromDraft(draft), { confirmation: { on: true }, alert: { on: false, recipients: [] } });
+  assert.deepEqual(check({}), []);
+  assert.deepEqual(check({ alerts: true }), [ORDER_EMAIL_FIELDS.recipients]);
+  assert.deepEqual(check({ alerts: true, typed: "orders@" }), [ORDER_EMAIL_FIELDS.recipients]);
+  assert.deepEqual(check({ answersTo: "help@" }), [ORDER_EMAIL_FIELDS.answersTo]);
+  assert.deepEqual(check({ confirms: false, answersTo: "help@", typed: "orders@" }), []);
+  assert.deepEqual(orderEmailsFromDraft({ ...draft, message: " Thanks ", answersTo: " help@studio.com ", alerts: true, typed: "orders@studio.com" }), {
+    confirmation: { on: true, message: "Thanks", replyTo: "help@studio.com" }, alert: { on: true, recipients: ["orders@studio.com"] }
+  });
+  assert.deepEqual(orderEmailsFromDraft({ ...draft, confirms: false, answersTo: "help@", typed: "orders@" }), {
+    confirmation: { on: false }, alert: { on: false, recipients: [] }
+  }, "half an address is dropped");
 });

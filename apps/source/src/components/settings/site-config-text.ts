@@ -1,5 +1,6 @@
-import type { ShopPricing, SiteEmail } from "../../cms/site-config";
+import type { ShopPricing, SiteEmail, SiteOrderEmails } from "../../cms/site-config";
 import { fieldRefusal } from "../dashboard/dialog-errors";
+import { withTyped } from "../site-content/form-draft";
 
 /** The Shop and Emails pages as form values, with the wording around them, kept apart from the screens so they can be tested without rendering. */
 
@@ -173,5 +174,46 @@ export function emailFromDraft({ address, name, replyTo }: EmailDraft): SiteEmai
   return {
     from: name.trim() ? `${name.trim()} <${address.trim()}>` : address.trim(),
     ...(replyTo.trim() ? { replyTo: replyTo.trim() } : {})
+  };
+}
+
+// Order emails ---------------------------------------------------------------
+
+export type OrderEmailsDraft = {
+  confirms: boolean;
+  message: string;
+  /** Where a buyer's answer goes. */
+  answersTo: string;
+  alerts: boolean;
+  recipients: string[];
+  /** Typed into the list but not added yet. Saving adds it. */
+  typed: string;
+};
+
+export function orderEmailsDraft(emails: SiteOrderEmails): OrderEmailsDraft {
+  const { alert, confirmation } = emails;
+  return {
+    confirms: confirmation.on, message: confirmation.message ?? "", answersTo: confirmation.replyTo ?? "",
+    alerts: alert.on, recipients: alert.recipients, typed: ""
+  };
+}
+
+/** The API's names for the fields that can hold a problem. */
+export const ORDER_EMAIL_FIELDS = { message: "orderEmails.confirmation.message", answersTo: "orderEmails.confirmation.replyTo", recipients: "orderEmails.alert.recipients" };
+
+export function validateOrderEmails({ alerts, answersTo, confirms, recipients, typed }: OrderEmailsDraft, example: string): ConfigErrors {
+  const next = withTyped(recipients, typed);
+  return {
+    ...(confirms && answersTo.trim() && !EMAIL.test(answersTo.trim()) ? { [ORDER_EMAIL_FIELDS.answersTo]: addressProblem(example) } : {}),
+    ...(alerts && (next.problem || !next.addresses.length) ? { [ORDER_EMAIL_FIELDS.recipients]: next.problem ?? "Add at least one address." } : {})
+  };
+}
+
+/** What is hidden while an email is off is kept, but a problem in it doesn't stop the save. */
+export function orderEmailsFromDraft({ alerts, answersTo, confirms, message, recipients, typed }: OrderEmailsDraft): SiteOrderEmails {
+  const answers = answersTo.trim();
+  return {
+    confirmation: { on: confirms, ...(message.trim() && { message: message.trim() }), ...(EMAIL.test(answers) && { replyTo: answers }) },
+    alert: { on: alerts, recipients: withTyped(recipients, typed).addresses }
   };
 }

@@ -53,6 +53,8 @@ for _ in first second; do run_query -f schema/shared/020_waiting_form_emails.sql
 run_query -f integration/form-emails.sql
 run_query -c 'create database emails template postgres'
 node --import tsx integration/form-emails.mjs "$base" emails
+run_query -c 'create database sales template postgres'
+node --import tsx integration/order-emails.mjs "$base" sales
 run_query -f integration/shared-forms.sql
 run_query -f integration/bookings.sql
 run_query -f integration/shared-dashboard.sql

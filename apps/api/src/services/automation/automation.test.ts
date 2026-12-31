@@ -11,7 +11,8 @@ import { issueSession } from "../auth/sessions.js";
 import { sharedSubmissions } from "../forms/shared-submissions.js";
 import { sharedShopClient } from "../shop/shared-shop.js";
 import { requestScope, withWorkspace } from "../workspaces.js";
-import { binding, capturePlan, readRoutes, type Route } from "./config.js";
+import { orderEmailRules } from "../shop/order-email-rules.js";
+import { binding, capturePlan, readRoutes, type Route, type Rule } from "./config.js";
 import { deliver, type Delivery } from "./delivery.js";
 
 const hook = { type: "webhook", url: "https://adapter.example.test/enquiries", secret: "secret".repeat(7) } as const;
@@ -44,7 +45,10 @@ function fixture(t: TestContext) {
   });
 }
 
-function job(rule: Route, payload: Delivery["payload"]): Delivery {
+/** The confirmation every shop sends until someone turns it off. */
+const [confirmation] = orderEmailRules({ shop: true });
+
+function job(rule: Rule, payload: Delivery["payload"]): Delivery {
   return {
     id: randomUUID(), lease: randomUUID(), destination: rule.id, event: rule.event,
     binding: binding(rule), createdAt: "2027-01-01T00:00:00Z", payload
@@ -70,7 +74,9 @@ test("only the server selects recipients, fields, consent checks and matching si
     assert.deepEqual(plan, [{ id: lead.id, fields: lead.fields, label: lead.label, when: lead.when, binding: binding(lead) }]);
     assert.doesNotMatch(JSON.stringify(plan), /adapter|secret/);
     process.env.WORKSPACE_CEDAR_HOUSE_SITE_AUTOMATIONS = "{bad-config";
-    assert.deepEqual(capturePlan(scope, "account.created"), [{ id: "!invalid", label: "Automation setup", fields: [] }]);
+    const setup = { id: "!invalid", label: "Automation setup", fields: [] };
+    assert.deepEqual(capturePlan(scope, "account.created"), [setup]);
+    assert.deepEqual(capturePlan(scope, "order.paid")?.map(({ id }) => id), ["@confirmation", "!invalid"], "a sale still sends its own emails");
   });
   await withWorkspace({ headers: { ...headers, "x-site": "journal" } }, true, () => {
     assert.equal(capturePlan(requestScope(), "account.created"), undefined);
@@ -97,7 +103,7 @@ test("shared form and shop writers pass the correct transactional plan without c
   });
   assert.deepEqual(calls, [
     ["source_form_submit_notify", "crm"], ["source_shop_notify", "news"],
-    ["source_shop_notify", "thanks"], ["source_shop", ""]
+    ["source_shop_notify", "@confirmation,thanks"], ["source_shop", ""]
   ]);
 });
 
@@ -155,7 +161,7 @@ test("workspace admins see status only, and only an agency admin can retry an ex
   t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
     seen.push([body.actor_id, body.operation, body.input]);
-    return Response.json(body.operation === "history" ? [] : true);
+    return Response.json(["history", "claim"].includes(body.operation) ? [] : true);
   });
   const [editor, manager, admin] = [people.daniel, people.hannah, people.ama].map(person => issueSession({ ...person, scope: "cms" }).token);
   assert.equal((await call(activity)).status, 401);
@@ -164,9 +170,14 @@ test("workspace admins see status only, and only an agency admin can retry an ex
   assert.equal((await call(activity, manager, { id })).status, 403);
   assert.equal((await call(activity, admin, { id, url: hook.url })).status, 400);
   assert.deepEqual((await call(activity, admin, { id })).data, { queued: true });
+  // The retry is sent right away, by the server and not in the admin's name.
+  while (seen.length < 3) await new Promise((resolve) => { setImmediate(resolve); });
   assert.deepEqual(seen, [
     [people.hannah.id, "history", {}],
-    [people.ama.id, "retry", { id, bindings: { crm: binding(lead), thanks: binding(purchase), news: binding(signup) } }]
+    [people.ama.id, "retry", {
+      id, bindings: { "@confirmation": binding(confirmation), crm: binding(lead), thanks: binding(purchase), news: binding(signup) }
+    }],
+    [null, "claim", {}]
   ]);
 });
 

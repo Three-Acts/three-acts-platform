@@ -4,8 +4,12 @@ import { getCmsAuthMode, getCmsEditors } from "../auth/config.js";
 import { mayViewCollection } from "../auth/operations.js";
 import { agencyEnabled, currentSite, currentWorkspace, workspacesEnabled } from "../workspaces.js";
 
-/** Resolve the recipient against current membership, never a public request value. */
-export async function inboxAddress(email: string): Promise<string | undefined> {
+/**
+ * Where this person can open a collection in Source, or nothing when they can't
+ * right now. Resolves the recipient against current membership, never a public
+ * request value.
+ */
+export async function sourceAddress(email: string, collection: string, hash: string): Promise<string | undefined> {
   const workspace = currentWorkspace();
   const site = currentSite();
   if (!workspace || !site || !workspacesEnabled()) return;
@@ -16,12 +20,14 @@ export async function inboxAddress(email: string): Promise<string | undefined> {
     const person = findPersonByEmail(doc, email);
     if (!client || !person || !canOpenSite(doc, person.id, client, site.slug)) return;
     const role = workspaceRole(doc, person.id, client);
-    if (!role || !mayViewCollection("form-submissions", { ...person, scope: "cms", role })) return;
+    if (!role || !mayViewCollection(collection, { ...person, scope: "cms", role })) return;
     slug = client.slug;
   } else {
     if (!workspace.members.includes(email)) return;
     if (getCmsAuthMode() === "env" && !getCmsEditors().some((member) => member.email === email)) return;
-    if (!mayViewCollection("form-submissions", { id: email, email, scope: "cms", name: "" })) return;
+    if (!mayViewCollection(collection, { id: email, email, scope: "cms", name: "" })) return;
   }
-  return new URL(`/workspaces/${slug}/${site.slug}#forms/`, cmsOrigin()).href;
+  return new URL(`/workspaces/${slug}/${site.slug}${hash}`, cmsOrigin()).href;
 }
+
+export const inboxAddress = (email: string) => sourceAddress(email, "form-submissions", "#forms/");
