@@ -42,8 +42,8 @@ It doesn't change documents (a PDF or Word file can name its author), TIFF or RA
 ## Configure a site
 
 1. Create a dedicated private R2 bucket. Leave both public development URLs and custom domains disabled. Verify that requesting a known object without authentication fails before uploading real files. Grant a separate R2 access key Object Read & Write access only to this bucket. [R2 public bucket settings](https://developers.cloudflare.com/r2/buckets/public-buckets/) · [R2 API tokens](https://developers.cloudflare.com/r2/api/tokens/)
-2. Set `R2_PRIVATE_BUCKET`, `R2_PRIVATE_ACCESS_KEY_ID` and `R2_PRIVATE_SECRET_ACCESS_KEY` in the API environment. Set `R2_PRIVATE_ACCOUNT_ID` when the account differs from `R2_ACCOUNT_ID`.
-3. Enable the site with `R2_PRIVATE_MEDIA=1` under its existing environment prefix. A named workspace's main site uses `WORKSPACE_<WORKSPACE>_R2_PRIVATE_MEDIA`. An additional site uses `WORKSPACE_<WORKSPACE>__SITE_<SITE>_R2_PRIVATE_MEDIA`.
+2. Set `R2_PRIVATE_BUCKET`, `R2_PRIVATE_ACCESS_KEY_ID` and `R2_PRIVATE_SECRET_ACCESS_KEY` in the API environment. The bucket belongs to the account in `R2_ACCOUNT_ID`.
+3. Turn on `privateFiles` in the site's [setup](site-settings.md#setup). Without the agency database, set `R2_PRIVATE_MEDIA=1` with the site's usual prefix instead.
 4. Configure closed CMS sign-in and an explicit `AUTH_SECRET` of at least 32 characters. In env-based auth the API checks the current `CMS_EDITORS` allowlist as well as workspace membership. With the agency store it checks the person's current role and workspace access. Never reassign a populated site namespace to an unrelated client.
 5. Verify upload, download and deletion in Source with a disposable file. Test a signed download after the 60-second expiry and confirm an editor from another workspace cannot request a link. The API uses the R2 S3 API endpoint for the signed GET. No private-bucket CORS rule is required for Source's server-mediated uploads and navigation downloads. [R2 presigned URLs](https://developers.cloudflare.com/r2/api/s3/presigned-urls/)
 

@@ -6,6 +6,7 @@ import {
   invalid,
   isAgencyAdmin,
   notFound,
+  repositoryVisibility,
   requireName,
   requireWebsiteOrigin,
   workspaceCapabilities,
@@ -184,7 +185,7 @@ export function withSites(doc: AgencyDocument, personId: string, view: Workspace
   const sites = workspace.sites.filter((site) => !access || access.sites.includes(site.slug) || access.projects.includes(site.projectKey ?? site.slug));
   return {
     ...view,
-    ...(hostingStates() ? { setup: { allowed: agencyAdmin, org: "three-acts-sample", visibility: "private" as const } } : {}),
+    ...(hostingStates() ? { setup: { allowed: agencyAdmin, org: "three-acts-sample", visibility: repositoryVisibility(doc) } } : {}),
     sites: sites.map((site) => {
       const hosting = hostingFor(workspace, site);
       // Every mock site shares one set of form settings, and so its time zone once somebody saves it.

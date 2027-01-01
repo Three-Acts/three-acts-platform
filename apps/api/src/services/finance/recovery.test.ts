@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { VercelRequest } from "@vercel/node";
 import { ApiError } from "../http.js";
-import { requireFinanceOperator } from "./recovery-auth.js";
 import { fakeSite, fakeWebsite } from "./fake-website.js";
 import { forgetPerson, recoverPayments, recoveryQueue, runRecovery } from "./recovery.js";
 
@@ -44,22 +42,6 @@ test("retry store failures fail the scheduler call and rely on automatic lease e
     async check() { return "pending"; },
     async defer() { throw new Error("sensitive database diagnostic"); }
   }), { code: "recovery_unavailable" });
-});
-
-test("finance rejects anonymous local fallbacks and short service tokens", (t) => {
-  const previous = process.env.FINANCE_RECONCILE_TOKEN;
-  t.after(() => {
-    if (previous === undefined) delete process.env.FINANCE_RECONCILE_TOKEN;
-    else process.env.FINANCE_RECONCILE_TOKEN = previous;
-  });
-  const request = (token?: string) => ({ headers: { authorization: token && "Bearer " + token } }) as VercelRequest;
-  const check = (token?: string) => requireFinanceOperator(request(token));
-  process.env.FINANCE_RECONCILE_TOKEN = "short";
-  assert.throws(() => check(), { code: "unauthorized" });
-  assert.throws(() => check("short"), { code: "unauthorized" });
-  process.env.FINANCE_RECONCILE_TOKEN = "a".repeat(32);
-  assert.throws(() => check("b".repeat(32)), { code: "unauthorized" });
-  check("a".repeat(32));
 });
 
 test("forgetting a person in the payments asks for one address on this website, and passes on a refusal", async (t) => {

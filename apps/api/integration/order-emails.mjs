@@ -64,9 +64,9 @@ const paymentSecret = "fixture-payment-secret-for-shop-website";
 const prefix = "WORKSPACE_CEDAR_HOUSE__SITE_SHOP_";
 const daniel = SAMPLE_PEOPLE.daniel.email;
 Object.assign(process.env, {
-  SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://shared.invalid", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture",
+  AGENCY_SUPABASE_URL: "https://shared.invalid", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture",
   AUTH_SECRET: "fixture-auth-secret", CMS_ORIGIN: "https://source.example.test", CRON_SECRET: cron,
-  EMAIL_PROVIDER: "resend", EMAIL_FROM: "Agency <mail@agency.example>", RESEND_API_KEY: "fixture",
+  EMAIL_FROM: "Agency <mail@agency.example>", RESEND_API_KEY: "fixture",
   [prefix + "PAYMENT_PROVIDER"]: "website", [prefix + "PAYMENT_SITE_SECRET"]: paymentSecret,
   // May read this site's form submissions, and still can't open its orders.
   [prefix + "FORM_RESPONDERS"]: daniel

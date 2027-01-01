@@ -14,7 +14,6 @@ import { MemoryAgencyStore } from "../../services/agency/store.js";
 import { MemoryIdentityStore, setIdentityStoreForTests } from "../../services/auth/identity-store.js";
 import { limitRequest } from "../../services/request-limit.js";
 import { validateCheckout } from "../../services/shop/checkout.js";
-import { environmentPrefix } from "../../services/workspaces.js";
 
 async function listen(t: TestContext, server: Server) {
   server.listen(0, "127.0.0.1");
@@ -33,14 +32,14 @@ async function hosted(t: TestContext) {
   // Runs when the limit database refuses a request.
   const on: { refused?: () => void } = {};
   const limits = await listen(t, createServer(async (req, res) => {
-    // The site's own database, which is only read for payment attempts.
-    if (req.method === "GET") {
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify(attempts));
-      return;
-    }
     let raw = "";
     for await (const chunk of req) raw += chunk;
+    // The site's shop, which is only read for payment attempts.
+    if (req.url?.endsWith("/source_shop")) {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ data: attempts }));
+      return;
+    }
     const { bucket_key, maximum } = JSON.parse(raw) as { bucket_key: string; maximum: number };
     assert.ok(maximum >= 1 && maximum <= 1000, "the database refuses other maximums");
     const count = Math.min((hits.get(bucket_key) ?? 0) + 1, maximum + 1);
@@ -54,16 +53,11 @@ async function hosted(t: TestContext) {
   owner.passwordHash = await hashPassword(password);
   const workspace = doc.workspaces[0];
   const site = workspace.sites[0];
-  const prefix = environmentPrefix(workspace.key, site.slug);
+  Object.assign(site, { features: ["auth", "commerce", "order-history"], shop: true });
   process.env = {
     VERCEL: "1", NODE_ENV: "production", AUTH_SECRET: "hosted-sign-in-limit-test-secret-long-enough",
-    AGENCY_SUPABASE_URL: limits, AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture-agency",
-    [prefix + "SUPABASE_URL"]: "https://site.fixture.test", [prefix + "SUPABASE_SERVICE_ROLE_KEY"]: "fixture-site"
+    AGENCY_SUPABASE_URL: limits, AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture-agency"
   };
-  // A hosted site's database must be https. Answer it from the fixture.
-  const send = globalThis.fetch;
-  t.mock.method(globalThis, "fetch", (url: string | URL | Request, init?: RequestInit) =>
-    send(String(url).replace("https://site.fixture.test", limits), init));
   setAgencyStoreForTests(new MemoryAgencyStore(doc));
   setIdentityStoreForTests(new MemoryIdentityStore());
   t.after(() => {
@@ -242,7 +236,7 @@ test("a request with no usable address gets no extra guesses", async (t) => {
 
 test("a stranger's reset requests don't stop the owner's, and mail stays bounded", async (t) => {
   const { post } = await hosted(t);
-  Object.assign(process.env, { EMAIL_PROVIDER: "resend", RESEND_API_KEY: "fixture", EMAIL_FROM: "Source <source@example.test>", CMS_ORIGIN: "https://cms.example.test" });
+  Object.assign(process.env, { RESEND_API_KEY: "fixture", EMAIL_FROM: "Source <source@example.test>", CMS_ORIGIN: "https://cms.example.test" });
   // An unknown address is acknowledged like any other, and sends nothing.
   const send = async (ip: string) => (await post("/api/auth/editor-recovery", { email: "nobody@example.test" }, ip)).status;
   const stranger = await Promise.all(Array.from({ length: 12 }, (_, index) => send(`2001:db8:0:${index % 3}::1`)));

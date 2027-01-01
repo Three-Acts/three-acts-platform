@@ -2,12 +2,14 @@ import { z } from "zod";
 import {
   conflict, DEFAULT_ORDER_EMAILS, forbidden, invalid, isAgencyAdmin, MAX_ALERT_RECIPIENTS, MAX_CONFIRMATION_MESSAGE, notFound, requireEmail,
   workspaceCapabilities, workspaceRole,
-  type AgencyDocument, type Command, type Site, type SiteAnalyticsReports, type SiteConfig, type SiteEmail, type SiteOrderEmails
+  type AgencyDocument, type Command, type Site, type SiteAnalyticsReports, type SiteConfig, type SiteEmail, type SiteOrderEmails, type SiteSetup
 } from "../../domains/agency/index.js";
 import type { ShopPricing } from "../../domains/ecommerce/index.js";
 import { parseShopPricing, readShopPricing } from "../shop/pricing-settings.js";
 import { serviceAccount } from "../analytics/google.js";
-import { sharedCms, siteEnv } from "../workspaces.js";
+import { readAutomations } from "../automation/config.js";
+import { siteEmailConfigured } from "../email.js";
+import { isHosted, sharedCms, siteEnv } from "../workspaces.js";
 
 type Target = { key: string; siteSlug: string };
 type Source = "stored" | "environment" | "none";
@@ -25,11 +27,13 @@ export type SiteConfigView = {
   orderEmails?: SiteOrderEmails;
   /** Beside `orderEmails`: whether this site can send email at all, and where an answer goes unless they say otherwise. */
   sending?: { ready: boolean; replyTo: string | null };
+  /** Agency admins only: what the agency set up once for this site. */
+  setup?: SiteSetup;
   source: { shop: Source; email?: Source; analytics?: Source; orderEmails?: Source };
 };
 
-const FIELDS = ["expectedVersion", "shop", "email", "analytics", "orderEmails"];
-const AGENCY_FIELDS = { email: "email settings", analytics: "where reports come from" };
+const FIELDS = ["expectedVersion", "shop", "email", "analytics", "orderEmails", "setup"];
+const AGENCY_FIELDS = { email: "email settings", analytics: "where reports come from", setup: "how this website is set up" };
 
 function configurable(doc: AgencyDocument, actorId: string, { key, siteSlug }: Target): { site: Site; agencyAdmin: boolean } {
   const workspace = doc.workspaces.find((candidate) => candidate.key === key);
@@ -53,14 +57,14 @@ function view(key: string, { slug, config, shop: installed }: Site, agencyAdmin:
   const pricing = siteEnv(key, { slug }, "SHOP_PRICING");
   const shop = config?.shop ?? (pricing === undefined ? null : readShopPricing(pricing) ?? null);
   const version = config?.version ?? 0;
-  const from = process.env.EMAIL_PROVIDER?.trim() && process.env.EMAIL_FROM?.trim();
+  const from = siteEmailConfigured() && process.env.EMAIL_FROM?.trim();
   const sells = sharedCms() && installed;
   const source = { shop: sourceOf(config?.shop, pricing), ...(sells && { orderEmails: sourceOf(config?.orderEmails, undefined) }) };
   const own = {
     version, shop, source,
     ...(sells && {
       orderEmails: config?.orderEmails ?? DEFAULT_ORDER_EMAILS,
-      sending: { ready: Boolean(process.env.EMAIL_PROVIDER?.trim() && (config?.email || from)), replyTo: siteReplyAddress(config) ?? null }
+      sending: { ready: siteEmailConfigured() && Boolean(config?.email || from), replyTo: siteReplyAddress(config) ?? null }
     })
   };
   if (!agencyAdmin) return own;
@@ -70,6 +74,7 @@ function view(key: string, { slug, config, shop: installed }: Site, agencyAdmin:
     email: config?.email ?? (from ? { from } : null),
     analytics: config?.analytics ?? (propertyId ? { propertyId } : null),
     analyticsAccount: serviceAccount()?.client_email ?? null,
+    setup: config?.setup ?? {},
     source: { ...source, email: sourceOf(config?.email, from), analytics: sourceOf(config?.analytics, propertyId) }
   };
 }
@@ -135,6 +140,47 @@ function readOrderEmails(value: unknown): SiteOrderEmails {
   };
 }
 
+const MAX_RESPONDERS = 20;
+const SWITCHES = ["briefs", "savedCart", "privateFiles"] as const;
+
+function readOrigin(field: string, value: unknown, local = false): string {
+  const url = typeof value === "string" ? URL.parse(value.trim()) : null;
+  if (!url || url.username || url.password || url.pathname !== "/" || url.search || url.hash ||
+      !(url.protocol === "https:" || (local && !isHosted() && url.protocol === "http:"))) {
+    throw invalid(field, "Enter an address that starts with https://, without a path.");
+  }
+  return url.origin;
+}
+
+/** Each part replaces the stored one. A part left out is removed. */
+function readSetup(value: unknown): SiteSetup {
+  const names = ["automations", "responders", "canonicalOrigin", "previewOrigin", ...SWITCHES];
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((name) => !names.includes(name))) {
+    throw invalid("setup", `Send an object with any of ${names.join(", ")}.`);
+  }
+  const { automations, responders, canonicalOrigin, previewOrigin, ...switches } = value as Record<string, unknown>;
+  const setup: SiteSetup = {};
+  if (automations !== undefined) {
+    try {
+      setup.automations = readAutomations(automations);
+    } catch {
+      throw invalid("setup.automations", "Check each automation’s event, fields and action. Leave out a webhook’s secret: the API works it out.");
+    }
+  }
+  if (responders !== undefined) {
+    if (!Array.isArray(responders) || responders.length > MAX_RESPONDERS) throw invalid("setup.responders", `List up to ${MAX_RESPONDERS} email addresses.`);
+    setup.responders = [...new Set(responders.map((address) => requireEmail("setup.responders", address)))];
+  }
+  if (canonicalOrigin !== undefined) setup.canonicalOrigin = readOrigin("setup.canonicalOrigin", canonicalOrigin);
+  if (previewOrigin !== undefined) setup.previewOrigin = readOrigin("setup.previewOrigin", previewOrigin, true);
+  for (const name of SWITCHES) {
+    if (switches[name] === undefined) continue;
+    if (typeof switches[name] !== "boolean") throw invalid(`setup.${name}`, "Choose true or false.");
+    setup[name] = switches[name];
+  }
+  return setup;
+}
+
 /** Saves the sections in `body`. A section left out keeps its value, and `null` clears it. */
 export const updateSiteConfig: Command<Target & { body: Record<string, unknown> }, SiteConfigView> = (doc, context, { body, ...target }) => {
   const { site, agencyAdmin } = configurable(doc, context.actorId, target);
@@ -162,6 +208,8 @@ export const updateSiteConfig: Command<Target & { body: Record<string, unknown> 
     if (!sharedCms() || !site.shop) throw invalid("orderEmails", "This site has no shop that can send order emails.");
     next.orderEmails = readOrderEmails(body.orderEmails);
   }
+  if (body.setup === null) delete next.setup;
+  else if (body.setup !== undefined) next.setup = readSetup(body.setup);
   site.config = next;
   return view(target.key, site, agencyAdmin);
 };

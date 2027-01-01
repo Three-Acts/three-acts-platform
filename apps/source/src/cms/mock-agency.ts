@@ -34,6 +34,7 @@ import {
   resendInvitation,
   revokeInvitation,
   setSiteFeatures,
+  repositoryVisibility,
   siteFeatureSettings,
   teamView,
   transferOwnership,
@@ -314,7 +315,7 @@ export function createMockAgencyClient(currentPersonId: () => string | null): Ag
       const { sites, retiredSiteSlugs } = managedWorkspace(doc, actor(), key);
       const free = !sites.some((site) => site.slug === slug) && !retiredSiteSlugs.includes(slug);
       return {
-        slug, org: "three-acts-sample", visibility: "private", available: free, ...(free ? {} : { alternative: `${slug}-2` }),
+        slug, org: "three-acts-sample", visibility: repositoryVisibility(doc), available: free, ...(free ? {} : { alternative: `${slug}-2` }),
         checks: { source: free, github: true, vercel: true, domain: true }
       };
     }),

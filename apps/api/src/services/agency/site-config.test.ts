@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import assert from "node:assert/strict";
 import { after, beforeEach, test, type TestContext } from "node:test";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
@@ -83,9 +84,9 @@ test("site admins edit pricing, only agency admins see or change the sender, and
 });
 
 test("a read shows where each section comes from", async () => {
-  const none = { analytics: null, analyticsAccount: null };
+  const none = { analytics: null, analyticsAccount: null, setup: {} };
   assert.deepEqual(await read(), { version: 0, shop: null, email: null, ...none, source: { shop: "none", email: "none", analytics: "none" } });
-  Object.assign(process.env, { [PREFIX + "SHOP_PRICING"]: JSON.stringify(shop), EMAIL_PROVIDER: "resend", EMAIL_FROM: "agency@example.test" });
+  Object.assign(process.env, { [PREFIX + "SHOP_PRICING"]: JSON.stringify(shop), RESEND_API_KEY: "re_agency", EMAIL_FROM: "agency@example.test" });
   assert.deepEqual(await read(), {
     version: 0, shop: saved, email: { from: "agency@example.test" }, ...none, source: { shop: "environment", email: "environment", analytics: "none" }
   });
@@ -138,7 +139,7 @@ test("site email uses the saved sender with the agency's key, and agency email n
   data(await patch({ email: { from: "shop@example.test", replyTo: "help@example.test" } }));
   process.env[PREFIX + "RESEND_API_KEY"] = "re_site";
   assert.equal(await send(), "unconfigured");
-  Object.assign(process.env, { EMAIL_PROVIDER: "resend", RESEND_API_KEY: "re_agency", EMAIL_FROM: "agency@example.test" });
+  Object.assign(process.env, { RESEND_API_KEY: "re_agency", EMAIL_FROM: "agency@example.test" });
   assert.equal(await send(), "email");
   await onSite(() => sendEmail(message));
   data(await patch({ email: null }));
@@ -156,7 +157,7 @@ const sharedShop = () => {
   const doc = sampleAgency();
   doc.workspaces.find(({ key }) => key === "cedar-house")!.sites.find(({ slug }) => slug === "shop")!.shop = true;
   setAgencyStoreForTests(new MemoryAgencyStore(doc));
-  Object.assign(process.env, { SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://agency.invalid", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture" });
+  Object.assign(process.env, { AGENCY_SUPABASE_URL: "https://agency.invalid", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture" });
 };
 const on = { confirmation: { on: true }, alert: { on: true, recipients: ["orders@cedar.example"] } };
 
@@ -167,7 +168,7 @@ test("a shop's admins choose what a sale sends, and see where a buyer's answer g
   const first = await read(siteAdmin);
   assert.deepEqual(first.orderEmails, { confirmation: { on: true }, alert: { on: false, recipients: [] } });
   assert.deepEqual([first.sending, first.source.orderEmails], [{ ready: false, replyTo: null }, "none"]);
-  Object.assign(process.env, { EMAIL_PROVIDER: "resend", EMAIL_FROM: "agency@example.test" });
+  Object.assign(process.env, { RESEND_API_KEY: "re_agency", EMAIL_FROM: "agency@example.test" });
   assert.deepEqual((await read(siteAdmin)).sending, { ready: true, replyTo: null }, "nobody at the shop reads the agency's sender");
   refused(await patch({ orderEmails: on }, editor), 403, "forbidden");
   const view = data(await patch({ orderEmails: {
@@ -203,7 +204,7 @@ test("an email in the shop's name keeps the agency's address", async (t: TestCon
     senders.push(JSON.parse(String(init.body)).from);
     return new Response("{}", { status: 200 });
   });
-  Object.assign(process.env, { EMAIL_PROVIDER: "resend", RESEND_API_KEY: "re_agency", EMAIL_FROM: "Three Acts <agency@example.test>" });
+  Object.assign(process.env, { RESEND_API_KEY: "re_agency", EMAIL_FROM: "Three Acts <agency@example.test>" });
   const send = (fromName?: string) => onSite(() => sendSiteEmail({ to: "client@example.test", subject: "Hello", text: "Hello", html: "Hello", fromName }));
   await send();
   await send('Cedar, "Clay"\r\nBcc: <x@example.test>');
@@ -214,4 +215,73 @@ test("an email in the shop's name keeps the agency's address", async (t: TestCon
   assert.deepEqual(senders, [
     "Three Acts <agency@example.test>", '"Cedar, Clay Bcc: x@example.test" <agency@example.test>', '"Cedar" <shop@example.test>', "Our shop <shop@example.test>"
   ]);
+});
+
+test("the agency's admins set a website up in Source, and no secret is stored", async () => {
+  const webhook = { id: "crm", label: "CRM", event: "account.created", fields: ["email"], action: { type: "webhook", url: "https://crm.example.test/hook" } };
+  const setup = {
+    automations: [webhook], responders: ["Help@Cedar.example", "help@cedar.example"], canonicalOrigin: "https://cedar.example/",
+    previewOrigin: "https://preview.cedar.example", briefs: true, savedCart: false
+  };
+  refused(await patch({ setup }, siteAdmin), 403, "forbidden");
+  for (const wrong of [
+    "yes", { other: true }, { briefs: "1" }, { responders: ["nobody"] }, { canonicalOrigin: "http://cedar.example" }, { previewOrigin: "https://cedar.example/path" },
+    { automations: [{ ...webhook, action: { ...webhook.action, secret: "s".repeat(32) } }] }, { automations: [{ ...webhook, event: "other" }] }
+  ]) refused(await patch({ setup: wrong }), 422, "invalid");
+
+  const view = data(await patch({ setup }));
+  assert.deepEqual(view.setup, { ...setup, responders: ["help@cedar.example"], canonicalOrigin: "https://cedar.example" });
+  assert.equal("setup" in await read(siteAdmin), false);
+  const names = ["FORM_RESPONDERS", "PUBLISH_CANONICAL_ORIGIN", "DRAFT_PREVIEW_ORIGIN", "DRAFT_PREVIEW_SECRET", "INQUIRY_BRIEFS", "SHOP_SAVED_CART", "R2_PRIVATE_MEDIA"];
+  const settings = () => onSite(() => names.map((name) => workspaceEnv(name)));
+  assert.deepEqual(await settings(), ["help@cedar.example", "https://cedar.example", "https://preview.cedar.example", undefined, "1", "", undefined]);
+
+  process.env.SOURCE_STAGING_KEY = "k".repeat(32);
+  const key = (use: string, site = "cedar-house/shop") => createHmac("sha256", "k".repeat(32)).update(`${site}:${use}`).digest("hex");
+  const secret = () => onSite(() => JSON.parse(workspaceEnv("SITE_AUTOMATIONS")!)[0].action.secret);
+  assert.deepEqual([(await settings())[3], await secret()], [key("preview"), key("automations/crm")]);
+  assert.doesNotMatch(JSON.stringify(await stored()), /secret/);
+  assert.doesNotMatch(JSON.stringify(await read()), new RegExp(key("automations/crm")));
+
+  data(await patch({ setup: null }));
+  assert.deepEqual(await settings(), names.map(() => undefined));
+});
+
+test("a hosted website is set up in Source alone, whatever its variables say", async () => {
+  sharedShop();
+  Object.assign(process.env, {
+    [PREFIX + "FORM_RESPONDERS"]: "left@over.example", [PREFIX + "SHOP_PRICING"]: JSON.stringify(shop), [PREFIX + "SUBSCRIPTION_SITE_SECRET"]: "left-over"
+  });
+  const settings = () => onSite(() => ["FORM_RESPONDERS", "SHOP_PRICING", "SUBSCRIPTION_SITE_SECRET"].map((name) => workspaceEnv(name)));
+  assert.deepEqual(await settings(), ["left@over.example", JSON.stringify(shop), "left-over"]);
+  Object.assign(process.env, { VERCEL: "1", SOURCE_STAGING_KEY: "k".repeat(32) });
+  assert.deepEqual(await settings(), [undefined, undefined, createHmac("sha256", "k".repeat(32)).update("cedar-house/shop:subscriptions").digest("hex")]);
+  assert.equal((await read()).source.shop, "none");
+});
+
+test("the agency's admins choose what a project's websites use from one of them", async () => {
+  const doc = sampleAgency();
+  const cedar = doc.workspaces.find(({ key }) => key === "cedar-house")!;
+  const grouped = cedar.sites.filter(({ slug }) => ["shop", "journal"].includes(slug));
+  (cedar.projects ??= []).push({ key: "stores", name: "Stores", createdAt: cedar.createdAt });
+  for (const site of grouped) Object.assign(site, { projectKey: "stores", features: site.slug === "shop" ? ["auth", "commerce"] : ["auth"] });
+  setAgencyStoreForTests(new MemoryAgencyStore(doc));
+  const path = "workspaces/cedar-house/projects/stores/setup";
+  const set = (body: object, person: Person = agencyAdmin) => api<unknown>("PATCH", path, person, body);
+  const sharing = async () => (await loadAgency({ fresh: true })).doc.workspaces.find(({ key }) => key === "cedar-house")!.projects!.find(({ key }) => key === "stores")!.sharing;
+
+  const wanted = { sourceSite: "shop", memberSites: ["journal"] };
+  refused(await set({ shop: wanted }, siteAdmin), 403, "forbidden");
+  refused(await api("GET", path, siteAdmin), 403, "forbidden");
+  for (const wrong of [{ other: {} }, { shop: "shop" }, { shop: { ...wanted, sessionVersion: "1" } }, { shop: { ...wanted, sourceSite: "main" } }, { shop: { ...wanted, memberSites: ["shop"] } },
+    { content: { sourceSite: "main", collections: ["articles"] } }]) refused(await set(wrong), 422, "invalid");
+  assert.equal(await sharing(), undefined, "a refused change saves nothing");
+
+  assert.deepEqual(data(await set({ shop: wanted })), { content: null, shop: wanted });
+  assert.deepEqual(data(await api<unknown>("GET", path, agencyAdmin)), { content: null, shop: wanted });
+  const first = (await sharing())!.shop!.sessionVersion;
+  data(await set({ shop: wanted }));
+  assert.notEqual((await sharing())!.shop!.sessionVersion, first, "nobody stays signed in across a change");
+  assert.deepEqual(data(await set({ shop: null })), { content: null, shop: null });
+  assert.ok((await stored())?.shopSession, "a website that leaves starts its shoppers afresh");
 });

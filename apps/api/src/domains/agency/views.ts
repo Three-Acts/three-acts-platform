@@ -108,6 +108,7 @@ export type AgencySettingsView = {
   replyTo?: string;
   teamDomains: string[];
   clientsCanInvite: boolean;
+  publicRepositories: boolean;
   owner?: PersonSummary;
   /** Admins who could become the owner. Only for the owner. */
   transferCandidates?: PersonSummary[];
@@ -303,6 +304,7 @@ export function agencySettingsView(doc: AgencyDocument, personId: string): Agenc
     ...(doc.settings.replyTo ? { replyTo: doc.settings.replyTo } : {}),
     teamDomains: [...doc.settings.teamDomains],
     clientsCanInvite: doc.settings.clientsCanInvite,
+    publicRepositories: Boolean(doc.settings.publicRepositories),
     ...(owner ? { owner: summary(owner) } : {}),
     ...(capabilities.transferOwnership ? {
       transferCandidates: doc.team

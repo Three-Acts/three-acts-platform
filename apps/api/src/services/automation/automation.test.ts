@@ -31,9 +31,9 @@ const cron = "fixture-worker".repeat(4);
 function fixture(t: TestContext) {
   const original = process.env;
   process.env = {
-    NODE_ENV: "test", SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://agency.invalid", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture",
+    NODE_ENV: "test", AGENCY_SUPABASE_URL: "https://agency.invalid", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture",
     AUTH_SECRET: "fixture-auth-secret-that-is-long-enough", CMS_ORIGIN: "https://source.example.test",
-    EMAIL_PROVIDER: "resend", EMAIL_FROM: "shop@example.test", RESEND_API_KEY: "fixture", CRON_SECRET: cron,
+    EMAIL_FROM: "shop@example.test", RESEND_API_KEY: "fixture", CRON_SECRET: cron,
     WORKSPACE_CEDAR_HOUSE_SITE_AUTOMATIONS: JSON.stringify([lead, purchase, signup])
   };
   const doc = sampleAgency();

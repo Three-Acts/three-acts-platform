@@ -67,7 +67,7 @@ export function ProductionReadiness({ info, addressRef, disabled, onSync, onReti
   const missing = onRetire && missingAddress(info);
   const warning = [
     origin && verificationStep(settings, origin),
-    settings?.canonicalOverride === null && "Set PUBLISH_CANONICAL_ORIGIN to a public HTTPS origin or remove the override.",
+    settings?.canonicalOverride === null && "Set the canonical address in this website’s setup to a public HTTPS address, or remove it.",
     info.rebuildCanonical && `Rebuild production to adopt ${info.rebuildCanonical}. Check Web’s VITE_SITE_URL first.`,
     sync && (settings.directory === "agency"
       ? "The workspace address hasn’t updated. Recheck DNS to sync it with the primary domain."

@@ -30,9 +30,9 @@ type Options = { forms?: SiteForms; hosted?: boolean; rejectSubmit?: string; los
 function fixture(t: TestContext, options: Options = {}) {
   const original = process.env;
   process.env = {
-    NODE_ENV: "test", SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://shared.invalid", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture",
+    NODE_ENV: "test", AGENCY_SUPABASE_URL: "https://shared.invalid", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture",
     AUTH_SECRET: "fixture-auth-secret-that-is-long-enough", CMS_ORIGIN: "https://source.example.test",
-    EMAIL_PROVIDER: "resend", EMAIL_FROM: "forms@example.test", RESEND_API_KEY: "fixture",
+    EMAIL_FROM: "forms@example.test", RESEND_API_KEY: "fixture",
     ...(options.hosted && { VERCEL: "1" })
   };
   t.after(() => {

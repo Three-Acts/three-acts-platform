@@ -15,7 +15,7 @@ test("only signed-in administrators close attempts and handle late payments, by 
   assert.equal(siteApiPaths.resolvePayment(), "/finance/resolve");
   const website = await fakeWebsite(t, {
     AUTH_SECRET, CMS_EDITORS: "admin@example.test:x,editor@example.test:x",
-    WORKSPACE_TENANT__SITE_SHOP_CMS_ADMINS: "admin@example.test", WORKSPACE_TENANT__SITE_SHOP_FINANCE_RECONCILE_TOKEN: service
+    WORKSPACE_TENANT__SITE_SHOP_CMS_ADMINS: "admin@example.test"
   });
   process.env.CMS_WORKSPACES = process.env.CMS_WORKSPACES!.replace('"members":[]', '"members":["admin@example.test","editor@example.test"]');
   website.account.mode = "live";

@@ -50,6 +50,8 @@ import { setBlobStoreForTests } from "../cms/resolve-store.js";
 const SECRET = "fixture-auth-secret";
 const PASSWORD = "fixture-password";
 const P = SAMPLE_PEOPLE;
+/** One database for the agency and every website. */
+const SHARED = { AGENCY_SUPABASE_URL: "https://db.example.test", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture-database-key" };
 
 type Input = {
   method?: string;
@@ -144,7 +146,7 @@ async function useAgency(t: TestContext, doc?: AgencyDocument): Promise<void> {
     AUTH_SECRET: SECRET,
     CMS_AUTH_MODE: "env",
     CMS_ORIGIN: "https://cms.studio.example",
-    EMAIL_PROVIDER: undefined,
+
     PUBLISH_TOKEN: undefined,
     SUPABASE_URL: undefined,
     SUPABASE_SERVICE_ROLE_KEY: undefined,
@@ -711,7 +713,7 @@ test("editor recovery issues uniform acknowledgements, resets once, and never gr
   const revoked = data<{ link: string; invitationId: string }>(await api("POST", "workspaces/cedar-house/invitations", cameron, { email: P.lena.email, role: "editor" }));
   const request = (email: string) => call(editorRecovery, { method: "POST", body: { email } });
   refused(await request(P.lena.email), 503, "recovery_unavailable");
-  setEnv(t, { EMAIL_PROVIDER: "resend", RESEND_API_KEY: "fixture", EMAIL_FROM: "CMS <cms@studio.example>" });
+  setEnv(t, { RESEND_API_KEY: "fixture", EMAIL_FROM: "CMS <cms@studio.example>" });
   const links = new Map<string, string>();
   const original = globalThis.fetch;
   t.after(() => { globalThis.fetch = original; });
@@ -775,7 +777,7 @@ test("signing out ends the person's logins everywhere, and an ended login can't 
 
 test("invitation emails go through Resend, and a failed send withdraws the invitation", async (t) => {
   await useAgency(t);
-  setEnv(t, { EMAIL_PROVIDER: "resend", RESEND_API_KEY: "fixture-resend-key", EMAIL_FROM: "CMS <cms@studio.example>" });
+  setEnv(t, { RESEND_API_KEY: "fixture-resend-key", EMAIL_FROM: "CMS <cms@studio.example>" });
   const realFetch = globalThis.fetch;
   t.after(() => {
     globalThis.fetch = realFetch;
@@ -836,7 +838,7 @@ test("changed domain policy blocks old links and delivery without rotating the n
   const team = data<TeamView>(await api("GET", "team", ama));
   assert.equal(team.invitations?.find(({ id }) => id === "inv-priya")?.blocked, "domain_not_allowed");
   refused(await api("GET", teamPath + "/link", ama), 403, "forbidden");
-  setEnv(t, { EMAIL_PROVIDER: "resend", RESEND_API_KEY: "fixture-resend-key", EMAIL_FROM: "CMS <cms@studio.example>" });
+  setEnv(t, { RESEND_API_KEY: "fixture-resend-key", EMAIL_FROM: "CMS <cms@studio.example>" });
   const deliveries: unknown[] = [];
   const original = globalThis.fetch;
   t.after(() => { globalThis.fetch = original; });
@@ -884,11 +886,11 @@ test("invitations stop working when their sender can no longer invite", async (t
 
 test("an invitation that couldn't be sent for any reason is withdrawn", async (t) => {
   await useAgency(t);
-  setEnv(t, { EMAIL_PROVIDER: "resend", RESEND_API_KEY: undefined, EMAIL_FROM: undefined });
+  setEnv(t, { RESEND_API_KEY: "fixture-resend-key", EMAIL_FROM: undefined });
   refused(await api("POST", "workspaces/cedar-house/invitations", hannah, { email: "ines@cedarhouse.example", role: "editor" }), 503, "email_unconfigured");
   const { doc } = await loadAgency({ fresh: true });
   assert.equal(doc.invitations.some(({ email }) => email === "ines@cedarhouse.example"), false);
-  setEnv(t, { EMAIL_PROVIDER: undefined });
+  setEnv(t, { RESEND_API_KEY: undefined });
   assert.equal(data<{ delivery: string }>(await api("POST", "workspaces/cedar-house/invitations", hannah, { email: "ines@cedarhouse.example", role: "editor" })).delivery, "link");
 });
 
@@ -975,13 +977,12 @@ test("the first start imports CMS_WORKSPACES and CMS_EDITORS once", async (t) =>
     ]),
     CMS_EDITORS: "cameron@studio.example:owner-password,ana.lee@alpha.example:ana-password",
     CMS_OWNER_EMAIL: "cameron@studio.example",
-    CMS_AGENCY_NAME: "Studio",
     VERCEL: undefined,
     VERCEL_ENV: undefined,
     NODE_ENV: "test"
   });
   const doc = await importAgencyFromEnvironment(new Date().toISOString());
-  assert.equal(doc.settings.name, "Studio");
+  assert.equal(doc.settings.name, "Agency");
   const owner = doc.people.find(({ email }) => email === "cameron@studio.example");
   const ana = doc.people.find(({ email }) => email === "ana.lee@alpha.example");
   assert.ok(owner && ana);
@@ -1094,7 +1095,7 @@ test("restricted editors see and open only selected projects and sites, includin
 
 test("site schemas are site-scoped, versioned, additive and managed by the agency", async t => {
   await useAgency(t);
-  setEnv(t, { SOURCE_SHARED_CMS: "1" });
+  setEnv(t, SHARED);
   const path = "workspaces/cedar-house/sites/journal/schema";
   const courses = { id: "custom-courses", label: "Courses", fields: [{ key: "summary", type: "text", label: "Summary" }] };
   const update = { expectedVersion: 0, collections: [courses] };
@@ -1122,7 +1123,7 @@ test("site schemas are site-scoped, versioned, additive and managed by the agenc
 
 test("select options can be added, reordered and renamed, never removed", async t => {
   await useAgency(t);
-  setEnv(t, { SOURCE_SHARED_CMS: "1" });
+  setEnv(t, SHARED);
   const path = "workspaces/cedar-house/sites/journal/schema";
   const level = (options: { value: string; label: string }[]) =>
     [{ id: "custom-courses", label: "Courses", fields: [{ key: "level", type: "select", label: "Level", options }] }];
@@ -1140,7 +1141,7 @@ test("select options can be added, reordered and renamed, never removed", async 
 
 test("help text, required and text length change after a field is saved, other types never", async t => {
   await useAgency(t);
-  setEnv(t, { SOURCE_SHARED_CMS: "1" });
+  setEnv(t, SHARED);
   const path = "workspaces/cedar-house/sites/journal/schema";
   const bio = { key: "bio", type: "text", label: "Bio" };
   const patch = (expectedVersion: number, ...fields: object[]) =>
@@ -1193,7 +1194,7 @@ test("the database's reasons for refusing a schema change reach the person", asy
 
 test("shared sites expose only their declared editorial schema and cannot select starter collections", async t => {
   await useAgency(t);
-  setEnv(t, { SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://db.example.test", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture" });
+  setEnv(t, { AGENCY_SUPABASE_URL: "https://db.example.test", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture" });
   setDataStoreForTests(new FileDataStore({ dir: process.env.CMS_DATA_DIR! }));
   t.after(() => setDataStoreForTests(undefined));
   const root = "workspaces/cedar-house";
@@ -1238,7 +1239,7 @@ test("shared sites expose only their declared editorial schema and cannot select
 
 test("a new shared site starts with one published settings record, and setup never depends on it", async t => {
   await useAgency(t);
-  setEnv(t, { SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://db.example.test", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture-database-key" });
+  setEnv(t, { AGENCY_SUPABASE_URL: "https://db.example.test", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture-database-key" });
   setDataStoreForTests(new MemoryDataStore(() => ({})));
   t.after(() => setDataStoreForTests(undefined));
   const sites = "workspaces/cedar-house/sites";
@@ -1267,7 +1268,7 @@ test("a new shared site starts with one published settings record, and setup nev
 
 test("a site's time zone reaches its website and Source, and dates are read on its clock", async t => {
   await useAgency(t);
-  setEnv(t, { SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://db.example.test", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture-database-key" });
+  setEnv(t, { AGENCY_SUPABASE_URL: "https://db.example.test", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture-database-key" });
   setDataStoreForTests(new MemoryDataStore(() => ({})));
   t.after(() => setDataStoreForTests(undefined));
   const sites = "workspaces/cedar-house/sites";
@@ -1317,9 +1318,9 @@ test("a site's time zone reaches its website and Source, and dates are read on i
 test("managed hosting checks all names, requires agency consent and resumes only proven Git links", async t => {
   await useAgency(t);
   setEnv(t, {
-    SOURCE_MANAGED_SITES: "1", SOURCE_SHARED_CMS: "1", SOURCE_GITHUB_TOKEN: "github-only",
-    SOURCE_GITHUB_ORG: "Studio", SOURCE_WEB_TEMPLATE: "template", SOURCE_VERCEL_TOKEN: "vercel-only",
-    SOURCE_VERCEL_TEAM_ID: "team_example", SOURCE_REPO_VISIBILITY: "public",
+    SOURCE_GITHUB_TOKEN: "github-only",
+    SOURCE_GITHUB_ORG: "Studio", SOURCE_VERCEL_TOKEN: "vercel-only",
+    SOURCE_VERCEL_TEAM_ID: "team_example",
     SOURCE_API_ORIGIN: "https://api.example.org", R2_PUBLIC_ORIGIN: "https://media.example.org",
     SOURCE_STAGING_KEY: "staging-master-key-for-fixtures-only",
     AGENCY_SUPABASE_URL: "https://db.example.org", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture"
@@ -1350,7 +1351,7 @@ test("managed hosting checks all names, requires agency consent and resumes only
     if (init.method === "POST") writes.push({ path: pathname, body });
     if (hostname === "api.github.com") {
       assert.equal(auth, "Bearer github-only");
-      if (pathname === "/repos/Studio/template") return Response.json({ full_name: "Studio/template", is_template: true, default_branch: "main" });
+      if (pathname === "/repos/Studio/three-acts-web") return Response.json({ full_name: "Studio/three-acts-web", is_template: true, default_branch: "main" });
       if (pathname.endsWith("/generate")) {
         const repo = { full_name: "Studio/" + body.name, id: 42 + repos.size, private: body.private, default_branch: "main" };
         repos.set(body.name, repo);
@@ -1398,6 +1399,8 @@ test("managed hosting checks all names, requires agency consent and resumes only
     }
     return Response.json(p);
   });
+  refused(await api("PATCH", "settings", hannah, { publicRepositories: true }), 403);
+  assert.equal(data(await api<AgencySettingsView>("PATCH", "settings", ama, { publicRepositories: true })).publicRepositories, true);
   refused(await api("POST", path + "/availability", hannah, request), 403);
   refused(await api("POST", path, daniel, request), 403);
   refused(await api("POST", path, ama, { ...request, confirm: false }), 422);
@@ -1461,7 +1464,7 @@ test("managed hosting checks all names, requires agency consent and resumes only
   refused(await call(publish, { ...scope, body: { target: "production", reviewed: [] } }), 503);
   refused(await call(domains, { ...scope, path: "domains", body: { name: "other.example.org" } }), 503);
   assert.equal(writes.length, beforeDrift);
-  setEnv(t, { SOURCE_REPO_VISIBILITY: "private" });
+  data(await api("PATCH", "settings", ama, { publicRepositories: false }));
   const next = data(await api<View>("POST", path, ama, { ...request, slug: "private-site", visibility: "private" }));
   assert.equal(next.sites.at(-1)?.hosting?.state, "ready");
   assert.equal(writes.filter(w => w.path.endsWith("/generate")).at(-1)?.body.private, true);
@@ -1488,7 +1491,7 @@ test("hosted MCP sends its instructions to the agent", async (t) => {
 
 test("an agency administrator can manage a large collection schema without a plan quota", async t => {
   await useAgency(t);
-  setEnv(t, { SOURCE_SHARED_CMS: "1" });
+  setEnv(t, SHARED);
   const path = "workspaces/cedar-house/sites/journal/schema";
   const definitions = Array.from({ length: 32 }, (_, i) => ({
     id: `custom-section-${i}`, label: `Section ${i}`,

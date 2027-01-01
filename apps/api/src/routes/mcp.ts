@@ -6,6 +6,7 @@ import { invokeManagement } from "../http/dispatch.js";
 import { requireAgencyPerson } from "../services/agency/service.js";
 import { readBearer } from "../services/auth/sessions.js";
 import { ApiError, withApi } from "../services/http.js";
+import { configuredOrigins } from "../services/cors.js";
 import { agencyEnabled } from "../services/workspaces.js";
 
 /** Stateless Streamable HTTP. Every call has a fresh server and an individually
@@ -14,7 +15,7 @@ export default withApi(["POST"], async (request, response) => {
   response.setHeader("Cache-Control", "no-store");
   if (!agencyEnabled()) throw new ApiError(404, "feature_disabled", "Source MCP requires the agency directory.");
   const origin = request.headers.origin;
-  if (origin && !process.env.API_ALLOWED_ORIGINS?.split(",").map(s => s.trim()).includes(origin)) {
+  if (origin && !configuredOrigins().includes(origin)) {
     throw new ApiError(403, "forbidden", "Unknown MCP origin.");
   }
   const token = readBearer(request);

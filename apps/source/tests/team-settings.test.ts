@@ -27,7 +27,8 @@ const saved: AgencySettingsView = {
   name: "Three Acts Studio",
   replyTo: "hello@studio.example",
   teamDomains: ["studio.example"],
-  clientsCanInvite: true
+  clientsCanInvite: true,
+  publicRepositories: false
 };
 
 describe("agency routes", () => {
@@ -86,7 +87,7 @@ describe("team wording", () => {
 describe("settings form", () => {
   it("starts from what's saved with nothing changed", () => {
     const draft = settingsDraft(saved);
-    assert.deepEqual(draft, { name: "Three Acts Studio", replyTo: "hello@studio.example", teamDomains: "studio.example", clientsCanInvite: true });
+    assert.deepEqual(draft, { name: "Three Acts Studio", replyTo: "hello@studio.example", teamDomains: "studio.example", clientsCanInvite: true, publicRepositories: false });
     assert.deepEqual(changedFields(draft, saved), []);
   });
 
@@ -96,15 +97,15 @@ describe("settings form", () => {
   });
 
   it("sends only the fields that changed", () => {
-    const draft = { ...settingsDraft(saved), name: "Three Acts", teamDomains: "studio.example, @Partner.example", clientsCanInvite: false };
+    const draft = { ...settingsDraft(saved), name: "Three Acts", teamDomains: "studio.example, @Partner.example", clientsCanInvite: false, publicRepositories: true };
     const changed = changedFields(draft, saved);
-    assert.deepEqual(changed, ["name", "teamDomains", "clientsCanInvite"]);
-    assert.deepEqual(settingsPatch(draft, changed), { name: "Three Acts", teamDomains: ["studio.example", "partner.example"], clientsCanInvite: false });
+    assert.deepEqual(changed, ["name", "teamDomains", "clientsCanInvite", "publicRepositories"]);
+    assert.deepEqual(settingsPatch(draft, changed), { name: "Three Acts", teamDomains: ["studio.example", "partner.example"], clientsCanInvite: false, publicRepositories: true });
   });
 
   it("checks each field before saving", () => {
     assert.deepEqual(validateSettings(settingsDraft(saved)), {});
-    const errors = validateSettings({ name: " ", replyTo: "team@studio", teamDomains: "studio", clientsCanInvite: true });
+    const errors = validateSettings({ name: " ", replyTo: "team@studio", teamDomains: "studio", clientsCanInvite: true, publicRepositories: false });
     assert.equal(errors.name, "Enter a name for the agency.");
     assert.equal(errors.replyTo, "Enter a full email address, like team@studio.example.");
     assert.match(errors.teamDomains ?? "", /isn’t a domain/);

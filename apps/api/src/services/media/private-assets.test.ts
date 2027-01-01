@@ -139,7 +139,7 @@ test("the actual HTTP surface keeps private media files outside publish and sibl
   delete process.env.CMS_WORKSPACES;
   Object.assign(process.env, {
     VERCEL_ENV: "preview", CMS_AUTH_MODE: "open", R2_PRIVATE_MEDIA: "1",
-    R2_PRIVATE_BUCKET: "private-test-bucket", R2_PRIVATE_ACCOUNT_ID: accountId,
+    R2_PRIVATE_BUCKET: "private-test-bucket", R2_ACCOUNT_ID: accountId,
     R2_PRIVATE_ACCESS_KEY_ID: "private-key", R2_PRIVATE_SECRET_ACCESS_KEY: "private-secret"
   });
   assert.equal((await request(`${privatePath}?availability=1`, { token: alpha, workspace: "default" })).status, 503);

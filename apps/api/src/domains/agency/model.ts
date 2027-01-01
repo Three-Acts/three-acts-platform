@@ -52,6 +52,15 @@ export type Project = {
   key: string;
   name: string;
   createdAt: string;
+  sharing?: ProjectSharing;
+};
+
+/** What the websites of a project use from one of them. Agency admins set this up. */
+export type ProjectSharing = {
+  /** Published collections that the other websites can read. `journalReaders` publish the source's articles as their own. */
+  content?: { sourceSite: string; collections: string[]; journalReaders?: string[] };
+  /** Shopper accounts and orders. Source renews `sessionVersion` on each change, which signs shoppers out. */
+  shop?: { sourceSite: string; memberSites: string[]; sessionVersion: string };
 };
 
 export type FormRecipients = {
@@ -157,7 +166,11 @@ export type AgencySettings = {
   teamDomains: string[];
   /** Whether workspace admins who aren't on the agency team can invite people. */
   clientsCanInvite: boolean;
+  /** Whether anyone can see the repository of a new website. Private unless chosen. */
+  publicRepositories?: boolean;
 };
+
+export const repositoryVisibility = ({ settings }: AgencyDocument): SiteHosting["visibility"] => settings.publicRepositories ? "public" : "private";
 
 export type HostingProvider = "github" | "vercel" | "cloudflare";
 /** Why setup stopped, in Source's own words. Never provider response text. */

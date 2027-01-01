@@ -55,6 +55,7 @@ import {
 import { ApiError, ok, readJsonBody } from "../http.js";
 import { writeInitialSiteSettings } from "../cms/initial-settings.js";
 import { getBlobStore } from "../cms/resolve-store.js";
+import { projectSetup } from "./project-setup.js";
 import { projectSharing, projectSharingConfigured, requireUnboundContentSite } from "../cms/project-content.js";
 import { availableSiteFeatures, defaultSiteFeatures, inheritedSiteFeatures } from "../features.js";
 import { allSites, requireSettledShop, settledShops } from "../finance/lifecycle.js";
@@ -204,18 +205,19 @@ route("DELETE", "invitations/:invitationId", async (context) => {
 });
 
 // Workspaces and sites ------------------------------------------------------
-function withSharing(view: WorkspaceView): WorkspaceView {
-  if (!view.capabilities.manageSites) return view;
+function withSharing(doc: AgencyDocument, view: WorkspaceView): WorkspaceView {
+  const workspace = doc.workspaces.find(({ key }) => key === view.key);
+  if (!workspace || !view.capabilities.manageSites) return view;
   return { ...view, projects: view.projects.map((project) =>
-    !project.legacy && projectSharingConfigured(view.key, project.key) ? { ...project, sharing: true } : project
+    !project.legacy && projectSharingConfigured(workspace, project.key) ? { ...project, sharing: true } : project
   ) };
 }
 
 function workspaceDetailView(doc: AgencyDocument, personId: string, key: string) {
-  return hostingView(doc, personId, withSharing(agencyWorkspace(doc, personId, key)));
+  return hostingView(doc, personId, withSharing(doc, agencyWorkspace(doc, personId, key)));
 }
 
-route("GET", "workspaces", async ({ doc, person }) => directoryView(doc, person.id).map(view => hostingView(doc, person.id, withSharing(view))));
+route("GET", "workspaces", async ({ doc, person }) => directoryView(doc, person.id).map(view => hostingView(doc, person.id, withSharing(doc, view))));
 route("POST", "workspaces", async (context) => {
   const { doc, result } = await run(context, createWorkspace, { name: context.body.name, slug: context.body.slug });
   return workspaceDetailView(doc, context.person.id, result.key);
@@ -286,6 +288,12 @@ route("PATCH", "workspaces/:key/projects/:projectKey", async (context) => {
 });
 route("GET", "workspaces/:key/projects/:projectKey/sharing", async ({ doc, person, params }) =>
   projectSharing(doc, person.id, params.key, params.projectKey));
+route("GET", "workspaces/:key/projects/:projectKey/setup", async ({ doc, person, params }) =>
+  queryAgency(doc, projectSetup, person.id, { key: params.key, projectKey: params.projectKey }));
+route("PATCH", "workspaces/:key/projects/:projectKey/setup", async (context) => {
+  const { key, projectKey } = context.params;
+  return (await run(context, projectSetup, { key, projectKey, update: context.body })).result;
+});
 route("POST", "workspaces/:key/sites/availability", context => availability(context));
 route("POST", "workspaces/:key/sites/:siteSlug/provision", async context =>
   workspaceDetailView(await provision(context, true), context.person.id, context.params.key));

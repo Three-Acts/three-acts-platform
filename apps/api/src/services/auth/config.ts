@@ -1,4 +1,3 @@
-import { DEFAULT_TOKEN_TTL_SECONDS } from "../../domains/auth/server/index.js";
 import { ApiError } from "../http.js";
 import { isHosted } from "../workspaces.js";
 
@@ -32,16 +31,6 @@ export function getAuthSecret(): string {
     console.warn("[auth] AUTH_SECRET is not set; signing sessions with an insecure dev fallback secret. Set AUTH_SECRET before deploying.");
   }
   return DEV_SECRET;
-}
-
-/** `AUTH_TOKEN_TTL_SECONDS`, falling back to the package default (14 days). */
-export function getTokenTtlSeconds(): number {
-  const raw = process.env.AUTH_TOKEN_TTL_SECONDS;
-  if (!raw || !raw.trim()) {
-    return DEFAULT_TOKEN_TTL_SECONDS;
-  }
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : DEFAULT_TOKEN_TTL_SECONDS;
 }
 
 export type CmsAuthMode = "open" | "env";

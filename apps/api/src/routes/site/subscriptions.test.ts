@@ -22,7 +22,7 @@ const end = { mode: "live", status: "revoked", subscriptionId: "sub_123", eventI
 function fixture(t: TestContext) {
   const previous = process.env;
   process.env = {
-    NODE_ENV: "test", SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://database.example.test",
+    NODE_ENV: "test", AGENCY_SUPABASE_URL: "https://database.example.test",
     AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture", WORKSPACE_CEDAR_HOUSE__SITE_SHOP_SUBSCRIPTION_SITE_SECRET: secret,
     WORKSPACE_CEDAR_HOUSE__SITE_JOURNAL_SUBSCRIPTION_SITE_SECRET: secret
   };

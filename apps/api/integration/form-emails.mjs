@@ -41,9 +41,9 @@ globalThis.fetch = async (url, init) => {
 };
 const cron = "local-fixture-automation-credential-1234";
 Object.assign(process.env, {
-  SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://shared.invalid", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture",
+  AGENCY_SUPABASE_URL: "https://shared.invalid", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture",
   AUTH_SECRET: "fixture-auth-secret", CMS_ORIGIN: "https://source.example.test", CRON_SECRET: cron,
-  EMAIL_PROVIDER: "resend", EMAIL_FROM: "forms@example.test", RESEND_API_KEY: "fixture"
+  EMAIL_FROM: "forms@example.test", RESEND_API_KEY: "fixture"
 });
 mock.method(console, "warn", () => undefined);
 
