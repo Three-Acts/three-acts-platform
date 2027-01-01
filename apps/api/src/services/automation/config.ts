@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import type { SiteAutomation } from "../../domains/agency/index.js";
 import { isAnswerKey } from "../forms/open-forms.js";
 import { orderEmailRules, type OrderEmailRule } from "../shop/order-email-rules.js";
 import { requestScope, sharedCms, siteEnv, type Scope } from "../workspaces.js";
@@ -50,6 +51,16 @@ export function readRoutes(input: string): Route[] {
   const rules = z.array(route).parse(JSON.parse(input));
   if (new Set(rules.map(item => item.id)).size !== rules.length) throw new Error("Duplicate automation.");
   return rules;
+}
+
+/** Automations as Source stores them: a webhook has no key of its own, because `siteEnv` adds the one the API works out. */
+export function readAutomations(input: unknown): SiteAutomation[] {
+  if (!Array.isArray(input)) throw new Error("Expected a list.");
+  const keyed = input.map((rule) => rule?.action?.type === "webhook"
+    // A caller's own key fails as an unknown field would: it must not be stored.
+    ? { ...rule, action: { ...rule.action, secret: "secret" in rule.action ? "" : "0".repeat(32) } } : rule);
+  return readRoutes(JSON.stringify(keyed)).map((rule) => rule.action.type === "webhook"
+    ? { ...rule, action: { type: "webhook", url: rule.action.url } } : { ...rule, action: rule.action });
 }
 
 /** Bind old work to its original recipient, event, filters and field selection,

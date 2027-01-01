@@ -140,6 +140,7 @@ export type UpdateSettingsInput = {
   replyTo?: unknown;
   teamDomains?: unknown;
   clientsCanInvite?: unknown;
+  publicRepositories?: unknown;
 };
 
 export const updateSettings: Command<UpdateSettingsInput, AgencyDocument["settings"]> = (doc, context, input) => {
@@ -154,6 +155,10 @@ export const updateSettings: Command<UpdateSettingsInput, AgencyDocument["settin
   if (input.clientsCanInvite !== undefined) {
     if (typeof input.clientsCanInvite !== "boolean") throw invalid("clientsCanInvite", "Choose on or off.");
     settings.clientsCanInvite = input.clientsCanInvite;
+  }
+  if (input.publicRepositories !== undefined) {
+    if (typeof input.publicRepositories !== "boolean") throw invalid("publicRepositories", "Choose on or off.");
+    settings.publicRepositories = input.publicRepositories;
   }
   doc.settings = settings;
   return settings;
@@ -638,6 +643,9 @@ export const duplicateSite: Command<DuplicateSiteInput, Site> = (doc, context, i
     copy.config = structuredClone(source.config);
     // Reports belong to the source's visitors.
     delete copy.config.analytics;
+    // So do its addresses, and where its messages and orders are sent.
+    delete copy.config.setup;
+    delete copy.config.shopSession;
   }
   return copy;
 };

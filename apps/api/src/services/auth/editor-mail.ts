@@ -1,23 +1,19 @@
-import { EmailDeliveryError, sendEmail, type EmailMessage } from "../email.js";
+import { EmailDeliveryError, sendEmail, siteEmailConfigured, type EmailMessage } from "../email.js";
 import { emailAddress } from "../enquiry/validation.js";
 
-// A verified-only Cloudflare account can deliver editor resets without
-// disabling copyable invites or enabling unverified shopper mail.
-function verifiedRecipients() {
-  return (process.env.CMS_RECOVERY_VERIFIED_EMAILS ?? "").toLowerCase().split(",").map(x => x.trim()).filter(Boolean);
-}
-
+// Without Resend, the studio's Cloudflare account can still deliver editor resets.
+// Cloudflare refuses an address it hasn't verified. Invitations stay copyable links.
 export function hasEditorDelivery() {
-  return Boolean(process.env.EMAIL_PROVIDER?.trim() || (
-    verifiedRecipients().length && process.env.CLOUDFLARE_EMAIL_API_TOKEN?.trim() &&
+  return Boolean(siteEmailConfigured() || (
+    process.env.CLOUDFLARE_EMAIL_API_TOKEN?.trim() &&
     /^[a-f0-9]{32}$/i.test(process.env.CLOUDFLARE_EMAIL_ACCOUNT_ID ?? "") && process.env.EMAIL_FROM?.trim()
   ));
 }
 
 export async function sendEditorReset(message: EmailMessage, timeoutMs: number) {
-  if (process.env.EMAIL_PROVIDER?.trim()) return sendEmail(message, timeoutMs);
+  if (siteEmailConfigured()) return sendEmail(message, timeoutMs);
   const to = message.to.toLowerCase();
-  if (!hasEditorDelivery() || !verifiedRecipients().includes(to)) return "unconfigured";
+  if (!hasEditorDelivery()) return "unconfigured";
   const account = process.env.CLOUDFLARE_EMAIL_ACCOUNT_ID;
   const from = emailAddress(process.env.EMAIL_FROM?.trim());
   emailAddress(to);

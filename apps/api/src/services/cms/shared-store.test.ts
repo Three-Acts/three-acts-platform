@@ -27,7 +27,7 @@ type Version = {
 function fixture(t: TestContext) {
   const original = process.env;
   process.env = {
-    NODE_ENV: "test", SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://shared.invalid",
+    NODE_ENV: "test", AGENCY_SUPABASE_URL: "https://shared.invalid",
     AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture", R2_PUBLIC_ORIGIN: "https://assets.example.org",
     R2_SITE_DOMAIN: "example.org"
   };

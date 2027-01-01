@@ -25,8 +25,8 @@ export const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character] ?? character);
 
 /**
- * Sends through `EMAIL_PROVIDER`. Only Resend is wired today (`RESEND_API_KEY`,
- * `EMAIL_FROM`). Returns `unconfigured` when no provider is set, so each
+ * Sends through Resend (`RESEND_API_KEY`, `EMAIL_FROM`). Returns
+ * `unconfigured` without a key, so each
  * caller decides what that means (the agency hands over a link; site account
  * emails are simply not sent). A provider that is set but broken throws.
  *
@@ -36,18 +36,15 @@ export const escapeHtml = (value: string) =>
 export async function sendEmail(
   message: EmailMessage, timeoutMs = 10_000, from = process.env.EMAIL_FROM?.trim()
 ): Promise<"email" | "unconfigured"> {
-  const provider = process.env.EMAIL_PROVIDER?.trim().toLowerCase();
-  if (!provider) return "unconfigured";
-  if (provider !== "resend") throw new ApiError(503, "email_unconfigured", `EMAIL_PROVIDER "${provider}" isn't supported. Use resend.`);
-
   const apiKey = process.env.RESEND_API_KEY?.trim();
-  if (!apiKey || !from) throw new ApiError(503, "email_unconfigured", "Set RESEND_API_KEY and EMAIL_FROM to send email.");
+  if (!apiKey) return "unconfigured";
+  if (!from) throw new ApiError(503, "email_unconfigured", "Set EMAIL_FROM to send email.");
   return deliver(message, { apiKey, from }, timeoutMs);
 }
 
 /** Whether `sendSiteEmail` would try to send. */
 export function siteEmailConfigured(): boolean {
-  return Boolean(process.env.EMAIL_PROVIDER?.trim());
+  return Boolean(process.env.RESEND_API_KEY?.trim());
 }
 
 /** `"Cedar Shop" <orders@example.com>`. The name can hold anything a person typed. */

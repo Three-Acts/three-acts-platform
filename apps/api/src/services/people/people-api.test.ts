@@ -24,7 +24,7 @@ import { siteKey } from "../workspaces.js";
 import { accountEmailMessage } from "./service.js";
 
 const SECRET = "people-test-secret";
-const ENV_KEYS = ["AUTH_SECRET", "CMS_AUTH_MODE", "CMS_EDITORS", "SHOP_OPEN_PASSWORDS", "PUBLISH_TOKEN", "EMAIL_PROVIDER", "VERCEL_ENV", "NODE_ENV", "AGENCY_STORE", "PLATFORM_FEATURES", "CMS_ADMINS", "FORM_RESPONDERS"] as const;
+const ENV_KEYS = ["AUTH_SECRET", "CMS_AUTH_MODE", "CMS_EDITORS", "SHOP_OPEN_PASSWORDS", "PUBLISH_TOKEN", "RESEND_API_KEY", "VERCEL_ENV", "NODE_ENV", "AGENCY_STORE", "PLATFORM_FEATURES", "CMS_ADMINS", "FORM_RESPONDERS"] as const;
 
 type Result<T> = { status: number | undefined; body?: ApiResponse<T> };
 
@@ -73,7 +73,7 @@ async function setup(t: TestContext): Promise<{ editor: string }> {
   process.env.AUTH_SECRET = SECRET;
   process.env.CMS_AUTH_MODE = "open";
   process.env.SHOP_OPEN_PASSWORDS = "false";
-  for (const key of ["CMS_EDITORS", "PUBLISH_TOKEN", "EMAIL_PROVIDER", "VERCEL_ENV"] as const) delete process.env[key];
+  for (const key of ["CMS_EDITORS", "PUBLISH_TOKEN", "RESEND_API_KEY", "VERCEL_ENV"] as const) delete process.env[key];
   setDataStoreForTests(new MemoryDataStore(() => cloneSeedCollections()));
   setIdentityStoreForTests(new MemoryIdentityStore());
   t.after(() => {

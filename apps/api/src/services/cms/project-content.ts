@@ -2,18 +2,20 @@ import { isSlug, workspaceRole, type AgencyDocument, type ProjectSharingView, ty
 import { hasPublishWorkflow, type ListRecordsOptions } from "../../domains/cms-schema/index.js";
 import { isCollectionEnabled, requireCollectionFeature } from "../features.js";
 import { ApiError } from "../http.js";
-import { currentAgency, currentProject, currentSite, currentWorkspace, isHosted, withWorkspace } from "../workspaces.js";
+import { currentAgency, currentProject, currentSite, currentWorkspace, isHosted, scopedEnvironment, withWorkspace } from "../workspaces.js";
 import { siteCollectionRegistry } from "./site-registry.js";
 
 const asEnvName = (key: string) => key.replaceAll("-", "_").toUpperCase();
 export const journalCollections = ["articles", "authors", "article-categories"];
 
-function projectSetting(key: string, projectKey: string) {
-  return process.env[`WORKSPACE_${asEnvName(key)}__PROJECT_${asEnvName(projectKey)}_SHARED_CONTENT`];
+function projectSetting(workspace: Workspace, projectKey: string): string | undefined {
+  const stored = workspace.projects?.find(({ key }) => key === projectKey)?.sharing?.content;
+  return stored ? JSON.stringify(stored)
+    : scopedEnvironment(`WORKSPACE_${asEnvName(workspace.key)}__PROJECT_${asEnvName(projectKey)}_SHARED_CONTENT`);
 }
 
-export function projectSharingConfigured(key: string, projectKey: string) {
-  return Boolean(projectSetting(key, projectKey));
+export function projectSharingConfigured(workspace: Workspace, projectKey: string) {
+  return Boolean(projectSetting(workspace, projectKey));
 }
 
 export function requireUnboundContentSite(workspace: Workspace, site: Site) {
@@ -31,8 +33,8 @@ function unavailable(): never {
   throw new ApiError(404, "project_content_unavailable", "Published project content is unavailable for this website.");
 }
 
-function projectBinding(workspace: Workspace, projectKey: string): { sourceSite: string; collections: string[]; journalReaders: string[] } | undefined {
-  const raw = projectSetting(workspace.key, projectKey);
+export function projectBinding(workspace: Workspace, projectKey: string): { sourceSite: string; collections: string[]; journalReaders: string[] } | undefined {
+  const raw = projectSetting(workspace, projectKey);
   if (!raw) return;
   const members = new Set(workspace.sites.filter((site) => site.projectKey === projectKey).map(({ slug }) => slug));
   try {

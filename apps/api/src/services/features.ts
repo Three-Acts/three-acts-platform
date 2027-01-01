@@ -1,5 +1,5 @@
 import { LEGACY_SITE_FEATURES, SHOP_FEATURES, SITE_FEATURES, parseSiteFeatures, type SiteFeature } from "../contracts/site-contract.js";
-import { sharedCms, currentAgency, currentSite, currentWorkspace, environmentPrefix, MAIN_SITE_SLUG, DEFAULT_WORKSPACE } from "./workspaces.js";
+import { sharedCms, currentAgency, currentSite, currentWorkspace, environmentPrefix, scopedEnvironment, MAIN_SITE_SLUG, DEFAULT_WORKSPACE } from "./workspaces.js";
 import { ApiError } from "./http.js";
 import { canManageShopAtSite, sharedShopBinding, shopFeatureConflict, unconfigured } from "./shop/project-binding.js";
 
@@ -14,7 +14,7 @@ export function availableSiteFeatures(): SiteFeature[] {
 }
 
 function configuredEnvironmentFeatures(workspaceKey: string, siteSlug: string): string | undefined {
-  return process.env[`${environmentPrefix(workspaceKey, siteSlug)}PLATFORM_FEATURES`];
+  return scopedEnvironment(`${environmentPrefix(workspaceKey, siteSlug)}PLATFORM_FEATURES`);
 }
 
 function scopedEnvironmentFeatures(): string | undefined {

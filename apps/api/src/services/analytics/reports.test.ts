@@ -203,7 +203,7 @@ function shared(t: TestContext, counts: object[] | Response, answer: Parameters<
   site.features = ["analytics", "forms"];
   site.config = { version: 1, analytics: { propertyId: String(property) } };
   setAgencyStoreForTests(new MemoryAgencyStore(doc));
-  Object.assign(process.env, { SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://shared.invalid", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture" });
+  Object.assign(process.env, { AGENCY_SUPABASE_URL: "https://shared.invalid", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture" });
   google(t, answer);
   const outside = globalThis.fetch;
   const asked: Array<Record<string, unknown>> = [];

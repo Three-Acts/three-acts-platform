@@ -229,7 +229,7 @@ export function privateAssetsForEditor(request: VercelRequest): PrivateAssetsSto
   }
   if (workspaceEnv("R2_PRIVATE_MEDIA") !== "1") return;
 
-  const accountId = process.env.R2_PRIVATE_ACCOUNT_ID ?? process.env.R2_ACCOUNT_ID;
+  const accountId = process.env.R2_ACCOUNT_ID;
   const bucket = process.env.R2_PRIVATE_BUCKET;
   const accessKeyId = process.env.R2_PRIVATE_ACCESS_KEY_ID;
   const secretAccessKey = process.env.R2_PRIVATE_SECRET_ACCESS_KEY;

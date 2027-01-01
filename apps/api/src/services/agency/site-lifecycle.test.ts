@@ -59,9 +59,10 @@ function setup(t: TestContext, env: Record<string, string> = {}, doc = sampleAge
 
 const sites = "workspaces/cedar-house/sites";
 const hosted = {
-  SOURCE_MANAGED_SITES: "1", SOURCE_SHARED_CMS: "1", SOURCE_GITHUB_TOKEN: "github-token-value",
-  SOURCE_GITHUB_ORG: "Studio", SOURCE_WEB_TEMPLATE: "template", SOURCE_VERCEL_TOKEN: "vercel-token-value",
-  SOURCE_VERCEL_TEAM_ID: "team_example", SOURCE_REPO_VISIBILITY: "private",
+  AGENCY_SUPABASE_URL: "https://db.example.test", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture-database-key",
+  SOURCE_GITHUB_TOKEN: "github-token-value",
+  SOURCE_GITHUB_ORG: "Studio", SOURCE_VERCEL_TOKEN: "vercel-token-value",
+  SOURCE_VERCEL_TEAM_ID: "team_example",
   SOURCE_API_ORIGIN: "https://api.example.org", R2_PUBLIC_ORIGIN: "https://media.example.org",
   SOURCE_STAGING_KEY: "staging-master-key-for-fixtures-only"
 };
@@ -101,13 +102,13 @@ function providers(t: TestContext) {
       return state.bucket === undefined ? missing() : Response.json({ result: { name: "bucket", creation_date: state.bucket } });
     }
     if (hostname === "api.github.com") {
-      if (pathname === "/repos/Studio/template") return Response.json({ full_name: "Studio/template", is_template: true, default_branch: "main" });
+      if (pathname === "/repos/Studio/three-acts-web") return Response.json({ full_name: "Studio/three-acts-web", is_template: true, default_branch: "main" });
       if (pathname.endsWith("/generate")) {
         return write("repo", () => {
           const repo: Repo = {
             id: 100 + state.repos.size, full_name: "Studio/" + body.name, owner: { login: "Studio" }, private: body.private,
             visibility: body.private ? "private" : "public", fork: false, default_branch: "main",
-            template_repository: { full_name: "Studio/template" }, created_at: new Date().toISOString(), commits: 1
+            template_repository: { full_name: "Studio/three-acts-web" }, created_at: new Date().toISOString(), commits: 1
           };
           state.repos.set(body.name, repo);
           return repo;
@@ -454,7 +455,7 @@ test("a name taken between two attempts is refused rather than claimed", async t
   assert.equal((await binding()).pending, undefined);
   state.fail = undefined;
   state.repos.set("launch", { id: 5, full_name: "Studio/launch", owner: { login: "Studio" }, private: true, visibility: "private", fork: false,
-    default_branch: "main", template_repository: { full_name: "Studio/template" }, created_at: new Date().toISOString(), commits: 1 });
+    default_branch: "main", template_repository: { full_name: "Studio/three-acts-web" }, created_at: new Date().toISOString(), commits: 1 });
   const second = await retry();
   assert.equal(second.state, "failed");
   assert.match(second.problem!.message, /there before this attempt/);

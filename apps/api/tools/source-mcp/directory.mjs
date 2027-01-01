@@ -10,6 +10,8 @@ const member = { ...workspace, personId: id };
 const team = { role, workspaceKeys: z.array(slug), ...confirm };
 const version = { expectedVersion: z.int().nonnegative() };
 const collectionId = z.string().max(39).regex(/^custom-[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/);
+// The API checks each section and says what is wrong with it.
+const section = z.record(z.string(), z.unknown()).nullable().optional();
 const fieldKey = z.string().regex(/^[a-z][A-Za-z0-9]{0,31}$/);
 const collections = z.array(z.strictObject({
   id: collectionId, label: name, fields: z.array(z.strictObject({
@@ -50,6 +52,13 @@ export function directory({ request, read, create, change }) {
     a => agency(project(a), "PATCH", { name: a.name }));
   read("get_project_sharing", "Inspect content sharing for this project.", { ...workspace, projectKey: slug },
     a => agency(project(a) + "/sharing"));
+  read("get_project_setup", "Read which website a project shares its content or its shop from. Agency administrators only.", { ...workspace, projectKey: slug },
+    a => agency(project(a) + "/setup"));
+  change("update_project_setup", "Choose what a project's websites use from one of them. content shares published collections, and journalReaders publish the source's articles as their own. shop shares shopper accounts and orders, and every change signs those shoppers out. Null stops sharing. A part left out keeps its value. Agency administrators only.",
+    { ...workspace, projectKey: slug,
+      content: z.strictObject({ sourceSite: slug, collections: z.array(slug).min(1), journalReaders: z.array(slug).optional() }).nullable().optional(),
+      shop: z.strictObject({ sourceSite: slug, memberSites: z.array(slug).min(1) }).nullable().optional(), ...confirm },
+    a => agency(project(a) + "/setup", "PATCH", { content: a.content, shop: a.shop }));
   read("list_sites", "List accessible websites in a workspace.", workspace, async a => (await agency(ws(a))).sites);
   read("check_site_availability", "Check Source, GitHub, both Vercel projects and subdomains. Returns an alternative and repository visibility. Does not reserve names.",
     { ...site, projectKey: slug.optional() },
@@ -65,6 +74,13 @@ export function directory({ request, read, create, change }) {
   read("get_site_features", "Read site capabilities and inherited settings.", site, a => agency(website(a) + "/features"));
   change("set_site_features", "Replace features. Shared CMS supports forms and analytics. Null restores inheritance. A feature that still holds forms, products, customers or an analytics provider can't be switched off.",
     { ...site, features: z.array(slug).nullable(), ...confirm }, a => agency(website(a) + "/features", "PATCH", { features: a.features }));
+
+  read("get_site_config", "Read a website's own settings and their version: shop prices, email sender, Google Analytics property, order emails, and setup, which holds automations, form responders, addresses and switches. Agency administrators see all of it.",
+    site, a => agency(website(a) + "/config"));
+  change("update_site_config", "Save sections of a website's settings, with the version from get_site_config. A section left out keeps its value, and null clears it. A section replaces the stored one as a whole, so send all of it. In setup: automations, responders (email addresses of editors who answer forms), canonicalOrigin, previewOrigin, briefs, savedCart, privateFiles. A webhook has no secret: the API works it out.",
+    { ...site, ...version, shop: section, email: section, analytics: section, orderEmails: section, setup: section, ...confirm },
+    a => agency(website(a) + "/config", "PATCH",
+      { expectedVersion: a.expectedVersion, shop: a.shop, email: a.email, analytics: a.analytics, orderEmails: a.orderEmails, setup: a.setup }));
 
   read("read_site_schema", "Read the schema version and custom collection definitions. Agency administrators only.", site, a => agency(website(a) + "/schema"));
   change("update_site_schema", "Send the full custom collection list after read_site_schema. Title and slug are automatic. Agency administrators only. Add collections, fields or select options, edit labels and helpText, or change required. A field can only become required, or be added as required, when no saved item has it empty. Plain textarea becomes text only without saved paragraphs, and text can always become textarea. No other type changes. A select field needs options with permanent values. Existing options cannot be removed. References must stay in this schema.",

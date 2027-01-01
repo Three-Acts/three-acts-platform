@@ -36,7 +36,7 @@ To see the answer, call the route yourself with the secret. Its counts are for t
 - A payment that was closed, by hand or at the time limit, is checked right away, and again every ten minutes, for as long as the customer could still pay. This stops when the provider says that the payment failed or expired, when money arrives, or one hour after it was closed. Each check counts as `expired` in the result, or as `paid` when it made the order.
 - Any other ended payment is not checked again, because the provider or the elapsed time has ruled out a payment. If the provider still reports money for it, that is a [late payment](#late-payments).
 
-To check one site now, send `POST /api/finance/recovery` with `X-Workspace`, `X-Site` and an administrator's session or the site's `FINANCE_RECONCILE_TOKEN`. The answer has the same counts, and `review` is `true` or `false`.
+To check one site now, send `POST /api/finance/recovery` with `X-Workspace`, `X-Site` and an administrator's session. The answer has the same counts, and `review` is `true` or `false`.
 
 ## Review payments
 
@@ -101,7 +101,7 @@ When a refund is the first the API hears of a late payment, it takes no stock an
 
 When a checkout ends unpaid, the API keeps the name, email and items in case money still arrives. It keeps the address and the rest of the checkout too, unless the provider had ruled out a payment by then. The scheduled check deletes all of it 30 days after the checkout ended, unless a late payment still has to be handled.
 
-All of these actions need a signed-in workspace administrator. `FINANCE_RECONCILE_TOKEN` can't use them. They answer `{ "attemptId", "status": "failed" | "expired" | "paid" }`. Repeating one is safe. The API records who did it.
+All of these actions need a signed-in workspace administrator. They answer `{ "attemptId", "status": "failed" | "expired" | "paid" }`. Repeating one is safe. The API records who did it.
 
 | Code | Meaning |
 | --- | --- |

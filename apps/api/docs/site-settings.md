@@ -1,15 +1,16 @@
 # Site settings saved in Source
 
-Source can hold a site's prices, its email sender, what a sale sends and where its reports come from, so the site doesn't need its own environment variables for them. A saved section replaces the environment's values for that section. The two are never mixed.
+Source holds a site's prices, its email sender, what a sale sends, where its reports come from and how the site is set up. In production, with the agency database, the API reads them from Source alone. Locally and on an isolated preview, environment variables fill in for a section that isn't saved. The two are never mixed.
 
 Source stores no keys. A payment provider and its keys belong to the [website](finance.md). Email always goes through the agency's account.
 
-| Section | Who can change it | Environment values it replaces |
+| Section | Who can change it | Local variables it replaces |
 | --- | --- | --- |
 | `shop` | Anyone who manages the workspace's sites | `SHOP_PRICING` |
 | `email` | Agency owners and admins | `EMAIL_FROM`, for this site's own emails |
 | `analytics` | Agency owners and admins | `GA4_PROPERTY_ID` |
 | `orderEmails` | Anyone who manages the workspace's sites | None |
+| `setup` | Agency owners and admins | See [setup](#setup) |
 
 ## API
 
@@ -26,26 +27,56 @@ Source stores no keys. A payment provider and its keys belong to the [website](f
     "confirmation": { "on": true, "message": "We pack on Fridays.", "replyTo": "help@example.com" },
     "alert": { "on": true, "recipients": ["orders@example.com"] }
   },
+  "setup": { "responders": ["desk@example.com"], "savedCart": true },
   "sending": { "ready": true, "replyTo": "help@example.com" },
   "source": { "shop": "stored", "email": "stored", "analytics": "stored", "orderEmails": "stored" }
 }
 ```
 
-`shop`, `email` and `analytics` hold the values in use, or `null`. `analyticsAccount` is the address that needs access to the property. See [analytics](analytics.md). `source` is `stored`, `environment` or `none`. Someone who isn't an agency admin doesn't get `email`, `analytics` and `analyticsAccount`. `orderEmails` and `sending` are there for a site with a shop on [shared Source](cms/shared-source.md). `sending` says whether the site can send email, and where an answer goes unless `orderEmails` says otherwise.
+`shop`, `email` and `analytics` hold the values in use, or `null`. `analyticsAccount` is the address that needs access to the property. See [analytics](analytics.md). `source` is `stored`, `environment` or `none`. Someone who isn't an agency admin doesn't get `email`, `analytics`, `analyticsAccount` and `setup`. `orderEmails` and `sending` are there for a site with a shop on [shared Source](cms/shared-source.md). `sending` says whether the site can send email, and where an answer goes unless `orderEmails` says otherwise.
 
-A change sends `expectedVersion` and one or more sections. Each section is replaced as a whole. `null` clears it, and the environment's values apply again. See [site pricing](site-pricing.md) for the `shop` fields.
+A change sends `expectedVersion` and one or more sections. Each section is replaced as a whole. `null` clears it. See [site pricing](site-pricing.md) for the `shop` fields.
 
 | Code | Meaning |
 | --- | --- |
-| `403 forbidden` | You can't manage this site, or you sent `email` or `analytics` without being an agency admin. |
+| `403 forbidden` | You can't manage this site, or you sent `email`, `analytics` or `setup` without being an agency admin. |
 | `409 config_changed` | Someone else saved first. Load the settings again. |
 | `422 invalid` | A value isn't valid, or a name isn't supported. |
+
+## Setup
+
+What the agency sets up once for a site. There is no page for it in Source. Use the API, or ask an agent to use the `get_site_config` and `update_site_config` tools. Every part is optional, and a part left out is removed.
+
+| Part | What it does | Local variable |
+| --- | --- | --- |
+| `automations` | What happens when a form, account or order arrives. See [website activity](site-automation.md). | `SITE_AUTOMATIONS` |
+| `responders` | Up to 20 editors who can read and answer form messages without being administrators. | `FORM_RESPONDERS` |
+| `canonicalOrigin` | The public address, when the site deliberately advertises another one than the address that serves it. | `PUBLISH_CANONICAL_ORIGIN` |
+| `previewOrigin` | The server that [renders private drafts](cms/saved-preview.md). | `DRAFT_PREVIEW_ORIGIN` |
+| `briefs` | Visitors can [attach a PDF](cms/inquiry-briefs.md) to the inquiry form. | `INQUIRY_BRIEFS` |
+| `savedCart` | A signed-in shopper's [cart follows them](saved-carts.md). | `SHOP_SAVED_CART` |
+| `privateFiles` | Editors can keep [private files](media.md#private-files). | `R2_PRIVATE_MEDIA` |
+
+Addresses start with `https://` and have no path. Source never stores a secret for any of these. It works them out from `SOURCE_STAGING_KEY`, and [so can you](cms/shared-source.md#credentials-derived-from-source_staging_key).
+
+### What a project's websites share
+
+`GET` and `PATCH /api/cms/agency/workspaces/<key>/projects/<project>/setup`, or the `get_project_setup` and `update_project_setup` tools. Agency owners and admins only. A part left out keeps its value, and `null` stops sharing.
+
+```json
+{
+  "content": { "sourceSite": "shop", "collections": ["articles", "authors"] },
+  "shop": { "sourceSite": "shop", "memberSites": ["portal"] }
+}
+```
+
+See [shared content](project-content.md) and [shared shops](project-commerce.md) before you turn either on.
 
 ## Email
 
 A saved sender is used for emails from that site, such as form replies and shopper account links. `from` is an address, or a name with an address. `replyTo` is optional.
 
-Emails go out with the agency's `RESEND_API_KEY`, so verify the sender's domain in the agency's Resend account first. Otherwise Resend refuses them. Set `EMAIL_PROVIDER=resend` on the API too.
+Emails go out with the agency's `RESEND_API_KEY`, so verify the sender's domain in the agency's Resend account first. Otherwise Resend refuses them.
 
 A site without a saved sender uses the agency's. Invitations and editor emails always do.
 

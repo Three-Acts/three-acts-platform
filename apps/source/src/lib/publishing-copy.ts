@@ -104,7 +104,7 @@ export function removalImpact(settings: Settings, name: string) {
   const dependent = [
     settings?.verificationOrigin === origin && "PUBLISH_VERIFY_ORIGIN",
     settings?.paymentReturnOrigin === origin && "PAYMENT_RETURN_ORIGIN",
-    settings?.canonicalOverride === origin && "PUBLISH_CANONICAL_ORIGIN"
+    settings?.canonicalOverride === origin && "The canonical address in this website’s setup"
   ].filter(Boolean);
   return [
     dependent.length && `${dependent.join(" and ")} ${dependent.length === 1 ? "uses" : "use"} this address. Check the settings first.`,

@@ -57,7 +57,7 @@ globalThis.fetch = async (url, init) => {
   }
 };
 Object.assign(process.env, {
-  SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://shared.invalid", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture",
+  AGENCY_SUPABASE_URL: "https://shared.invalid", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture",
   AUTH_SECRET: "fixture-auth-secret", CMS_ORIGIN: "https://source.example.test"
 });
 process.env.WORKSPACE_CEDAR_HOUSE__SITE_SHOP_SHOP_SAVED_CART = "true";

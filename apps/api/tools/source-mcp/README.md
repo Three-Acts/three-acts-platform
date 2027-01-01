@@ -20,7 +20,7 @@ fetch("https://api.threeacts.dev/api/auth/sign-in", { method: "POST", headers: {
 unset password
 ```
 
-A session lasts 14 days unless the deployment sets `AUTH_TOKEN_TTL_SECONDS`. It ends sooner when the same person signs out of Source. When tools answer `unauthorized`, run these commands again and restart the client. Treat the token like the password.
+A session lasts 14 days. It ends sooner when the same person signs out of Source. When tools answer `unauthorized`, run these commands again and restart the client. Treat the token like the password.
 
 ## Connect
 
@@ -73,6 +73,7 @@ Rich-text fields take a small Markdown subset: `##` and `###` headings, `- ` and
 | Projects | `list_projects`, `create_project`, `rename_project`, `get_project_sharing` |
 | Websites | `list_sites`, `check_site_availability`, `create_site`, `retry_site_setup`, `delete_site`, `get_site_features`, `set_site_features` |
 | Schemas | `read_site_schema`, `update_site_schema`, `delete_collection`, `delete_field` |
+| Website and project setup, agency admins only | `get_site_config`, `update_site_config`, `get_project_setup`, `update_project_setup` |
 | Website member policy | `read_member_policy`, `set_member_policy` |
 | Live data | `list_live_definitions`, `set_live_definition` |
 | Items | `list_collections`, `list_items`, `get_item`, `create_item`, `update_item`, `delete_item`, `import_items`, `export_items`, `review_unpublish`, `set_item_status` |

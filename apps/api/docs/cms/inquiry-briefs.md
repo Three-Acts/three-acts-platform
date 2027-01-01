@@ -5,8 +5,8 @@ The optional pilot supports one PDF on the built-in `inquiry` form at `/agencies
 ## Site setup
 
 1. Apply the site migrations through `20261212113103_inquiry_briefs.sql` before deploying the updated forms API. The migration adds a private column outside the CMS registry. Apply it even on a fresh database created from the registry.
-2. Enable Forms on a registered workspace site with signed editor sessions. Use the agency directory or closed editor sign-in (`CMS_AUTH_MODE=env` and `CMS_EDITORS`) and an `AUTH_SECRET` of at least 32 characters. Designate responders through the site's `FORM_RESPONDERS` and check who has administrator access.
-3. Set the API site's `INQUIRY_BRIEFS=1` using the [workspace and site prefix](client-workspaces.md). Set `PUBLIC_INQUIRY_BRIEFS=1` in that website’s Web build and rebuild. Leave both unset elsewhere. Disabling intake later preserves authorised access to existing briefs.
+2. Enable Forms on a registered workspace site with signed editor sessions. Use the agency directory or closed editor sign-in (`CMS_AUTH_MODE=env` and `CMS_EDITORS`) and an `AUTH_SECRET` of at least 32 characters. Designate `responders` in the site's [setup](../site-settings.md#setup) and check who has administrator access.
+3. Turn on `briefs` in the site's [setup](../site-settings.md#setup). Locally, `INQUIRY_BRIEFS=1` with the [workspace and site prefix](client-workspaces.md) does the same. Set `PUBLIC_INQUIRY_BRIEFS=1` in that website’s Web build and rebuild. Leave both off elsewhere. Disabling intake later preserves authorised access to existing briefs.
 
 ## Submission and access
 

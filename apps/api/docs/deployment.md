@@ -13,8 +13,10 @@ The API deploys from `apps/api` on Node.js 24, [after every merge to `main`](../
 
 Shared websites' database files run automatically before a release. This needs the `SUPABASE_DB_URL` Actions secret. [Set up once](cms/database-updates.md#set-up-once).
 
-## Legacy enquiry hosts
+## Variables
 
-A deployment that has other existing legacy enquiry aliases can list their exact hostnames in `ENQUIRY_LEGACY_HEALTH_HOSTS`. This affects only liveness formatting. Hostnames and website identifiers confer no permission.
+[.env.example](../.env.example) starts with everything a hosted API reads. What belongs to one website or project is saved [in Source](site-settings.md), not in Vercel.
+
+## Prepare a hosted release
 
 To prepare a hosted release, record the existing custom domains and platform origins, retain existing enquiry variables, and check current Vercel root, runtime, credentials, storage and publishing settings. Preview the root deployment. Verify nested API routes, health on the existing enquiry hostname, browser preflight, published data, staff authorization and a synthetic enquiry against a separate test inbox. Confirm live provider and data access separately before changing production aliases. Retain a previous deployment and an unchanged database recovery point. [Enquiry setup](enquiries.md) · [Workspace setup](cms/client-workspaces.md)

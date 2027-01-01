@@ -117,9 +117,10 @@ export async function managedBucketCreated(slug: string): Promise<string | undef
 }
 
 async function provision({ bucket, domain }: Storage) {
-  const { R2_ACCOUNT_ID: account, R2_SITE_TOKEN: token, R2_SITE_ZONE_ID: zoneId, R2_UPLOAD_ORIGIN: editor } = process.env;
+  const { R2_ACCOUNT_ID: account, R2_SITE_TOKEN: token, R2_SITE_ZONE_ID: zoneId, CMS_ORIGIN: source } = process.env;
+  const editor = URL.parse(source?.trim() ?? "")?.origin;
   if (!account || !/^[a-f0-9]{32}$/.test(account) || !token || !zoneId || !/^[a-f0-9]{32}$/.test(zoneId) ||
-      !editor || URL.parse(editor)?.origin !== editor || !editor.startsWith("https://")) unavailable();
+      !editor?.startsWith("https://")) unavailable();
   const base = "https://api.cloudflare.com/client/v4/accounts/" + account + "/r2/buckets";
   async function call(path: string, body?: object) {
     return fetch(base + path, {

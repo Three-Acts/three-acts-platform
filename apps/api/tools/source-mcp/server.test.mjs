@@ -145,6 +145,11 @@ test("every advertised tool makes its documented scoped request and rejects miss
   await check("create_project", { ...workspace, slug: "books", name }, "POST", ws + "/projects", { slug: "books", name });
   await check("rename_project", { ...project, name }, "PATCH", ws + "/projects/books", { name });
   await check("get_project_sharing", project, "GET", ws + "/projects/books/sharing");
+  await check("get_project_setup", project, "GET", ws + "/projects/books/setup");
+  const shop = { sourceSite: "shop", memberSites: ["portal"] };
+  await check("update_project_setup", { ...project, content: null, shop }, "PATCH", ws + "/projects/books/setup", { content: null, shop });
+  await check("get_site_config", site, "GET", web + "/config");
+  await check("update_site_config", { ...site, expectedVersion, setup: { savedCart: true } }, "PATCH", web + "/config", { expectedVersion, setup: { savedCart: true } });
   await check("create_site", { ...site, name, siteUrl: "https://shop.example" }, "POST", ws + "/sites", { slug: "shop", name, siteUrl: "https://shop.example" });
   await check("check_site_availability", site, "POST", ws + "/sites/availability", { slug: "shop" });
   await check("create_site", { ...site, name, visibility: "public", confirm: true }, "POST", ws + "/sites", { slug: "shop", name, visibility: "public", confirm: true });

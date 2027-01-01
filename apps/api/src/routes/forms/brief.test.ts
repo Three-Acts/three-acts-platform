@@ -45,7 +45,7 @@ test("only a committed enquiry carries its brief and alerts the reader once", as
     WORKSPACE_BRIEFPILOT_FORM_RESPONDERS: responder, WORKSPACE_BRIEFPILOT__SITE_OTHER_FORM_RESPONDERS: responder,
     WORKSPACE_BRIEFPILOT_CMS_ADMINS: operator, WORKSPACE_BRIEFPILOT_INQUIRY_BRIEFS: "1",
     WORKSPACE_BRIEFPILOT_FORM_INBOX: JSON.stringify({ inquiry: responder }),
-    EMAIL_PROVIDER: "resend", EMAIL_FROM: "forms@example.test", RESEND_API_KEY: "local-test-only"
+    EMAIL_FROM: "forms@example.test", RESEND_API_KEY: "local-test-only"
   });
   setDataStoreForTests(undefined);
   const local = globalThis.fetch;

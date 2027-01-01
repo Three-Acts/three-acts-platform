@@ -41,7 +41,7 @@ test("bucket and origin isolation, concurrent setup, direct uploads and failed p
   const old = process.env;
   process.env = { ...old, R2_SITE_DOMAIN: "example.org", R2_SITE_TOKEN: "mock", R2_SITE_TOKEN_ID: "a".repeat(32),
     R2_SITE_ZONE_ID: "b".repeat(32), R2_ACCOUNT_ID: "c".repeat(32), R2_ACCESS_KEY_ID: "old", R2_SECRET_ACCESS_KEY: "old",
-    R2_PUBLIC_ORIGIN: "https://assets.example.org", R2_BUCKET: "legacy", R2_UPLOAD_ORIGIN: "https://source.example.org" };
+    R2_PUBLIC_ORIGIN: "https://assets.example.org", R2_BUCKET: "legacy", CMS_ORIGIN: "https://source.example.org" };
   t.after(() => { process.env = old; });
   const storage = siteBucket(siteKey())!;
   assert.notEqual(siteBucket("client/a")?.bucket, siteBucket("other/a")?.bucket);
@@ -77,7 +77,7 @@ test("bucket and origin isolation, concurrent setup, direct uploads and failed p
       return {};
     }
     assert.ok(command instanceof PutBucketCorsCommand);
-    assert.deepEqual(command.input.CORSConfiguration?.CORSRules?.[0].AllowedOrigins, [process.env.R2_UPLOAD_ORIGIN]);
+    assert.deepEqual(command.input.CORSConfiguration?.CORSRules?.[0].AllowedOrigins, [process.env.CMS_ORIGIN]);
     cors++;
     return {};
   });

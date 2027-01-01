@@ -1,14 +1,14 @@
 # One Supabase project for agency websites
 
-Use this mode for agency-managed websites. A new site starts empty and can also use forms, analytics, and its own [shop and customer accounts](#shops-and-customer-accounts). Keep sites that need scheduled publishing on the dedicated backend. This switch applies to an entire API deployment. Do not enable it on a mixed deployment. R2 storage, private file access, website builds and domain configuration remain separate.
+Use this mode for agency-managed websites. A new site starts empty and can also use forms, analytics, and its own [shop and customer accounts](#shops-and-customer-accounts). Keep sites that need scheduled publishing on the dedicated backend. It applies to an entire API deployment as soon as the agency database is configured, and in production the API then reads no variables for a single website or project. [What each website needs is saved in Source](../site-settings.md). R2 storage, private file access, website builds and domain configuration remain separate.
 
 ## Install once
 
 1. In a fresh Supabase project install `schema/agency/agency-documents.sql` and `schema/migrations/20261212091000_request_limits.sql`. Grant the API role `select, insert, update` on `public.agency_documents`. Existing agency stores keep their directory and version.
 2. Let the [automatic database updates](database-updates.md) install `schema/shared`. They run on every merge to `main`, and add only the files a database doesn't have yet. Until they have run, form requests return `503 forms_not_installed`, turning on a shop returns `503 shops_not_installed`, and nobody can change collections (`503 schema_guard_required`) or restore a whole website. Everything else keeps working. Do not install dedicated website migrations here.
 3. Back up the current directory and every existing website. Freeze changes before copying. This migration provisions empty sites. It does **not** import records from separate site databases. For populated sites, convert working and live values, preserve IDs, references, media paths and publication state, and reconcile counts and revisions before switching. Keep the old deployment available until verification.
-4. Set `SOURCE_SHARED_CMS=1`, `AGENCY_SUPABASE_URL` and `AGENCY_SUPABASE_SERVICE_ROLE_KEY` on the API. Use a server-only Supabase secret. Keep the usual authentication, owner, origins and R2 settings. A first-ever owner still needs the [agency bootstrap](client-workspaces.md). Never put these secrets in Vite or client code.
-5. Sign in, create a site in Source, open it and test a private draft. Check `GET /api/site/readiness` with the site's immutable `X-Workspace` and `X-Site` values. Verify public reads separately. For rollback after writes, reconcile changes before restoring a previous deployment. Switching the flag alone does not copy data back.
+4. Set `AGENCY_SUPABASE_URL` and `AGENCY_SUPABASE_SERVICE_ROLE_KEY` on the API. Use a server-only Supabase secret. Keep the usual authentication, owner, origins and R2 settings. A first-ever owner still needs the [agency bootstrap](client-workspaces.md). Never put these secrets in Vite or client code.
+5. Sign in, create a site in Source, open it and test a private draft. Check `GET /api/site/readiness` with the site's immutable `X-Workspace` and `X-Site` values. Verify public reads separately. For rollback after writes, reconcile changes before restoring a previous deployment. Changing the variables alone does not copy data back.
 
 For optional website accounts, private resources, live values and event delivery, follow [Running a website with Source](../client-workflows.md). Apply all migrations through 014 before rolling out the API. Shared hosted checkout depends on 011 even when membership is unused.
 
@@ -200,18 +200,18 @@ Run `bash integration/shared-source.sh` against a disposable local PostgreSQL in
 
 ## Managed hosting
 
-Set the following on the API production deployment. GitHub must be able to read the chosen organization template and generate repositories there. Vercel must have GitHub access to new repositories in that organization. The template must have a main branch, an offline SDK bootstrap and staging build identity support.
+Source creates websites once GitHub or Vercel is connected, and says what is missing when only part is set up. Set the following on the API production deployment. GitHub must be able to read the `three-acts-web` template in the organization and generate repositories there. Vercel must have GitHub access to new repositories in that organization. The template must have a main branch, an offline SDK bootstrap and staging build identity support.
 
 | Setting | Purpose |
 | --- | --- |
-| SOURCE_MANAGED_SITES | Set to 1 to enable managed site creation on shared CMS. |
-| SOURCE_GITHUB_ORG, SOURCE_WEB_TEMPLATE | Repository owner and template name. Use a template safe to publish when repositories are public. |
-| SOURCE_REPO_VISIBILITY | Choose public or private explicitly. Affects new repositories only. |
+| SOURCE_GITHUB_ORG | Owner of the template and the new repositories. |
 | SOURCE_VERCEL_TEAM_ID | Team that owns the website projects. |
 | SOURCE_API_ORIGIN, R2_PUBLIC_ORIGIN | Public HTTPS origins without trailing slashes. |
 | SOURCE_GITHUB_TOKEN, SOURCE_VERCEL_TOKEN | Sensitive production secrets. Rotate before provider expiry and redeploy the API. |
 | SOURCE_PACKAGES_TOKEN | Optional. GitHub personal access token (classic) with only `read:packages`. Setup saves it in a sensitive `NPM_RC` variable on both Vercel projects so a site can install the private `@three-acts/sdk` package. Existing sites are not updated: when adding or replacing the token, change `NPM_RC` on their projects too. |
 | SOURCE_STAGING_KEY | Sensitive random master key of at least 32 characters. [Each website's staging and payment credentials](#credentials-derived-from-source_staging_key) come from it, so rotating it means updating all of them. |
+
+New repositories are private unless an agency admin turns on **Public repositories** in the agency's Settings. Existing repositories stay as they are.
 
 Source reserves the site before generating any resources. The admin receives an empty CMS, a repository and two Git-linked projects. Preview builds read public content. Only the staging project's production environment gets its own build credential. Only the production project's production environment gets `PAYMENT_SITE_SECRET`, which signs [payment messages](../finance.md) between the API and the website. Nobody can pay on previews or staging. Keep Vercel system variables enabled. A staging build sends its deployment ID so Source can verify the project, Git link and requested revision. The staging URL is shareable. Until a custom domain is valid, production publishes to the Vercel address recorded during setup. No other Vercel alias is accepted. Once a custom domain is valid, confirm it with **Check DNS and update address**. Production publishing pauses until then, so a build never carries the old canonical address on the new domain.
 
@@ -219,7 +219,7 @@ If setup stops, agency administrators see which provider stopped it and what to 
 
 Source records the start time before it asks a provider to create anything. When the reply is lost, setup enters the `reconcile` state and Retry looks for the result:
 
-- **Repository**: adopted only if it has the expected owner, name and visibility, was generated from `SOURCE_WEB_TEMPLATE`, still has its single initial commit and was created between two minutes before and five minutes after the recorded start.
+- **Repository**: adopted only if it has the expected owner, name and visibility, was generated from `three-acts-web`, still has its single initial commit and was created between two minutes before and five minutes after the recorded start.
 - **Vercel project**: adopted only if it has the exact name and team, is linked to the recorded repository ID on `main`, has the build settings Source uses, serves no custom domain and was created in the same window.
 - **Build**: matched by its original operation ID.
 - **R2 bucket**: refused if it was created before the site.
@@ -235,8 +235,14 @@ The API works these values out and never stores them. To set one by hand, use th
 printf %s "cedar-house/shop/payments:prj_PRODUCTION" | openssl dgst -sha256 -hmac "$SOURCE_STAGING_KEY"
 # STAGING_CONTENT_SECRET on the staging project
 printf %s "cedar-house/shop:prj_STAGING" | openssl dgst -sha256 -hmac "$SOURCE_STAGING_KEY"
+# SUBSCRIPTION_SITE_SECRET on the website that sends subscription changes
+printf %s "cedar-house/shop:subscriptions" | openssl dgst -sha256 -hmac "$SOURCE_STAGING_KEY"
+# The secret of the server that renders private drafts
+printf %s "cedar-house/shop:preview" | openssl dgst -sha256 -hmac "$SOURCE_STAGING_KEY"
+# The signing key of the webhook action with the ID "sales"
+printf %s "cedar-house/shop:automations/sales" | openssl dgst -sha256 -hmac "$SOURCE_STAGING_KEY"
 ```
 
-After you change `SOURCE_STAGING_KEY`, checkout and staging builds stop on every managed site until its values match again.
+After you change `SOURCE_STAGING_KEY`, checkout, staging builds, subscription changes, draft previews and webhooks stop on every site that uses them until its values match again.
 
 Archiving a site in Source leaves its repository, projects, bucket and hosting binding intact. The public website keeps serving its last build until someone takes it down at the hosting provider.

@@ -55,7 +55,7 @@ globalThis.fetch = async (url, init) => {
   }
 };
 Object.assign(process.env, {
-  SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://shared.invalid",
+  AGENCY_SUPABASE_URL: "https://shared.invalid",
   AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture", AUTH_SECRET: "fixture-auth-secret"
 });
 const doc = sampleAgency();

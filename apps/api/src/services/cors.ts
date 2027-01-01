@@ -11,12 +11,13 @@ const defaultAllowedOrigins = [
   "http://localhost:4173"
 ];
 
-const getAllowedOrigins = () => {
-  const configuredOrigins = process.env.API_ALLOWED_ORIGINS?.split(",")
-    .map((origin) => origin.trim())
-    .filter(Boolean);
+/** Source itself, and any other address the operator listed. */
+export const configuredOrigins = (): string[] =>
+  [process.env.CMS_ORIGIN ?? "", ...(process.env.API_ALLOWED_ORIGINS ?? "").split(",")].map((origin) => origin.trim()).filter(Boolean);
 
-  return configuredOrigins?.length ? configuredOrigins : defaultAllowedOrigins;
+const getAllowedOrigins = () => {
+  const configured = configuredOrigins();
+  return configured.length ? configured : defaultAllowedOrigins;
 };
 
 export const applyCors = (

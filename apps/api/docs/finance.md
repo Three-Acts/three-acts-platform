@@ -23,13 +23,12 @@ A website that Source created before it wrote `PAYMENT_SITE_SECRET` doesn't have
 
 ### API settings
 
-Use the workspace and site prefix, for example `WORKSPACE_CEDAR_HOUSE__SITE_SHOP_PAYMENT_SITE_SECRET`.
+A site that Source created needs none of these, and in production, with the agency database, the API doesn't read them. Elsewhere, use the workspace and site prefix, for example `WORKSPACE_CEDAR_HOUSE__SITE_SHOP_PAYMENT_SITE_SECRET`.
 
 | Setting | Use |
 | --- | --- |
 | `PAYMENT_SITE_SECRET` | The key shared with the website. Managed sites don't need it here. |
 | `PAYMENT_RETURN_ORIGIN` | Only when shoppers should return to another address than the site's own. An HTTPS address without a path. |
-| `FINANCE_RECONCILE_TOKEN` | Optional. Lets a server check this site's payments. It can't read the review list, close a payment or mark one as handled. At least 32 random bytes. |
 | `PAYMENT_PROVIDER` | Not needed on a deployed site. Local work uses the simulator unless this is `website`. An isolated preview can use `mock` together with `PAYMENT_MODE=demo`. See [simulated checkout](simulated-checkout.md). |
 
 ### Test and live

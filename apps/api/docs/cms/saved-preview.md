@@ -6,14 +6,16 @@ Source calls `POST /api/cms/preview` with its signed CMS session and the same `X
 
 ## Configure one renderer per site
 
-Use the site's regular environment prefix. For example, workspace `example-client` and site `launch` use these settings.
+An agency admin saves the renderer's address as `previewOrigin` in the site's [setup](../site-settings.md#setup). Give the renderer the site's [preview key](shared-source.md#credentials-derived-from-source_staging_key) as its secret. The API works out the same key, so nothing stores it.
+
+Locally, set both on the API instead, with the site's usual prefix. Use a secret of at least 32 printable non-space ASCII characters.
 
 ```dotenv
-WORKSPACE_EXAMPLE_CLIENT__SITE_LAUNCH_DRAFT_PREVIEW_ORIGIN=https://preview.example.com
+WORKSPACE_EXAMPLE_CLIENT__SITE_LAUNCH_DRAFT_PREVIEW_ORIGIN=http://127.0.0.1:4322
 WORKSPACE_EXAMPLE_CLIENT__SITE_LAUNCH_DRAFT_PREVIEW_SECRET=
 ```
 
-Supply the same private random secret on the API and the matching Web renderer. Use at least 32 printable non-space ASCII characters and keep it separate from editor, API and deployment credentials. Set an exact HTTPS origin with no path or trailing slash. Local development also accepts an HTTP loopback server. The API sends the snapshot to `/render` with the secret as a bearer token and refuses redirects. The renderer must verify the token, workspace and site before processing any snapshot.
+ Set an exact HTTPS origin with no path or trailing slash. Local development also accepts an HTTP loopback server. The API sends the snapshot to `/render` with the secret as a bearer token and refuses redirects. The renderer must verify the token, workspace and site before processing any snapshot.
 
 ## Requests and results
 

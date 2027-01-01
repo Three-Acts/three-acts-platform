@@ -2,7 +2,7 @@ import type { VercelRequest } from "@vercel/node";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { timingSafeEqual } from "node:crypto";
 import type { AuthUser, Session } from "../../domains/auth/index.js";
-import { signSessionToken, verifySessionToken } from "../../domains/auth/server/index.js";
+import { DEFAULT_TOKEN_TTL_SECONDS, signSessionToken, verifySessionToken } from "../../domains/auth/server/index.js";
 import { canOpenSite, canSignIn, findPerson, workspaceCapabilities, workspaceRole, type AgencyDocument, type Person } from "../../domains/agency/index.js";
 import { requireFeature, siteFeatures } from "../features.js";
 import { ApiError } from "../http.js";
@@ -20,14 +20,14 @@ import {
   siteKey,
   workspacesEnabled
 } from "../workspaces.js";
-import { getAuthSecret, getCmsEditors, getTokenTtlSeconds } from "./config.js";
+import { getAuthSecret, getCmsEditors } from "./config.js";
 import { getIdentityStore, type Identity } from "./identity-store.js";
 
 /** Signs a `Session` for `user`, using the configured secret and TTL (see `config.ts`). */
 export function issueSession(user: AuthUser): Session {
   const baseSecret = getAuthSecret();
   const secret = user.scope === "shop" ? shopSessionSecret(baseSecret) : baseSecret;
-  const ttlSeconds = getTokenTtlSeconds();
+  const ttlSeconds = DEFAULT_TOKEN_TTL_SECONDS;
 
   if (user.scope === "shop" && workspacesEnabled()) {
     user = { ...user, workspace: requireWorkspace().key, site: currentSite()?.slug ?? MAIN_SITE_SLUG };

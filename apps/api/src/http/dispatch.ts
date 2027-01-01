@@ -251,8 +251,7 @@ function responseFor(raw: ServerResponse) {
 function isLegacyHealth(request: IncomingMessage, pathname: string): boolean {
   if (pathname !== "/api/health" && pathname !== "/api/health/") return false;
   const host = request.headers.host?.toLowerCase().replace(/:\d+$/, "");
-  const aliases = process.env.ENQUIRY_LEGACY_HEALTH_HOSTS?.split(",").map((value) => value.trim().toLowerCase()) ?? [];
-  return host === defaultLegacyHost || Boolean(host && aliases.includes(host));
+  return host === defaultLegacyHost;
 }
 
 /** Run the same route matching, request parsing and response adaptation on both hosts. */
