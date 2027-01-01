@@ -617,7 +617,7 @@ export type SiteDeployTrigger = {
   message?: string;
 };
 
-export type SiteDeployStatus = { state: SiteDeployState; id?: string; url?: string; readyAt?: string; createdAt?: string; message?: string };
+export type SiteDeployStatus = { state: SiteDeployState; id?: string; url?: string; readyAt?: string; createdAt?: string; message?: string; journalRebuildFailures?: JournalRebuildFailure[] };
 
 /** Poll one deployment by `id`, or the first one `after` a baseline and `since` a time. */
 export type SiteDeployStatusQuery = { target?: PublishTarget; revision?: string; id?: string; after?: string; since?: string };
@@ -656,6 +656,10 @@ export type PublishingEnvironment = {
 
 /** The top-level domain list remains production-only for older clients. */
 export type SitePublishing = {
+  /** A failed production build puts the published items back in the queue. Without it they stay published. */
+  requeues?: true;
+  /** How the last publish went, if nobody had followed it to its end. While `building`, its items still show as queued. */
+  waiting?: "building" | "live" | "failed";
   /** Operator-only origins for reviewing a domain change. Never include raw configuration. */
   domainSettings?: {
     siteUrl: string | null;

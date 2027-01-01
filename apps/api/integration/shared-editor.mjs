@@ -37,6 +37,7 @@ function answer(sql) {
 }
 const literal = value => value == null ? "null" : "'" + String(value).replaceAll("'", "''") + "'";
 let rebuilds = 0;
+let buildState = "BUILDING";
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   const target = new URL(url);
@@ -53,7 +54,7 @@ globalThis.fetch = async (url, init) => {
     if (target.pathname === "/v9/projects/prj_fixture/domains") return Response.json({ domains: [{ name: "journal.example.org", verified: true }] });
     if (target.pathname === "/v6/domains/journal.example.org/config") return Response.json({ misconfigured: false });
     if (target.pathname === "/v6/deployments") return Response.json({ deployments: [] });
-    if (target.pathname === "/v13/deployments/dpl_fixture") return Response.json({ readyState: "BUILDING", projectId: "prj_fixture" });
+    if (target.pathname === "/v13/deployments/dpl_fixture") return Response.json({ readyState: buildState, projectId: "prj_fixture" });
     assert.fail(target.pathname);
   }
   assert.equal(target.origin, "https://shared.invalid");
@@ -256,6 +257,11 @@ try {
   assert.equal(rebuilds, 1);
   assert.equal((await asAdmin("get_deployment_status", { target: "production", id: "dpl_fixture" })).state, "BUILDING");
   assert.equal((await live()).records[0].values.tickets, 10);
+  // The website is built from the new content, but the item only counts as published once that build is live.
+  assert.equal((await asEditor("get_item", selection)).publishStatus, "queued_to_publish");
+  buildState = "READY";
+  assert.equal((await asAdmin("get_deployment_status", { target: "production", id: "dpl_fixture" })).state, "READY");
+  assert.equal((await asEditor("get_item", selection)).publishStatus, "published");
   const { versions } = await asAdmin("list_versions");
   assert.deepEqual(versions.map(({ revision, event, itemCount, restoredFrom }) => [revision, event, itemCount, restoredFrom]), [
     [second.revision, "production", 1, null], [staged.revision, "staging", 1, null], [release.revision, "production", 1, null]
@@ -345,7 +351,11 @@ try {
   await asAdmin("publish_site", { ...production, reviewed: stale }, 409);
   assert.deepEqual((await readStage()).media, { [original]: key(first) });
   const exact = (await asAdmin("review_queue")).reviewed;
-  assert.equal((await asAdmin("publish_site", { ...production, reviewed: exact })).published, 1);
+  const image3 = await asAdmin("publish_site", { ...production, reviewed: exact });
+  assert.equal(image3.published, 1);
+  assert.deepEqual((await asAdmin("review_queue")).reviewed.map(row => row.id), [cover.id], "still waiting for its build");
+  await asAdmin("deploy_site", { ...production, revision: image3.revision });
+  await asAdmin("get_deployment_status", { target: "production", id: "dpl_fixture" });
   assert.deepEqual((await asAdmin("review_queue")).reviewed, []);
   assert.deepEqual(await lookup([original]), { [original]: key(next) });
   assert.deepEqual(await lookup([key(first)]), { [key(first)]: key(next) });
@@ -365,6 +375,8 @@ try {
   const menu = await asAdmin("replace_asset", { ...swap, fileName: "menu-2.pdf", contentType: "application/pdf" });
   assert.deepEqual(await lookup([key(pdf)]), {});
   await asAdmin("publish_site", { ...production, reviewed: (await asAdmin("review_queue")).reviewed });
+  await asAdmin("deploy_site", production);
+  await asAdmin("get_deployment_status", { target: "production", id: "dpl_fixture" });
   assert.deepEqual(await lookup([key(pdf)]), { [key(pdf)]: key(menu) });
   console.log("Passed document replacement on the next publish");
 
@@ -466,7 +478,10 @@ try {
   const remove = async (collectionId, id) => harbour("delete_item", { collectionId, recordId: id, expectedModifiedAt: (await item(id, collectionId)).modifiedAt, confirm: true });
   const publishAll = async (...queues) => {
     for (const [collectionId, ...recordIds] of queues) await harbour("set_item_status", { collectionId, recordIds, publishStatus: "queued_to_publish", confirm: true });
-    return harbour("publish_site", { ...production, reviewed: (await harbour("review_queue")).reviewed });
+    const published = await harbour("publish_site", { ...production, reviewed: (await harbour("review_queue")).reviewed });
+    await harbour("deploy_site", production);
+    await harbour("get_deployment_status", { target: "production", id: "dpl_fixture" });
+    return published;
   };
   await define(0, [bio, photo], [past]);
   const portrait = await harbour("upload_asset", { ...image, fileName: "portrait.webp", assetName: "Portrait" });

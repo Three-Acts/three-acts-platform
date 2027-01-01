@@ -31,6 +31,21 @@ A slug is one part of a page's address. An item with a slug of `.` or `..`, one 
 
 Staging starts from current production values and overlays only the selected changes. Each staging publication replaces the previous staging snapshot. Staging never advances the production revision.
 
+## When a publish counts
+
+On a website in the shared database, a production publish counts once its build is live. The build has to read the new content, so the database changes first and keeps what it replaced in `source_private.sites.publication`. Until the build is decided:
+
+- Editors see the items with the status they had, `queued_to_publish` or `queued_to_unpublish`, in items, lists and counts. Only the website's own reads get the new content.
+- Another publish, and a staging publish, is refused with `409 conflict`. Previews still work.
+
+If the build is live, the items become published. If it failed, was cancelled or never started, everything the publish changed goes back in one transaction: items, redirects, products, the live revision and the version in the history. Edits and sales made during the build are kept. Publishing again is the retry, because the items are queued again.
+
+Source settles this while it follows the build. If nobody follows it, opening the site in Source or the next publish does. A publish that never asked for a build goes back after 10 minutes. A build that can't be confirmed is decided after 30: it counts if Vercel reports it ready, and goes back otherwise. Before anything goes back, the API checks that the website isn't already serving it.
+
+`GET /api/cms/publishing` returns `requeues: true` for these websites, and `waiting` with `building`, `live` or `failed` while there is a publish to settle. It needs `schema/shared/024_waiting_publications.sql`.
+
+A website with a dedicated database still counts as published at once, and so does scheduled publishing, which only exists there. A failed build there leaves the items published, and **Retry rebuild** builds them again. Without a connected Vercel project there is no build to wait for.
+
 ## Take content off the website
 
 Unpublishing waits for the next publish, like any other change. The item gets the status `queued_to_unpublish` and stays live, in every language, until a publish that includes it. That publish removes everything that is waiting with one rebuild, also when nothing else changed. Saving other edits to the item doesn't call it off. Choosing `draft` or `queued_to_publish` does.
@@ -46,7 +61,7 @@ Apply `schema/migrations/20261218105000_article_publication_time.sql` to every s
 
 ## Troubleshooting
 
-If an editor changes a reviewed item, reopen the publish panel and check the changed queue. A transaction promotes the reviewed records in the dedicated database. The rebuild follows that transaction. Retrying a rebuild does not promote more records.
+If an editor changes a reviewed item, reopen the publish panel and check the changed queue. A transaction promotes the reviewed records in the dedicated database. The rebuild follows that transaction. Retrying a rebuild does not promote more records. In the shared database a failed build puts the records back in the queue, see [when a publish counts](#when-a-publish-counts).
 
 For an unconfirmed build, use **Check status** in the toast or Settings → Publishing on the same browser and site. Source saves the expected revision and server time before requesting a build, then the accepted baseline and deployment ID as they become available. A lost response can be checked without starting a new build. An overlapping set of candidates stays unconfirmed. If browser storage is disabled, keep the tab open. After a day, check the hosting project directly and dismiss the stale check.
 

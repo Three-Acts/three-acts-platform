@@ -19,6 +19,8 @@ import { MOCK_DEPLOY_KEY, mockSetting } from "./mock-faults";
  */
 
 type MockDomain = { name: string; apexName: string; redirect: string | null; verified: boolean; configured: boolean; addedAt: string };
+/** A publish that counts once its build is live. `finish` says how that went. */
+export type MockWaiting = { since: () => number | null; finish: (live: boolean) => void };
 type MockDeployment = { id: string; createdAt: number; outcome: "READY" | "ERROR" | "stalled"; readyAt?: number };
 
 const BRANCHES = ["main", "staging", "feature/new-navigation", "release/winter"];
@@ -49,9 +51,10 @@ export function mockDeployConfigured(): boolean {
 /**
  * `onLive` runs whenever a lookup reports READY, with the time the live
  * deployment (the newest READY one, which the domains serve) was made: the
- * API collects deleted assets' files when deployment is confirmed.
+ * API collects deleted assets' files when deployment is confirmed. `waiting` is
+ * the publish that only counts once its production build is live.
  */
-export function createMockPublishing(countPublished: () => { records: number; pages: number }, onLive: (createdAt: number) => void = () => {}): CmsPublishingAdapter {
+export function createMockPublishing(countPublished: () => { records: number; pages: number }, onLive: (createdAt: number) => void = () => {}, waiting?: MockWaiting): CmsPublishingAdapter {
   const alias = (name: string): MockDomain => ({
     name, apexName: "vercel.app", redirect: null, verified: true, configured: true, addedAt: daysAgo(365)
   });
@@ -148,9 +151,22 @@ export function createMockPublishing(countPublished: () => { records: number; pa
     return domain;
   }
 
+  /** What the API does when nobody followed the build: the next one to ask settles it. */
+  function settle(): Pick<SitePublishing, "requeues" | "waiting"> {
+    const since = waiting?.since() ?? null;
+    if (!waiting || since === null) return { requeues: true };
+    const build = deployments.production[0];
+    // The newest build can still be the one from before this publish.
+    const state = build && build.createdAt >= since ? stateOf(build) : "BUILDING";
+    if (state !== "READY" && state !== "ERROR") return { requeues: true, waiting: "building" };
+    waiting.finish(state === "READY");
+    return { requeues: true, waiting: state === "READY" ? "live" : "failed" };
+  }
+
   return {
     async get() {
-      return delay(snapshot());
+      const settled = settle();
+      return delay({ ...snapshot(), ...(waiting && settled) });
     },
 
     async branches() {
@@ -223,6 +239,7 @@ export function createMockPublishing(countPublished: () => { records: number; pa
         : builds.find(({ createdAt, id }) => id !== query.after && (!query.since || createdAt >= Date.parse(query.since)));
       if (!deployment) return delay<SiteDeployStatus>(query.id ? { state: "unknown", message: "No such deployment." } : { state: "pending", message: "Waiting for the new deployment to register." }, 200);
       const status = statusOf(deployment, snapshot().destinations?.[target] ?? undefined);
+      if (target === "production" && deployment === builds[0] && deployment.createdAt >= (waiting?.since() ?? Infinity) && (status.state === "READY" || status.state === "ERROR")) waiting?.finish(status.state === "READY");
       const live = builds.find((candidate) => stateOf(candidate) === "READY");
       if (target === "production" && status.state === "READY" && live) onLive(live.createdAt);
       return delay(status, 200);

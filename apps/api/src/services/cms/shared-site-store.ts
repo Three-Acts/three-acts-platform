@@ -7,7 +7,7 @@ import { shopError } from "../shop/shared-shop.js";
 import { isShopCollection } from "./site-registry.js";
 import { SupabaseDataStore } from "./supabase-store.js";
 import { currentSite } from "../workspaces.js";
-import type { CmsDataStore, FileDeletionQuery, NewRecordRow, PublicationQueues, QueuedFileDeletion, UpdateRecordOptions } from "./store.js";
+import type { CmsDataStore, FileDeletionQuery, HeldPublish, NewRecordRow, PublicationQueues, QueuedFileDeletion, StoreListOptions, UpdateRecordOptions } from "./store.js";
 import type { VersionQuery } from "./versions.js";
 
 type ContentStore = ReturnType<typeof sharedStore>;
@@ -39,7 +39,10 @@ class SharedSiteStore implements CmsDataStore {
   readonly name = "shared";
   constructor(private readonly content: ContentStore) {}
 
-  async listRecords(c: CmsCollection, options: ListRecordsOptions) {
+  waitingStatuses(c: CmsCollection) {
+    return this.content.statusesBefore(c, ids => inShop(store => store.recordsByIds(c, ids)));
+  }
+  async listRecords(c: CmsCollection, options: StoreListOptions) {
     if (isShopCollection(c)) return inShop(store => store.listRecords(c, options));
     return isSubmissions(c) ? sharedSubmissions.list(c, options) : this.content.listRecords(c, options);
   }
@@ -96,9 +99,11 @@ class SharedSiteStore implements CmsDataStore {
     return inShop(store => store.listShopperOrders(c, customerId, legacyEmail, number));
   }
   publishQueued() { return this.content.publishQueued(); }
-  publishReviewed(queues: PublicationQueues, revision?: string, retired?: string[]) { return this.content.publishReviewed(queues, revision, retired); }
-  publishSelected(collections: CmsCollection[], queues: PublicationQueues, revision?: string, retired?: string[]) {
-    return this.content.publishSelected(collections, queues, revision, retired);
+  publishReviewed(queues: PublicationQueues, revision?: string, retired?: string[], held?: HeldPublish) {
+    return this.content.publishReviewed(queues, revision, retired, held);
+  }
+  publishSelected(collections: CmsCollection[], queues: PublicationQueues, revision?: string, retired?: string[], held?: HeldPublish) {
+    return this.content.publishSelected(collections, queues, revision, retired, held);
   }
   queueFileDeletions(urls: string[], at: string) { return this.content.queueFileDeletions(urls, at); }
   markFileDeletionsPublished(at: string) { return this.content.markFileDeletionsPublished(at); }

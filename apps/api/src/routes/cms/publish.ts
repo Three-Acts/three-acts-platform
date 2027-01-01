@@ -1,8 +1,10 @@
-import type { PublishBody } from "../../domains/cms-schema/index.js";
+import { CmsError, type PublishBody } from "../../domains/cms-schema/index.js";
 import { ApiError, ok, readJsonBody, withApi } from "../../services/http.js";
 import { requireAuth } from "../../services/auth.js";
 import { publishQueued } from "../../services/cms/service.js";
 import { reconcileLocalSchedule } from "../../services/publishing/local-release.js";
+import { publicationWaits, settlePublication } from "../../services/publishing/settle.js";
+import { stillPublishing } from "../../services/cms/shared-store.js";
 import { requireDestination } from "../../services/publishing/service.js";
 import { stagePreview, stageReviewed } from "../../services/publishing/staging.js";
 import { parseTarget } from "../../services/publishing/targets.js";
@@ -14,7 +16,8 @@ import { agencyEnabled, isHosted } from "../../services/workspaces.js";
  * By default the review must match the whole queue. An explicit selected
  * review names only the saved drafts or queued versions to promote.
  * `preview: true` puts the queue and one chosen record on staging only.
- * The matching site rebuild is a separate step in /api/deploy.
+ * The matching site rebuild is a separate step in /api/deploy. On a shared site
+ * the published items show as queued until that rebuild is live.
  */
 export default withApi(["POST"], async (request, response) => {
   const user = requireAuth(request);
@@ -43,14 +46,17 @@ export default withApi(["POST"], async (request, response) => {
     throw new ApiError(409, "conflict", "Review the current queue in the latest version of Source before publishing.");
   }
   if (target) await requireDestination(target, body.version);
+  // The queue isn't settled until the website shows the last publish, or didn't take it.
+  if ((await settlePublication())?.state === "building") throw new CmsError("conflict", stillPublishing);
   if (target === "staging") {
     if (body.collectionId || !Array.isArray(body.reviewed)) throw new ApiError(400, "validation", "Review all queued items before staging.");
     ok(response, await stageReviewed(body.reviewed, body.scope));
     return;
   }
-  const result = await publishQueued(body.collectionId, body.reviewed, body.scope);
+  const result = await publishQueued(body.collectionId, body.reviewed, body.scope, target === "production");
   if (!target && result.published) reconcileLocalSchedule();
-  if (agencyEnabled() && result.published > 0) {
+  // A publish that waits for its build is recorded once the website is live.
+  if (agencyEnabled() && result.published > 0 && !await publicationWaits()) {
     const { recordSitePublish } = await import("../../services/agency/service.js");
     await recordSitePublish(user.id);
   }

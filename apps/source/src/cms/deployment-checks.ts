@@ -1,4 +1,4 @@
-import type { CmsPublishingAdapter, PublishTarget, SiteDeployTrigger } from "./types";
+import type { CmsPublishingAdapter, PublishTarget, ReportJournalFailures, SiteDeployTrigger } from "./types";
 
 export type DeploymentCheck = Pick<SiteDeployTrigger, "triggeredAt" | "baselineDeploymentId" | "revision"> & {
   token: string;
@@ -65,9 +65,10 @@ export function deploymentChecks(scope: string, storage?: Pick<Storage, "getItem
 export type DeploymentChecks = ReturnType<typeof deploymentChecks>;
 
 /** A manual check makes just one status request. It cannot publish, trigger or advance the queue. */
-export async function checkDeployment(publishing: CmsPublishingAdapter, check: DeploymentCheck, checks: DeploymentChecks) {
+export async function checkDeployment(publishing: CmsPublishingAdapter, check: DeploymentCheck, checks: DeploymentChecks, report?: ReportJournalFailures) {
   const { target, revision, id, baselineDeploymentId: after, triggeredAt: since } = check;
   const status = await publishing.deployStatus({ target, revision, ...(id ? { id } : { after, since }) });
+  if (status.journalRebuildFailures?.length) report?.(status.journalRebuildFailures);
   if (id && status.id !== id) return "unconfirmed";
   if (!id && status.id) check.id = status.id;
   const failed = status.state === "ERROR" || status.state === "CANCELED";

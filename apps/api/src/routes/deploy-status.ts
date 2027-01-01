@@ -1,6 +1,7 @@
 import { parseTarget, stagingLive } from "../services/publishing/targets.js";
 import { requireDestination } from "../services/publishing/service.js";
 import { replacedByNewerBuild, verifiedLiveSince, verifyDeployments } from "../services/publishing/revision.js";
+import { publicationFailed, publicationIsLive } from "../services/publishing/settle.js";
 import { ApiError, ok, withApi } from "../services/http.js";
 import { requireAuth } from "../services/auth.js";
 import { getDeploymentStatus, getLiveDeploymentCreatedAt } from "../services/vercel.js";
@@ -52,6 +53,12 @@ export default withApi(["GET"], async (request, response) => {
     ok(response, status);
     return;
   }
+  if (status.state === "ERROR" || status.state === "CANCELED") {
+    const settled = await publicationFailed(status.id);
+    // Another build already put this content live.
+    ok(response, settled?.state === "live" ? { ...status, state: "READY" } : status);
+    return;
+  }
   if (status.state === "READY") {
     const verify = verifyDeployments();
     const revision = readStringParam(request.query.revision);
@@ -59,13 +66,16 @@ export default withApi(["GET"], async (request, response) => {
     const liveSince = verify ? await verifiedLiveSince(status.id, revision, { address }) : await getLiveDeploymentCreatedAt();
     if (verify && !liveSince) {
       if (await replacedByNewerBuild(revision, status.createdAt, { address })) {
-        ok(response, status);
+        ok(response, { ...status, journalRebuildFailures: await publicationIsLive() });
         return;
       }
       ok(response, { state: "pending", id: status.id, message: "Waiting to confirm the published revision on the live site." });
       return;
     }
+    const journalRebuildFailures = await publicationIsLive(verify ? undefined : status.id);
     if (liveSince) await collectDeletedFilesQuietly(liveSince);
+    ok(response, { ...status, journalRebuildFailures });
+    return;
   }
   ok(response, status);
 }, "required");

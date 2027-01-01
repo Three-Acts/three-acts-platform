@@ -87,11 +87,20 @@ export function articlePublicationTime(record: CmsRecord): string {
   return typeof date === "string" && Number.isFinite(Date.parse(date)) ? date : record.createdAt;
 }
 
+/** `waiting` holds the status to show for items whose publish isn't live yet. */
+export type StoreListOptions = ListRecordsOptions & { waiting?: ReadonlyMap<string, PublishStatus> };
+
+/** A publish that only counts once the website build is live. Stores that can't put it back ignore this. */
+export type HeldPublish = { startedAt: string; changed: string[] };
+
 export interface CmsDataStore {
   readonly name: string;
 
   listShopperOrders?(collection: CmsCollection, customerId: string | undefined, legacyEmail?: string, number?: string): Promise<CmsRecord[]>;
-  listRecords(collection: CmsCollection, options: ListRecordsOptions): Promise<ListRecordsResult>;
+  listRecords(collection: CmsCollection, options: StoreListOptions): Promise<ListRecordsResult>;
+
+  /** Optional: items that a publish changed while its website build isn't live yet, with the status from before. */
+  waitingStatuses?(collection: CmsCollection): Promise<Map<string, PublishStatus>>;
 
   /**
    * Optional: the records the live site renders, with `values` set to each
@@ -143,10 +152,10 @@ export interface CmsDataStore {
    * Persistent stores promote the exact preflight snapshots and advance one site revision atomically.
    * `retired` are redirect rules to remove in the same transaction. Only the shared store takes them.
    */
-  publishReviewed?(queues: PublicationQueues, liveRevision?: string, retired?: string[]): Promise<{ published: number; revision: string }>;
+  publishReviewed?(queues: PublicationQueues, liveRevision?: string, retired?: string[], held?: HeldPublish): Promise<{ published: number; revision: string; held?: boolean }>;
 
   /** Promote only these saved versions. Refuse stale reviews without touching other queued rows. */
-  publishSelected?(collections: CmsCollection[], queues: PublicationQueues, liveRevision?: string, retired?: string[]): Promise<{ published: number; revision?: string }>;
+  publishSelected?(collections: CmsCollection[], queues: PublicationQueues, liveRevision?: string, retired?: string[], held?: HeldPublish): Promise<{ published: number; revision?: string; held?: boolean }>;
 
   /** Puts every `queued_to_publish` record in this collection on the site and takes every `queued_to_unpublish` one off it; returns the count changed. */
   publishQueued(collection: CmsCollection): Promise<number>;

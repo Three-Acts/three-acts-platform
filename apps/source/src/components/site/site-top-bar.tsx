@@ -84,10 +84,10 @@ function PublishMenu({ destinations }: { destinations: PublishDestination[] }) {
  */
 export function SiteTopBar({ languages, localReview, onOpenRecord, onOpenWorkspace, onTogglePreview, onSignOut, pageControls, preparingPreview, deviceControls, switcher, user }: SiteTopBarProps) {
   const { site, workspace } = useCmsConnection();
-  const { closeReview, info, infoState, openReview, publish, rebuild, review, running } = useSitePublishing();
+  const { closeReview, info, infoState, openReview, publish, rebuild, review, running, stillBuilding } = useSitePublishing();
   const destinations = publishDestinations({ info, infoState });
   const publishTriggerId = useId();
-  const isPublishing = running !== null;
+  const isPublishing = running !== null || stillBuilding;
   const publishTrigger = useRef<HTMLButtonElement>(null);
   const publishButton = useRef<HTMLDivElement>(null);
   const returnToPublish = useRef(false);
