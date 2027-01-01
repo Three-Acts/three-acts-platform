@@ -224,8 +224,8 @@ test("documents and videos replace on the next publish like images, and only wit
   const { run, records } = fixture(t);
   const base = "https://cedar-house--journal-assets.example.org/";
   const files = [
-    { type: "application/pdf", old: "pdf/menu_42b16320-8808-480b-8231-83302a784bae.pdf", next: "pdf/menu-2_52b16320-8808-480b-8231-83302a784bae.pdf" },
-    { type: "text/csv", old: "media/prices_62b16320-8808-480b-8231-83302a784bae.csv", next: "media/prices-2_72b16320-8808-480b-8231-83302a784bae.csv" },
+    { type: "application/pdf", old: "pdf/menu_42b16320-8808-480b-8231-83302a784bae.pdf", next: "files/menu-2_52b16320-8808-480b-8231-83302a784bae.pdf" },
+    { type: "text/csv", old: "media/prices_62b16320-8808-480b-8231-83302a784bae.csv", next: "files/prices-2_72b16320-8808-480b-8231-83302a784bae.csv" },
     { type: "video/mp4", old: "videos/tour_82b16320-8808-480b-8231-83302a784bae.mp4", next: "videos/tour-2_92b16320-8808-480b-8231-83302a784bae.mp4" }
   ];
   await run(async store => {

@@ -285,7 +285,7 @@ try {
   const cover = await asAdmin("upload_asset", image);
   const key = record => new URL(record.values.file).pathname;
   const original = key(cover);
-  assert.equal(original, "/media/a_" + cover.id + ".webp");
+  assert.equal(original, "/images/a_" + cover.id + ".webp");
   const lookup = async (paths, site = "journal") => {
     const res = await originalFetch(new URL("/api/site/media", endpoint), {
       method: "POST", headers: { "content-type": "application/json", "x-workspace": w.key, "x-site": site },
