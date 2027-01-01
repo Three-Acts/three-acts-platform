@@ -328,7 +328,7 @@ test("team invitations re-check the allowed domains when accepted", () => {
   refused(doc, "", acceptInvitation, { invitationId: "inv-priya", name: "Priya", passwordHash: "h" }, "forbidden");
 });
 
-test("workspace addresses are unique, never reuse a retired key, and keep the key", () => {
+test("workspace addresses are unique, are free again after a delete, and never bring back a deleted key", () => {
   let doc = sample();
   refused(doc, P.tom.id, createWorkspace, { name: "New", slug: "new" }, "forbidden");
   refused(doc, P.ama.id, createWorkspace, { name: "Cedar again", slug: "cedar-house" }, "address_taken", 409);
@@ -347,14 +347,29 @@ test("workspace addresses are unique, never reuse a retired key, and keep the ke
   refused(doc, P.ama.id, updateWorkspace, { key: "rivet-works", slug: "cedar" }, "address_taken");
   doc = run(doc, P.hannah.id, updateWorkspace, { key: "cedar-house", slug: "cedar-house" }).doc;
   assert.equal(cedar(doc).slug, "cedar-house");
-  refused(doc, P.ama.id, createWorkspace, { name: "Old address", slug: "cedar" }, "address_taken");
+  const old = run(doc, P.ama.id, createWorkspace, { name: "Old address", slug: "cedar" }).result;
+  assert.deepEqual([old.key, old.slug], ["cedar", "cedar"]);
   refused(doc, P.daniel.id, updateWorkspace, { key: "cedar-house", name: "Renamed" }, "forbidden");
 
   refused(doc, P.hannah.id, deleteWorkspace, { key: "cedar-house" }, "forbidden");
   doc = run(doc, P.ama.id, deleteWorkspace, { key: "rivet-works" }).doc;
   assert.equal(doc.invitations.find(({ id }) => id === "inv-priya")?.target.kind === "team" &&
     (doc.invitations.find(({ id }) => id === "inv-priya")!.target as { workspaceKeys: string[] }).workspaceKeys.includes("rivet-works"), false);
-  refused(doc, P.ama.id, createWorkspace, { name: "Rivet Works", slug: "rivet-works" }, "address_taken");
+
+  // Another workspace can take the deleted one's address, and keeps its own key.
+  const renamed = run(doc, P.hannah.id, updateWorkspace, { key: "cedar-house", name: "Rivet Works", slug: "rivet-works" }).doc;
+  assert.deepEqual([cedar(renamed).key, cedar(renamed).slug], ["cedar-house", "rivet-works"]);
+  refused(renamed, P.ama.id, createWorkspace, { name: "Rivet Works", slug: "rivet-works" }, "address_taken");
+
+  // A new one never gets the deleted key, which still names its databases and files.
+  for (const key of ["rivet-works-2", "rivet-works-3"]) {
+    const again = run(doc, P.ama.id, createWorkspace, { name: "Rivet Works", slug: "rivet-works" });
+    assert.deepEqual([again.result.key, again.result.slug], [key, "rivet-works"]);
+    doc = run(again.doc, P.ama.id, deleteWorkspace, { key }).doc;
+  }
+  const long = "a".repeat(48);
+  doc.retiredWorkspaceKeys.push(long);
+  assert.equal(run(doc, P.ama.id, createWorkspace, { name: "Long", slug: long }).result.key, `${"a".repeat(46)}-2`);
 });
 
 test("sites: admins add and remove them, slugs are never reused, websites must be https origins", () => {

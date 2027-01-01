@@ -78,7 +78,9 @@ A workspace's Members and Settings pages sit beside its sites, so no site can us
 
 ### Workspace keys and addresses
 
-A workspace's **key** is fixed when it's created: environment prefixes (`WORKSPACE_<KEY>_…`), R2 prefixes, local data directories, the `X-Workspace` header, shop sessions and the website's `PUBLIC_WORKSPACE` all use it. Its **address** (`/workspaces/<address>` in the CMS) starts equal to the key and admins can change it without touching any of those. A key or address in use, or the key of a deleted workspace, can't be taken again, and `default` is reserved.
+A workspace's **key** is fixed when it's created: environment prefixes (`WORKSPACE_<KEY>_…`), R2 prefixes, local data directories, the `X-Workspace` header, shop sessions and the website's `PUBLIC_WORKSPACE` all use it. Its **address** (`/workspaces/<address>` in the CMS) starts equal to the key and admins can change it without touching any of those. A key or address that a workspace uses now can't be taken by another, and `default` is reserved.
+
+A deleted workspace's address is free again, for a new workspace or a renamed one. Its key is never reused, because its databases, files and deployments still go by that key. A new workspace at that address gets the key with a number, such as `cedar-house-2`, so it can't reach what the deleted one left behind. Old links to that address open the workspace that has it now, for people with access to it.
 
 A logo uploads as soon as it's chosen, apart from **Save**: `POST /api/cms/agency/workspaces/<key>/logo` with `{ contentType, data }` (base64). It must be a square PNG or SVG at least 128 px wide and under 1 MB; SVGs with scripts, event handlers, `foreignObject` or DTD entity and attribute declarations are refused (`logo_rejected`). Logos are stored outside any site, at `_agency/logos/<key>-<random>.<ext>` in R2 or local file storage; Supabase storage can't hold them yet (`logo_storage_unavailable`). Replaced logo files stay in storage. Mock mode keeps the logo in the tab.
 

@@ -203,7 +203,7 @@ export type AgencyDocument = {
   activity: Activity[];
   /** When each person last marked their notifications as read. */
   readMarkers: Record<string, string>;
-  /** Keys of deleted workspaces. They can't be reused as a key or an address. */
+  /** Keys of deleted workspaces. No later workspace gets one as its key, but any can use it as its address. */
   retiredWorkspaceKeys: string[];
 };
 

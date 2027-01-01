@@ -391,8 +391,11 @@ test("changing a workspace's address keeps its key, storage and sessions", async
   refused(await api("POST", "workspaces", cameron, { name: "Another Cedar", slug: "cedar" }), 409, "address_taken");
 
   data(await api("DELETE", "workspaces/rivet-works", ama));
-  refused(await api("POST", "workspaces", cameron, { name: "Rivet Works", slug: "rivet-works" }), 409, "address_taken");
+  const moved = data<WorkspaceView>(await api("PATCH", "workspaces/cedar-house", hannah, { slug: "rivet-works" }));
+  assert.deepEqual([moved.key, moved.slug], ["cedar-house", "rivet-works"]);
+  // The deleted workspace's key still opens nothing.
   refused(await call(collections, { token: cameron, workspace: "rivet-works" }), 404, "workspace_not_found");
+  data(await call(collections, { token: lena, workspace: "cedar-house" }));
 });
 
 test("project management follows workspace membership and preserves legacy site identity", async (t) => {
