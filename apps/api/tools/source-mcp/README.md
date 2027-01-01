@@ -84,7 +84,7 @@ Rich-text fields take a small Markdown subset: `##` and `###` headings, `- ` and
 | --- | --- |
 | Workspaces | `list_workspaces`, `get_workspace`, `create_workspace`, `update_workspace`, `delete_workspace` |
 | Projects | `list_projects`, `create_project`, `rename_project`, `get_project_sharing` |
-| Websites | `list_sites`, `check_site_availability`, `create_site`, `retry_site_setup`, `delete_site`, `get_site_features`, `set_site_features` |
+| Websites | `list_sites`, `check_site_availability`, `create_site`, `retry_site_setup`, `connect_site`, `delete_site`, `get_site_features`, `set_site_features` |
 | Schemas | `read_site_schema`, `update_site_schema`, `delete_collection`, `delete_field` |
 | Website and project setup, agency admins only | `get_site_config`, `update_site_config`, `get_project_setup`, `update_project_setup` |
 | Website member policy | `read_member_policy`, `set_member_policy` |
@@ -128,3 +128,19 @@ Run `npm --prefix tools/source-mcp test` for the tool contracts. Install root de
 An agency administrator checks the desired site slug with `check_site_availability`. Keep the display name unchanged if the slug needs a suffix. Tell the user the repository owner and visibility before creating it. With authorization, call `create_site` with the workspace, site slug, name, optional projectKey, exact visibility and confirm set to true. This copies the organization's template into a new repository and connects two Vercel projects. Never pass provider keys.
 
 Check the returned site's hosting state. If interrupted, refresh `list_sites` before attempting a write. Use `retry_site_setup` on a failed setup. Ready means the links and initial builds were submitted. Check build status separately. The repository field identifies the working copy to clone. Keep credentials out of the website. Configure the empty schema, add media and content, push code to main, then review the queue. Stage and deploy the same revision. Poll the returned deployment ID with the revision until verified. Staging is a shareable URL. Publishing to production needs a verified primary domain and separate authorization.
+
+## Connecting an existing website
+
+A website that Source didn't create has no hosting there, so Source refuses to publish it. An agency administrator connects it in this order:
+
+1. If Source doesn't have the website yet, call `create_site` with `existing` and its live `siteUrl`. This creates nothing at GitHub or Vercel. The slug also names the storage for its uploads, so choose one that no R2 bucket has. It can differ from the repository's name.
+2. Define its collections with `update_site_schema`. In both Vercel projects set `CONTENT_SOURCE=api`, `API_ORIGIN`, `PUBLIC_WORKSPACE`, `PUBLIC_SITE`, `PUBLIC_MEDIA_ORIGIN` and the website's own `VITE_SITE_URL`, then deploy production. The website's code must read its content from Source and write `/three-acts-publication.json`, as the Three Acts template does.
+3. Call `connect_site`. Upload files only after this, because uploads from before it are stored elsewhere.
+
+`connect_site` needs:
+
+- a repository in the agency's GitHub organization, with `main` as its default branch
+- a production and a staging project in the agency's Vercel team, both building that repository from `main`, each with one `vercel.app` address and no custom domain on staging
+- a live website that already serves this site's content from the API, which its `/three-acts-publication.json` shows
+
+`connect_site` replaces `STAGING_CONTENT_SECRET` in the staging project and `PAYMENT_SITE_SECRET` in the production project. Other variables stay. It creates the storage for uploads if there is none, changes no content and starts no build. Set `CONTENT_SOURCE=staging` in the staging project afterwards. Publish to staging first, because that project only gets its new key with its next build. New uploads go to `<site>-assets`, so check that `PUBLIC_MEDIA_ORIGIN` in both projects names that address. There is no tool to disconnect a website.

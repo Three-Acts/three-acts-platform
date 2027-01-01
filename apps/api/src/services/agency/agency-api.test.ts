@@ -40,10 +40,11 @@ import { setDataStoreForTests } from "../cms/resolve-store.js";
 import { buildRecord } from "../cms/build-record.js";
 import { createRecord as createItem, getCollectionOrThrow, listRecords, saveRecord } from "../cms/service.js";
 import { readStaging } from "../publishing/staging.js";
-import { withWorkspace } from "../workspaces.js";
+import { withWorkspace, workspaceEnv } from "../workspaces.js";
 import { importAgencyFromEnvironment } from "./import.js";
 import { invitationMessage } from "./mailer.js";
-import { loadAgency, setAgencyStoreForTests } from "./service.js";
+import { addExisting, connect } from "./provisioning.js";
+import { loadAgency, mutateAgency, setAgencyStoreForTests } from "./service.js";
 import { MemoryAgencyStore, SupabaseAgencyStore } from "./store.js";
 import { setBlobStoreForTests } from "../cms/resolve-store.js";
 
@@ -1471,6 +1472,99 @@ test("managed hosting checks all names, requires agency consent and resumes only
   const next = data(await api<View>("POST", path, ama, { ...request, slug: "private-site", visibility: "private" }));
   assert.equal(next.sites.at(-1)?.hosting?.state, "ready");
   assert.equal(writes.filter(w => w.path.endsWith("/generate")).at(-1)?.body.private, true);
+});
+
+test("an existing website is connected only when its projects and live address prove it", async t => {
+  await useAgency(t);
+  setEnv(t, {
+    SOURCE_GITHUB_TOKEN: "github-only", SOURCE_GITHUB_ORG: "Studio", SOURCE_VERCEL_TOKEN: "vercel-only",
+    SOURCE_VERCEL_TEAM_ID: "team_example", SOURCE_API_ORIGIN: "https://api.example.org", R2_PUBLIC_ORIGIN: "https://media.example.org",
+    SOURCE_STAGING_KEY: "staging-master-key-for-fixtures-only", ...SHARED
+  });
+  const { doc } = await loadAgency();
+  const workspace = doc.workspaces.find(w => w.key === "cedar-house")!;
+  const site = workspace.sites[0].slug;
+  const identity = "cedar-house/" + site;
+  const link = { org: "Studio", repo: "books", repoId: 42, type: "github", productionBranch: "main" };
+  const projects = [
+    { id: "prj_live", name: "books", accountId: "team_example", link },
+    { id: "prj_stage", name: "books-staging", accountId: "team_example", link: { ...link } }
+  ];
+  const domains: Record<string, object[]> = {
+    prj_live: [{ name: "books-two.vercel.app", verified: true }, { name: "books-git.vercel.app", verified: true, gitBranch: "next" }],
+    prj_stage: [{ name: "books-staging.vercel.app", verified: true }]
+  };
+  const writes: { path: string; key: string; value: string; type: string; target: string[] }[] = [];
+  const fetcher = t.mock.method(globalThis, "fetch", async (url: URL | string, init: RequestInit) => {
+    const { hostname, pathname } = new URL(url);
+    if (init.method === "POST") writes.push({ path: pathname, ...JSON.parse(String(init.body)) });
+    // GitHub answers any spelling with the real one.
+    if (hostname === "api.github.com") return Response.json({ full_name: "Studio/Books", id: 42, private: false, default_branch: "main" });
+    const [, , , name, rest] = pathname.split("/");
+    const project = projects.find(p => p.id === name || p.name === name);
+    if (!project) return Response.json({}, { status: 404 });
+    if (rest === "domains") return Response.json({ domains: domains[project.id] });
+    return Response.json(rest === "env" ? { created: true } : project);
+  });
+  const names = { repository: "books", production: "books", staging: "books-staging", confirm: true };
+  let serves: unknown = { site: "cedar-house/other" };
+  const attempt = async (body: Record<string, unknown> = names, person: { id: string } = P.ama) =>
+    connect({ doc: (await loadAgency()).doc, person: { id: person.id }, body, params: { key: "cedar-house", siteSlug: site } }, async () => serves);
+
+  await assert.rejects(attempt(names, P.hannah), { status: 403 });
+  await assert.rejects(attempt({ ...names, confirm: false }), { status: 422 });
+  await assert.rejects(attempt({ ...names, repository: "../other" }), { status: 422 });
+  assert.equal(fetcher.mock.callCount(), 0);
+  await assert.rejects(attempt(), { status: 503 }, "another website’s live address");
+  serves = { site: identity };
+  await assert.rejects(attempt({ ...names, staging: "books" }), { status: 503 }, "one project for both");
+  await assert.rejects(attempt({ ...names, staging: "missing" }), { status: 503 });
+  projects[1].link.repoId = 7;
+  await assert.rejects(attempt(), { status: 503 }, "a project of another repository");
+  projects[1].link.repoId = 42;
+  domains.prj_stage.push({ name: "books.example.org", verified: true });
+  await assert.rejects(attempt(), { status: 503 }, "a custom domain on staging");
+  domains.prj_stage.pop();
+  assert.equal(writes.length, 0);
+  assert.equal((await loadAgency()).doc.hosting?.[identity], undefined);
+
+  await attempt();
+  const connected = (await loadAgency()).doc;
+  const { state, repo, productionUrl, stagingUrl } = connected.hosting![identity];
+  assert.deepEqual({ state, repo, productionUrl, stagingUrl },
+    { state: "ready", repo: "Books", productionUrl: "https://books-two.vercel.app", stagingUrl: "https://books-staging.vercel.app" });
+  assert.equal(connected.workspaces.find(w => w.key === "cedar-house")!.sites[0].siteUrl, productionUrl);
+  assert.deepEqual(writes.map(({ path, key, type, target }) => [path, key, type, ...target]), [
+    ["/v10/projects/prj_stage/env", "STAGING_CONTENT_SECRET", "sensitive", "production"],
+    ["/v10/projects/prj_live/env", "PAYMENT_SITE_SECRET", "sensitive", "production"]
+  ]);
+  // The API now expects exactly the key that the staging project was given.
+  const expected = await withWorkspace({ headers: { "x-workspace": "cedar-house", "x-site": site } }, true, () => workspaceEnv("STAGING_CONTENT_SECRET"), true);
+  assert.equal(expected, writes[0].value);
+  await assert.rejects(attempt(), { status: 409 });
+});
+
+test("an existing website is added without creating anything at a provider", async t => {
+  await useAgency(t);
+  setEnv(t, {
+    SOURCE_GITHUB_TOKEN: "github-only", SOURCE_GITHUB_ORG: "Studio", SOURCE_VERCEL_TOKEN: "vercel-only",
+    SOURCE_VERCEL_TEAM_ID: "team_example", R2_SITE_DOMAIN: "example.org", ...SHARED
+  });
+  await mutateAgency(doc => {
+    doc.hosting = { "other/books": { org: "Studio", team: "team_example", repo: "library", visibility: "public", state: "ready", step: "complete" } };
+  }, P.ama.id, undefined);
+  const fetcher = t.mock.method(globalThis, "fetch", async () => Response.json({}, { status: 500 }));
+  const add = async (body: Record<string, unknown>, person: { id: string } = P.ama) =>
+    addExisting({ doc: (await loadAgency()).doc, person: { id: person.id }, body, params: { key: "cedar-house" } });
+  const site = { slug: "atelier", name: "Atelier", siteUrl: "https://www.example.com" };
+  await assert.rejects(add(site, P.hannah), { status: 403 });
+  await assert.rejects(add({ ...site, siteUrl: undefined }), { status: 422 });
+  await assert.rejects(add({ ...site, slug: "books" }), { status: 409 }, "storage of a website in another workspace");
+  const doc = await add(site);
+  const added = doc.workspaces.find(w => w.key === "cedar-house")!.sites.find(s => s.slug === "atelier")!;
+  assert.equal(added.siteUrl, site.siteUrl);
+  assert.equal(doc.hosting!["cedar-house/atelier"], undefined);
+  assert.ok(!fetcher.mock.calls.some(({ arguments: [url] }: { arguments: unknown[] }) => /github|vercel|cloudflare/.test(String(url))));
 });
 
 test("hosted MCP sends its instructions to the agent", async (t) => {

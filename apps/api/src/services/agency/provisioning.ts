@@ -6,10 +6,12 @@ import {
 import { inheritedSiteFeatures } from "../features.js";
 import {
   HostingError, RejectedWrite, recoverBuild, recoverProject, recoverRepository, requireNoProject, requireNoRepository,
-  configureProject, createProject, deployGit, freeNames, generate, managedSites, policy, repositoryReady, verifyTemplate
+  configureProject, connectProjects, createProject, findExisting, deployGit, freeNames, generate, managedSites, policy, repositoryReady, verifyTemplate
 } from "./providers.js";
 import { writeInitialSiteSettings } from "../cms/initial-settings.js";
 import { managedBucketName } from "../cms/site-buckets.js";
+import { ApiError } from "../http.js";
+import { readLiveMarker } from "../publishing/revision.js";
 import { mutateAgency, queryAgency } from "./service.js";
 import { copyShopFeatures } from "./site-features.js";
 
@@ -43,10 +45,16 @@ export function hostingView(doc: AgencyDocument, actor: string, view: WorkspaceV
 }
 
 function reserved(doc: AgencyDocument, slug: string) {
-  return Object.values(doc.hosting ?? {}).some(h => {
+  return sharesStorage(doc, slug) || Object.values(doc.hosting ?? {}).some(h => {
     const repo = h.repo.toLowerCase();
-    return (Boolean(process.env.R2_SITE_DOMAIN) && managedBucketName(repo) === managedBucketName(slug)) || repo === slug || repo + "-staging" === slug || repo === slug + "-staging";
+    return repo === slug || repo + "-staging" === slug || repo === slug + "-staging";
   });
+}
+
+/** Storage is named after the slug alone, so two sites with hosting can't have the same one, also in different workspaces. */
+function sharesStorage(doc: AgencyDocument, slug: string, except?: string) {
+  return Boolean(process.env.R2_SITE_DOMAIN) && Object.keys(doc.hosting ?? {}).some(identity =>
+    identity !== except && managedBucketName(identity.split("/")[1]) === managedBucketName(slug));
 }
 
 export async function availability({ doc, person, params: { key }, body }: Request, suggest = true) {
@@ -75,6 +83,77 @@ export async function availability({ doc, person, params: { key }, body }: Reque
     }
   }
   return { slug, org, visibility, ...result, alternative, ...(process.env.R2_SITE_DOMAIN && { bucket: managedBucketName(slug) }) };
+}
+
+const resourceName = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/;
+
+/** One provider resource never serves two sites, archived ones included. */
+function requireUnused(doc: AgencyDocument, identity: string, { repoId, productionId, stagingId }: Partial<SiteHosting>) {
+  const ids = [repoId, productionId, stagingId].filter(value => value !== undefined);
+  if (ids.length && Object.entries(doc.hosting ?? {}).some(([other, h]) => other !== identity &&
+      ids.some(value => value === h.repoId || value === h.productionId || value === h.stagingId))) {
+    throw new HostingError(repoId === undefined ? "vercel" : "github", "This resource already belongs to another site in Source. Check both sites’ hosting before retrying.");
+  }
+}
+
+/**
+ * Adds a website that is already built and hosted, without creating anything
+ * at GitHub or Vercel. `connect` gives it its hosting once it reads from Source.
+ */
+export async function addExisting({ doc, person: { id }, body, params: { key } }: Request) {
+  authorize(doc, id, key);
+  if (!body.siteUrl) throw invalid("siteUrl", "Enter the website’s live address, such as https://www.example.com.");
+  const slug = requireSlug("slug", body.slug);
+  const save: Command<void, void> = (current, context) => {
+    authorize(current, id, key);
+    // The repository can have this name: it may be the one to connect.
+    if (sharesStorage(current, slug)) throw conflict("address_taken", "This address is reserved.", "slug");
+    createSite(current, context, { key, slug, name: body.name, siteUrl: body.siteUrl, projectKey: body.projectKey, timeZone: body.timeZone });
+  };
+  const saved = await mutateAgency(save, id, undefined);
+  await writeInitialSiteSettings(key, slug, id);
+  return saved.doc;
+}
+
+/**
+ * Connects a site to the repository and projects it already has, for a website
+ * that Source didn't create. Its live address must already serve this site, so
+ * a wrong name can't hand over another website. Content is never touched.
+ */
+export async function connect({ doc, person: { id }, body, params: { key, siteSlug } }: Request, marker = readLiveMarker) {
+  const identity = key + "/" + siteSlug;
+  const check = (current: AgencyDocument) => {
+    const site = authorize(current, id, key).sites.find(s => s.slug === siteSlug);
+    if (!site) throw new ApiError(404, "not_found", "This website isn’t in Source.");
+    if (current.hosting?.[identity]) throw conflict("hosting_connected", "This website already has its hosting in Source.");
+    return site;
+  };
+  const { siteUrl: before, createdAt } = check(doc);
+  const requireOwnStorage = (current: AgencyDocument) => {
+    if (sharesStorage(current, siteSlug, identity)) throw conflict("address_taken", "Another website already stores its files under this address. Add this one to Source under another address.");
+  };
+  const names = { repository: body.repository ?? siteSlug, production: body.production ?? siteSlug, staging: body.staging ?? siteSlug + "-staging" };
+  for (const [field, value] of Object.entries(names)) {
+    if (typeof value !== "string" || !resourceName.test(value)) throw invalid(field, "Enter the exact name, without the organization or team.");
+  }
+  if (body.confirm !== true) throw invalid("confirm", "Confirm the repository and both Vercel projects.");
+  const { host, siteUrl } = await findExisting({ ...names as Record<keyof typeof names, string>, siteUrl: before });
+  requireUnused(doc, identity, host);
+  requireOwnStorage(doc);
+  const served = await marker(new URL(siteUrl)).catch(() => undefined);
+  if (!served || typeof served !== "object" || !("site" in served) || served.site !== identity) {
+    throw new HostingError("vercel", `${siteUrl} doesn’t show that it serves ${identity}. Check the names and the project’s PUBLIC_WORKSPACE and PUBLIC_SITE, deploy it, then retry.`);
+  }
+  await connectProjects(host, key, siteSlug, createdAt);
+  const save: Command<void, void> = current => {
+    const site = check(current);
+    if (site.siteUrl !== before) throw conflict("setup_changed", "The website’s address changed. Refresh this workspace.");
+    requireUnused(current, identity, host);
+    requireOwnStorage(current);
+    (current.hosting ??= {})[identity] = host;
+    site.siteUrl = siteUrl;
+  };
+  return (await mutateAgency(save, id, undefined)).doc;
 }
 
 /** An absent resource may still be on its way for this long after a lost reply. */
@@ -126,12 +205,7 @@ export async function provision(request: Request, retry = false, source?: string
     const site = authorize(doc, id, key).sites.find(s => s.slug === slug);
     const row = doc.hosting?.[identity];
     if (!site || row?.lease !== lease) throw changed();
-    // One provider resource never serves two sites, archived ones included.
-    const ids = [patch.repoId, patch.productionId, patch.stagingId].filter(value => value !== undefined);
-    if (ids.length && Object.entries(doc.hosting ?? {}).some(([other, h]) => other !== identity &&
-        ids.some(value => value === h.repoId || value === h.productionId || value === h.stagingId))) {
-      throw new HostingError(patch.repoId === undefined ? "vercel" : "github", "This resource already belongs to another site in Source. Check both sites’ hosting before retrying.");
-    }
+    requireUnused(doc, identity, patch);
     Object.assign(row, patch);
     if (row.state === "working") row.expires = Date.now() + 120000;
     else { delete row.lease; delete row.expires; }
