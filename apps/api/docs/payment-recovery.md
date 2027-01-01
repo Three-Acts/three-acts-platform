@@ -4,12 +4,26 @@ Most payments settle when the provider's message arrives. The scheduled check co
 
 ## Schedule the check
 
-The API's `vercel.json` runs this check and [website actions](site-automation.md) every minute, once for the whole API. The check covers every shop, on shared and dedicated databases, including shops that are turned off and shops whose site is archived.
+The API's `vercel.json` runs this check and [website actions](site-automation.md) once a day, for the whole API: the check between 01:00 and 02:00 UTC, the actions between 13:00 and 14:00 UTC. The check covers every shop, on shared and dedicated databases, including shops that are turned off and shops whose site is archived.
 
 1. Apply the [payment migrations](finance.md#set-up-a-site) to every site database.
 2. Set `CRON_SECRET` on the API's Vercel project to 32 to 512 random characters, for example from `openssl rand -hex 32`, and deploy. Vercel sends it with every call. **Without it every run is refused.** All scheduled jobs use the same secret.
 
-The API's Vercel team must be on Pro or Enterprise. [Hobby](https://vercel.com/docs/cron-jobs/usage-and-pricing) runs jobs once a day, and refuses to deploy the API with a job that runs more often. To run them from another scheduler instead, remove `crons` from `vercel.json` and call `GET /api/cron/payments` and `GET /api/cron/automations` over HTTPS every minute with `Authorization: Bearer <CRON_SECRET>`. Don't send a workspace or site header.
+Once a day is all that Vercel's [Hobby plan](https://vercel.com/docs/cron-jobs/usage-and-pricing) allows. It refuses to deploy the API with a job that runs more often.
+
+**To run them every minute**, move the Vercel team to Pro, then set both schedules in `vercel.json` to `* * * * *` and release. To stay on Hobby, remove `crons` from `vercel.json` and have another scheduler call `GET /api/cron/payments` and `GET /api/cron/automations` over HTTPS every minute with `Authorization: Bearer <CRON_SECRET>`. Don't send a workspace or site header.
+
+### What waits while they run once a day
+
+The times further down are the earliest ones. Each waits for the next run.
+
+- **An unfinished checkout** keeps its stock and promotion for up to a day, instead of 35 minutes. An administrator can [close it sooner](#close-a-payment-as-unpaid). A shopper with three unfinished payments can't start another until one ends.
+- **A payment whose message got lost** becomes an order up to a day later. Payments whose message arrives become orders at once.
+- **A late payment whose message got lost** isn't noticed, because that is only looked for in the first hour after the checkout ended. Compare the provider's dashboard with the orders.
+- **Webhooks and other website actions** can go out up to a day late, and so can each retry. A paid order, or the payment check, also sends what is due for its site.
+- **Order and form emails that failed twice** wait for the next submission, the next sale or the next run. All others go out at once.
+
+Don't take live payments this way for a shop with little stock.
 
 Runs may overlap. Each payment and each delivery is claimed by one run.
 
@@ -29,7 +43,7 @@ To see the answer, call the route yourself with the secret. Its counts are for t
 
 ### What each run does
 
-- It takes up to ten payments per site, the longest waiting first, and checks four sites at a time. If a run stops halfway, the next one continues after two minutes.
+- It takes ten payments of a site at a time, the longest waiting first, until none is due or a minute has passed. It checks four sites at a time. What a stopped run had taken can be taken again after two minutes.
 - A payment with a provider reference is checked after five minutes, then every five minutes while it is pending.
 - When the website or provider can't answer, or reports a payment that doesn't match, the wait grows.
 - 35 minutes after the checkout began, whatever the wait, its time is over. The check asks once more, and settles a payment that was made in time. Anything else, no answer included, ends the checkout as expired and releases its stock. It is the same as [closing it by hand](#close-a-payment-as-unpaid), and the record says `time limit` instead of a name. See [the time limit](finance.md#the-time-limit).

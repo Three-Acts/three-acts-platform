@@ -54,7 +54,7 @@ A payment ends once, in one database transaction. Paid creates the order. Failed
 
 ### The time limit
 
-A shopper has 30 minutes to pay, with every provider. Five minutes later the [payment check](payment-recovery.md#schedule-the-check) ends a checkout that isn't paid, whatever the provider says or doesn't say, and its stock and promotion are free again. The five minutes let a payment made at the last moment be reported.
+A shopper has 30 minutes to pay, with every provider. From five minutes later, the next [payment check](payment-recovery.md#schedule-the-check) ends a checkout that isn't paid, whatever the provider says or doesn't say, and its stock and promotion are free again. The five minutes let a payment made at the last moment be reported.
 
 - The check asks the website once more first. A payment that was made in time still becomes an order.
 - The shopper sees that the checkout expired. Nobody can call them back from the provider's page. If they still pay there, it becomes a normal order while the items are in stock. Otherwise staff decide what to do with the [late payment](payment-recovery.md#late-payments).
@@ -75,7 +75,7 @@ Set up the usual traffic limits for public checkout before you accept live payme
 
 Stock is reserved when a checkout starts, before anyone pays. The limit of three open payments goes by the email address a guest types, so someone who makes up addresses can reserve every unit of a product without paying. Traffic limits don't prevent this, because a few requests are enough.
 
-A hold ends by itself, at the latest at the [time limit](#the-time-limit). That needs the [payment check](payment-recovery.md#schedule-the-check). Without it, a hold ends only when the provider reports the payment.
+A hold ends by itself at the first check after the [time limit](#the-time-limit), which [runs once a day for now](payment-recovery.md#what-waits-while-they-run-once-a-day). Without the check, a hold ends only when the provider reports the payment.
 
 A workspace administrator can release a hold sooner:
 

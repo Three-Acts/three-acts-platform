@@ -13,4 +13,4 @@ Use `apps/source` for `three-acts-source` and `packages/sdk` for `three-acts-sdk
 
 1. **API, Source and the database.** Add the two secrets under [Set up once](releasing.md#set-up-once). The next run on `main` updates the database and releases both. `THREE_ACTS_RELEASE_READ_TOKEN` is no longer needed in Vercel.
 2. **SDK.** In the package's settings on GitHub, under **Manage Actions access**, give this repository the **Write** role.
-3. **Old repositories.** Archive them once the first release has worked. Until then, don't merge there: `three-acts-api` still updates the same database, and both Vercel projects still build from the old repositories. Don't delete them: websites download pinned SDK releases up to `v0.4.0-rc.6` from `three-acts-sdk`, and all three hold the pull request discussions.
+3. **Old repositories.** `three-acts-source` and `three-acts-sdk` are archived. `three-acts-api` is now `Three-Acts/api` and isn't archived. Don't merge there, because it can still update the same database. Don't delete any of them: websites download pinned SDK releases up to `v0.4.0-rc.6` from `three-acts-sdk`, and all three hold the pull request discussions.

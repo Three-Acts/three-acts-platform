@@ -22,6 +22,19 @@ test("one recovery claim checks each lease independently and only schedules unre
   assert.deepEqual(result, { checked: 3, paid: 1, expired: 0, failed: 0, pending: 1, credentials: 0, mismatch: 0, unavailable: 1 });
 });
 
+test("a pass goes on until nothing is due, because the next one can be a day away", async () => {
+  const due = Array.from({ length: 23 }, (_, index) => lease(String(index)));
+  let claims = 0;
+  const result = await runRecovery({
+    async claim() { claims++; return due.splice(0, 10); },
+    async check() { return "expired"; },
+    async defer() { assert.fail("An ended payment has no later check."); }
+  });
+  assert.equal(claims, 3);
+  assert.equal(result.checked, 23);
+  assert.equal(result.expired, 23);
+});
+
 test("credential rotation and payment mismatches stay open and visibly distinct from verified expiry", async () => {
   const issues: string[] = [];
   const result = await runRecovery({
