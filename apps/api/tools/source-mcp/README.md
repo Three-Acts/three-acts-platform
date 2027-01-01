@@ -101,10 +101,16 @@ Check the returned site's hosting state. If interrupted, refresh `list_sites` be
 
 ## Connecting an existing website
 
-A website that Source didn't create has no hosting there, so Source refuses to publish it. An agency administrator connects it once with `connect_site`. It needs:
+A website that Source didn't create has no hosting there, so Source refuses to publish it. An agency administrator connects it in this order:
+
+1. If Source doesn't have the website yet, call `create_site` with `existing` and its live `siteUrl`. This creates nothing at GitHub or Vercel. The slug also names the storage for its uploads, so choose one that no R2 bucket has. It can differ from the repository's name.
+2. Define its collections with `update_site_schema`. In both Vercel projects set `CONTENT_SOURCE=api`, `API_ORIGIN`, `PUBLIC_WORKSPACE`, `PUBLIC_SITE`, `PUBLIC_MEDIA_ORIGIN` and the website's own `VITE_SITE_URL`, then deploy production. The website's code must read its content from Source and write `/three-acts-publication.json`, as the Three Acts template does.
+3. Call `connect_site`. Upload files only after this, because uploads from before it are stored elsewhere.
+
+`connect_site` needs:
 
 - a repository in the agency's GitHub organization, with `main` as its default branch
 - a production and a staging project in the agency's Vercel team, both building that repository from `main`, each with one `vercel.app` address and no custom domain on staging
 - a live website that already serves this site's content from the API, which its `/three-acts-publication.json` shows
 
-`connect_site` replaces `STAGING_CONTENT_SECRET` in the staging project and `PAYMENT_SITE_SECRET` in the production project. Other variables stay. It changes no content and starts no build. Publish to staging first, because that project only gets its new key with its next build. New uploads go to the storage of a website that Source manages, `<site>-assets`, so check that `PUBLIC_MEDIA_ORIGIN` in both projects names that address. There is no tool to disconnect a website.
+`connect_site` replaces `STAGING_CONTENT_SECRET` in the staging project and `PAYMENT_SITE_SECRET` in the production project. Other variables stay. It creates the storage for uploads if there is none, changes no content and starts no build. Set `CONTENT_SOURCE=staging` in the staging project afterwards. Publish to staging first, because that project only gets its new key with its next build. New uploads go to `<site>-assets`, so check that `PUBLIC_MEDIA_ORIGIN` in both projects names that address. There is no tool to disconnect a website.

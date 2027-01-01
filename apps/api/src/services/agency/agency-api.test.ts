@@ -43,8 +43,8 @@ import { readStaging } from "../publishing/staging.js";
 import { withWorkspace, workspaceEnv } from "../workspaces.js";
 import { importAgencyFromEnvironment } from "./import.js";
 import { invitationMessage } from "./mailer.js";
-import { connect } from "./provisioning.js";
-import { loadAgency, setAgencyStoreForTests } from "./service.js";
+import { addExisting, connect } from "./provisioning.js";
+import { loadAgency, mutateAgency, setAgencyStoreForTests } from "./service.js";
 import { MemoryAgencyStore, SupabaseAgencyStore } from "./store.js";
 import { setBlobStoreForTests } from "../cms/resolve-store.js";
 
@@ -1542,6 +1542,29 @@ test("an existing website is connected only when its projects and live address p
   const expected = await withWorkspace({ headers: { "x-workspace": "cedar-house", "x-site": site } }, true, () => workspaceEnv("STAGING_CONTENT_SECRET"), true);
   assert.equal(expected, writes[0].value);
   await assert.rejects(attempt(), { status: 409 });
+});
+
+test("an existing website is added without creating anything at a provider", async t => {
+  await useAgency(t);
+  setEnv(t, {
+    SOURCE_GITHUB_TOKEN: "github-only", SOURCE_GITHUB_ORG: "Studio", SOURCE_VERCEL_TOKEN: "vercel-only",
+    SOURCE_VERCEL_TEAM_ID: "team_example", R2_SITE_DOMAIN: "example.org", ...SHARED
+  });
+  await mutateAgency(doc => {
+    doc.hosting = { "other/books": { org: "Studio", team: "team_example", repo: "library", visibility: "public", state: "ready", step: "complete" } };
+  }, P.ama.id, undefined);
+  const fetcher = t.mock.method(globalThis, "fetch", async () => Response.json({}, { status: 500 }));
+  const add = async (body: Record<string, unknown>, person: { id: string } = P.ama) =>
+    addExisting({ doc: (await loadAgency()).doc, person: { id: person.id }, body, params: { key: "cedar-house" } });
+  const site = { slug: "atelier", name: "Atelier", siteUrl: "https://www.example.com" };
+  await assert.rejects(add(site, P.hannah), { status: 403 });
+  await assert.rejects(add({ ...site, siteUrl: undefined }), { status: 422 });
+  await assert.rejects(add({ ...site, slug: "books" }), { status: 409 }, "storage of a website in another workspace");
+  const doc = await add(site);
+  const added = doc.workspaces.find(w => w.key === "cedar-house")!.sites.find(s => s.slug === "atelier")!;
+  assert.equal(added.siteUrl, site.siteUrl);
+  assert.equal(doc.hosting!["cedar-house/atelier"], undefined);
+  assert.ok(!fetcher.mock.calls.some(({ arguments: [url] }: { arguments: unknown[] }) => /github|vercel|cloudflare/.test(String(url))));
 });
 
 test("hosted MCP sends its instructions to the agent", async (t) => {

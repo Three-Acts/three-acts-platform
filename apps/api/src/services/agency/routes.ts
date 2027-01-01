@@ -1,4 +1,4 @@
-import { availability, connect, hostingView, provision } from "./provisioning.js";
+import { addExisting, availability, connect, hostingView, provision } from "./provisioning.js";
 import { managedSites } from "./providers.js";
 import { readSiteConfig, updateSiteConfig } from "./site-config.js";
 import { removeSchemaEntry, saveSiteSchema, siteSchema } from "./site-schema.js";
@@ -308,7 +308,7 @@ route("DELETE", "workspaces/:key/projects/:projectKey", async (context) => {
   return workspaceDetailView(doc, context.person.id, context.params.key);
 });
 route("POST", "workspaces/:key/sites", async (context) => {
-  if (managedSites()) return workspaceDetailView(await provision(context), context.person.id, context.params.key);
+  if (managedSites()) return workspaceDetailView(await (context.body.existing === true ? addExisting(context) : provision(context)), context.person.id, context.params.key);
   const { doc, result } = await run(context, createSite, {
     key: context.params.key,
     name: context.body.name,

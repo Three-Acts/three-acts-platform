@@ -153,6 +153,7 @@ test("every advertised tool makes its documented scoped request and rejects miss
   await check("create_site", { ...site, name, siteUrl: "https://shop.example" }, "POST", ws + "/sites", { slug: "shop", name, siteUrl: "https://shop.example" });
   await check("check_site_availability", site, "POST", ws + "/sites/availability", { slug: "shop" });
   await check("create_site", { ...site, name, visibility: "public", confirm: true }, "POST", ws + "/sites", { slug: "shop", name, visibility: "public", confirm: true });
+  await check("create_site", { ...site, name, siteUrl: "https://shop.example", existing: true }, "POST", ws + "/sites", { slug: "shop", name, siteUrl: "https://shop.example", existing: true });
   await check("retry_site_setup", site, "POST", web + "/provision", { confirm: true });
   await check("connect_site", { ...site, repository: "Books" }, "POST", web + "/connect", { repository: "Books", confirm: true });
   await check("delete_site", site, "DELETE", web);

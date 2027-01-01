@@ -365,7 +365,9 @@ async function setSiteKeys(host: SiteHosting, identity: string, staging: boolean
   await setEnv(id, staging ? "STAGING_CONTENT_SECRET" : "PAYMENT_SITE_SECRET", secret, ["production"], true);
 }
 
-export async function connectProjects(host: SiteHosting, identity: string) {
+export async function connectProjects(host: SiteHosting, workspace: string, slug: string, siteCreatedAt: string) {
+  const identity = workspace + "/" + slug;
+  await siteStorage(workspace, slug, false, siteCreatedAt);
   await setSiteKeys(host, identity, true);
   await setSiteKeys(host, identity, false);
 }
