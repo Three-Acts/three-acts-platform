@@ -4,7 +4,8 @@ import { CmsError, type CmsCollection } from "@three-acts/authoring/cms";
 import { collectionRegistry } from "@three-acts/authoring/cms";
 import { mockCmsBackend } from "../src/cms/mock-adapter";
 
-Object.defineProperty(globalThis, "window", { configurable: true, value: { setTimeout: globalThis.setTimeout.bind(globalThis) } });
+// No website to build, so a publish is live at once.
+Object.defineProperty(globalThis, "window", { configurable: true, value: { setTimeout: globalThis.setTimeout.bind(globalThis), sessionStorage: { getItem: (key: string) => key === "three-acts:mock-deploy" ? "unconfigured" : null } } });
 const { data } = mockCmsBackend;
 
 test("mock uses the same required, typed, unique and draft publication rules as the API", async (t) => {

@@ -15,6 +15,7 @@ function fixture(options: {
   unavailable?: boolean;
   current?: SitePublishing["destinations"] | null;
   blocked?: boolean;
+  requeues?: boolean;
 } = {}) {
   const calls: string[] = [];
   const backend = createRestCmsBackend({
@@ -22,7 +23,7 @@ function fixture(options: {
       const url = new URL(path, "https://example.test");
       const body = init?.body ? JSON.parse(String(init.body)) : null;
       if (path === "/cms/publishing") {
-        return { destinations: options.current === null ? undefined : options.current ?? destinations } as T;
+        return { destinations: options.current === null ? undefined : options.current ?? destinations, ...(options.requeues && { requeues: true }) } as T;
       }
       if (path === "/cms/publish") {
         calls.push("publish " + body.target);
@@ -136,6 +137,55 @@ test("a failed production deploy reports partial success and retries the build o
   assert.equal(result.retry, "deployment");
 });
 
+test("a failed build leaves the changes queued, and the statuses are read again once the build is decided", async () => {
+  const failing = fixture({ fail: "production", requeues: true });
+  const result = await failing.run(["production"]);
+  assert(!result.ok);
+  assert.equal(result.retry, "publish");
+  assert.match(result.reason, /build failed.*still queued/);
+  assert.equal(failing.calls.at(-1), "promoted");
+  const working = fixture({ requeues: true });
+  assert.equal((await working.run(["production"])).ok, true);
+  assert.equal(working.calls.filter((call) => call === "promoted").length, 2);
+  // Staging never changes an item, and a rebuild has none to queue again.
+  const staging = fixture({ fail: "staging", requeues: true });
+  const staged = await staging.run(["staging"]);
+  assert(!staged.ok && staged.retry === "deployment" && !staging.calls.includes("promoted"));
+  const rebuilt = await failing.run(["production"], true);
+  assert(!rebuilt.ok && rebuilt.retry === "deployment");
+});
+
+test("the example site shows a publish as queued until its build is live", async () => {
+  const { data, publishing } = mockCmsBackend;
+  const session = new Map<string, string>();
+  const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const sessionStorage = { getItem: (key: string) => session.get(key) ?? null, setItem: (key: string, value: string) => session.set(key, value), removeItem: (key: string) => session.delete(key) };
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { setTimeout, clearTimeout, sessionStorage } });
+  try {
+    const info = await publishing!.get();
+    const made = await data.createRecord("faqs", { topic: "general", question: "Until when is this queued?", answer: "Until the build is live." });
+    const status = async () => (await data.getRecord("faqs", made.id)).publishStatus;
+    for (const outcome of ["error", ""]) {
+      session.set("three-acts:mock-deploy", outcome);
+      const [queued] = await data.setPublishStatus("faqs", [made.id], "queued_to_publish");
+      const seen: string[] = [];
+      const result = await publishTargets({
+        backend: mockCmsBackend, targets: ["production"], scope: "selected", destinations: info.destinations, environments: info.environments,
+        reviewed: [{ collectionId: "faqs", id: made.id, modifiedAt: queued.modifiedAt }], onProgress: () => {},
+        wait: async () => { seen.push(await status()); await new Promise((resolve) => setTimeout(resolve, 1000)); }
+      });
+      assert.equal(result.ok, outcome === "", JSON.stringify(result));
+      assert.deepEqual([...new Set(seen)], ["queued_to_publish"]);
+      const after = await data.getRecord("faqs", made.id);
+      assert.equal(after.publishStatus, outcome ? "queued_to_publish" : "published");
+      assert.equal(Boolean(after.liveValues), !outcome);
+    }
+  } finally {
+    if (original) Object.defineProperty(globalThis, "window", original);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
 test("missing support, a disconnected destination and a changed host each block the entire run", async () => {
   for (const current of [null, { ...destinations, production: null }, { ...destinations, staging: "https://other.vercel.app" }]) {
     const { calls, run } = fixture({ current });
@@ -148,7 +198,7 @@ test("missing support, a disconnected destination and a changed host each block 
 });
 
 test("staging in the mock preserves the live snapshot and reviewed queue", async (t) => {
-  Object.defineProperty(globalThis, "window", { configurable: true, value: { setTimeout: globalThis.setTimeout } });
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { setTimeout: globalThis.setTimeout, sessionStorage: { getItem: (key: string) => key === "three-acts:mock-deploy" ? "unconfigured" : null } } });
   t.after(() => Reflect.deleteProperty(globalThis, "window"));
   const { data } = mockCmsBackend;
   const { records } = await data.listRecords("articles");

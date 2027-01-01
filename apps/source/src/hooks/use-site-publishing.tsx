@@ -6,7 +6,7 @@ import { useCmsConnection } from "../cms/backend-context";
 import { useScheduleFailures } from "./use-schedule-failures";
 import { checkDeployment, deploymentChecks, expiredCheck, type DeploymentCheck } from "../cms/deployment-checks";
 import { publishTargets } from "../cms/publish-targets";
-import type { PublishTarget, ReviewedRecord, SitePublishing } from "../cms/types";
+import type { CmsBackend, PublishTarget, ReviewedRecord, SitePublishing } from "../cms/types";
 import { destinationUrl, reviewedVersions, type PublishChange } from "../components/workspace/publish-review-data";
 import type { SchedulePanel } from "../components/workspace/schedule-publish";
 import { publishToast, type PublishToast } from "../lib/publishing-copy";
@@ -30,6 +30,8 @@ type SitePublishingValue = {
   checking: PublishTarget | null;
   /** Domain changes answer with the new setup. */
   setInfo: (info: SitePublishing) => void;
+  /** The website still builds from a publish that this tab didn't follow to its end. */
+  stillBuilding: boolean;
   /** What's running: a publish (queue, then rebuild) or a rebuild alone. */
   running: PublishRun | null;
   publish: (changes: PublishChange[], targets: PublishTarget[], scope?: "selected") => void;
@@ -47,6 +49,12 @@ type SitePublishingValue = {
 };
 
 const SitePublishingContext = createContext<SitePublishingValue | null>(null);
+
+/** An item that can't be read keeps its version. The review then refuses it with the reason. */
+function currentVersions(backend: CmsBackend, changes: PublishChange[]) {
+  return Promise.all(changes.map(change => backend.data.getRecord(change.collection.id, change.id)
+    .then(({ modifiedAt }) => ({ ...change, modifiedAt }), () => change)));
+}
 
 type ProviderProps = {
   children: ReactNode;
@@ -139,7 +147,8 @@ export function SitePublishingProvider({ beforePublish, children, onPublished, p
         toast.push({ tone: "warning", title: `${name} has changed`, description: "Check the original destination at your host." });
         return;
       }
-      const result = await checkDeployment(backend.publishing, check, checks);
+      const result = await checkDeployment(backend.publishing, check, checks, sites => toast.push(journalWarning(workspace?.slug, sites, "publish")));
+      if (target === "production" && (result === "ready" || result === "failed")) callbacks.current.onPublished?.();
       if (result === "superseded") return;
       const detail = [check.id, check.revision && `Revision ${check.revision.slice(0, 12)}`].filter(Boolean).join(" · ");
       if (result === "ready") toast.push({ tone: "success", title: `${name} build confirmed`, description: detail, duration: 8000 });
@@ -152,11 +161,27 @@ export function SitePublishingProvider({ beforePublish, children, onPublished, p
       setChecking(null);
       void refresh();
     }
-  }, [backend, checks, refresh, toast]);
+  }, [backend, checks, refresh, toast, workspace?.slug]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // A publish from before a reload, or from someone else, is followed here until it's decided.
+  const followed = useRef(false);
+  const stillBuilding = !running && info?.waiting === "building";
+  useEffect(() => {
+    if (running || !info) return;
+    if (info.waiting === "building") {
+      followed.current = true;
+      // A new object on every answer, so this keeps asking until the answer changes.
+      const timer = window.setTimeout(() => void refresh().then(ok => { if (!ok) setInfoState(current => current && { ...current }); }), 10_000);
+      return () => window.clearTimeout(timer);
+    }
+    if (followed.current || info.waiting) callbacks.current.onPublished?.();
+    followed.current = false;
+    if (info.waiting === "failed") toast.push({ ...publishToast({ kind: "failure", target: "production", reason: "The build failed. The previous site is still available. Your changes are still queued.", completed: [], unconfirmed: false }) });
+  }, [info, refresh, running, toast]);
 
   const mounted = useRef(false);
   useEffect(() => {
@@ -191,7 +216,7 @@ export function SitePublishingProvider({ beforePublish, children, onPublished, p
 
   const openReview = useCallback((mode: ReviewMode, start?: ReviewStart) => {
     // A second run can't start, so don't offer one that would be dropped.
-    if (runningRef.current) {
+    if (runningRef.current || (mode === "publish" && infoRef.current?.waiting === "building")) {
       clearBusyNotice();
       busyNotice.current = toast.push({ tone: "warning", title: runningRef.current === "preview" ? "Still building the preview" : "Still publishing", description: "Wait for it to finish, then publish again.", duration: 5000 });
       return;
@@ -253,10 +278,12 @@ export function SitePublishingProvider({ beforePublish, children, onPublished, p
           const { target, reason, retry, completed } = result;
           const actions = retry ? [{
             label: retry === "deployment" ? "Retry rebuild" : "Try again",
-            onClick: () => {
+            onClick: async () => {
+              // The server changed the items when it put them back, so review the versions that are there now.
+              const items = retry === "publish" && scope && changes ? await currentVersions(backend, changes) : undefined;
               // While another run is on, the panel can't open: keep this failure to retry from.
               if (!runningRef.current) toast.dismiss(id);
-              openReview(retry, { initialTargets: [target], items: retry === "publish" && scope ? changes : undefined });
+              openReview(retry, { initialTargets: [target], items });
             }
           }] : [{ label: "Check status", onClick: () => { toast.dismiss(id); void checkStatus(target); } }];
           finish({ kind: "failure", target, reason, completed, unconfirmed: retry === null }, actions);
@@ -320,6 +347,7 @@ export function SitePublishingProvider({ beforePublish, children, onPublished, p
       refresh,
       setInfo,
       running,
+      stillBuilding,
       activeTarget,
       publish: (changes, targets, scope) => void run(targets, changes, scope),
       beforePublish: prepare,
@@ -331,7 +359,7 @@ export function SitePublishingProvider({ beforePublish, children, onPublished, p
       openItemReview: (item) => openReview("publish", { items: [item] }),
       closeReview
     }),
-    [activeTarget, checking, checkStatus, closeReview, info, infoState, onScheduledPublish, openReview, pendingCheck, prepare, previewOnStaging, refresh, review, run, running, setInfo]
+    [activeTarget, checking, checkStatus, closeReview, info, infoState, onScheduledPublish, openReview, pendingCheck, prepare, previewOnStaging, refresh, review, run, running, setInfo, stillBuilding]
   );
 
   return <SitePublishingContext.Provider value={value}>{children}</SitePublishingContext.Provider>;

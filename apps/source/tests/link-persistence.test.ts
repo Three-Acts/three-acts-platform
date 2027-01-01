@@ -4,9 +4,10 @@ import { parseLinkValue, type CmsCollection } from "@three-acts/authoring/cms";
 import { collectionRegistry } from "@three-acts/authoring/cms";
 import { mockCmsBackend } from "../src/cms/mock-adapter.ts";
 
+// No website to build, so a publish is live at once.
 Object.defineProperty(globalThis, "window", {
   configurable: true,
-  value: { setTimeout: globalThis.setTimeout.bind(globalThis) }
+  value: { sessionStorage: { getItem: (key: string) => key === "three-acts:mock-deploy" ? "unconfigured" : null }, setTimeout: globalThis.setTimeout.bind(globalThis) }
 });
 
 const linkFixture: CmsCollection = {

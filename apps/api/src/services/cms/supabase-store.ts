@@ -18,9 +18,10 @@ import {
   type ListRecordsResult,
   type PublishStatus
 } from "../../domains/cms-schema/index.js";
+import { statusWhileWaiting } from "../publishing/waiting.js";
 import { getServiceClient } from "../supabase.js";
 import type { RecordVersion, VersionQuery } from "./versions.js";
-import { articlePublicationTime, cmsBuckets, keepPaused, publicSnapshot, withStockChange, type CmsBlobStore, type CmsDataStore, type FileDeletionQuery, type NewRecordRow, type PublicationQueues, type QueuedFileDeletion, type StoredBlob, type UpdateRecordOptions } from "./store.js";
+import { articlePublicationTime, cmsBuckets, keepPaused, publicSnapshot, withStockChange, type CmsBlobStore, type CmsDataStore, type FileDeletionQuery, type NewRecordRow, type PublicationQueues, type QueuedFileDeletion, type StoredBlob, type StoreListOptions, type UpdateRecordOptions } from "./store.js";
 
 /** Field types whose backing column is free text and safe to `ilike` search over. */
 const SEARCHABLE_FIELD_TYPES = new Set<CmsField["type"]>(["text", "textarea", "slug"]);
@@ -47,6 +48,9 @@ const DROP_BATCH = 20;
 function postgrestQuoted(value: string): string {
   return `"${value.replace(/["\\]/g, (character) => `\\${character}`)}"`;
 }
+
+/** More ids than this don't fit in a URL. The filter then goes by the stored status until the build is done. */
+const MAX_WAITING_IDS = 100;
 
 function resolveSortColumn(collection: CmsCollection, key: string): string {
   const sys = systemColumnsFor(collection);
@@ -211,7 +215,7 @@ export class SupabaseDataStore implements CmsDataStore {
     return { checked_route_revision: data.route_revision };
   }
 
-  private async queryRows(collection: CmsCollection, options: ListRecordsOptions, live: boolean): Promise<{ rows: Record<string, unknown>[]; total: number }> {
+  private async queryRows(collection: CmsCollection, options: StoreListOptions, live: boolean): Promise<{ rows: Record<string, unknown>[]; total: number }> {
     const client = this.getClient();
     const sys = systemColumnsFor(collection);
     const rows: Record<string, unknown>[] = [];
@@ -229,7 +233,14 @@ export class SupabaseDataStore implements CmsDataStore {
       if (live) {
         query = query.not(sys.liveValues, "is", null).in(sys.publishStatus, ["published", "draft", "queued_to_publish", "queued_to_unpublish"]);
       } else if (options.publishStatus) {
-        query = query.eq(sys.publishStatus, options.publishStatus);
+        // Items whose publish isn't live yet count under the status they show.
+        const waiting = options.waiting && options.waiting.size <= MAX_WAITING_IDS ? [...options.waiting] : [];
+        const shown = waiting.filter(([, status]) => status === options.publishStatus);
+        const hidden = waiting.filter(([, status]) => status !== options.publishStatus);
+        query = shown.length
+          ? query.or([`${sys.publishStatus}.eq.${options.publishStatus}`, ...shown.map(([id]) => `${sys.id}.eq.${id}`)].join(","))
+          : query.eq(sys.publishStatus, options.publishStatus);
+        if (hidden.length) query = query.not(sys.id, "in", `(${hidden.map(([id]) => id).join(",")})`);
       }
       if (options.search) {
         const fields = collection.fields.filter((field) => SEARCHABLE_FIELD_TYPES.has(field.type));
@@ -268,9 +279,11 @@ export class SupabaseDataStore implements CmsDataStore {
     return (data ?? []).map((row: Record<string, unknown>) => mapRowToRecord(collection, row));
   }
 
-  async listRecords(collection: CmsCollection, options: ListRecordsOptions): Promise<ListRecordsResult> {
+  async listRecords(collection: CmsCollection, options: StoreListOptions): Promise<ListRecordsResult> {
     const { rows, total } = await this.queryRows(collection, options, false);
-    return { records: rows.map((row) => mapRowToRecord(collection, row)), total };
+    const records = rows.map((row) => mapRowToRecord(collection, row));
+    for (const record of records) record.publishStatus = statusWhileWaiting(record.publishStatus, options.waiting?.get(record.id));
+    return { records, total };
   }
 
   async listLiveRecords(collection: CmsCollection, options: ListRecordsOptions): Promise<ListRecordsResult> {

@@ -38,7 +38,7 @@ import { mockAnalytics } from "./mock-analytics";
 import { createMockPeople } from "./mock-people";
 import { createMockHistory } from "./mock-history";
 import { createMockSiteHistory } from "./mock-site-history";
-import { createMockPublishing, mockDeployConfigured } from "./mock-publishing";
+import { createMockPublishing, mockDeployConfigured, type MockWaiting } from "./mock-publishing";
 import { assertNotScheduled, isScheduledPublish } from "./mock-schedules";
 import { captureMockStage, mockFileInUse, requireUnusedMockAsset } from "./mock-asset-uses";
 import { withMockFailures } from "./mock-faults";
@@ -311,6 +311,46 @@ const bookings = createMockBookings({
   records: () => records["form-submissions"] ??= []
 });
 
+/**
+ * A publish whose website build isn't live yet. As in the API, its items show
+ * as they did before it, and a failed build puts them back.
+ */
+let waitingPublish: {
+  items: Map<string, Pick<CmsRecord, "publishStatus" | "liveValues">>;
+  rules: CmsRecord[];
+  startedAt: number;
+} | null = null;
+
+const untouched = ({ publishStatus }: CmsRecord) => publishStatus === "published" || publishStatus === "not_published";
+
+function whileWaiting(collectionId: string, record: CmsRecord): CmsRecord {
+  const before = waitingPublish && untouched(record) ? waitingPublish.items.get(collectionId + "/" + record.id) : undefined;
+  return before ? { ...record, publishStatus: before.publishStatus } : record;
+}
+
+const mockWaiting: MockWaiting = {
+  since: () => waitingPublish?.startedAt ?? null,
+  finish(live) {
+    const publish = waitingPublish;
+    if (!publish) return;
+    waitingPublish = null;
+    if (live) return;
+    for (const [collectionId, rows] of Object.entries(records)) {
+      for (const row of rows) {
+        const before = publish.items.get(collectionId + "/" + row.id);
+        if (!before) continue;
+        // An edit made during the build is kept, on top of what is live.
+        if (untouched(row)) row.publishStatus = before.publishStatus;
+        else if (row.publishStatus === "queued_to_unpublish" && !before.liveValues) row.publishStatus = "not_published";
+        row.liveValues = before.liveValues;
+      }
+    }
+    const kept = new Set((records["redirect-rules"] ?? []).map(({ id }) => id));
+    records["redirect-rules"] = [...records["redirect-rules"] ?? [], ...publish.rules.filter((rule) => awayOwner(rule.values.ruleId) && !kept.has(rule.id))];
+    siteHistory.discard();
+  }
+};
+
 const backend = {
   name: "mock",
 
@@ -341,7 +381,7 @@ const backend = {
             // Only collections with a publish workflow can carry queued records —
             // mirrors the same check in publishQueued.
             queuedCount: hasPublishWorkflow(collection)
-              ? collectionRecords.filter(isQueued).length
+              ? collectionRecords.filter((record) => isQueued(whileWaiting(collection.id, record))).length
               : 0
           };
         })
@@ -350,7 +390,7 @@ const backend = {
 
     async listRecords(collectionId: string, options?: ListRecordsOptions) {
       const collection = getCollection(collectionId);
-      const all = (records[collectionId] ?? []).map(cloneRecord);
+      const all = (records[collectionId] ?? []).map((record) => whileWaiting(collectionId, cloneRecord(record)));
       const query = options?.search?.trim().toLowerCase();
       const matching = query ? all.filter((record) => matchesSearch(collection, record, query)) : all;
       const sorted = options?.sort ? sortRecords(matching, options.sort) : matching;
@@ -369,7 +409,7 @@ const backend = {
         throw new CmsError("not_found", `Unknown record: ${recordId}`);
       }
 
-      return delay(cloneRecord(record));
+      return delay(whileWaiting(collectionId, cloneRecord(record)));
     },
 
     async saveRecord(collectionId: string, record: CmsRecord, options?: SaveRecordOptions) {
@@ -640,6 +680,7 @@ const backend = {
     },
 
     async publishQueued(collectionId?: string, reviewed?: ReviewedRecord[], target: PublishTarget = "production", version?: string, scope?: PublishScope) {
+      if (waitingPublish && scope !== "preview") throw new CmsError("conflict", "The website is still building from the last publish. Wait for it to finish, then publish again.");
       if (scope === "selected" && !reviewed?.length) throw new CmsError("validation", "Review at least one saved change.");
       if (version && (await backend.publishing.get()).environments?.[target]?.version !== version) {
         throw new CmsError("conflict", "Review the publishing setup again.");
@@ -708,6 +749,9 @@ const backend = {
       }
       const published = queued.length;
       const before = targets.map(({ id }) => [id, snapshot(id)] as const);
+      const event = isScheduledPublish(reviewed) ? "scheduled" : "production";
+      const items = new Map(queued.map(({ collectionId, row }) => [collectionId + "/" + row.id, { publishStatus: row.publishStatus, liveValues: row.liveValues ?? null }]));
+      const rules = records["redirect-rules"] ?? [];
       for (const [row, values] of normalized) {
         row.values = values;
         Object.assign(row, publishedState(row));
@@ -722,7 +766,8 @@ const backend = {
         return !page || !isOnSite(owner.collectionId, page) || shownStatus(owner.collectionId, page) === "queued_to_unpublish";
       });
 
-      siteHistory.capture({ event: isScheduledPublish(reviewed) ? "scheduled" : "production" });
+      siteHistory.capture({ event });
+      waitingPublish = mockDeployConfigured() && event === "production" ? { items, rules, startedAt: Date.now() } : null;
 
       // Without a site to rebuild the new snapshot is live now; otherwise the READY deployment collects.
       const publishedAt = Date.now();
@@ -831,7 +876,7 @@ const backend = {
 
   people: createMockPeople(records, () => mockRegistry().find(({ id }) => id === "form-submissions")),
 
-  publishing: createMockPublishing(countPublished, collectDeletedFiles),
+  publishing: createMockPublishing(countPublished, collectDeletedFiles, mockWaiting),
 
   storage: {
     async uploadAsset(collectionId: string, fieldKey: string, file: File) {

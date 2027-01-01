@@ -38,14 +38,14 @@ export function publishing({ request, read, change }) {
         offset, nextOffset: end < items.length ? end : null,
         items: items.slice(offset, end).map(item => a.includeValues ? item : brief(item)) };
     });
-  change("publish_site", "Publish the exact reviewed queue to a configured destination. Staging requires the entire queue. Deploy separately.",
+  change("publish_site", "Publish the exact reviewed queue to a configured destination. Staging requires the entire queue. Deploy separately, with deploy_site right after. On production the items stay queued until that build is live, and go back to the queue if it fails or never starts.",
     { ...site, target, collectionId: id.optional(), reviewed, ...confirm },
     a => request(a, cms + "/publish", "POST", { target: a.target, collectionId: a.collectionId, reviewed: a.reviewed }));
   read("prepare_deployment", "Read the target revision and server time before a rebuild.", { ...site, target },
     a => request(a, "/api/deploy", "GET", undefined, { target: a.target }));
   change("deploy_site", "Trigger a configured Vercel rebuild. Pass the revision from publish_site or prepare_deployment.",
     { ...site, target, revision, ...confirm }, a => request(a, "/api/deploy", "POST", { target: a.target, revision: a.revision }));
-  change("get_deployment_status", "Poll by deployment id or baseline after and triggered time since. Production readiness may finalize scheduled asset cleanup.",
+  change("get_deployment_status", "Poll by deployment id or baseline after and triggered time since. Keep polling a production build until it is READY or ERROR: that is when its items become published or return to the queue. Production readiness may finalize scheduled asset cleanup.",
     { ...site, target, revision, id: deployment, after: deployment, since: z.iso.datetime().optional() },
     a => request(a, "/api/deploy-status", "GET", undefined,
       { target: a.target, revision: a.revision, id: a.id, after: a.after, since: a.since }));
