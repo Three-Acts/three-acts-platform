@@ -13,6 +13,13 @@
       "transforms": [
         { "type": "request.path", "op": "set", "args": "/api/$endpoint" }
       ]
+    },
+    {
+      "src": "^/\\.well-known/(?<document>oauth-(?:protected-resource|authorization-server)(?:/.*)?)$",
+      "dest": "/api/index",
+      "transforms": [
+        { "type": "request.path", "op": "set", "args": "/.well-known/$document" }
+      ]
     }
   ]
 }
