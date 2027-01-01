@@ -9,14 +9,15 @@ import { joinNames } from "./team-text";
  * kept apart from the screen so it can be tested without rendering.
  */
 
-export type SettingsField = "name" | "replyTo" | "teamDomains" | "clientsCanInvite";
-export type SettingsDraft = { name: string; replyTo: string; teamDomains: string; clientsCanInvite: boolean };
-export type SettingsErrors = Partial<Record<Exclude<SettingsField, "clientsCanInvite">, string>>;
+export type SettingsField = "name" | "replyTo" | "teamDomains" | "clientsCanInvite" | "publicRepositories";
+export type SettingsDraft = { name: string; replyTo: string; teamDomains: string; clientsCanInvite: boolean; publicRepositories: boolean };
+export type SettingsErrors = Partial<Record<Exclude<SettingsField, "clientsCanInvite" | "publicRepositories">, string>>;
 
 export const SETTINGS_FIELDS = ["name", "replyTo", "teamDomains"] as const;
 
 export function settingsDraft(view: AgencySettingsView): SettingsDraft {
-  return { name: view.name, replyTo: view.replyTo ?? "", teamDomains: serializeTags(view.teamDomains), clientsCanInvite: view.clientsCanInvite };
+  const { name, replyTo, teamDomains, clientsCanInvite, publicRepositories } = view;
+  return { name, replyTo: replyTo ?? "", teamDomains: serializeTags(teamDomains), clientsCanInvite, publicRepositories };
 }
 
 const domainList = (value: string) => parseTags(value).map((domain) => domain.toLowerCase().replace(/^@/, ""));
@@ -29,6 +30,7 @@ export function changedFields(draft: SettingsDraft, saved: AgencySettingsView): 
   if (draft.replyTo.trim().toLowerCase() !== (saved.replyTo ?? "")) changed.push("replyTo");
   if (!sameList(domainList(draft.teamDomains), saved.teamDomains)) changed.push("teamDomains");
   if (draft.clientsCanInvite !== saved.clientsCanInvite) changed.push("clientsCanInvite");
+  if (draft.publicRepositories !== saved.publicRepositories) changed.push("publicRepositories");
   return changed;
 }
 
@@ -38,7 +40,8 @@ export function settingsPatch(draft: SettingsDraft, changed: SettingsField[]) {
     ...(changed.includes("name") ? { name: draft.name.trim() } : {}),
     ...(changed.includes("replyTo") ? { replyTo: draft.replyTo.trim() } : {}),
     ...(changed.includes("teamDomains") ? { teamDomains: domainList(draft.teamDomains) } : {}),
-    ...(changed.includes("clientsCanInvite") ? { clientsCanInvite: draft.clientsCanInvite } : {})
+    ...(changed.includes("clientsCanInvite") ? { clientsCanInvite: draft.clientsCanInvite } : {}),
+    ...(changed.includes("publicRepositories") ? { publicRepositories: draft.publicRepositories } : {})
   };
 }
 
@@ -66,7 +69,8 @@ const fieldNames: Record<SettingsField, string> = {
   name: "the agency name",
   replyTo: "the reply-to email",
   teamDomains: "the team email domains",
-  clientsCanInvite: "client invitations"
+  clientsCanInvite: "client invitations",
+  publicRepositories: "public repositories"
 };
 
 /** What leaving without saving loses. */

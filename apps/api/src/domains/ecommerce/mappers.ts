@@ -262,6 +262,8 @@ export function toOrder(record: CmsRecord): Order {
         country: stringValue(v.billingCountry)
       }
     } : {}),
+    // A delivery order always has both addresses, so one without the delivery address is collected.
+    ...(stringValue(v.billingName) && !stringValue(v.shippingAddress) ? { collection: true as const } : {}),
     trackingNumber: stringValue(v.trackingNumber)
   };
 }

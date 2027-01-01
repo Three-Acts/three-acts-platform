@@ -138,6 +138,7 @@ test("a withdrawn dependency invalidates the reviewed snapshot at launch, and a 
   const article = await queue("articles", "reviewed");
   await schedule([article]);
   await setPublishStatus("authors", [author.id], "not_published");
+  await publishQueued("authors");
   t.mock.timers.tick(60_000);
   assert.equal((await request()).release?.status, "stale");
   assert.equal((await listPublishedRecords("articles", {})).total, 0);

@@ -1,5 +1,5 @@
 import { describeCmsError } from "../cms/errors";
-import type { CmsRecord, CmsRecordValue, ImportRecordsOptions, JournalRebuildFailure, PublishStatus } from "../cms/types";
+import type { AwayRedirect, CmsRecord, CmsRecordValue, ImportRecordsOptions, JournalRebuildFailure, RequestedStatus } from "../cms/types";
 import { CmsError, isCmsError } from "../cms/types";
 import type { AddBookingRequest, BookingRequest } from "@three-acts/sdk/forms";
 import { recordNoun } from "../lib/format";
@@ -39,12 +39,16 @@ export type RecordListActions = {
   checkRestore: (id: string, count: number) => Promise<{ found: number; refreshError?: string }>;
   exportRecords: (records: CmsRecord[], format?: "backup") => void;
   markSubmissionRead: (recordId: string) => Promise<void>;
+  markSubmissionSpam: (recordId: string) => Promise<void>;
+  /** The checked ones, for robots that send many. */
+  markSelectedSpam: () => Promise<void>;
+  markSubmissionNotSpam: (recordId: string) => Promise<void>;
   /** Each says what went wrong by throwing, for the form that asked. */
   addBooking: (booking: AddBookingRequest) => Promise<CmsRecord>;
   moveBooking: (recordId: string, booking: BookingRequest) => Promise<CmsRecord>;
   /** The record stays, marked as cancelled. An open one gives way to the next in the list. */
   cancelBooking: (recordId: string) => Promise<void>;
-  updateStatus: (status: Exclude<PublishStatus, "published">, ids?: string[]) => Promise<void>;
+  updateStatus: (status: RequestedStatus, ids?: string[], redirect?: AwayRedirect | null) => Promise<void>;
   retryBulkIssue: (issue: BulkIssue) => Promise<void>;
   dismissBulkIssue: () => void;
   /** Re-reads records and the open record (if clean) after a publish changed statuses server-side. */
@@ -145,6 +149,20 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
       if (inboxRefused(INBOX, error)) store.set(removeInbox);
       // Someone else got there first, so what's on the screen is out of date.
       else if (isCmsError(error) && (error.code === "conflict" || error.code === "not_found") && session.meta.isCurrentCollection(INBOX)) void reload(INBOX).catch(() => undefined);
+      throw error;
+    }
+  };
+
+  const markSubmission = async (recordId: string, send: () => Promise<CmsRecord> | undefined, notice: string) => {
+    if (!session.meta.isCurrentRecord(INBOX, recordId)) throw new Error("Submission unavailable");
+    try {
+      const saved = await send();
+      if (!saved) throw new Error("Submission unavailable");
+      showChanged(saved);
+      void refreshCollections();
+      if (session.meta.isCurrentRecord(INBOX, recordId)) setNotice(notice);
+    } catch (error) {
+      if (inboxRefused(INBOX, error)) store.set(removeInbox);
       throw error;
     }
   };
@@ -318,7 +336,7 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
         const refused = isImportRefusal(error);
         // Without an answer the rows may be saved, so the list shows what's there before anyone retries.
         if (!refused) await refresh().catch(() => undefined);
-        throw new ImportFailedError(refused ? describeCmsError(error) : `${describeCmsError(error)} Some rows may have been imported. Check the list before trying again.`, refused);
+        throw new ImportFailedError(refused ? describeCmsError(error) : "It isn’t clear whether the import finished, and some rows may be in. Check the list before you import again.", refused);
       }
 
       // The import is saved from here on: a list that fails to reload catches up on its next load.
@@ -350,20 +368,28 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
       }
     },
 
-    async markSubmissionRead(recordId) {
-      const id = "form-submissions";
-      if (!data.markSubmissionRead || !session.meta.isCurrentRecord(id, recordId)) throw new Error("Submission unavailable");
-      try {
-        const saved = await data.markSubmissionRead(recordId);
-        writer.replaceRecord(id, saved);
-        void refreshCollections();
-        if (!session.meta.isCurrentRecord(id, recordId)) return;
-        store.set((state) => ({ ...state, session: { ...state.session, draft: saved, lastSaved: saved } }));
-        setNotice("Marked as read for everyone");
-      } catch (error) {
-        if (inboxRefused(id, error)) store.set(removeInbox);
-        throw error;
-      }
+    markSubmissionRead: (recordId) => markSubmission(recordId, () => data.markSubmissionRead?.(recordId), "Marked as read for everyone"),
+    markSubmissionNotSpam: (recordId) => markSubmission(recordId, () => data.markSubmissionNotSpam?.(recordId), "Moved out of spam"),
+    markSubmissionSpam: (recordId) => markSubmission(recordId, () => data.markSubmissionSpam?.(recordId), "Marked as spam"),
+
+    async markSelectedSpam() {
+      const ids = Array.from(store.get().list.selectedIds);
+      const mark = data.markSubmissionSpam;
+      if (!mark || !ids.length) return;
+      setError(null);
+      const results = await Promise.allSettled(ids.map((id) => mark(id)));
+      const saved = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+      const failures = results.flatMap((result) => result.status === "rejected" ? [result.reason as unknown] : []);
+      if (failures.some((error) => inboxRefused(INBOX, error))) return store.set(removeInbox);
+      for (const record of saved) showChanged(record);
+      void refreshCollections();
+      if (!session.meta.isCurrentCollection(INBOX)) return;
+      setList((list) => {
+        const selectedIds = new Set([...list.selectedIds].filter((id) => !saved.some((record) => record.id === id)));
+        return { selectedIds, selectionMode: list.selectionMode && selectedIds.size > 0 };
+      });
+      if (saved.length) setNotice(`Marked ${saved.length} ${noun(saved.length)} as spam`);
+      if (failures.length) setError(`${failures.length === 1 ? "One submission wasn’t" : `${failures.length} submissions weren’t`} marked. ${describeCmsError(failures[0])}`);
     },
 
     async addBooking(booking) {
@@ -439,7 +465,7 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
     },
 
     /** Bulk status override for the selection toolbar's "Update items" menu. */
-    async updateStatus(status, ids = Array.from(store.get().list.selectedIds)) {
+    async updateStatus(status, ids = Array.from(store.get().list.selectedIds), redirect) {
       const collection = activeCollection();
       if (!collection || ids.length === 0) return;
       // This also covers the refused-batch toast's “Update the others” path.
@@ -455,7 +481,7 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
 
       try {
         const collectionId = collection.id;
-        const updated = await data.setPublishStatus(collectionId, ids, status, (journalRebuildFailures) => setNotice({ journalRebuildFailures }));
+        const updated = await data.setPublishStatus(collectionId, ids, status, redirect);
         const updatedById = new Map(updated.map((record) => [record.id, record] as const));
         if (session.meta.isCurrentCollection(collectionId)) {
           const page = store.get().list.articlePage;
@@ -489,7 +515,7 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
                 })
             : [];
           const failing = new Set(records.map((record) => record.id));
-          setList({ bulkIssue: { status, message: describeCmsError(error), records, otherIds: records.length ? ids.filter((id) => !failing.has(id)) : [] } });
+          setList({ bulkIssue: { status, redirect, message: describeCmsError(error), records, otherIds: records.length ? ids.filter((id) => !failing.has(id)) : [] } });
         } else {
           setError(describeCmsError(error));
         }
@@ -501,7 +527,7 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
       // must never apply to a new selection, even if the same IDs were rechecked.
       const list = store.get().list;
       if (issue !== list.bulkIssue || !list.selectionMode || !issue.otherIds.every((id) => list.selectedIds.has(id))) return;
-      await actions.updateStatus(issue.status, issue.otherIds);
+      await actions.updateStatus(issue.status, issue.otherIds, issue.redirect);
     },
 
     dismissBulkIssue: () => setList({ bulkIssue: null }),

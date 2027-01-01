@@ -32,24 +32,26 @@ function stop(provider: HostingProvider, message: string): never {
   throw new HostingError(provider, message);
 }
 
-export const managedSites = () => process.env.SOURCE_MANAGED_SITES === "1";
+/** Every site belongs in this template, in the agency's own GitHub organization. */
+const TEMPLATE = "three-acts-web";
+
+/** A new site gets its own repository and projects once either provider is connected. `policy` says what is still missing. */
+export const managedSites = () => sharedCms() && Boolean(process.env.SOURCE_GITHUB_TOKEN || process.env.SOURCE_VERCEL_TOKEN);
 
 export function policy() {
-  const { SOURCE_GITHUB_ORG: org, SOURCE_WEB_TEMPLATE: template, SOURCE_VERCEL_TEAM_ID: team,
-    SOURCE_REPO_VISIBILITY: visibility, SOURCE_API_ORIGIN: api, R2_PUBLIC_ORIGIN: media } = process.env;
+  const { SOURCE_GITHUB_ORG: org, SOURCE_VERCEL_TEAM_ID: team, SOURCE_API_ORIGIN: api, R2_PUBLIC_ORIGIN: media } = process.env;
   const name = /^[a-zA-Z0-9][a-zA-Z0-9-]*$/;
-  if (!org || !name.test(org) || !template || !name.test(template) || !process.env.SOURCE_GITHUB_TOKEN ||
-      (visibility !== "public" && visibility !== "private")) {
-    stop("github", "GitHub isn’t set up for new sites. Check SOURCE_GITHUB_ORG, SOURCE_WEB_TEMPLATE, SOURCE_REPO_VISIBILITY and SOURCE_GITHUB_TOKEN on the API.");
+  if (!org || !name.test(org) || !process.env.SOURCE_GITHUB_TOKEN) {
+    stop("github", "GitHub isn’t set up for new sites. Check SOURCE_GITHUB_ORG and SOURCE_GITHUB_TOKEN on the API.");
   }
   if (!team || !/^team_[A-Za-z0-9]+$/.test(team) || !process.env.SOURCE_VERCEL_TOKEN) {
     stop("vercel", "Vercel isn’t set up for new sites. Check SOURCE_VERCEL_TEAM_ID and SOURCE_VERCEL_TOKEN on the API.");
   }
-  if (!managedSites() || !sharedCms() || !buildCredential("test", "test") || !api || !media ||
+  if (!sharedCms() || !buildCredential("test", "test") || !api || !media ||
       ![api, media].every(value => URL.parse(value)?.origin === value && value.startsWith("https://"))) {
-    throw new ApiError(503, "hosting_unavailable", "Check SOURCE_SHARED_CMS, SOURCE_STAGING_KEY, SOURCE_API_ORIGIN and R2_PUBLIC_ORIGIN on the API.");
+    throw new ApiError(503, "hosting_unavailable", "Check SOURCE_STAGING_KEY, SOURCE_API_ORIGIN and R2_PUBLIC_ORIGIN on the API.");
   }
-  return { org, template, team, visibility: visibility as SiteHosting["visibility"], api, media };
+  return { org, template: TEMPLATE, team, api, media };
 }
 
 /** An actionable cause from the status alone. Provider error bodies can hold tokens and private names. */

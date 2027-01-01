@@ -86,7 +86,11 @@ export function importedText(field: CmsField, value: string): string {
 
 const columnTypes: Partial<Record<CmsField["type"], ListColumn["valueType"]>> = { boolean: "boolean", datetime: "datetime", number: "number" };
 
-const fieldColumn = ({ key, label, type }: CmsField): ListColumn => ({ key, label, ...(columnTypes[type] ? { valueType: columnTypes[type] } : {}) });
+const fieldColumn = ({ key, label, type }: CmsField): ListColumn => ({
+  key, label, ...(columnTypes[type] ? { valueType: columnTypes[type] } : {}),
+  // Room for "Facebook ad → Instagram link → Google ad".
+  ...(key === "visitSource" ? { width: "minmax(284px, 1fr)" } : {})
+});
 
 /**
  * The API lists every custom collection by name, status and date alone. The

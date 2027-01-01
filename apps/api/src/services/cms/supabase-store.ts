@@ -5,7 +5,9 @@ import {
   collectionRegistry,
   validateRouteChanges,
   columnForField,
+  emptyNumber,
   hasPublishWorkflow,
+  isLeaving,
   resolveSavedStatus,
   systemColumnsFor,
   type CmsCollection,
@@ -18,7 +20,7 @@ import {
 } from "../../domains/cms-schema/index.js";
 import { getServiceClient } from "../supabase.js";
 import type { RecordVersion, VersionQuery } from "./versions.js";
-import { articlePublicationTime, cmsBuckets, keepPaused, publicSnapshot, type CmsBlobStore, type CmsDataStore, type FileDeletionQuery, type NewRecordRow, type PublicationQueues, type QueuedFileDeletion, type StoredBlob, type UpdateRecordOptions } from "./store.js";
+import { articlePublicationTime, cmsBuckets, keepPaused, publicSnapshot, withStockChange, type CmsBlobStore, type CmsDataStore, type FileDeletionQuery, type NewRecordRow, type PublicationQueues, type QueuedFileDeletion, type StoredBlob, type UpdateRecordOptions } from "./store.js";
 
 /** Field types whose backing column is free text and safe to `ilike` search over. */
 const SEARCHABLE_FIELD_TYPES = new Set<CmsField["type"]>(["text", "textarea", "slug"]);
@@ -77,7 +79,7 @@ function containsPattern(term: string): string {
 function toRecordValue(field: CmsField, raw: unknown): CmsRecordValue {
   if (raw === null || raw === undefined) {
     if (field.type === "boolean") return false;
-    if (field.type === "number") return 0;
+    if (field.type === "number") return emptyNumber(field);
     return "";
   }
 
@@ -180,8 +182,8 @@ function mapRecordToRow(collection: CmsCollection, values: Record<string, CmsRec
     if (collection.id === "form-submissions" && field.key === "customFields" && !value) continue;
     // The same applies to newer fields. Turning one off again is still written.
     if (Object.hasOwn(addedFields, field.key) && !value && !stored?.[field.key]) continue;
-    // Only the payment functions set this. Order edits stay compatible with databases without the column.
-    if (collection.id === "orders" && field.key === "testPayment" && !value) continue;
+    // Only checkout sets these. Order edits stay compatible with databases without the columns.
+    if (collection.id === "orders" && (field.key === "testPayment" || field.key === "visitSource") && !value) continue;
     row[column] = value === undefined || ((field.type === "datetime" || field.storageType === "uuid") && value === "") ? null : value;
   }
 
@@ -225,7 +227,7 @@ export class SupabaseDataStore implements CmsDataStore {
       const columns = articleTimes ? "*,cms_article_publication_times(modified_at)" : recordColumns(collection);
       let query = client.from(collection.tableName).select<string, Record<string, unknown>>(columns, { count: "exact" });
       if (live) {
-        query = query.not(sys.liveValues, "is", null).in(sys.publishStatus, ["published", "draft", "queued_to_publish"]);
+        query = query.not(sys.liveValues, "is", null).in(sys.publishStatus, ["published", "draft", "queued_to_publish", "queued_to_unpublish"]);
       } else if (options.publishStatus) {
         query = query.eq(sys.publishStatus, options.publishStatus);
       }
@@ -282,7 +284,7 @@ export class SupabaseDataStore implements CmsDataStore {
           record.modifiedAt = clock?.modified_at ?? articlePublicationTime(record);
         }
         // Never fall back to working values for a public response.
-        return publicSnapshot(collection, record);
+        return publicSnapshot(record);
       }),
       total
     };
@@ -395,11 +397,12 @@ export class SupabaseDataStore implements CmsDataStore {
     return (data ?? []).map((row: Record<string, unknown>) => mapRowToRecord(collection, row));
   }
 
-  async updateRecord(collection: CmsCollection, record: CmsRecord, expectedModifiedAt?: string, options?: UpdateRecordOptions): Promise<CmsRecord | "conflict" | null> {
+  async updateRecord(collection: CmsCollection, input: CmsRecord, expectedModifiedAt?: string, options?: UpdateRecordOptions): Promise<CmsRecord | "conflict" | null> {
     const client = this.getClient();
     const sys = systemColumnsFor(collection);
-    const stored = await this.getRecord(collection, record.id);
+    const stored = await this.getRecord(collection, input.id);
     if (!stored) return null;
+    const record = withStockChange(input, stored, options?.stockChange);
     if (expectedModifiedAt !== undefined && stored.modifiedAt !== expectedModifiedAt) return "conflict";
 
     const storedLive = stored.liveValues ?? null;
@@ -415,6 +418,9 @@ export class SupabaseDataStore implements CmsDataStore {
       }
     }
 
+    // Units can sell between the read and this write.
+    if (options?.stockChange === 0) delete row.inventory;
+
     const payload: Record<string, unknown> = {
       ...await this.checkedRoutes(collection, [{ ...record, publishStatus: status }]),
       ...row,
@@ -427,14 +433,20 @@ export class SupabaseDataStore implements CmsDataStore {
     };
     // Always condition on the snapshot we read, including system writes.
     // A concurrent promotion/edit must not be overwritten by this request.
-    const { data, error } = await client.from(collection.tableName).update(payload)
-      .eq(sys.id, record.id).eq(sys.modifiedAt, stored.modifiedAt).select<string, Record<string, unknown>>(recordColumns(collection));
+    let update = client.from(collection.tableName).update(payload).eq(sys.id, record.id).eq(sys.modifiedAt, stored.modifiedAt);
+    if (options?.stockChange) update = update.eq("inventory", stored.values.inventory);
+    const { data, error } = await update.select<string, Record<string, unknown>>(recordColumns(collection));
     requireAddedColumns(collection, error);
     if (error?.code === "PT409") throw new CmsError("conflict", error.message);
     if (error?.code === "23505" && collection.id === "discount-codes") throw discountConflict();
     if (error) throw error;
     if (data && data.length > 0) return mapRowToRecord(collection, data[0] as Record<string, unknown>);
-    return await this.getRecord(collection, record.id) ? "conflict" : null;
+    const current = await this.getRecord(collection, record.id);
+    // Only the count moved: a sale came between. The change is added to what is left.
+    if (options?.stockChange && current?.modifiedAt === stored.modifiedAt && current.values.inventory !== stored.values.inventory) {
+      return this.updateRecord(collection, input, stored.modifiedAt, options);
+    }
+    return current ? "conflict" : null;
   }
 
   async deleteRecord(collection: CmsCollection, recordId: string, expectedModifiedAt?: string): Promise<boolean> {
@@ -509,17 +521,33 @@ export class SupabaseDataStore implements CmsDataStore {
     const now = new Date().toISOString();
 
     const check = status === "queued_to_publish" ? await this.checkedRoutes(collection, new Set(recordIds)) : {};
-    const { data, error } = await client
-      .from(collection.tableName)
-      .update({ ...check, [sys.publishStatus]: status, [sys.modifiedAt]: now, ...(hasPublishWorkflow(collection) && status === "not_published" ? { [sys.liveValues]: null } : {}) })
-      .in(sys.id, recordIds)
-      .select<string, Record<string, unknown>>(recordColumns(collection));
-    if (error?.code === "PT409") throw new CmsError("conflict", error.message);
-    if (error) {
-      throw error;
-    }
+    // A live item asked to come off waits for the next publish, and one kept after all goes back to what it was.
+    const groups = new Map<PublishStatus, string[]>();
+    const read = new Map<string, CmsRecord>();
+    if (hasPublishWorkflow(collection) && status !== "queued_to_publish") {
+      for (const record of await this.recordsByIds(collection, recordIds)) {
+        const next = status === "not_published" || isLeaving(record)
+          ? resolveSavedStatus(collection, record, status, record.values).publishStatus : status;
+        groups.set(next, [...groups.get(next) ?? [], record.id]);
+        read.set(record.id, record);
+      }
+    } else groups.set(status, recordIds);
 
-    const records = (data ?? []).map((row: Record<string, unknown>) => mapRowToRecord(collection, row));
+    const records: CmsRecord[] = [];
+    for (const [next, ids] of groups) {
+      let update = client
+        .from(collection.tableName)
+        .update({ ...check, [sys.publishStatus]: next, [sys.modifiedAt]: now })
+        .in(sys.id, ids);
+      // A publish in between could have changed what is live, which decided the status.
+      if (read.size) update = update.in(sys.publishStatus, [...new Set(ids.map((id) => read.get(id)!.publishStatus))]);
+      const { data, error } = await update
+        .select<string, Record<string, unknown>>(recordColumns(collection));
+      if (error?.code === "PT409") throw new CmsError("conflict", error.message);
+      if (error) throw error;
+      if (read.size && data?.length !== ids.length) throw new CmsError("conflict", "Some of these items just changed. Reload and try again.");
+      records.push(...(data ?? []).map((row: Record<string, unknown>) => mapRowToRecord(collection, row)));
+    }
     const byId = new Map(records.map((record) => [record.id, record]));
     return recordIds.map((id) => byId.get(id)).filter((record): record is CmsRecord => Boolean(record));
   }
@@ -567,7 +595,7 @@ export class SupabaseDataStore implements CmsDataStore {
 export class SupabaseBlobStore implements CmsBlobStore {
   readonly name = "supabase";
 
-  async upload(input: { bucket: string; path: string; contentType: string; data: Buffer }): Promise<{ path: string; url: string }> {
+  async upload(input: { bucket: string; path: string; contentType: string; data: Uint8Array }): Promise<{ path: string; url: string }> {
     const client = requireClient();
     const { error } = await client.storage.from(input.bucket).upload(input.path, input.data, {
       contentType: input.contentType,

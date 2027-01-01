@@ -77,6 +77,38 @@ export async function checkMembership({ call, query, owner, admin, editor, a, b 
   await update({ roles: ["advanced"], version: member.version + 1, suspended: true });
   await get(resource, a.token, 403);
   assert.deepEqual(await get(access, a.token), { suspended: true, roles: [], permissions: [] });
+
+  // A file of members keeps each level and end date, and can be run again.
+  const people = (rows, status = 200, options) => call("POST", "/cms/people/import", { auth: admin, body: { people: rows }, status, ...options });
+  const file = [
+    { name: "Cy", email: "cy@example.test", role: "advanced", roleEndsOn: "2999-03-31" },
+    { name: "Di", email: "di@example.test", role: "Reader" },
+    { name: "Eve", email: "eve@example.test" },
+    { name: "Ben", email: b.user.email, role: "Reader" }
+  ];
+  const wrong = await people([...file, { name: "Flo", email: "flo@example.test", role: "Subscribers" }], 400);
+  assert.match(wrong.message, /^Import row 5: This website has no role called “Subscribers” that you can give people\. Use “/);
+  assert.match((await people([{ name: "Flo", email: "flo@example.test", role: "Advanced", roleEndsOn: "2027-02-31" }], 400)).message, /^Import row 1: Role ends must be a date/);
+  const imported = async () => Object.fromEntries((await get(rosterPath, admin)).members.map(row => [row.email, row]));
+  assert.equal((await imported())["cy@example.test"], undefined, "a refused file adds nobody");
+  const { people: added, skipped, roles } = await people(file);
+  assert.deepEqual([added.length, skipped, roles], [3, 1, 2]);
+  const rows = await imported();
+  assert.deepEqual([rows["cy@example.test"].roles, rows["cy@example.test"].endsOn, rows["cy@example.test"].status], [["advanced"], "2999-03-31", "invited"]);
+  assert.deepEqual([rows["di@example.test"].roles, rows["di@example.test"].endsOn], [["reader"], null]);
+  assert.deepEqual([rows["eve@example.test"].roles, rows["eve@example.test"].version], [[], 0]);
+  assert.deepEqual(rows[b.user.email].roles, ["advanced"], "a role staff gave stays");
+  await query("delete from source_private.member_assignments a using source_private.member_policies p where a.workspace=p.workspace and a.site=p.site and a.identity_id='" + rows["di@example.test"].id + "';");
+  assert.deepEqual(await people(file), { people: [], skipped: 4, roles: 1 }, "the same file finishes an import that stopped");
+  // Source renews or clears the end date. An update without one leaves it alone.
+  const cy = { id: rows["cy@example.test"].id, roles: ["advanced"] };
+  await update({ ...cy, version: 1 });
+  assert.equal((await imported())["cy@example.test"].endsOn, "2999-03-31");
+  await update({ ...cy, version: 2, endsOn: "31/03/2999" }, 400);
+  await update({ ...cy, version: 2, endsOn: null });
+  assert.equal((await imported())["cy@example.test"].endsOn, null);
+  assert.match((await people([{ name: "Flo", email: "flo@example.test", role: "Advanced" }], 400, journal)).message, /has no role called “Advanced” that you can give people\. It has none yet/);
+
   const sibling = await get(rosterPath, admin, 200, journal);
   assert.deepEqual(sibling.members, []);
   await call("PUT", policyPath, { ...journal, auth: owner, body: { ...body, version: 0 } });

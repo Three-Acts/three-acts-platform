@@ -15,7 +15,7 @@ In Source, open Settings → Publishing, verify the new domain and review the co
 
 A managed website moves from its Vercel address to its first custom domain the same way. As soon as the domain is valid the Vercel address stops being a publishing destination, and production stays unavailable until the address is updated. Rebuild production afterwards so its canonical links use the new domain. Removing the last custom domain returns the site to its Vercel address.
 
-For managed websites, Source synchronizes the verified primary address with the directory and Vercel configuration. For manually configured sites with an explicit API `PUBLISH_VERIFY_ORIGIN`, update it to the new serving origin. Production stays unavailable until it matches. Web's `VITE_SITE_URL` must match that origin unless this site deliberately advertises an alternate canonical. For that case set the site's API `PUBLISH_CANONICAL_ORIGIN` and Web's `VITE_SITE_URL` to the same public HTTPS origin. This override leaves the serving host check in place. Configuration keys on the API use the workspace and site prefix from step 1.
+For managed websites, Source synchronizes the verified primary address with the directory and Vercel configuration. For manually configured sites with an explicit API `PUBLISH_VERIFY_ORIGIN`, update it to the new serving origin. Production stays unavailable until it matches. Web's `VITE_SITE_URL` must match that origin unless this site deliberately advertises an alternate canonical. For that case set `canonicalOrigin` in the site's [setup](../site-settings.md#setup), or locally `PUBLISH_CANONICAL_ORIGIN`, and Web's `VITE_SITE_URL` to the same public HTTPS origin. This override leaves the serving host check in place. Configuration keys on the API use the workspace and site prefix from step 1.
 
 Use **Check again**, then rebuild production. Old builds without the matching canonical marker require a rebuild too. Verify the generated canonical, sharing URL and sitemap. Before removing the old alias, check page-specific canonical overrides, payment returns and any callbacks registered outside Source. Change the webhook address at the payment provider the same day. Until then its messages don't arrive. Domain changes never rewrite those settings.
 
@@ -30,6 +30,17 @@ Selection limits which working copies become public. The website still rebuilds 
 A slug is one part of a page's address. An item with a slug of `.` or `..`, one containing `/ \ ? # %` or line breaks, or one over 255 bytes can be saved as a draft but can't be queued, previewed or published. A slug that is already live stays editable unless the website could not build it.
 
 Staging starts from current production values and overlays only the selected changes. Each staging publication replaces the previous staging snapshot. Staging never advances the production revision.
+
+## Take content off the website
+
+Unpublishing waits for the next publish, like any other change. The item gets the status `queued_to_unpublish` and stays live, in every language, until a publish that includes it. That publish removes everything that is waiting with one rebuild, also when nothing else changed. Saving other edits to the item doesn't call it off. Choosing `draft` or `queued_to_publish` does.
+
+- **Pages from the website's code** can't leave the content, because they aren't in it. Their page settings carry a read-only `offline` value, which is published like the rest. The website then leaves the page out of its build, menus, sitemap and `llms.txt`. The home page can't be unpublished. Settings of an unpublished page can't be deleted, since the page would come back.
+- **Redirects** for a page that comes off are ordinary rules that the API writes with a `ruleId` starting with `away:`. They are served only while the page is off the website, so they can't hide a live page. Calling the unpublish off deletes them, and so does the publish that brings the page back. An editor can change the target in Settings → Redirects, but not the address.
+- **Links** come from two places. The API searches every saved item for references and addresses. The website lists the links between the pages in its own code in `three-acts-pages.json`. A link to one CMS item that is written into the website's code is not found.
+- **Journal readers** drop the item when they rebuild, but the redirect belongs to the website that owns the item.
+
+Apply `schema/shared/022_queue_unpublish.sql` to the shared database, and `schema/migrations/20261231070924_queue_unpublish.sql` to a dedicated one, before deploying this API version. Then run `npm run schema:extensions` again for a dedicated database with collections of its own, so that their tables accept the new status.
 
 Apply `schema/migrations/20261218105000_article_publication_time.sql` to every site database before deploying this API version. It stores the last article publication time separately so editing or queuing a draft leaves the live article’s structured data and sitemap dates unchanged. For older articles with unpublished edits, the migration uses the live article date or the creation date until the next publication. It leaves the editor’s modification time and version history intact.
 

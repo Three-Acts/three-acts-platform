@@ -2,12 +2,13 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { WarningIcon } from "@phosphor-icons/react";
 import { SchemaMarkupField } from "./page-settings/fields";
-import { useCmsConnection, useSiteAdministration } from "../../cms/backend-context";
+import { useCmsConnection, useSiteAdministration, useSiteTimeZone } from "../../cms/backend-context";
 import type { CmsField, ImageField } from "../../cms/types";
 import { parseSchemaMarkup, TRANSLATIONS } from "../../cms/types";
 import { checkAnalyticsId, isAnalyticsProvider, validateFieldValue } from "@three-acts/authoring/cms";
 import { discardPageCopy } from "../../lib/discard-copy";
 import { formatDateTime } from "../../lib/format";
+import { zoneName } from "../../lib/time-zone";
 import { fieldIn, languageName, rulesFor, siteLanguages } from "../../lib/languages";
 import { searchWarning } from "../../lib/search-warning";
 import { isUnsaved, unsavedRecord } from "../../lib/unsaved-record";
@@ -33,6 +34,7 @@ import { WebsiteMembers } from "./website-members";
 import { SiteActivity } from "./site-activity";
 import { LanguageControl } from "./language-control";
 import { LanguageRulesControl } from "./language-rules-control";
+import TimeZoneDialog from "../site-content/time-zone-dialog";
 import { LiveValues } from "./live-values";
 import { useSiteServices } from "../../hooks/use-site-services";
 import { useSiteUsage } from "../../hooks/use-site-usage";
@@ -95,6 +97,8 @@ type Props = SettingsViewProps & {
   onRestored: () => void;
   /** The section now shown. */
   onSectionChange: (section: SettingsSection) => void;
+  /** Bookings in the open collections follow the new time zone. */
+  onTimeZoneChanged: () => void;
   /** Whether the site has a shop, and so shop settings. */
   sells: boolean;
 };
@@ -109,12 +113,15 @@ export function SiteSettingsView({
   onSaved,
   onSectionChange,
   onSelectionChange,
+  onTimeZoneChanged,
   redirectCollection,
   sells
 }: Props) {
   const { backend: { data, name }, apiFetch, capabilities, site, workspace } = useCmsConnection();
   const siteName = site?.name;
   const administration = useSiteAdministration();
+  const timeZone = useSiteTimeZone();
+  const [choosingZone, setChoosingZone] = useState(false);
   const usage = useSiteUsage(administration?.manageSite ? administration.content.usage : undefined);
   const settingsRecord = useSettingsRecord({ collection, onDirtyChange: ignoreDirtyChange, onSaved });
   const { draft, isDirty, language, lastSaved, load, own, save, stored, updateValue, uploadAsset, uploadGallery, uploadGalleryItem, uploadingField } = settingsRecord;
@@ -145,6 +152,7 @@ export function SiteSettingsView({
   const manageSite = administration?.manageSite ?? false;
   const { services, failed, retry } = useSiteServices(manageSite && name === "rest" ? apiFetch : undefined);
   // The sender uses the agency's email account, and the reports its Google account, so only the agency sets them.
+  // A shop's own administrators choose what a sale sends.
   const managesAgencySettings = Boolean(administration && capabilities?.delete);
   const isService = activeSection === "members" || activeSection === "activity" || activeSection === "live";
   const available: Record<SettingsSection, boolean> = {
@@ -157,7 +165,7 @@ export function SiteSettingsView({
     analytics: true,
     redirects: Boolean(redirectCollection),
     shop: manageSite && sells,
-    emails: managesAgencySettings,
+    emails: managesAgencySettings || (manageSite && sells),
     history: manageSite
   };
   // Preserve direct links while the server checks which tools this site uses.
@@ -272,7 +280,10 @@ export function SiteSettingsView({
   if (section === "shop" || section === "emails") {
     return (
       <SiteSettingsLayout {...layoutProps}>
-        <ConfigPage key={section} onDirtyChange={setNestedDirty} page={section} />
+        <ConfigPage
+          key={section} onDirtyChange={setNestedDirty} page={section}
+          siteName={String((lastSaved?.liveValues ?? lastSaved?.values)?.siteName || siteName || "Your shop")}
+        />
       </SiteSettingsLayout>
     );
   }
@@ -512,6 +523,21 @@ export function SiteSettingsView({
           ) : null}
 
           {otherFields.length > 0 ? <EditorSection title="Other">{otherFields.map(renderField)}</EditorSection> : null}
+
+          {page === "general" && administration && manageSite ? (
+            <EditorSection title="Time zone">
+              <FactList>
+                <Fact label="Website time zone">
+                  <span className="flex min-w-0 items-center gap-3">
+                    <span className="min-w-0 truncate">{zoneName(timeZone)}</span>
+                    <Button aria-label="Change the time zone" onClick={() => setChoosingZone(true)}>Change…</Button>
+                  </span>
+                </Fact>
+              </FactList>
+              <p className="m-0 mt-4 text-ui text-cms-subtle">Dates you enter appear on the website in this time zone. Bookings use it too.</p>
+              {choosingZone ? <TimeZoneDialog content={administration.content} onChanged={onTimeZoneChanged} onClose={() => setChoosingZone(false)} /> : null}
+            </EditorSection>
+          ) : null}
 
           {page === "general" && manageSite ? (
             <EditorSection title="Usage">

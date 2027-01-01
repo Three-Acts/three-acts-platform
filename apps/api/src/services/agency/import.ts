@@ -37,7 +37,7 @@ export async function importAgencyFromEnvironment(now: string, options: { requir
     throw new ApiError(503, "agency_unconfigured", "Add the owner's email and password to CMS_EDITORS before the first sign-in.");
   }
 
-  const doc = emptyAgency({ name: process.env.CMS_AGENCY_NAME?.trim() || "Agency" });
+  const doc = emptyAgency({ name: "Agency" });
   const people = new Map<string, Person>();
   const personFor = (email: string): Person => {
     const normalized = normalizeEmail(email);

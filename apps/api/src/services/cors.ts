@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { VISIT_SOURCE_HEADER } from "../contracts/analytics/index.js";
 
 const defaultAllowedOrigins = [
   "http://localhost:5173",
@@ -10,12 +11,13 @@ const defaultAllowedOrigins = [
   "http://localhost:4173"
 ];
 
-const getAllowedOrigins = () => {
-  const configuredOrigins = process.env.API_ALLOWED_ORIGINS?.split(",")
-    .map((origin) => origin.trim())
-    .filter(Boolean);
+/** Source itself, and any other address the operator listed. */
+export const configuredOrigins = (): string[] =>
+  [process.env.CMS_ORIGIN ?? "", ...(process.env.API_ALLOWED_ORIGINS ?? "").split(",")].map((origin) => origin.trim()).filter(Boolean);
 
-  return configuredOrigins?.length ? configuredOrigins : defaultAllowedOrigins;
+const getAllowedOrigins = () => {
+  const configured = configuredOrigins();
+  return configured.length ? configured : defaultAllowedOrigins;
 };
 
 export const applyCors = (
@@ -38,7 +40,7 @@ export const applyCors = (
   }
 
   response.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
-  response.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Workspace, X-Site, Idempotency-Key");
+  response.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Workspace, X-Site, Idempotency-Key, " + VISIT_SOURCE_HEADER);
 };
 
 export const handleOptions = (

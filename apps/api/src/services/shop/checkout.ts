@@ -29,7 +29,7 @@ import { typedTextProblem } from "../typed-text.js";
 import { workspaceEnv } from "../workspaces.js";
 import { assertHostedTotal, hostedReturnUrls, PaymentBelowMinimum, publicPaymentOptions } from "../finance/checkout.js";
 import type { CheckoutPlan } from "../finance/store.js";
-import { simulatedCheckout } from "./simulated-checkout.js";
+import { orderAddresses, simulatedCheckout } from "./simulated-checkout.js";
 import { findDiscount, listLiveProducts } from "./catalogue.js";
 import { getPaymentProvider } from "./payments.js";
 import { checkoutPreference } from "./checkout-preference.js";
@@ -191,7 +191,7 @@ async function resolveLines(lines: CartLine[]): Promise<ResolvedLine[]> {
       }
     }
     if (!isSellingPrice(product.price)) fail("A product price is invalid.");
-    if (!isPurchasable(product)) fail(`"${product.title}" is not available for purchase.`);
+    if (!isPurchasable(product)) fail(`"${product.title}" is ${product.availability === "out_of_stock" ? "out of stock" : "not available for purchase"}.`);
     if (product.availability !== "preorder" && line.quantity > product.inventory) {
       fail(`Only ${product.inventory} left of "${product.title}".`);
     }
@@ -259,11 +259,17 @@ export function sitePricing(): ShopPricing | undefined {
 }
 
 export function quoteDestination(): QuoteDestination {
-  const shipping = sitePricing()?.shipping;
+  const pricing = sitePricing();
+  const shipping = pricing?.shipping;
   const defaultCountry = shipping?.defaultCountry === undefined
     ? shipping?.domesticCountry ?? shopConfig.shipping.domesticCountry
     : shipping.defaultCountry;
-  return { defaultCountry, delivery: shipping?.delivery === true };
+  return { defaultCountry, delivery: shipping?.delivery === true, collection: collects(pricing, "collection") };
+}
+
+/** Whether a shop that delivers hands this order over instead. */
+function collects(pricing: ShopPricing | undefined, method: ShippingMethod): boolean {
+  return method === "collection" && pricing?.shipping.delivery === true && pricing.shipping.offerCollection === true;
 }
 
 async function resolvePricedCart(
@@ -280,7 +286,8 @@ async function resolvePricedCart(
   let shippingMethod = options.shippingMethod;
   if (pricing) {
     if (shippingMethod === "collection") {
-      if (pricing.shipping.delivery || pricing.shipping.domestic || pricing.shipping.international) fail("Collection is unavailable for this website.");
+      const { delivery, domestic, international } = pricing.shipping;
+      if (!collects(pricing, shippingMethod) && (delivery || domestic || international)) fail("Collection is unavailable for this website.");
     } else {
       shippingMethod = options.country === pricing.shipping.domesticCountry ? "domestic" : "international";
     }
@@ -294,6 +301,8 @@ async function resolvePricedCart(
     }
     if (!discountApplies(breakdown.subtotal, code)) throw new DiscountRejected("The minimum subtotal for this code has not been reached.");
     if (breakdown.total >= priceCart(resolvedLines, destination).total) {
+      // Collection has no fee to reduce. The code can still count once the buyer chooses delivery.
+      if (collects(pricing, shippingMethod)) throw new DiscountRejected("This code does not reduce the current order total.", { destinationDependent: true });
       const alternate = shippingMethod === "domestic" ? "international" : "domestic";
       if (code.kind === "free_shipping" && priceCart(resolvedLines, { ...destination, shippingMethod: alternate }).shippingTotal > 0) {
         throw new DiscountRejected("Shipping is already free for this destination.", { destinationDependent: true });
@@ -301,7 +310,7 @@ async function resolvePricedCart(
       throw new DiscountRejected("This code does not reduce the current order total.");
     }
   }
-  return { resolvedLines, currency, discount, breakdown, delivery: pricing?.shipping.delivery === true };
+  return { resolvedLines, currency, discount, breakdown, delivery: pricing?.shipping.delivery === true, collected: collects(pricing, options.shippingMethod) };
 }
 
 /** Preview uses the same stock, currency and eligibility checks as both checkout paths. */
@@ -321,10 +330,12 @@ export async function previewDiscount(
     return { valid: true, discount: discount?.discount, breakdown };
   } catch (error) {
     if (error instanceof PaymentBelowMinimum) {
+      // With a delivery fee there may be enough to pay.
+      const destinationDependent = collects(pricing, destination.shippingMethod);
       const reason = error.amounts
         ? `This code leaves ${error.amounts.total} to pay. The minimum payment is ${error.amounts.minimum}.`
         : "This code leaves nothing to pay. Try another code or continue without one.";
-      return { valid: false, reason };
+      return { valid: false, reason, ...(destinationDependent ? { destinationDependent } : {}) };
     }
     if (error instanceof ApiError && error.code === "invalid_payment_amount") {
       return { valid: false, reason: error.message };
@@ -366,7 +377,8 @@ async function priceCheckout(request: CheckoutRequest) {
   // Both checkout paths look up an exact replay before preparing a new order.
   // Never reinterpret a historical billing address as a delivery instruction.
   const pricing = sitePricing();
-  if ((pricing?.shipping.delivery === true) !== Boolean(request.billing)) {
+  const needsBilling = pricing?.shipping.delivery === true && !collects(pricing, shipping.method);
+  if (needsBilling !== Boolean(request.billing)) {
     throw new ApiError(409, "fulfillment_changed", "The store’s delivery settings changed. Confirm your address again.");
   }
   const destination = { shippingMethod: shipping.method, country: shipping.country };
@@ -398,7 +410,8 @@ function orderValues(
   orderNumber: string,
   request: CheckoutRequest,
   priced: PricedCheckout,
-  user: AuthUser | null
+  user: AuthUser | null,
+  visitSource?: string
 ) {
   const { resolvedLines, currency, discount, breakdown } = priced;
   return {
@@ -417,21 +430,11 @@ function orderValues(
     shippingTotal: breakdown.shippingTotal,
     total: breakdown.total,
     currency,
-    shippingName: request.shipping.name,
-    shippingAddress: request.shipping.address,
-    shippingCity: request.shipping.city,
-    shippingPostalCode: request.shipping.postalCode,
-    shippingCountry: request.shipping.country,
-    ...(request.billing ? {
-      billingName: request.billing.name,
-      billingAddress: request.billing.address,
-      billingCity: request.billing.city,
-      billingPostalCode: request.billing.postalCode,
-      billingCountry: request.billing.country
-    } : {}),
+    ...orderAddresses(request, priced.collected),
     customerPhone: request.customer.phone ?? "",
     trackingNumber: "",
-    notes: request.notes ?? ""
+    notes: request.notes ?? "",
+    ...(visitSource && { visitSource })
   };
 }
 
@@ -449,7 +452,8 @@ function checkoutOrderRow(values: ReturnType<typeof orderValues>): CheckoutPlan[
 export async function prepareHostedCheckout(
   input: CheckoutRequest,
   user: AuthUser | null,
-  attemptId: string
+  attemptId: string,
+  visitSource?: string
 ): Promise<CheckoutPlan> {
   const urls = hostedReturnUrls(attemptId);
   const request = attributedCheckout(input, user);
@@ -465,7 +469,7 @@ export async function prepareHostedCheckout(
     currency,
     orderNumber,
     snapshot: {
-      order: checkoutOrderRow(orderValues(orderNumber, request, priced, user)),
+      order: checkoutOrderRow(orderValues(orderNumber, request, priced, user, visitSource)),
       customer: {
         updateProfile: Boolean(user?.scope === "shop" && user.customerId),
         marketingOptIn: preference.marketingOptIn ?? false,
@@ -492,7 +496,9 @@ export async function prepareHostedCheckout(
 export async function checkout(
   input: CheckoutRequest, user: AuthUser | null, idempotencyKey?: unknown,
   /** Runs only when this would make a new order, never for a retry of one. */
-  admit?: () => Promise<void>
+  admit?: () => Promise<void>,
+  /** Kept out of the request, so a retry after opening another page is still the same order. */
+  visitSource?: string
 ): Promise<CheckoutResponse> {
   const request = attributedCheckout(input, user);
   const provider = getPaymentProvider();
@@ -504,7 +510,7 @@ export async function checkout(
       amount: breakdown.total, currency, method: request.paymentMethod, orderNumber, customerEmail: request.customer.email
     });
     const values = {
-      ...orderValues(orderNumber, request, priced, user),
+      ...orderValues(orderNumber, request, priced, user, visitSource),
       status: paymentStatus === "paid" ? "paid" : "pending", paymentStatus, placedAt: new Date().toISOString()
     };
     return {

@@ -234,8 +234,10 @@ export function snapshotSupportSql(tableName: string, statusColumn: string, snap
     `create or replace function ${fn}()`,
     `returns bigint language sql security invoker set search_path = '' as $$`,
     `  with promoted as (`,
-    `    update ${table} set ${snapshot} = ${values}, ${status} = 'published'`,
-    `    where ${status} = 'queued_to_publish' returning 1`,
+    `    update ${table} set`,
+    `      ${snapshot} = case when ${status} = 'queued_to_publish' then ${values} end,`,
+    `      ${status} = case when ${status} = 'queued_to_publish' then 'published' else 'not_published' end`,
+    `    where ${status} in ('queued_to_publish', 'queued_to_unpublish') returning 1`,
     `  ) select count(*) from promoted;`,
     `$$;`,
     // The API's service role is the only hosted caller. Plain Postgres owners

@@ -1,4 +1,4 @@
-import { displayLocale, readLanguageRules, usesCountry } from "@three-acts/sdk/content";
+import { LANGUAGES, languageTag, readLanguageRules, usesCountry } from "@three-acts/sdk/content";
 import { isLocalizable, localizeValues, readTranslations, TRANSLATIONS, type CmsCollection, type CmsField, type CmsRecord, type CmsRecordValue } from "../cms/types";
 
 type Values = CmsRecord["values"];
@@ -6,10 +6,13 @@ type Values = CmsRecord["values"];
 /** The languages of a site. `original` is the one its items are written in, the others are translated from it. */
 export type SiteLanguages = { original: string; others: readonly string[] };
 
-/** The languages chosen in Settings → Languages, as canonical tags. */
+/**
+ * The languages chosen in Settings → Languages, as canonical tags. The API checked
+ * them, so one that this browser doesn't know still belongs to the site.
+ */
 export function siteLanguages(settings: Values = {}): SiteLanguages {
-  const original = displayLocale(String(settings.locale ?? "")) ?? "en";
-  const others = String(settings.languages ?? "").split(",").flatMap((tag) => displayLocale(tag) ?? []);
+  const original = languageTag(String(settings.locale ?? "")) ?? "en";
+  const others = String(settings.languages ?? "").split(",").flatMap((tag) => languageTag(tag) ?? []);
   return { original, others: [...new Set(others)].filter((tag) => tag !== original) };
 }
 
@@ -25,19 +28,36 @@ export function rulesFor(rules: CmsRecordValue | undefined, languages: readonly 
   return kept.length ? JSON.stringify(Object.fromEntries(kept)) : "";
 }
 
+const nameIn = (shown: string, tag: string) => new Intl.DisplayNames(shown, { type: "language", languageDisplay: "standard" }).of(tag) ?? tag;
+
+/** Our own list names a language when the browser may not. The browser names one with a region, such as "Français (Canada)". */
+function ownName(tag: string): string {
+  if (LANGUAGES[tag]) return LANGUAGES[tag][0];
+  const name = nameIn(tag, tag);
+  return name.charAt(0).toLocaleUpperCase(tag) + name.slice(1);
+}
+
+/** A language's name in English, as the rest of Source is. */
+export const englishName = (tag: string): string => LANGUAGES[tag]?.[1] ?? nameIn("en", tag);
+
 /** A language's name in itself, such as "Français", as the website's own menu writes it. The region only tells two of the `offered` ones apart. */
 export function languageName(tag: string, offered: readonly string[] = []): string {
   const { language } = new Intl.Locale(tag);
   const alone = offered.filter((other) => new Intl.Locale(other).language === language).length < 2;
-  const name = new Intl.DisplayNames(tag, { type: "language", languageDisplay: "standard" }).of(alone ? language : tag) ?? tag;
-  return name.charAt(0).toLocaleUpperCase(tag) + name.slice(1);
+  return ownName(alone ? language : tag);
 }
 
 /** A language to choose from a long list: in itself, then in English to find it by, such as "Français (Canada) · French (Canada)". */
 export function languageLabel(tag: string): string {
-  const [own, english] = [tag, "en"].map((shown) => new Intl.DisplayNames(shown, { type: "language", languageDisplay: "standard" }).of(tag) ?? tag);
-  const name = own.charAt(0).toLocaleUpperCase(tag) + own.slice(1);
-  return name === english ? name : `${name} · ${english}`;
+  // A stored code that isn't one is shown as it is, so that someone can remove it.
+  if (!languageTag(tag)) return tag;
+  const [own, english] = [ownName(tag), englishName(tag)];
+  return own === english ? own : `${own} · ${english}`;
+}
+
+/** The languages in a settings field. One that nobody recognises stays, because leaving it out here would remove it from the site at the next save. */
+export function languagesIn(value: CmsRecordValue | undefined): string[] {
+  return [...new Set(String(value ?? "").split(",").map((tag) => languageTag(tag) ?? tag.trim()).filter(Boolean))];
 }
 
 /** The address a language's pages start with: `/fr`. The original has none. */

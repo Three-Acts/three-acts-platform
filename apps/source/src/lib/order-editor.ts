@@ -31,11 +31,17 @@ export function orderLines(value: unknown): OrderLine[] | null {
   }
 }
 
+/** How a physical order reaches the buyer, or null for a digital one. Only a physical order has a billing address of its own. */
+export function orderFulfilment(record: Pick<CmsRecord, "values"> | null): "delivery" | "collection" | null {
+  if (!record?.values.billingName) return null;
+  return record.values.shippingAddress ? "delivery" : "collection";
+}
+
 const deliveryKeys = ["shippingName", "shippingAddress", "shippingCity", "shippingPostalCode", "shippingCountry"];
 
 /** The API owns which fulfilment changes an editor can make after payment. */
 export function orderEditorFields(
-  collectionId: string, fields: CmsField[], savedOrderStatus?: string, refundSummary?: string, delivery = false, testPayment = false
+  collectionId: string, fields: CmsField[], savedOrderStatus?: string, refundSummary?: string, fulfilment: "delivery" | "collection" | null = null, testPayment = false
 ): CmsField[] {
   if (collectionId === "customers") {
     return fields.map((field) => field.key === "totalOrders" || field.key === "lifetimeValue"
@@ -43,11 +49,14 @@ export function orderEditorFields(
   }
   if (collectionId !== "orders") return fields;
   // The editor opens a test payment with a Payment section that says so and holds its reference.
-  const shownAbove = testPayment ? ["testPayment", "paymentAttemptId"] : ["testPayment"];
-  const visible = fields.filter(({ key }) => !shownAbove.includes(key) && !key.startsWith("billing") && (!delivery || !deliveryKeys.includes(key)))
+  // What brought the buyer has a section of its own.
+  const shownElsewhere = testPayment ? ["testPayment", "visitSource", "paymentAttemptId"] : ["testPayment", "visitSource"];
+  const visible = fields.filter(({ key }) => !shownElsewhere.includes(key) && !key.startsWith("billing") && (!fulfilment || !deliveryKeys.includes(key)) &&
+    // The editor opens a collected order with a section that says so.
+    (fulfilment !== "collection" || key !== "trackingNumber"))
     .map((field) => testPayment ? { ...field, editorSection: "Order" } : field);
-  if (delivery) {
-    for (const key of deliveryKeys) {
+  if (fulfilment) {
+    for (const key of fulfilment === "delivery" ? deliveryKeys : []) {
       const field = fields.find((item) => item.key === key);
       if (field) visible.push({ ...field, editorSection: "Delivery address", readOnly: savedOrderStatus !== undefined || field.readOnly });
     }

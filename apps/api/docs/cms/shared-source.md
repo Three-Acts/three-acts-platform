@@ -1,14 +1,14 @@
 # One Supabase project for agency websites
 
-Use this mode for agency-managed websites. A new site starts empty and can also use forms, analytics, and its own [shop and customer accounts](#shops-and-customer-accounts). Keep sites that need scheduled publishing on the dedicated backend. This switch applies to an entire API deployment. Do not enable it on a mixed deployment. R2 storage, private file access, website builds and domain configuration remain separate.
+Use this mode for agency-managed websites. A new site starts empty and can also use forms, analytics, and its own [shop and customer accounts](#shops-and-customer-accounts). Keep sites that need scheduled publishing on the dedicated backend. It applies to an entire API deployment as soon as the agency database is configured, and in production the API then reads no variables for a single website or project. [What each website needs is saved in Source](../site-settings.md). R2 storage, private file access, website builds and domain configuration remain separate.
 
 ## Install once
 
 1. In a fresh Supabase project install `schema/agency/agency-documents.sql` and `schema/migrations/20261212091000_request_limits.sql`. Grant the API role `select, insert, update` on `public.agency_documents`. Existing agency stores keep their directory and version.
 2. Let the [automatic database updates](database-updates.md) install `schema/shared`. They run on every merge to `main`, and add only the files a database doesn't have yet. Until they have run, form requests return `503 forms_not_installed`, turning on a shop returns `503 shops_not_installed`, and nobody can change collections (`503 schema_guard_required`) or restore a whole website. Everything else keeps working. Do not install dedicated website migrations here.
 3. Back up the current directory and every existing website. Freeze changes before copying. This migration provisions empty sites. It does **not** import records from separate site databases. For populated sites, convert working and live values, preserve IDs, references, media paths and publication state, and reconcile counts and revisions before switching. Keep the old deployment available until verification.
-4. Set `SOURCE_SHARED_CMS=1`, `AGENCY_SUPABASE_URL` and `AGENCY_SUPABASE_SERVICE_ROLE_KEY` on the API. Use a server-only Supabase secret. Keep the usual authentication, owner, origins and R2 settings. A first-ever owner still needs the [agency bootstrap](client-workspaces.md). Never put these secrets in Vite or client code.
-5. Sign in, create a site in Source, open it and test a private draft. Check `GET /api/site/readiness` with the site's immutable `X-Workspace` and `X-Site` values. Verify public reads separately. For rollback after writes, reconcile changes before restoring a previous deployment. Switching the flag alone does not copy data back.
+4. Set `AGENCY_SUPABASE_URL` and `AGENCY_SUPABASE_SERVICE_ROLE_KEY` on the API. Use a server-only Supabase secret. Keep the usual authentication, owner, origins and R2 settings. A first-ever owner still needs the [agency bootstrap](client-workspaces.md). Never put these secrets in Vite or client code.
+5. Sign in, create a site in Source, open it and test a private draft. Check `GET /api/site/readiness` with the site's immutable `X-Workspace` and `X-Site` values. Verify public reads separately. For rollback after writes, reconcile changes before restoring a previous deployment. Changing the variables alone does not copy data back.
 
 For optional website accounts, private resources, live values and event delivery, follow [Running a website with Source](../client-workflows.md). Apply all migrations through 014 before rolling out the API. Shared hosted checkout depends on 011 even when membership is unused.
 
@@ -20,7 +20,7 @@ Agency owners and administrators can open every site. Workspace administrators c
 - `PATCH /api/cms/agency/workspaces/{key}/members/{personId}/access` replaces an editor's selection. Supply `{"access":{"projects":["campaign"],"sites":["news"]}}` to grant all current and future sites in that registered project plus one site. Two empty arrays grant no sites. Explicit `null` restores workspace access. Administrative roles always have their full scope.
 - Browser sessions never get privileged database credentials. Source verifies the signed session and filters its directory and activity. The server-only database function checks the current identity, session generation, membership and grants again. Browser database roles have no table or RPC access. The public projection includes published field values and redirect rules only.
 
-The directory document is the atomic write interface for existing agency commands. A trigger maintains structured people, workspace, project, website, role and grant tables in the same transaction. Never edit the projection directly. Archiving a site deactivates its records and restoring it makes the same records available again. Changing a workspace address preserves its key. Public media URLs remain public, including files linked to drafts.
+The directory document is the atomic write interface for existing agency commands. A trigger maintains structured people, workspace, project, website, role and grant tables in the same transaction. With [017](../../schema/shared/017_directory_changes.sql) it only touches the people and workspaces that changed, so one client's change doesn't wait for another's. Never edit the projection directly. Archiving a site deactivates its records and restoring it makes the same records available again. Changing a workspace address preserves its key. Public media URLs remain public, including files linked to drafts.
 
 ## Manage a schema through MCP
 
@@ -52,7 +52,8 @@ Run `npm ci --ignore-scripts --prefix tools/source-mcp`. Register `node /absolut
 3. Choose **Refresh collections** in the empty CMS or reload the editor. Title and slug are automatic for custom collections. Add optional fields and change labels in place. Use `delete_field` or `delete_collection` with the latest version and explicit confirmation. The API rejects referenced or populated collections and fields with draft or live data, including false and zero. Collection and field counts have no fixed product quota. Send the complete schema within the API request size limit. The equivalent HTTP path is `GET` or `PATCH /api/cms/agency/workspaces/{key}/sites/{slug}/schema`.
    | Field `type` | Stored value |
    | --- | --- |
-   | `text`, `textarea`, `number`, `boolean`, `datetime` | The value itself. A textarea can set `"format": "rich-text"`. |
+   | `text`, `textarea`, `number`, `boolean` | The value itself. A textarea can set `"format": "rich-text"`. |
+   | `datetime` | ISO 8601 in UTC. Write the year first: `2027-02-01` is that day and `2027-02-01T19:30` that time, both on the clock of the site's `timeZone`. `2027-02-01T19:30:00Z` is that moment in UTC. Months can be words. `01/02/2027` is refused with `400 validation`, because it doesn't say which part is the day. |
    | `image`, `video`, `file` | An uploaded file from the site's media storage. |
    | `link` | An `https`, `http`, `mailto` or `tel` address, or a path on the site such as `/contact`. Other schemes, `//host` and bare `#fragment` values are refused. |
    | `select` | One value from `options`, a list of 1 to 24 `{"value", "label"}` pairs. A value has 1 to 40 lowercase letters, digits and hyphens. |
@@ -80,22 +81,39 @@ Run `npm ci --ignore-scripts --prefix tools/source-mcp`. Register `node /absolut
 
 Turn on the `forms` capability for the site. No Supabase keys or environment settings are needed per site. Submissions live in their own table, separate from the content snapshot. Visitors can only add a submission. Reading, exporting and deleting need a signed-in person whose access the database checks again.
 
-A website can post a custom form before anyone defines it in Source. Send `{"form":"custom-visit","email":"…","name":"…","fields":{…}}` without `revision`. Email and name are optional. A form that sends them inside `fields` works too: a usable `email` and `name` also become the contact details. Fields hold text, numbers, `true`, `false`, `null` or lists of those. Answers are kept as sent, except that `null` is stored as empty text. Labels come from the field names. Once a definition exists for the ID, its rules apply without a rebuild.
+A website can post a custom form before anyone defines it in Source. Send `{"form":"custom-visit","email":"…","name":"…","fields":{…}}` without `revision`. Email and name are optional. A form that sends them inside `fields` works too: a usable `email` and `name` also become the contact details, and so does one address under a key such as `emailAddress`, `your-email` or `contactEmail`. Fields hold text, numbers, `true`, `false`, `null` or lists of those. Answers are kept as sent, except that `null` is stored as empty text. Labels come from the field names. Once a definition exists for the ID, its rules apply without a rebuild.
 
 | Limit | Value |
 | --- | --- |
 | Fields in a form with no definition | 40, with up to 5,000 characters each |
 | Request size for a form with no definition | 16 KiB |
-| Submissions to forms with no definition | 10 per address and 100 per site in 10 minutes |
+| Submissions | 80 from one connection, 5 with one email address and 1,000 per site in 10 minutes, whether or not the form has a definition |
 | Form names with no definition | 32 per site. Later names are grouped as Other forms (`custom-other-forms`), and the name sent is kept in `originalForm`. |
-| Submissions that send email | 20 per site in 10 minutes. The rest are stored unread without an email. |
+| Messages with the hidden field filled in | 10 per address and 100 per site in 10 minutes, counted apart from other messages |
+| Submissions that get an email of their own | 100 per site in 10 minutes. The rest share a [summary email](#emails-about-submissions). |
 | Stored submissions | No limit. Nothing is deleted automatically. |
 
-Site administrators set up to five default addresses and up to five per form. A form with its own list uses only that list, and an empty list sends nothing. Each address is checked when the email is sent. Someone who can read submissions at that moment gets the answers and a link. Any other address gets a notice without answers. A site with no stored addresses still uses `FORM_INBOX`, which sends a link only.
+Site administrators set up to five default addresses and up to five per form. A form with its own list uses only that list, and an empty list sends nothing. Everyone listed gets the full answers, whether or not they use Source, and keeps getting them until an administrator takes them off the list. Someone who can open the inbox when the email is sent also gets a link to it. A site with no stored addresses still uses `FORM_INBOX`, which sends a link only.
+
+A message whose hidden `website` field was filled in is kept with `spam: "yes"`. Robots fill that field, and so do some browsers and password managers. Source lists these messages together under Spam, outside their forms' tables and counts. They are never unread, send no email and start no automation. Anyone who reads the inbox can choose Not spam, which moves the message to its form and does nothing else. That needs [018](../../schema/shared/018_possible_spam.sql). They can also mark a message as spam themselves, and whoever manages submissions can mark several at once, which needs [019](../../schema/shared/019_submission_counts.sql). [Analytics](../analytics.md#count-form-submissions) leaves spam out of the number of submissions and shows it apart. A booking is taken as a booking either way.
+
+What brought the visitor is kept beside the answers as `visitSource`, when the website sends [`X-Visit-Source`](../http-contract.md#scopes-and-responses). It is not kept for possible spam. Source shows it under **What brought them** on messages, bookings and orders. The table of a form's messages offers it as a column.
 
 A form that still has messages can't be deleted (`409 form_in_use`). Delete its messages first.
 
 The [HTTP contract](../http-contract.md) lists the `/forms` and `/usage` routes.
+
+#### Emails about submissions
+
+- **Reply** goes to the person who filled in the form. Their address comes from a public form, so it is only used when it is one plain address. Without one, the email says that Reply won't reach them.
+- **Past 100 submissions in 10 minutes** the rest wait together. Three minutes after the first of them, one email lists everyone who came in the meantime, oldest first, with all their answers. If more arrive after that, they wait for the next one. Each recipient's summary holds only the forms that send to them. Replying to a summary reaches nobody on it: each person's address is a link.
+- **Size.** Gmail cuts an email at about 100 KB, so a longer summary is split and numbered. After ten emails of full answers the remaining people take one line each, with their name, email address and phone number if the form has them, and a link for someone who can open the inbox. Nobody is left out, and 900 long messages at once make about 15 emails.
+- **Failures.** A separate email that can't be sent, for example because the email service refuses more, joins the next summary. A summary that fails is due again after 1, 5, 15 and 60 minutes, and then every 6 hours for two days. After that the submission is only in the inbox, where it stays unread. So is one whose email never got its turn: the API stopped right after storing it, or the database failed twice in a row, first while answering and then when asked whether it had stored it.
+- **What sends it.** The request of the first person past the limit stays alive after answering them, sends the summary, and tries once more a minute later if that failed. `maxDuration` in `api/index.ts` keeps Vercel from ending it sooner. Anything still due after that goes out with the next submission to the site or with `GET /api/cron/automations`. `vercel.json` calls that [every minute](../payment-recovery.md#schedule-the-check), and it needs `CRON_SECRET`.
+
+Waiting needs [020](../../schema/shared/020_waiting_form_emails.sql). Without it, or on a site with its own database, each recipient gets one email per 10 minutes that says to look in Source. A deleted submission, or one marked as spam, leaves the summary. Someone taken off the list before it goes out doesn't get it.
+
+The email provider counts every recipient. With five addresses, 100 submissions are 500 emails. Resend's free plan stops at 100 emails a day for all sites together, and every plan accepts 10 requests a second.
 
 ### Bookings
 
@@ -103,8 +121,8 @@ A form with `availability` also books a time. There are four kinds: `appointment
 
 A booking is an ordinary submission with its time in `booking`. A trigger copies the taken time to `source_private.form_bookings`, so deleting or restoring a submission also frees or takes its time. Each booking is checked against the others while the database holds a lock for that form.
 
-- Times are the business's own clock without an offset. The site's `timeZone` decides what time it is now. It is UTC until someone saves one.
-- Site administrators add, move and cancel bookings. They aren't held to how far ahead visitors can book. Everyone who reads the inbox sees them.
+- Times are the business's own clock without an offset. The site's `timeZone` decides what time it is now, and is the clock of every date in its content too. It is UTC until someone saves one. The published `site-settings` record carries it as `values.timeZone`, which only the site's forms route can change.
+- Site administrators add, move and cancel bookings. `POST /api/cms/bookings` takes an optional `id`, a UUID v4, and sending the same booking with the same `id` again never books twice. They aren't held to how far ahead visitors can book. Everyone who reads the inbox sees them.
 - The person who booked gets an email when it is made, moved or cancelled, if they gave an address and the site can send email. A site sends at most 60 of these in 10 minutes. The booking stands either way.
 - Closing a date or changing the times leaves existing bookings as they are.
 - Switching bookings off keeps the settings with `enabled: false` in `availability`.
@@ -158,18 +176,17 @@ Each version records what it was:
 | `production` | Somebody published. |
 | `staging` | Somebody published to staging. A private preview build isn't a version. |
 | `automatic` | Source published it itself: the first settings of a new website. |
-| `restored` | Somebody restored an earlier version. `restoredFrom` says from when. |
 | `scheduled` | Reserved. Shared sites can't schedule publishing yet. |
 
 ### Restore a whole website
 
-An administrator can put the content back to any version, including a staging one. The API publishes that as a new version, in one transaction. Rebuild the website afterwards, as after any publish.
+An administrator can put the content back to any version, including a staging one. Nothing goes live yet: the changes join the publish queue, and the next publish makes them a version of its own.
 
-- Pages, items, site settings and redirects get the values of that version and go live. The values they replace stay in each item's edit history.
-- Items added since are unpublished, not deleted. Drafts that were never live stay drafts. Redirects added since are removed, because a redirect can't be unpublished.
-- Items deleted since come back under their own ID.
+- Pages, items and site settings get the values of that version. The values they replace stay in each item's edit history. An item that matches what is live again needs no publish.
+- Items added since come off the website at that publish. Drafts that were never live stay drafts.
+- Items that somebody unpublished or deleted since stay off, unless they are named in `bringBack`. A deleted item comes back under its own ID.
+- Redirects, the media library, products, orders, customers and form messages don't change.
 - Collections and fields that no longer exist are skipped. A field added since keeps its live value.
-- The media library, products, orders, customers and form messages don't change.
 
 Nothing changes when the restore is refused:
 
@@ -183,18 +200,18 @@ Run `bash integration/shared-source.sh` against a disposable local PostgreSQL in
 
 ## Managed hosting
 
-Set the following on the API production deployment. GitHub must be able to read the chosen organization template and generate repositories there. Vercel must have GitHub access to new repositories in that organization. The template must have a main branch, an offline SDK bootstrap and staging build identity support.
+Source creates websites once GitHub or Vercel is connected, and says what is missing when only part is set up. Set the following on the API production deployment. GitHub must be able to read the `three-acts-web` template in the organization and generate repositories there. Vercel must have GitHub access to new repositories in that organization. The template must have a main branch, an offline SDK bootstrap and staging build identity support.
 
 | Setting | Purpose |
 | --- | --- |
-| SOURCE_MANAGED_SITES | Set to 1 to enable managed site creation on shared CMS. |
-| SOURCE_GITHUB_ORG, SOURCE_WEB_TEMPLATE | Repository owner and template name. Use a template safe to publish when repositories are public. |
-| SOURCE_REPO_VISIBILITY | Choose public or private explicitly. Affects new repositories only. |
+| SOURCE_GITHUB_ORG | Owner of the template and the new repositories. |
 | SOURCE_VERCEL_TEAM_ID | Team that owns the website projects. |
 | SOURCE_API_ORIGIN, R2_PUBLIC_ORIGIN | Public HTTPS origins without trailing slashes. |
 | SOURCE_GITHUB_TOKEN, SOURCE_VERCEL_TOKEN | Sensitive production secrets. Rotate before provider expiry and redeploy the API. |
 | SOURCE_PACKAGES_TOKEN | Optional. GitHub personal access token (classic) with only `read:packages`. Setup saves it in a sensitive `NPM_RC` variable on both Vercel projects so a site can install the private `@three-acts/sdk` package. Existing sites are not updated: when adding or replacing the token, change `NPM_RC` on their projects too. |
 | SOURCE_STAGING_KEY | Sensitive random master key of at least 32 characters. [Each website's staging and payment credentials](#credentials-derived-from-source_staging_key) come from it, so rotating it means updating all of them. |
+
+New repositories are private unless an agency admin turns on **Public repositories** in the agency's Settings. Existing repositories stay as they are.
 
 Source reserves the site before generating any resources. The admin receives an empty CMS, a repository and two Git-linked projects. Preview builds read public content. Only the staging project's production environment gets its own build credential. Only the production project's production environment gets `PAYMENT_SITE_SECRET`, which signs [payment messages](../finance.md) between the API and the website. Nobody can pay on previews or staging. Keep Vercel system variables enabled. A staging build sends its deployment ID so Source can verify the project, Git link and requested revision. The staging URL is shareable. Until a custom domain is valid, production publishes to the Vercel address recorded during setup. No other Vercel alias is accepted. Once a custom domain is valid, confirm it with **Check DNS and update address**. Production publishing pauses until then, so a build never carries the old canonical address on the new domain.
 
@@ -202,7 +219,7 @@ If setup stops, agency administrators see which provider stopped it and what to 
 
 Source records the start time before it asks a provider to create anything. When the reply is lost, setup enters the `reconcile` state and Retry looks for the result:
 
-- **Repository**: adopted only if it has the expected owner, name and visibility, was generated from `SOURCE_WEB_TEMPLATE`, still has its single initial commit and was created between two minutes before and five minutes after the recorded start.
+- **Repository**: adopted only if it has the expected owner, name and visibility, was generated from `three-acts-web`, still has its single initial commit and was created between two minutes before and five minutes after the recorded start.
 - **Vercel project**: adopted only if it has the exact name and team, is linked to the recorded repository ID on `main`, has the build settings Source uses, serves no custom domain and was created in the same window.
 - **Build**: matched by its original operation ID.
 - **R2 bucket**: refused if it was created before the site.
@@ -218,8 +235,14 @@ The API works these values out and never stores them. To set one by hand, use th
 printf %s "cedar-house/shop/payments:prj_PRODUCTION" | openssl dgst -sha256 -hmac "$SOURCE_STAGING_KEY"
 # STAGING_CONTENT_SECRET on the staging project
 printf %s "cedar-house/shop:prj_STAGING" | openssl dgst -sha256 -hmac "$SOURCE_STAGING_KEY"
+# SUBSCRIPTION_SITE_SECRET on the website that sends subscription changes
+printf %s "cedar-house/shop:subscriptions" | openssl dgst -sha256 -hmac "$SOURCE_STAGING_KEY"
+# The secret of the server that renders private drafts
+printf %s "cedar-house/shop:preview" | openssl dgst -sha256 -hmac "$SOURCE_STAGING_KEY"
+# The signing key of the webhook action with the ID "sales"
+printf %s "cedar-house/shop:automations/sales" | openssl dgst -sha256 -hmac "$SOURCE_STAGING_KEY"
 ```
 
-After you change `SOURCE_STAGING_KEY`, checkout and staging builds stop on every managed site until its values match again.
+After you change `SOURCE_STAGING_KEY`, checkout, staging builds, subscription changes, draft previews and webhooks stop on every site that uses them until its values match again.
 
 Archiving a site in Source leaves its repository, projects, bucket and hosting binding intact. The public website keeps serving its last build until someone takes it down at the hosting provider.

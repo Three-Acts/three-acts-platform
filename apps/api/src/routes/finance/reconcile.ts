@@ -1,9 +1,9 @@
-import { requireFinanceOperator } from "../../services/finance/recovery-auth.js";
+import { requireFinanceAdministrator } from "../../services/finance/recovery-auth.js";
 import { checkoutAttemptId, hostedCheckout } from "../../services/finance/checkout.js";
 import { ApiError, ok, readJsonBody, withApi } from "../../services/http.js";
 
 export default withApi(["POST"], async (request, response) => {
-  requireFinanceOperator(request);
+  requireFinanceAdministrator(request);
   const body = readJsonBody<{ attemptId?: unknown; providerReference?: unknown }>(request);
   const providerReference = body?.providerReference;
   if (providerReference !== undefined && typeof providerReference !== "string") {

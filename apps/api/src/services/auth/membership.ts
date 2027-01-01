@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import type { VercelRequest } from "@vercel/node";
 import { isAgencyAdmin } from "../../domains/agency/index.js";
+import type { MemberRole } from "../../domains/cms-schema/index.js";
 import { ApiError, readJsonBody } from "../http.js";
 import { requireShopWriteOwner } from "../shop/project-shop.js";
 import { currentAgency, requestScope, sharedCms } from "../workspaces.js";
@@ -8,7 +9,7 @@ import { memberAssignment, memberConfiguration, memberKey } from "./member-polic
 import { requireOperator } from "./operations.js";
 import { activeShopUser } from "./sessions.js";
 
-type Operation = "policy" | "configure" | "list" | "assign" | "access" | "resource";
+type Operation = "policy" | "configure" | "list" | "assign" | "import" | "access" | "resource";
 
 function unavailable(): never {
   throw new ApiError(503, "members_unavailable", "Website membership is temporarily unavailable.");
@@ -55,6 +56,18 @@ export function manageMembership(request: VercelRequest, policy: boolean) {
     return request.method === "GET" ? rpc("policy") : rpc("configure", memberConfiguration(readJsonBody(request)));
   }
   return request.method === "GET" ? rpc("list") : rpc("assign", memberAssignment(readJsonBody(request)));
+}
+
+/** The roles staff can give here, and a way to give them to people an import just added. */
+export async function importableRoles(): Promise<{
+  roles: MemberRole[]; give: (members: { id: string; role: string; endsOn?: string }[]) => Promise<number>;
+}> {
+  if (!sharedCms() || !currentAgency()) {
+    throw new ApiError(400, "feature_disabled", "This website has no member roles. Set the Role and Role ends columns to “Don’t import”.");
+  }
+  requireMembershipSite();
+  const { roles, policyVersion } = await rpc("list");
+  return { roles, give: async (members) => (await rpc("import", { policyVersion, members })).given };
 }
 
 export async function readMemberAccess(request: VercelRequest, resource: boolean) {

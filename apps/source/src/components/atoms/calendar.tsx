@@ -23,16 +23,17 @@ export type CalendarProps = {
   /** The first and last day that can be chosen. */
   min?: string;
   max?: string;
+  /** The day to mark as today, when it isn't the reader's own. */
+  today?: string;
 };
 
 /** One month (Figma DatePicker / Calendar), without a popover, a field or a value of its own. */
-export function Calendar({ ending, from, max, min, month, onMonthChange, onPick, to }: CalendarProps) {
+export function Calendar({ ending, from, max, min, month, onMonthChange, onPick, to, today = localNow(false) }: CalendarProps) {
   const [picking, setPicking] = useState<"days" | "months">("days");
   const [cursor, setCursor] = useState<string>();
   const [pointed, setPointed] = useState<string>();
   const grid = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
-  const today = localNow(false);
   const first = min && dayOf(min);
   const last = max && dayOf(max);
   const off = (day: string) => Boolean((first && day < first) || (last && day > last));

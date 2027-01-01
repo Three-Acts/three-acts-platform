@@ -2,14 +2,29 @@ import { createHash } from "node:crypto";
 import { ListObjectsV2Command, PutBucketCorsCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { currentAgency } from "../workspaces.js";
 import { CmsError } from "../../domains/cms-schema/index.js";
+import { contentTypeFor } from "./content-types.js";
 
 const uuid = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
 const library = new RegExp("^media_library/file/(" + uuid + ")/([a-z0-9.-]+)$");
 const field = new RegExp("^[^/]+/[^/]+/(" + uuid + ")-([a-z0-9.-]+)$");
-export const folders = ["cms-images", "media", "pdf", "videos"] as const;
-const prefix = "^(?:(?:" + folders.join("|") + ")/)?";
+export const folders = ["images", "videos", "audio", "files"] as const;
+// Uploads went here before. Their addresses are in content and must keep working.
+const knownFolders = [...folders, "cms-images", "media", "pdf"];
+const prefix = "^(?:(?:" + knownFolders.join("|") + ")/)?";
 export const libraryKey = new RegExp(prefix + "[a-z0-9.-]+_(" + uuid + ")(?:\\.[a-z0-9-]+)?$");
 const fieldKey = new RegExp(prefix + "[a-z0-9.-]+-" + uuid + "(?:\\.[a-z0-9-]+)?$");
+
+const libraryPath = new RegExp("/media_library/file/(" + uuid + ")/[^/]+$");
+
+/** The ID in the address of a file uploaded as an asset. No two uploads share one, whatever their names hold. */
+export function uploadId(url: string): string | undefined {
+  return (libraryPath.exec(url) ?? libraryKey.exec(url.slice(url.lastIndexOf("/") + 1)))?.[1];
+}
+
+/** Whether a text holds that upload's address, also an encoded one. A copy of the file can carry the ID in its name, which isn't a use. */
+export function mentionsUpload(text: string, id: string) {
+  return text.includes(id) && new RegExp("(?:/|%2f)(?:file(?:/|%2f)" + id + "(?:/|%2f)|[a-z0-9.-]+_" + id + "(?![a-z0-9]))", "i").test(text);
+}
 
 export function siteObject(key: string) {
   return libraryKey.test(key) || fieldKey.test(key);
@@ -24,10 +39,12 @@ export function siteFileKey(path: string, contentType: string) {
   const [, id, name] = match;
   const ext = name.match(/\.[a-z0-9-]{1,32}$/)?.[0] ?? "";
   const stem = name.slice(0, name.length - ext.length).replace(/^[-.]+|[-.]+$/g, "").slice(0, 180) || "file";
-  const type = contentType.split(";")[0].trim().toLowerCase();
-  const folder = type === "application/pdf" || ext === ".pdf" ? "pdf" :
+  // A browser that doesn't know a file sends no type, so its extension decides.
+  const sent = contentType.split(";")[0].trim().toLowerCase();
+  const type = sent && sent !== "application/octet-stream" ? sent : contentTypeFor(name);
+  const folder: typeof folders[number] = type.startsWith("image/") ? "images" :
     type.startsWith("video/") ? "videos" :
-    !asset && type.startsWith("image/") ? "cms-images" : "media";
+    type.startsWith("audio/") ? "audio" : "files";
   return folder + "/" + stem + (asset ? "_" : "-") + id + ext;
 }
 
@@ -100,9 +117,10 @@ export async function managedBucketCreated(slug: string): Promise<string | undef
 }
 
 async function provision({ bucket, domain }: Storage) {
-  const { R2_ACCOUNT_ID: account, R2_SITE_TOKEN: token, R2_SITE_ZONE_ID: zoneId, R2_UPLOAD_ORIGIN: editor } = process.env;
+  const { R2_ACCOUNT_ID: account, R2_SITE_TOKEN: token, R2_SITE_ZONE_ID: zoneId, CMS_ORIGIN: source } = process.env;
+  const editor = URL.parse(source?.trim() ?? "")?.origin;
   if (!account || !/^[a-f0-9]{32}$/.test(account) || !token || !zoneId || !/^[a-f0-9]{32}$/.test(zoneId) ||
-      !editor || URL.parse(editor)?.origin !== editor || !editor.startsWith("https://")) unavailable();
+      !editor?.startsWith("https://")) unavailable();
   const base = "https://api.cloudflare.com/client/v4/accounts/" + account + "/r2/buckets";
   async function call(path: string, body?: object) {
     return fetch(base + path, {
@@ -127,8 +145,8 @@ async function provision({ bucket, domain }: Storage) {
   if (list.length) return;
   const client = siteClient();
   try {
-    const contents = await client.send(new ListObjectsV2Command({ Bucket: bucket, MaxKeys: folders.length + 1 }));
-    if (contents.Contents?.some(item => item.Size !== 0 || !folders.some(folder => item.Key === folder + "/")) ||
+    const contents = await client.send(new ListObjectsV2Command({ Bucket: bucket, MaxKeys: knownFolders.length + 1 }));
+    if (contents.Contents?.some(item => item.Size !== 0 || !knownFolders.some(folder => item.Key === folder + "/")) ||
         contents.IsTruncated) unavailable();
     await client.send(new PutBucketCorsCommand({ Bucket: bucket, CORSConfiguration: { CORSRules: [{
       AllowedOrigins: [editor], AllowedMethods: ["PUT", "GET", "HEAD"],

@@ -32,7 +32,7 @@ export type MeView = {
   unreadNotifications: number;
 };
 
-export type SiteView = Pick<Site, "slug" | "name" | "siteUrl" | "previewImageUrl"> & { projectKey: string };
+export type SiteView = Pick<Site, "slug" | "name" | "siteUrl" | "previewImageUrl"> & { projectKey: string; timeZone?: string };
 
 export type WorkspaceView = {
   key: string;
@@ -108,6 +108,7 @@ export type AgencySettingsView = {
   replyTo?: string;
   teamDomains: string[];
   clientsCanInvite: boolean;
+  publicRepositories: boolean;
   owner?: PersonSummary;
   /** Admins who could become the owner. Only for the owner. */
   transferCandidates?: PersonSummary[];
@@ -159,7 +160,7 @@ function siteView(site: Site, hosting?: SiteHosting): SiteView {
   const origin = hosting?.state === "ready" ? hosting.productionUrl : undefined;
   const previewImageUrl = origin && /^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(origin)
     ? origin + "/three-acts-thumbnail.jpg" : site.previewImageUrl;
-  return { slug, name, projectKey: projectKeyForSite(site), ...(siteUrl ? { siteUrl } : {}), ...(previewImageUrl ? { previewImageUrl } : {}) };
+  return { slug, name, projectKey: projectKeyForSite(site), ...(site.forms?.timeZone ? { timeZone: site.forms.timeZone } : {}), ...(siteUrl ? { siteUrl } : {}), ...(previewImageUrl ? { previewImageUrl } : {}) };
 }
 
 function archivedSiteView(doc: AgencyDocument, { site, archivedAt, archivedBy }: ArchivedSite): ArchivedSiteView {
@@ -303,6 +304,7 @@ export function agencySettingsView(doc: AgencyDocument, personId: string): Agenc
     ...(doc.settings.replyTo ? { replyTo: doc.settings.replyTo } : {}),
     teamDomains: [...doc.settings.teamDomains],
     clientsCanInvite: doc.settings.clientsCanInvite,
+    publicRepositories: Boolean(doc.settings.publicRepositories),
     ...(owner ? { owner: summary(owner) } : {}),
     ...(capabilities.transferOwnership ? {
       transferCandidates: doc.team

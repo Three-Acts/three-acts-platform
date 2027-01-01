@@ -8,7 +8,7 @@ import type { RecordSort, RecordStatusFilter } from "../../lib/record-query";
 import { Button, focusRing, PopoverHeader, PopoverPopup, StatusGlyph, statusDescriptions, statusLabels } from "../atoms";
 import { compactLabelClass } from "./toolbar";
 
-const filterStatuses: PublishStatus[] = ["published", "draft", "queued_to_publish", "not_published"];
+const filterStatuses: PublishStatus[] = ["published", "draft", "queued_to_publish", "queued_to_unpublish", "not_published"];
 
 /** The view a collection opens with; anything else counts as an applied filter or sort. */
 export const DEFAULT_RECORD_SORT: RecordSort = "modified-desc";

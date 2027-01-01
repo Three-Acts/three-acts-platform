@@ -4,6 +4,7 @@ import type { CmsCollectionSummary, CmsRecord, CmsRecordValue } from "../../cms/
 import { isCancelled, replySubject } from "../../lib/bookings";
 import { getRecordTitle } from "../../lib/records";
 import { recordNoun } from "../../lib/format";
+import { SPAM, submissionList } from "../../lib/form-submission";
 import type { RecordFieldFilter } from "../../lib/record-query";
 
 /** The field Forms splits submissions by. */
@@ -25,6 +26,7 @@ export function formNameFromId(id: string): string {
 }
 
 export function formLabel(collection: CmsCollectionSummary | undefined, value: CmsRecordValue | undefined): string {
+  if (value === SPAM) return "Spam";
   const option = formOptions(collection).find((candidate) => candidate.value === value);
   return option?.label ?? (typeof value === "string" ? formNameFromId(value) : "");
 }
@@ -33,13 +35,14 @@ export function formLabel(collection: CmsCollectionSummary | undefined, value: C
 export const isDefinedForm = (collection: CmsCollectionSummary | undefined, id: string): boolean =>
   isCustomFormId(id) && id !== OTHER_FORMS_ID && formOptions(collection).some(({ value }) => value === id);
 
-/** The forms to list: the website's own, then every other by name. */
+/** The forms to list: the website's own, then every other by name, then spam if there is any. */
 export function listedForms(collection: CmsCollectionSummary | undefined, counts: ReadonlyMap<string, number>): FormOption[] {
   // Nothing lands in "Other forms" until a site sends more undefined forms than it may.
   const known = formOptions(collection).filter(({ value }) => value !== OTHER_FORMS_ID || counts.has(value));
-  const unknown = [...counts.keys()].filter((id) => id && !known.some(({ value }) => value === id)).map((value) => ({ label: formNameFromId(value), value }));
+  const unknown = [...counts.keys()].filter((id) => id && id !== SPAM && !known.some(({ value }) => value === id)).map((value) => ({ label: formNameFromId(value), value }));
   const own = (custom: boolean) => [...known, ...unknown].filter(({ value }) => isCustomFormId(value) === custom);
-  return [...own(false), ...own(true).sort((left, right) => left.label.localeCompare(right.label))];
+  return [...own(false), ...own(true).sort((left, right) => left.label.localeCompare(right.label)),
+    ...(counts.has(SPAM) ? [{ label: formLabel(collection, SPAM), value: SPAM }] : [])];
 }
 
 /** Narrows the table to one form. */
@@ -50,7 +53,7 @@ export function countByForm(all: readonly CmsRecord[], cancelled = false): Map<s
   const counts = new Map<string, number>();
   for (const record of all) {
     if (!cancelled && isCancelled(record)) continue;
-    const value = String(record.values[FORM_FIELD] ?? "");
+    const value = submissionList(record);
     counts.set(value, (counts.get(value) ?? 0) + 1);
   }
   return counts;

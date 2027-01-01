@@ -6,20 +6,22 @@ Source calls `POST /api/cms/preview` with its signed CMS session and the same `X
 
 ## Configure one renderer per site
 
-Use the site's regular environment prefix. For example, workspace `example-client` and site `launch` use these settings.
+An agency admin saves the renderer's address as `previewOrigin` in the site's [setup](../site-settings.md#setup). Give the renderer the site's [preview key](shared-source.md#credentials-derived-from-source_staging_key) as its secret. The API works out the same key, so nothing stores it.
+
+Locally, set both on the API instead, with the site's usual prefix. Use a secret of at least 32 printable non-space ASCII characters.
 
 ```dotenv
-WORKSPACE_EXAMPLE_CLIENT__SITE_LAUNCH_DRAFT_PREVIEW_ORIGIN=https://preview.example.com
+WORKSPACE_EXAMPLE_CLIENT__SITE_LAUNCH_DRAFT_PREVIEW_ORIGIN=http://127.0.0.1:4322
 WORKSPACE_EXAMPLE_CLIENT__SITE_LAUNCH_DRAFT_PREVIEW_SECRET=
 ```
 
-Supply the same private random secret on the API and the matching Web renderer. Use at least 32 printable non-space ASCII characters and keep it separate from editor, API and deployment credentials. Set an exact HTTPS origin with no path or trailing slash. Local development also accepts an HTTP loopback server. The API sends the snapshot to `/render` with the secret as a bearer token and refuses redirects. The renderer must verify the token, workspace and site before processing any snapshot.
+ Set an exact HTTPS origin with no path or trailing slash. Local development also accepts an HTTP loopback server. The API sends the snapshot to `/render` with the secret as a bearer token and refuses redirects. The renderer must verify the token, workspace and site before processing any snapshot.
 
 ## Requests and results
 
 An empty JSON object selects the website's default view. A saved record can be selected with `{"target":{"collectionId":"articles","recordId":"article-intro"}}`. To navigate, send a site-relative path such as `{"path":"/blog/intro"}`. A path names its own language, such as `/fr/blog/intro`. To open a record in another language, add its tag: `{"target":{…},"locale":"fr"}`. Paths exclude queries, fragments and encoded separators. The browser cannot choose the renderer, credentials or snapshot content.
 
-Working values come from the site's enabled editorial collections, including operator-defined collections and the catalogue on commerce sites. The payload excludes live snapshots, analytics settings, operational records, media library rows and redirects. An unpublished record marked `not_published` appears only when explicitly selected. A missing record or target outside the eligible collections returns `404 preview_page_missing` unless the request also specifies a path. In that case the renderer receives only the path selection. Default ordering matches published content, newest creation time first with IDs in ascending order for ties.
+Working values come from the site's enabled editorial collections, including operator-defined collections and the catalogue on commerce sites. The payload excludes live snapshots, analytics settings, operational records, media library rows and redirects. A record that is off the website or waits to come off (`not_published`, `queued_to_unpublish`) appears only when explicitly selected. A missing record or target outside the eligible collections returns `404 preview_page_missing` unless the request also specifies a path. In that case the renderer receives only the path selection. Default ordering matches published content, newest creation time first with IDs in ascending order for ties.
 
 The standard API success envelope contains `html`, `path`, `paths`, `assetOrigin` and an optional HTTPS `mediaOrigin`. Render previews in a sandboxed frame. Treat the HTML as private editorial input. Never inject it into the editor document, include it in logs or store it in a shared cache.
 

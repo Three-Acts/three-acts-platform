@@ -1,0 +1,80 @@
+// Every upload goes through Assets: a photo added inside an item shows there
+// once the item is saved, says where it's used, and can be deleted after the
+// item has gone. Assets takes any file type and finds what nothing uses.
+// Fixtures are deleted through the API after.
+async page => {
+  const env = page.cmsAuditEnv;
+  const ctx = await page.context().browser().newContext({ viewport: { width: 1440, height: 1000 } });
+  page = await ctx.newPage();
+  page.setDefaultTimeout(30000);
+  const results = [];
+  const check = (condition, message) => { if (!condition) throw new Error(message); results.push(`PASS ${message}`); };
+  const run = Date.now().toString(36);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpA2QAAAABJRU5ErkJggg==', 'base64');
+  const photo = { name: `Sports Day ${run}.png`, mimeType: 'image/png', buffer: png };
+  const sheet = { name: `Price list ${run}.xlsx`, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from('sheet') };
+  const records = collection => `${env.api}/api/cms/collections/${collection}/records`;
+  const card = name => page.getByRole('list', { name: 'All assets', exact: true }).getByRole('button', { name: new RegExp(`^${name}`) });
+  const details = name => page.getByRole('complementary', { name: `${name} details`, exact: true });
+  const saved = () => page.waitForFunction(() => [...document.querySelectorAll('[role="status"]')].some(el => el.textContent === 'Saved'));
+  let headers;
+  let itemId;
+  try {
+    ({ headers } = await env.signIn(page));
+    const title = `Upload fixture ${run}`;
+    const created = await page.request.post(records('articles'), { headers, data: { values: { title, slug: `upload-fixture-${run}` } } });
+    itemId = (await created.json()).data.id;
+
+    await env.openCollection(page, 'Articles');
+    await page.evaluate(to => { window.location.hash = to; }, `#cms/articles/${itemId}`);
+    await page.locator('[data-record-heading]').filter({ hasText: title }).waitFor();
+    const sent = page.waitForResponse(response => response.url().includes('/articles/assets/coverImage') && response.request().method() === 'POST');
+    await page.locator(`input[type="file"][id^="${itemId}-coverImage"]`).first().setInputFiles(photo);
+    check((await sent).ok(), 'a photo uploads inside an item');
+    await saved();
+
+    await env.openSection(page, 'Assets');
+    await card(photo.name).waitFor();
+    check(await card(photo.name).count() === 1, 'and shows in Assets once the item is saved, under its own name');
+    await card(photo.name).click();
+    await details(photo.name).getByRole('button', { name: new RegExp(title) }).first().waitFor();
+    check(true, 'its details name the item that uses it');
+    await page.screenshot({ path: `${env.out}/item-uploads-photo.png` });
+
+    await page.locator('input[type="file"][multiple]').setInputFiles(sheet);
+    await card(sheet.name).waitFor();
+    check(true, 'Assets takes an Excel file');
+
+    const view = page.getByRole('button', { name: /^Filter & sort/ });
+    const show = async option => {
+      await view.click();
+      await page.getByText(option, { exact: true }).click();
+      await page.keyboard.press('Escape');
+    };
+    await show('Not used');
+    await card(sheet.name).waitFor();
+    check(await card(photo.name).count() === 0, 'Not used leaves out a photo an item uses');
+    await page.screenshot({ path: `${env.out}/item-uploads-not-used.png` });
+
+    await page.request.delete(`${records('articles')}/${itemId}`, { headers });
+    itemId = undefined;
+    await page.reload();
+    await env.openSection(page, 'Assets');
+    await card(photo.name).click();
+    await details(photo.name).getByText('Current file · 0 places', { exact: true }).waitFor();
+    await details(photo.name).getByRole('button', { name: /^Delete/ }).click();
+    await page.getByRole('button', { name: 'Delete asset', exact: true }).click();
+    await env.toast(page, `Deleted ${photo.name}`).first().waitFor();
+    check(await card(photo.name).count() === 0, 'with the item gone, its photo can be deleted from Assets');
+    return { results };
+  } finally {
+    if (headers) {
+      if (itemId) await page.request.delete(`${records('articles')}/${itemId}`, { headers });
+      const assets = (await (await page.request.get(records('media-library'), { headers })).json()).data.records;
+      for (const asset of assets.filter(asset => String(asset.values.assetName).includes(run))) {
+        await page.request.delete(`${records('media-library')}/${asset.id}`, { headers });
+      }
+    }
+    await ctx.close();
+  }
+}

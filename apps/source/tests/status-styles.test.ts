@@ -13,7 +13,7 @@ import {
   toneGlyphs
 } from "../src/components/atoms/status-meta.ts";
 
-const statuses: PublishStatus[] = ["published", "draft", "queued_to_publish", "not_published"];
+const statuses: PublishStatus[] = ["published", "draft", "queued_to_publish", "queued_to_unpublish", "not_published"];
 
 describe("publish status display", () => {
   it("keeps the product's own status labels", () => {
@@ -21,6 +21,7 @@ describe("publish status display", () => {
       published: "Published",
       draft: "Draft",
       queued_to_publish: "Queued to publish",
+      queued_to_unpublish: "To unpublish",
       not_published: "Unpublished"
     });
   });
@@ -42,6 +43,7 @@ describe("publish status display", () => {
     assert.equal(showsLiveMarker("draft", false), false);
     assert.equal(showsLiveMarker("queued_to_publish", undefined), false);
     assert.equal(showsLiveMarker("published", true), false);
+    assert.equal(showsLiveMarker("queued_to_unpublish", true), false);
     assert.equal(showsLiveMarker("not_published", true), false);
     assert.match(LIVE_MARKER_HINT, /aren't live until published/);
   });

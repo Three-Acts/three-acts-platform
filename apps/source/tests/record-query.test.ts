@@ -32,6 +32,14 @@ describe("record view query", () => {
     assert.deepEqual(queryRecords(collection, records, { ...defaultRecordQuery, search: "amara", status: "draft" }), []);
   });
 
+  it("finds a record by the ad behind it, but not by the pages someone only opened", () => {
+    const visited = [record("visited", "Hello", "draft", "2026-10-01T10:00:00Z", {
+      visitSource: JSON.stringify({ ads: [{ source: "facebook", medium: "paid", campaign: "summer-sale" }], pages: ["/contact"] })
+    })];
+    const found = ["summer-sale", "facebook ad", "contact", "medium", "ads"].map((search) => queryRecords(collection, visited, { ...defaultRecordQuery, search }).length);
+    assert.deepEqual(found, [1, 1, 0, 0, 0]);
+  });
+
   it("does not treat boolean values or separate fields as a searchable string", () => {
     assert.equal(queryRecords(collection, records, { ...defaultRecordQuery, search: "true" }).length, 0);
     assert.equal(queryRecords(collection, records, { ...defaultRecordQuery, search: "10 amara" }).length, 0);

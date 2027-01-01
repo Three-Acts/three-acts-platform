@@ -19,7 +19,8 @@ const entries = {
   "./cms/seed": "cms/seed/index",
   "./agency": "agency/index",
   "./agency/sample": "agency/sample",
-  "./commerce": "commerce/config"
+  "./commerce": "commerce/config",
+  "./order-email": "commerce/order-email"
 };
 const domains = { "cms-schema": "cms", agency: "agency", ecommerce: "commerce" };
 
@@ -63,7 +64,7 @@ try {
     });
   }
   mkdirSync(join(source, "commerce"), { recursive: true });
-  cpSync(join(sourceRoot, "domains/ecommerce/config.ts"), join(source, "commerce/config.ts"));
+  for (const file of ["config.ts", "order-email.ts"]) cpSync(join(sourceRoot, "domains/ecommerce", file), join(source, "commerce", file));
   walk(source, (file, code) => code.replace(/(from\s+|import\()(["'])([^"'\n]+)\2/g, (_, prefix, quote, specifier) =>
     `${prefix}${quote}${stagedImport(file, specifier)}${quote}`));
   cpSync(join(sourceRoot, "contracts"), join(source, "contracts"), { recursive: true });

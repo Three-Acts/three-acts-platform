@@ -4,7 +4,7 @@ Create each website with **Use this template** on the standalone [Three Acts Web
 
 ## Shared editorial sites
 
-[Shared Source](shared-source.md) uses one Supabase project for the directory and all editorial sites. With `SOURCE_SHARED_CMS=1`, skip the dedicated database setup below. Administrators can create sites and limit editor access without adding deployment variables. Agency owners and administrators also change custom collection definitions.
+[Shared Source](shared-source.md) uses one Supabase project for the directory and all editorial sites. A hosted API uses it as soon as `AGENCY_SUPABASE_URL` and `AGENCY_SUPABASE_SERVICE_ROLE_KEY` are set, and in production then ignores every variable for a single website below. Skip the dedicated database setup below. Administrators can create sites and limit editor access without adding deployment variables. Agency owners and administrators also change custom collection definitions.
 
 ## Configure the API and CMS in dedicated mode
 
@@ -57,9 +57,8 @@ On the first start with an empty store, the API imports:
 - `CMS_WORKSPACES` as workspaces, sites and members (members become workspace editors), or, when it's unset, the single existing site as workspace `default` with every `CMS_EDITORS` email as an editor.
 - `CMS_EDITORS` passwords, hashed.
 - `CMS_OWNER_EMAIL` as the owner. Hosted, the owner also needs a `CMS_EDITORS` password, or the API answers `503 agency_unconfigured`. A local file or memory store falls back to the first editor; a Supabase store always needs `CMS_OWNER_EMAIL`, even from a laptop.
-- `CMS_AGENCY_NAME`, optional, as the agency's name.
 
-Remove the plaintext `CMS_EDITORS` passwords once the import has run. Sessions signed before the agency store sign out once; people sign in again with the same password.
+Change the agency's name in Source, under **Settings**. Remove the plaintext `CMS_EDITORS` passwords once the import has run. Sessions signed before the agency store sign out once; people sign in again with the same password.
 
 ### Dashboard pages
 
@@ -95,7 +94,7 @@ Invitations last 14 days and work once. The link is `<CMS_ORIGIN>/invitations#<t
 
 An invitation only works while the person who sent it may still invite people there. If they're removed, demoted, or clients lose **Clients can invite people**, their pending links stop working; another admin can resend one to stand behind it. Each team and each workspace holds at most 100 pending invitations.
 
-Set `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM` (an address on a domain verified with Resend) and `CMS_ORIGIN` to email invitations. Replies go to the agency's reply-to address. Without a provider, the CMS shows the link to copy, and local development also logs it. A new invitation that can't be sent, because the email failed or email or `CMS_ORIGIN` isn't set up, is withdrawn, so nobody waits for an email that never left and trying again works.
+Set `RESEND_API_KEY`, `EMAIL_FROM` (an address on a domain verified with Resend) and `CMS_ORIGIN` to email invitations. Replies go to the agency's reply-to address. Without `RESEND_API_KEY`, the CMS shows the link to copy, and local development also logs it. A new invitation that can't be sent, because the email failed or email or `CMS_ORIGIN` isn't set up, is withdrawn, so nobody waits for an email that never left and trying again works.
 
 A site can send its own emails, such as form replies and account links, from its own address. See [site settings](../site-settings.md#email). Invitations and editor emails always use the agency sender.
 
@@ -160,7 +159,7 @@ For each site, apply migration `20261212095000_staging_content.sql` after the ea
 - **Branch changes** update the selected project using the [operation used by Vercel’s Terraform provider](https://github.com/vercel/terraform-provider-vercel/blob/main/client/project.go). Source reads the branch back before confirming. Only allow trusted code on branches selected for a project, since those builds receive its environment variables. GitHub builds use the [deployment API](https://vercel.com/docs/rest-api/reference/endpoints/deployments/create-a-new-deployment) with the current ref. Projects without GitHub can use a matching `VERCEL_DEPLOY_HOOK_URL` or `VERCEL_STAGING_DEPLOY_HOOK_URL` instead.
 - **Domains** are managed from Settings → Publishing. Source displays the project's recommended A or CNAME and any ownership TXT records. Set those at your DNS provider and recheck. The first valid serving custom domain takes precedence over the generated alias unless redirects point to the alias. Changing the primary uses Vercel redirects. Branch-specific and custom-environment domains are excluded. Review any site-specific canonical URL, OAuth callback and origin settings separately after a change.
 
-Staging combines live content with the saved queue, leaving unpublished drafts and live records alone. Production promotes the reviewed queue and rebuilds from live snapshots. If both are selected, Source waits for the staged revision before requesting production. If the queue changes meanwhile, review it again. The two builds are separate operations. A failed production rebuild leaves its previous static pages in place, while the public content API has the promoted records. Retry that destination to rebuild from them.
+Staging combines live content with the saved queue, without the items that wait to come off, and leaves drafts and live records alone. Production promotes the reviewed queue and rebuilds from live snapshots. If both are selected, Source waits for the staged revision before requesting production. If the queue changes meanwhile, review it again. The two builds are separate operations. A failed production rebuild leaves its previous static pages in place, while the public content API has the promoted records. Retry that destination to rebuild from them.
 
 ## Move an existing site
 
@@ -172,8 +171,8 @@ An API deployment with `CMS_WORKSPACES` unset uses the original single-site mode
 
 ### Dedicated website buckets
 
-Set `R2_SITE_DOMAIN` to the Cloudflare zone name, `R2_SITE_ZONE_ID` to its ID and
-`R2_UPLOAD_ORIGIN` to the Source editor HTTPS origin. Store the Cloudflare R2
+Set `R2_SITE_DOMAIN` to the Cloudflare zone name and `R2_SITE_ZONE_ID` to its ID.
+Uploads are allowed from `CMS_ORIGIN`, Source's own HTTPS address. Store the Cloudflare R2
 Admin Read & Write token and its ID as `R2_SITE_TOKEN` and `R2_SITE_TOKEN_ID`
 on the API only. This token has account-wide R2 permissions. Keep the original
 bucket and credentials for agency uploads and legacy URLs. Never enable
@@ -186,9 +185,11 @@ name unavailable. Source suggests the next free name without changing
 the display name. Legacy sites without a global reservation include the
 workspace key to prevent collisions. Each site uses its own HTTPS hostname.
 
-Library files use `media/cover_<uuid>.webp`, direct CMS image fields use
-`cms-images/cover-<uuid>.webp`, and PDFs and videos go to `pdf/` and
-`videos/`. The four empty folder markers are created with the bucket. The UUID identifies an upload, so replacing a file produces
+Uploads go to a folder by file type: `images/cover_<uuid>.webp`, `videos/`,
+`audio/`, and `files/` for PDFs and everything else. The four empty folder
+markers are created with the bucket. Files uploaded earlier stay in `media/`,
+`cms-images/` and `pdf/`, and their addresses keep working.
+The UUID identifies an upload, so replacing a file produces
 a new immutable URL. A setup failure blocks uploads and can be retried.
 
 Before enabling this on an existing site, copy the verified objects with

@@ -2,7 +2,7 @@ import type { VercelRequest } from "@vercel/node";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { timingSafeEqual } from "node:crypto";
 import type { AuthUser, Session } from "../../domains/auth/index.js";
-import { signSessionToken, verifySessionToken } from "../../domains/auth/server/index.js";
+import { DEFAULT_TOKEN_TTL_SECONDS, signSessionToken, verifySessionToken } from "../../domains/auth/server/index.js";
 import { canOpenSite, canSignIn, findPerson, workspaceCapabilities, workspaceRole, type AgencyDocument, type Person } from "../../domains/agency/index.js";
 import { requireFeature, siteFeatures } from "../features.js";
 import { ApiError } from "../http.js";
@@ -20,14 +20,14 @@ import {
   siteKey,
   workspacesEnabled
 } from "../workspaces.js";
-import { getAuthSecret, getCmsEditors, getTokenTtlSeconds } from "./config.js";
-import { getIdentityStore } from "./identity-store.js";
+import { getAuthSecret, getCmsEditors } from "./config.js";
+import { getIdentityStore, type Identity } from "./identity-store.js";
 
 /** Signs a `Session` for `user`, using the configured secret and TTL (see `config.ts`). */
 export function issueSession(user: AuthUser): Session {
   const baseSecret = getAuthSecret();
   const secret = user.scope === "shop" ? shopSessionSecret(baseSecret) : baseSecret;
-  const ttlSeconds = getTokenTtlSeconds();
+  const ttlSeconds = DEFAULT_TOKEN_TTL_SECONDS;
 
   if (user.scope === "shop" && workspacesEnabled()) {
     user = { ...user, workspace: requireWorkspace().key, site: currentSite()?.slug ?? MAIN_SITE_SLUG };
@@ -144,23 +144,24 @@ export function requireShopAuth(request: VercelRequest): AuthUser {
   return user;
 }
 
-async function isActive(user: AuthUser): Promise<boolean> {
+/** The shopper's account, if it is enabled and this login hasn't been ended. */
+export async function activeIdentity(user: AuthUser): Promise<Identity | null> {
   const identity = await getIdentityStore().findByEmail(user.email);
-  return Boolean(identity?.passwordHash && !identity.disabledAt && identity.customerId === user.customerId && identity.sessionVersion === user.sessionVersion);
+  return identity?.passwordHash && !identity.disabledAt && identity.customerId === user.customerId && identity.sessionVersion === user.sessionVersion ? identity : null;
 }
 
 /** Returns a verified shopper whose account still exists and is enabled. */
 export async function activeShopUser(request: VercelRequest): Promise<AuthUser | null> {
   const user = authenticate(request);
   if (user?.scope !== "shop") return null;
-  return withProjectShopData(async () => await isActive(user) ? user : null);
+  return withProjectShopData(async () => await activeIdentity(user) ? user : null);
 }
 
 /** Use for protected shopper data, after checking the requester's site and its enabled features. */
 export async function withActiveShopAuth<T>(request: VercelRequest, run: (user: AuthUser) => T | Promise<T>): Promise<T> {
   const user = requireShopAuth(request);
   return withProjectShopData(async () => {
-    if (!(await isActive(user))) throw new ApiError(401, "unauthorized", "Sign in required.");
+    if (!(await activeIdentity(user))) throw new ApiError(401, "unauthorized", "Sign in required.");
     return run(user);
   });
 }

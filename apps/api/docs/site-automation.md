@@ -1,13 +1,13 @@
 # Website activity and notifications
 
-Three Acts configures actions in the API server environment. A workspace administrator can open Activity in Source to check what arrived and which actions ran. Activity contains up to 100 recent entries per website. Each shows a public label, event type, direction, time, status and number of attempts. It omits customer data, raw submissions, internal IDs for orders and members, recipient addresses, credentials and provider responses. Keep labels suitable for clients.
+An agency admin saves a site's actions in Source. A workspace administrator can open Activity in Source to check what arrived and which actions ran. Activity contains up to 100 recent entries per website. Each shows a public label, event type, direction, time, status and number of attempts. It omits customer data, raw submissions, internal IDs for orders and members, recipient addresses, credentials and provider responses. Keep labels suitable for clients.
 
 ## Enable an active website
 
-1. Use shared Source with `SOURCE_SHARED_CMS=1`. Apply the shared database updates in order, including `schema/shared/012_site_automation.sql` after 011. The form, signup and settlement paths keep their existing database calls when no actions are configured.
-2. Set `CRON_SECRET` to a random private value of 32–512 printable non-space ASCII characters. Schedule a server-side `GET /api/cron/automations` every minute using `Authorization: Bearer <CRON_SECRET>`. Monitor the response for site errors, blocked jobs and repeated retries. Each run handles up to eight due actions per active site, four sites concurrently. Scale the schedule to traffic and check the execution timeout.
-3. For email, configure the existing site sender, `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` and `EMAIL_FROM`. Use test recipients and a test webhook endpoint during setup. Avoid sending a second email if the form already has inbox notifications to the same recipients.
-4. Set the site's `SITE_AUTOMATIONS` JSON array in the API environment. For example, use `WORKSPACE_CEDAR_HOUSE_SITE_AUTOMATIONS` for `cedar-house/main` and `WORKSPACE_CEDAR_HOUSE__SITE_JOURNAL_SITE_AUTOMATIONS` for `cedar-house/journal`. Keep it off the website and out of browser bundles. Replace the example address and signing key. Deploy together with the worker. Verify a new test event and a single matching outbound action per selected rule.
+1. Use [shared Source](cms/shared-source.md). Apply the shared database updates in order, including `schema/shared/012_site_automation.sql` after 011. The form, signup and settlement paths keep their existing database calls when no actions are configured.
+2. Set `CRON_SECRET` to a random private value of 32–512 printable non-space ASCII characters. The API's `vercel.json` calls `GET /api/cron/automations` with it [every minute](payment-recovery.md#schedule-the-check). Monitor the response for site errors, blocked jobs and repeated retries. Each run handles up to 200 due actions per active site, four sites concurrently. The same call sends [form emails](cms/shared-source.md#emails-about-submissions) that were left behind and reports them as `formEmails`. Scale the schedule to traffic and check the execution timeout.
+3. For email, configure the existing site sender, `RESEND_API_KEY` and `EMAIL_FROM`. Use test recipients and a test webhook endpoint during setup. Avoid sending a second email if the form already has inbox notifications to the same recipients.
+4. Save the actions as `automations` in the site's [setup](site-settings.md#setup), or ask an agent to with the `update_site_config` tool. Give a webhook's receiver its [signing key](cms/shared-source.md#credentials-derived-from-source_staging_key). Source refuses a `secret` in an action, because it works the key out and never stores it. Verify a new test event and a single matching outbound action per selected rule.
 
 ```json
 [
@@ -20,8 +20,7 @@ Three Acts configures actions in the API server environment. A workspace adminis
     "fields": ["submittedBy", "email", "company", "message"],
     "action": {
       "type": "webhook",
-      "url": "https://adapter.example.test/enquiries",
-      "secret": "<replace-with-an-independent-random-signing-key>"
+      "url": "https://adapter.example.test/enquiries"
     }
   },
   {
@@ -32,11 +31,11 @@ Three Acts configures actions in the API server environment. A workspace adminis
     "action": { "type": "email", "to": "staff@example.test", "subject": "New website account" }
   },
   {
-    "id": "order",
-    "label": "Order confirmation",
+    "id": "care",
+    "label": "Care instructions",
     "event": "order.paid",
-    "fields": ["customerEmail", "orderNumber", "total", "currency"],
-    "action": { "type": "email", "to": "@customer", "subject": "Thank you for your order" }
+    "fields": ["customerEmail", "orderNumber"],
+    "action": { "type": "email", "to": "@customer", "subject": "How to care for your ceramics" }
   },
   {
     "id": "packing",
@@ -61,6 +60,15 @@ Each action needs a unique stable `id` with a lowercase letter followed by up to
 
 Each email goes to one fixed mailbox, or to `@customer` for a paid order with `customerEmail` in the field list. Its body lists the selected fields. A destination that needs specific authentication, field mapping or a custom template can receive a signed webhook through an agency-operated adapter. A verified subscription notice adds a read-only `subscription.active` or `subscription.revoked` entry. A received entry acknowledges the notice. Current member access also depends on the notice revision, expiry, other grants and suspension.
 
+## Order emails
+
+A shop confirms each paid order to its buyer and can alert its own staff. These are [settings of the site](site-settings.md#order-emails), not actions in its setup, so don't add a second confirmation there. They use the same queue and show in Activity as "Order confirmation" and "New order alert".
+
+- **When they go out.** The request that confirms the payment stays alive after its answer and sends everything that is due for the site, so no schedule is needed for them. An action that fails is tried once more after a minute.
+- **After that.** The next sale tries again, and so do `GET /api/cron/payments` and `GET /api/cron/automations` when they run.
+- **Turned off.** What is still waiting is blocked, not sent later.
+- **Broken actions** in the site's setup don't stop them.
+
 ## Receive a webhook
 
 Source issues an HTTPS POST to the fixed public address. Redirects are never followed. Connection-time DNS checks reject private addresses. The body has this shape.
@@ -75,14 +83,14 @@ Source issues an HTTPS POST to the fixed public address. Redirects are never fol
 }
 ```
 
-* Verify `X-Source-Signature` against `v1=` followed by the lowercase hex HMAC-SHA256 of `X-Source-Timestamp`, a literal dot and the exact raw request body bytes. Use the route secret and a constant-time comparison. Reject stale timestamps, for example outside five minutes of the receiver's clock. Timestamps are Unix seconds.
+* Verify `X-Source-Signature` against `v1=` followed by the lowercase hex HMAC-SHA256 of `X-Source-Timestamp`, a literal dot and the exact raw request body bytes. Use the action's signing key and a constant-time comparison. Reject stale timestamps, for example outside five minutes of the receiver's clock. Timestamps are Unix seconds.
 * Check the expected site and event. Persist the unique delivery `id` or `Idempotency-Key` with the receiver's work. Different actions have different IDs. Repeated attempts retain their original ID. Return a 2xx within six seconds after durable acceptance, including for previously accepted IDs.
 * Source uses at-least-once delivery with bounded retries. A timeout may follow a successful external action. Confirm the receiver's duplicate handling and retention before replay. The email provider also receives a stable idempotency key. Its deduplication window can be shorter than Source's retry window.
 
 ## Failure and recovery
 
-The original transaction records the event and the selected data for each action. A provider outage leaves that transaction intact. Existing submissions, imports and previously settled orders are never backfilled. A malformed configuration records a failed setup action without a payload. Correct the environment and reconcile any missed work from the original records. Disabling a rule or changing its recipient, event, filters or selected fields blocks pending deliveries. Signing keys and labels can change independently.
+The original transaction records the event and the selected data for each action. A provider outage leaves that transaction intact. Existing submissions, imports and previously settled orders are never backfilled. A malformed configuration records a failed setup action without a payload. Correct the setup and reconcile any missed work from the original records. Disabling a rule or changing its recipient, event, filters or selected fields blocks pending deliveries. A label can change on its own. A new ID also means a new signing key.
 
 Each delivery has a one-minute lease. Failures retry after one, five, fifteen and sixty minutes. After five attempts or an unsafe destination, the action fails. The worker clears successful payloads immediately and discards outstanding payloads aged 30 days on the next run for that site. Archived sites are skipped. Before archiving, reconcile outstanding actions and review their stored data. Delivery metadata remains for history and duplicate prevention.
 
-`GET /api/cms/activity` requires a current workspace or agency administrator session. Only a Three Acts agency owner or administrator can make `POST /api/cms/activity` with `{"id":"<failed-delivery-uuid>"}` using the usual workspace and site headers. Check the recipient first. One further series of up to five attempts is allowed for a failed delivery with its payload and original configuration binding intact. It uses the original idempotency key. Successful, expired, already retried, misconfigured or redirected deliveries cannot be requeued.
+`GET /api/cms/activity` requires a current workspace or agency administrator session. Only a Three Acts agency owner or administrator can make `POST /api/cms/activity` with `{"id":"<failed-delivery-uuid>"}` using the usual workspace and site headers. Check the recipient first. One further series of up to five attempts is allowed for a failed delivery with its payload and original configuration binding intact. It is sent at once, with the original idempotency key. Successful, expired, already retried, misconfigured or redirected deliveries cannot be requeued.

@@ -5,17 +5,18 @@ import { ArrowCounterClockwiseIcon, ArrowLeftIcon, CopyIcon, LockIcon, TrashIcon
 import { CardMenu, type CardMenuItem } from "../dashboard/card-menu";
 import { cn } from "../../lib/class-names";
 import { useClientSiteOrigin } from "../../cms/backend-context";
-import type { CmsField, CmsRecord, CmsRecordValue, ImageGalleryField, PublishStatus } from "../../cms/types";
+import type { AwayRedirect, CmsField, CmsRecord, CmsRecordValue, ImageGalleryField, RequestedStatus } from "../../cms/types";
+import { isOnSite, isSitePage, shownStatus } from "../../cms/types";
 import { comparableFieldValue, isLocalizable, isReadOnlyField } from "../../cms/types";
 import { hasVersionHistory } from "../../cms/version-history";
 import { VersionHistoryDialog } from "./version-history";
 import { formatDateTime } from "../../lib/format";
 import { fieldIn, fieldLanguage } from "../../lib/languages";
-import { inventoryGuidance } from "../../lib/product-inventory";
 import { canCreate, getRecordTitle, hasPublishWorkflow, isEditable } from "../../lib/records";
 import { formatCellMoney, selectOptionLabel } from "../../lib/table-values";
 import { UNSAVED_ID } from "../../lib/unsaved-record";
-import { canDeleteEditorRecord, isTestPayment, orderEditorFields, orderLines, orderRefundSummary } from "../../lib/order-editor";
+import { canDeleteEditorRecord, isTestPayment, orderEditorFields, orderFulfilment, orderLines, orderRefundSummary } from "../../lib/order-editor";
+import { visitSourceRows, VISIT_SOURCE_TITLE } from "../analytics/visit-source-rows";
 import { OrderLines } from "../finance/order-lines";
 import { BareIconButton, Button, ConfirmDialog, DetailList, DetailRow, focusRing, MenuItems, showsLiveMarker, SplitButton, StatusBadge, StatusPill, Tooltip, useToast, type ToastOptions } from "../atoms";
 import { WorkspaceContext } from "../../workspace/controller";
@@ -24,6 +25,7 @@ import { useNavigationGuard, useOptionalNavigationGuard } from "../../workspace/
 import type { EditorFocusIntent, FieldReset, RecordSessionActions, UploadableField } from "../../workspace/record-session";
 import { fieldDiffersFromLive, type FieldError } from "../../workspace/state";
 import { DeleteRecordsDialog } from "./delete-records-dialog";
+import { LeavingNote } from "./leaving-note";
 import { useStoreSelector, type Store } from "../../workspace/store";
 import { useRecordSession, useWorkspaceActions } from "../../workspace/hooks";
 import { useSitePublishing } from "../../hooks/use-site-publishing";
@@ -41,15 +43,15 @@ import { SaveChangesButton, SaveStateLabel } from "./save-controls";
 import { useSaveShortcut } from "./use-save-shortcut";
 import { describeSaveIssue, planPublishActions, saveStateOf, statusIssueParts, type PublishActionKind } from "./save-state";
 import { isSlugLinked } from "../../workspace/slug";
-import { describeDeleteImpact, referencedValueFields } from "../../lib/reference-uses";
-import { useUnpublishImpact } from "./use-unpublish-impact";
+import { describeDeleteImpact, referencedValueFields, usesHolding } from "../../lib/reference-uses";
+import { UnpublishDialog } from "./unpublish-dialog";
 import { RecordRelations } from "./record-relations";
 
 /** Whether other records point at the saved value of `key` (unknown counts as yes once a value is saved). */
 function slugInUse(view: RecordSessionView, key: string): boolean {
   if (!view.collection || !referencedValueFields(view.collection.id).includes(key)) return false;
   if (view.referenceUses === null) return String(view.lastSaved?.values[key] ?? "") !== "";
-  return view.referenceUses.length > 0;
+  return usesHolding(view.collection.id, view.referenceUses, Boolean(view.lastSaved?.liveValues) && view.lastSaved?.publishStatus !== "queued_to_unpublish").length > 0;
 }
 import * as Layout from "./record-editor-layout";
 
@@ -90,7 +92,7 @@ export type EditorActions = {
   saveAsNew?: () => void;
   flush?: () => void;
   retry?: () => void;
-  changeStatus: (status: Exclude<PublishStatus, "published">) => void | Promise<unknown>;
+  changeStatus: (status: RequestedStatus, redirect?: AwayRedirect | null) => void | Promise<unknown>;
   revertToLive?: () => void;
   /** Puts one field back to its live value. Without it, no field label offers a reset. */
   resetField?: (fieldKey: string) => FieldReset | null;
@@ -146,7 +148,7 @@ function useWorkspaceSource(): EditorSource | null {
         saveAsNew: () => void session.saveAsNew(),
         flush: () => void session.flush(),
         retry: () => void session.retry(),
-        changeStatus: (status) => session.changeStatus(status),
+        changeStatus: (status, redirect) => session.changeStatus(status, redirect),
         revertToLive: () => void session.revertToLive(),
         resetField: session.resetField,
         onRestored: session.onRestored,
@@ -222,9 +224,10 @@ const selectProviderOrderStatus = (view: RecordSessionView) => {
 const selectRefundSummary = (view: RecordSessionView) => view.collection?.id === "orders"
   ? orderRefundSummary(view.lastSaved ?? view.record)
   : undefined;
-const selectDelivery = (view: RecordSessionView) =>
-  view.collection?.id === "orders" && Boolean((view.lastSaved ?? view.record)?.values.billingName);
+const selectFulfilment = ({ collection, lastSaved, record }: RecordSessionView) =>
+  collection?.id === "orders" ? orderFulfilment(lastSaved ?? record) : null;
 const selectTestPayment = (view: RecordSessionView) => isTestPayment(view.collection?.id ?? "", view.lastSaved ?? view.record);
+const selectVisitSource = (view: RecordSessionView) => view.collection?.id === "orders" ? view.record?.values.visitSource : undefined;
 const selectSavedValues = (view: RecordSessionView) => (view.lastSaved ?? view.record)?.values;
 /** A title emptied in another language goes by the original's, as on the website. */
 const selectTitle = ({ collection, record, stored }: RecordSessionView) =>
@@ -234,10 +237,14 @@ const selectTitle = ({ collection, record, stored }: RecordSessionView) =>
 const selectBusy = (view: RecordSessionView) => view.uploadingField !== null || (!view.autosaves && view.isSaving);
 const selectDiffersFromLive = (view: RecordSessionView) => view.differsFromLive;
 const selectIsSaving = (view: RecordSessionView) => view.isSaving;
-const selectPublishStatus = (view: RecordSessionView) => view.record?.publishStatus ?? null;
+const selectPublishStatus = ({ collection, record }: RecordSessionView) => (collection && record ? shownStatus(collection.id, record) : null);
 /** The items editors write and publish. Orders, discounts and redirects share this editor but have no live version to compare with; page and site settings have their own screens. */
 const selectIsContentItem = (view: RecordSessionView) => (view.collection ? hasPublishWorkflow(view.collection) && !view.collection.settingsView : false);
 const selectHasLive = (view: RecordSessionView) => Boolean(view.record?.liveValues);
+/** A page of the website's code is on the site with or without published settings. */
+const selectIsOnSite = ({ collection, record }: RecordSessionView) => Boolean(collection && record && isOnSite(collection.id, record));
+/** A website always has its home page. */
+const selectIsHome = ({ collection, record }: RecordSessionView) => Boolean(collection && isSitePage(collection.id) && record?.values.pagePath === "/");
 const selectIsDirty = (view: RecordSessionView) => view.isDirty;
 const selectHasConflict = (view: RecordSessionView) => view.hasConflict;
 const selectSaveIssue = (view: RecordSessionView) => view.saveIssue;
@@ -292,14 +299,12 @@ function useEditorUiController(rootRef: RefObject<HTMLElement | null>) {
   const deleteDescription = [
     impact,
     hasLive
-      ? `“${title}” is live on the site. Deleting it removes it from the site at the next rebuild. To keep the item but take it off the site, Unpublish instead. This cannot be undone.`
+      ? `“${title}” is live on the site. Deleting it removes it from the site at the next rebuild. To keep the item but take it off the site, unpublish it instead. This cannot be undone.`
       : "This item will be deleted. This can’t be undone."
   ]
     .filter(Boolean)
     .join(" ");
-  // Unpublishing also leaves typed links pointing at nothing, which deleting refuses to do.
-  const unpublishImpact = useUnpublishImpact(collectionId ?? "", confirmation.open && confirmation.kind === "unpublish" && recordId ? [recordId] : [], referenceUses);
-  const details: Record<ConfirmKind, { title: string; description: string; label: string; action?: () => void }> = {
+  const details: Record<Exclude<ConfirmKind, "unpublish">, { title: string; description: string; label: string; action?: () => void }> = {
     delete: { title: `Delete ${title}?`, description: deleteDescription, label: "Delete", action: actions.delete },
     discard: { title: "Discard unsaved changes?", description: "Your unsaved changes will be replaced with the last saved version.", label: "Discard changes", action: actions.discard },
     reload: {
@@ -308,15 +313,6 @@ function useEditorUiController(rootRef: RefObject<HTMLElement | null>) {
       label: "Reload latest",
       action: actions.reload
     },
-    unpublish: {
-      title: `Unpublish ${title}?`,
-      description: [
-        unpublishImpact,
-        "This comes off the website at the next rebuild. The content stays here as an unpublished item."
-      ].filter(Boolean).join(" "),
-      label: "Unpublish",
-      action: () => actions.changeStatus("not_published")
-    },
     revert: {
       title: "Revert to the live version?",
       description: "Every field returns to what the live site shows now. You can still access earlier saves in version history.",
@@ -324,7 +320,7 @@ function useEditorUiController(rootRef: RefObject<HTMLElement | null>) {
       action: actions.revertToLive
     }
   };
-  const active = details[confirmation.kind];
+  const active = details[confirmation.kind === "unpublish" ? "delete" : confirmation.kind];
   // Show field cycles from the field it showed last; a new refusal starts again from the top.
   const lastShownField = useRef<HTMLElement | null>(null);
   const statusIssue = useEditor(selectStatusIssue);
@@ -372,7 +368,20 @@ function useEditorUiController(rootRef: RefObject<HTMLElement | null>) {
     }),
     [actions, currentIssueProgress, fieldErrors, rootRef, source, statusIssue]
   );
-  const dialog = confirmation.open && confirmation.kind === "delete" && actions.openReference && collectionId && recordId ? (
+  const dialog = confirmation.kind === "unpublish" ? confirmation.open && collectionId && recordId ? (
+    <UnpublishDialog
+      collectionId={collectionId}
+      ids={[recordId]}
+      onClose={() => {
+        setConfirmation({ kind: "unpublish", open: false });
+        // The menu it was opened from may be gone by the time it has closed.
+        window.setTimeout(ui.restoreFocus, 220);
+      }}
+      onOpen={actions.openReference}
+      onUnpublish={(redirect) => void Promise.resolve(actions.changeStatus("not_published", redirect)).finally(ui.restoreFocus)}
+      title={`Unpublish “${title}”`}
+    />
+  ) : null : confirmation.open && confirmation.kind === "delete" && actions.openReference && collectionId && recordId ? (
     <DeleteRecordsDialog
       collectionId={collectionId}
       description={active.description}
@@ -507,6 +516,18 @@ export function Header(props: ComponentPropsWithRef<typeof Layout.Header>) {
   return <Layout.Header {...props} />;
 }
 
+/** Under the header of an item that waits to come off the website. */
+export function Leaving() {
+  const collection = useEditor(selectCollection);
+  const id = useEditor(selectRecordId);
+  const modifiedAt = useEditor(selectModifiedAt);
+  const editable = useEditor(selectEditable);
+  const leaving = useEditor(selectPublishStatus) === "queued_to_unpublish";
+  const { confirm } = useEditorUi();
+  if (!leaving || !collection || !id) return null;
+  return <LeavingNote collectionId={collection.id} id={id} key={id} modifiedAt={modifiedAt} onChange={editable ? () => confirm("unpublish") : undefined} />;
+}
+
 /** Duplicate/Delete row at the foot of the editor. */
 export function Footer(props: ComponentPropsWithRef<typeof Layout.Footer>) {
   return <Layout.Footer {...props} />;
@@ -575,12 +596,13 @@ export function SaveState() {
 
 const selectLiveState = (view: RecordSessionView) => {
   if (!view.collection || !view.record || !hasPublishWorkflow(view.collection)) return null;
-  const hasLive = Boolean(view.record.liveValues);
-  const plan = planPublishActions(view.record.publishStatus, hasLive, view.differsFromLive);
-  const canRevert = hasLive && view.differsFromLive;
-  if (plan.effectiveStatus === "queued_to_publish") return { text: hasLive ? "Queued — the live site updates at the next publish" : "Queued — goes live at the next publish", canRevert };
+  const onSite = isOnSite(view.collection.id, view.record);
+  const plan = planPublishActions(shownStatus(view.collection.id, view.record), onSite, view.differsFromLive);
+  const canRevert = Boolean(view.record.liveValues) && view.differsFromLive;
+  if (plan.effectiveStatus === "queued_to_unpublish") return { text: "Live until the next publish to Production", canRevert: false };
+  if (plan.effectiveStatus === "queued_to_publish") return { text: onSite ? "Queued — the live site updates at the next publish" : "Queued — goes live at the next publish", canRevert };
   if (plan.effectiveStatus === "published") return { text: "Live site is up to date", canRevert: false };
-  if (canRevert) return { text: "Draft changes — live site unchanged", canRevert };
+  if (onSite) return { text: "Draft changes — live site unchanged", canRevert };
   return { text: "Not on the live site", canRevert: false };
 };
 const sameLiveState = (a: ReturnType<typeof selectLiveState>, b: ReturnType<typeof selectLiveState>) => a?.text === b?.text && a?.canRevert === b?.canRevert;
@@ -589,7 +611,7 @@ export function Status() {
   const live = useEditor(selectLiveState, sameLiveState);
   const publishable = useEditor(selectPublishable);
   const status = useEditor(selectPublishStatus);
-  const hasLive = useEditor(selectHasLive);
+  const hasLive = useEditor(selectIsOnSite);
   // A site with no website yet has nowhere to be published to, whatever the stored status says.
   const noWebsite = useClientSiteOrigin() === "";
   if (!publishable || !status || (noWebsite && status === "published")) return null;
@@ -608,7 +630,8 @@ export function Status() {
 const actionLabels: Record<PublishActionKind, string> = {
   queue: "Queue to publish",
   unqueue: "Move to draft",
-  unpublish: "Unpublish"
+  unpublish: "Unpublish",
+  keep: "Cancel unpublish"
 };
 
 const selectHistoryRecord = (view: RecordSessionView) => view.stored;
@@ -639,7 +662,7 @@ function History({ onClose }: { onClose: () => void }) {
 
 /**
  * Publishing in one split button (see `planPublishActions`): Queue to publish,
- * available when there is something to publish, with the other ways to publish
+ * available when there is something to publish, or Cancel unpublish, with the other ways to publish
  * or unpublish behind its arrow. Anything else is in the "…" menu after `children`.
  * Status changes are serialised behind any in-flight autosave.
  */
@@ -658,12 +681,14 @@ export function PublishActions({ children, more = [], enabled = true }: { childr
   const hasConflict = useEditor(selectHasConflict);
   const status = useEditor(selectPublishStatus);
   const hasLive = useEditor(selectHasLive);
+  const onSite = useEditor(selectIsOnSite);
+  const isHome = useEditor(selectIsHome);
   const differs = useEditor(selectDiffersFromLive);
   const { restoreFocus } = useEditorUi();
   const [historyOpen, setHistoryOpen] = useState(false);
   // A ref, not disabled state: disabling the focused button would drop focus to <body>.
   const pending = useRef(false);
-  const plan = enabled && publishable && editable && status ? planPublishActions(status, hasLive, differs) : null;
+  const plan = enabled && publishable && editable && status ? planPublishActions(status, onSite && !isHome, differs) : null;
   const run = (kind: PublishActionKind) => {
     if (kind === "unpublish") {
       confirm("unpublish");
@@ -689,22 +714,23 @@ export function PublishActions({ children, more = [], enabled = true }: { childr
       onSelect: () => openItemReview({ collection, id, title, modifiedAt })
     });
   }
-  if (plan && hasLive && differs && actions.revertToLive) {
+  if (plan && plan.effectiveStatus !== "queued_to_unpublish" && hasLive && differs && actions.revertToLive) {
     options.push({ label: "Revert to live version", disabled: hasConflict, onSelect: () => confirm("revert") });
   }
   const others = [...more];
   if (actions.onRestored && stored && editable && collection && hasVersionHistory(collection)) {
     others.unshift({ label: "Version history", onSelect: () => setHistoryOpen(true) });
   }
-  const queue = { children: actionLabels.queue, focusableWhenDisabled: true, onClick: () => run("queue") };
-  const canQueue = Boolean(plan?.primary) && !hasConflict;
+  const main = plan?.primary ?? "queue";
+  const button = { children: actionLabels[main], focusableWhenDisabled: true, onClick: () => run(main) };
+  const canUse = Boolean(plan?.primary) && !hasConflict;
   return (
     <>
       {plan && (plan.primary || options.length) ? (
         <div className="contents" data-publish-actions="">
           {options.length ? (
-            <SplitButton {...queue} menu={<MenuItems items={options} />} menuLabel="More publish options" primaryDisabled={!canQueue} />
-          ) : <Button {...queue} disabled={!canQueue} />}
+            <SplitButton {...button} menu={<MenuItems items={options} />} menuLabel="More publish options" primaryDisabled={!canUse} />
+          ) : <Button {...button} disabled={!canUse} />}
         </div>
       ) : null}
       {children}
@@ -890,15 +916,15 @@ export function Fields() {
   const hasRecord = useEditor(selectHasRecord);
   const savedOrderStatus = useEditor(selectProviderOrderStatus);
   const refundSummary = useEditor(selectRefundSummary);
-  const delivery = useEditor(selectDelivery);
+  const fulfilment = useEditor(selectFulfilment);
   const testPayment = useEditor(selectTestPayment);
   const issue = useEditor(selectStatusIssue);
   const fieldErrors = useEditor(selectFieldErrors);
   const language = useEditor(selectLanguage);
   const editorFields = useMemo(
-    () => collection ? orderEditorFields(collection.id, collection.fields, savedOrderStatus, refundSummary, delivery, testPayment)
+    () => collection ? orderEditorFields(collection.id, collection.fields, savedOrderStatus, refundSummary, fulfilment, testPayment)
       .filter(({ key, type }) => type !== "translations" && (collection.id !== "articles" || key !== "previousSlugs")) : [],
-    [collection, savedOrderStatus, refundSummary, delivery, testPayment]
+    [collection, savedOrderStatus, refundSummary, fulfilment, testPayment]
   );
   if (!collection || !hasRecord) return null;
   const editable = isEditable(collection);
@@ -910,6 +936,11 @@ export function Fields() {
   return (
     <>
       {testPayment ? <TestPayment fields={collection.fields} /> : null}
+      {fulfilment === "collection" ? (
+        <EditorSection level={3} title="Collection">
+          <p className="m-0 text-ui-lg font-medium text-cms-text">Don’t ship this order. The buyer collects it, so tell them where and when.</p>
+        </EditorSection>
+      ) : null}
       {groupEditorFields(editorFields, editable).map((group) => (
         <EditorSection key={group.title} level={3} title={group.title}>
           {group.fields.map((field) => (
@@ -970,8 +1001,6 @@ function FieldSlot({ editable, error, field: definition, fields }: { editable: b
   const liveValue = useEditor(useCallback((view: RecordSessionView) => view.record?.liveValues?.[key], [key]));
   const currency = useEditor(useCallback((view: RecordSessionView) =>
     view.collection?.id === "orders" && ORDER_MONEY.has(key) ? view.record?.values.currency : undefined, [key]));
-  const inventoryHelp = useEditor(useCallback((view: RecordSessionView) =>
-    key === "inventory" && view.collection?.id === "products" && view.record ? inventoryGuidance(view.record, view.lastSaved) : undefined, [key]));
   const slugSaved = useEditor(useCallback((view: RecordSessionView) => key === "slug" && !view.hasConflict &&
     view.lastSaved?.values.slug === view.record?.values.slug, [key]));
   const linkedRedirect = useEditor(useCallback((view: RecordSessionView) =>
@@ -984,9 +1013,10 @@ function FieldSlot({ editable, error, field: definition, fields }: { editable: b
     )
   );
   // Records pointing at this (slug) field's saved value: it can't change while they do.
-  const references = useEditor(
+  const uses = useEditor(
     useCallback((view: RecordSessionView) => (field.type === "slug" && view.collection && referencedValueFields(view.collection.id).includes(key) && view.referenceUses?.length ? view.referenceUses : null), [field.type, key])
   );
+  const references = useMemo(() => uses && collectionId ? usesHolding(collectionId, uses, true) : null, [collectionId, uses]);
   const isContentItem = useEditor(selectIsContentItem);
   // A slug other items point at is locked, so it is read-only here like any other.
   const resettable = isContentItem && editable && !isReadOnlyField(field) && !references?.length && Boolean(actions.resetField);
@@ -1014,7 +1044,6 @@ function FieldSlot({ editable, error, field: definition, fields }: { editable: b
       onTrackUpload={actions.trackUpload}
       onUpdateValue={actions.updateValue}
       liveValue={liveValue}
-      inventoryHelp={inventoryHelp}
       linkedRedirect={linkedRedirect}
       slugSaved={slugSaved}
       readOnly={!editable}
@@ -1042,6 +1071,17 @@ function ArticleRedirectSlot() {
   const current = useEditor((view) => view.record?.liveValues?.slug);
   const next = useEditor((view) => view.record?.values.slug);
   return <ArticleRedirect current={current} next={next} history={history} onChange={(value) => actions.updateValue("previousSlugs", value)} />;
+}
+
+/** What brought the buyer of an order to the website, when the website said. */
+export function VisitSource() {
+  const rows = visitSourceRows(useEditor(selectVisitSource));
+  if (!rows.length) return null;
+  return (
+    <EditorSection level={3} title={VISIT_SOURCE_TITLE}>
+      <DetailList className="gap-4">{rows.map(({ key, label, value }) => <DetailRow key={key} label={label}>{value}</DetailRow>)}</DetailList>
+    </EditorSection>
+  );
 }
 
 /** System metadata: publish status, timestamps, id. */
@@ -1078,6 +1118,7 @@ export function Content({ children }: { children?: ReactNode }) {
   const body = children ?? (
     <>
       <Fields />
+      <VisitSource />
       <Relations />
       <Details />
       <Footer className="empty:hidden" edge="none">

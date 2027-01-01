@@ -44,6 +44,13 @@ test("one deployment entry receives both nested platform routes and the enquiry 
     req.end(options.body);
   });
 
+  // The host calls each scheduled job at its path. Without the secret the job answers and refuses.
+  const secret = process.env.CRON_SECRET;
+  process.env.CRON_SECRET = "a-scheduled-job-secret-of-32-characters";
+  t.after(() => { if (secret === undefined) delete process.env.CRON_SECRET; else process.env.CRON_SECRET = secret; });
+  assert.deepEqual(await Promise.all(project.crons.map(async ({ path }) => [path, (await call(path)).status])),
+    [["/api/cron/automations", 401], ["/api/cron/payments", 401]]);
+
   const host = { Host: "api.threeacts.dev" };
   const legacy = await call("/api/health", { headers: host });
   assert.equal(legacy.status, 200);

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const sdkRoot = fileURLToPath(new URL("../", import.meta.url));
 const contracts = fileURLToPath(new URL("../../../apps/api/src/contracts/", import.meta.url));
 const files = [
-  "analytics/index.ts",
+  "analytics/index.ts", "analytics/visit-source.ts",
   "auth/api-contract.ts", "auth/models.ts",
   "cms/analytics.ts", "cms/contracts.ts", "cms/files.ts", "cms/images.ts",
   "cms/private-media.ts", "cms/rich-text.ts", "cms/schema-markup.ts", "cms/title-template.ts", "cms/translations.ts",

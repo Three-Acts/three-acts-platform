@@ -6,7 +6,8 @@ begin
      or has_table_privilege('anon','source_private.form_submissions','insert') then
     raise exception 'Direct access to submissions';
   end if;
-  foreach t in array array['source_form_submit(text,text,jsonb)','source_forms(text,text,text,text,text,jsonb)'] loop
+  foreach t in array array['source_form_submit(text,text,jsonb)','source_forms(text,text,text,text,text,jsonb)','source_form_not_spam(text,text,text,text,text)',
+      'source_form_spam(text,text,text,text,text)','source_submission_counts(text,text,text,text,date,date,text)'] loop
     if has_function_privilege('anon','public.' || t,'execute') or has_function_privilege('authenticated','public.' || t,'execute')
        or not has_function_privilege('service_role','public.' || t,'execute') then
       raise exception 'Wrong grants on %', t;
@@ -44,6 +45,50 @@ begin
      public.source_form_submit('two','main','{"id":"a","receipt":"r1"}')<>'missing' then
     raise exception 'Wrong receipt';
   end if;
+  -- "Not spam" clears only the mark, once, for someone with access to that site.
+  x := pg_temp.entry('hidden','contact','r');
+  x := jsonb_set(x,'{record,values}',x#>'{record,values}' || '{"spam":"yes","unread":""}');
+  if public.source_form_submit('one','main',x)<>'created' then raise exception 'Possible spam was not kept'; end if;
+  perform pg_temp.refused($q$select public.source_form_not_spam('one','main',null,null,'hidden')$q$,'PT403');
+  perform pg_temp.refused($q$select public.source_form_not_spam('one','main','editor','old','hidden')$q$,'PT403');
+  perform pg_temp.refused($q$select public.source_form_not_spam('two','main','editor','ok','hidden')$q$,'PT403');
+  if public.source_form_not_spam('two','main','owner',null,'hidden')<>'{"records":[]}' then raise exception 'Another site was reached'; end if;
+  x := public.source_form_not_spam('one','main','editor','ok','hidden');
+  if x#>>'{records,0,values,spam}'<>'' or x#>>'{records,0,values,submittedBy}'<>'Private name' or
+     x#>>'{records,0,modifiedAt}'<='2026-12-01T10:00:00.000Z' or
+     public.source_form_not_spam('one','main','editor','ok','hidden')<>x then
+    raise exception 'Wrong mark %', x;
+  end if;
+  -- "Mark as spam" is the way back, with the same rules.
+  perform pg_temp.refused($q$select public.source_form_spam('one','main',null,null,'hidden')$q$,'PT403');
+  perform pg_temp.refused($q$select public.source_form_spam('one','main','editor','old','hidden')$q$,'PT403');
+  if public.source_form_spam('two','main','owner',null,'hidden')<>'{"records":[]}' then raise exception 'Another site was reached'; end if;
+  x := public.source_form_spam('one','main','editor','ok','hidden');
+  if x#>>'{records,0,values,spam}'<>'yes' or x#>>'{records,0,values,unread}'<>'' or public.source_form_spam('one','main','editor','ok','hidden')<>x then
+    raise exception 'Wrong mark %', x;
+  end if;
+  if public.source_forms('one','main','owner',null,'delete','{"id":"hidden"}')<>'true' then raise exception 'Not deleted'; end if;
+  -- The reports get numbers by day, form and what the website said, in the zone they ask for.
+  for i in 1..6 loop
+    x := pg_temp.entry('n' || i,(array['contact','contact','contact','custom-other-forms','contact','custom-visit'])[i],'n' || i);
+    x := jsonb_set(x,'{record,createdAt}','"2027-02-01T10:00:00.000Z"');
+    x := jsonb_set(x,'{record,values}',x#>'{record,values}' || (array['{"analytics":"refused"}','{"spam":"yes"}','{"submittedAt":"2027-02-01T23:30:00.000Z"}',
+      '{"originalForm":"custom-late"}','{"submittedAt":"not a date"}','{"analytics":"desk"}'])[i]::jsonb);
+    if public.source_form_submit('one','main',x)<>'created' then raise exception 'Not stored'; end if;
+  end loop;
+  perform pg_temp.refused($q$select public.source_submission_counts('one','main',null,null,'2027-02-01','2027-02-28','UTC')$q$,'PT403');
+  perform pg_temp.refused($q$select public.source_submission_counts('two','main','editor','ok','2027-02-01','2027-02-28','UTC')$q$,'PT403');
+  x := public.source_submission_counts('one','main','editor','ok','2027-02-01','2027-02-01','UTC');
+  if x<>'[
+      {"day":"2027-02-01","form":"contact","spam":false,"analytics":"","count":2},
+      {"day":"2027-02-01","form":"contact","spam":false,"analytics":"refused","count":1},
+      {"day":"2027-02-01","form":"contact","spam":true,"analytics":"","count":1},
+      {"day":"2027-02-01","form":"custom-late","spam":false,"analytics":"","count":1}]'::jsonb
+     or public.source_submission_counts('one','main','owner',null,'2027-02-02','2027-02-02','Africa/Johannesburg')<>
+       '[{"day":"2027-02-02","form":"contact","spam":false,"analytics":"","count":1}]'::jsonb then
+    raise exception 'Wrong counts %', x;
+  end if;
+  for i in 1..6 loop perform public.source_forms('one','main','owner',null,'delete',jsonb_build_object('id','n' || i)); end loop;
   perform pg_temp.refused($q$select public.source_form_submit('one','missing','{"id":"a","receipt":"r1"}')$q$,'PT404');
   perform pg_temp.refused($q$select public.source_forms('one','main',null,null,'list','{}')$q$,'PT403');
   perform pg_temp.refused($q$select public.source_forms('one','main','editor','old','list','{}')$q$,'PT403');

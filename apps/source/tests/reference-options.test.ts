@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { collectionRegistry, type CmsRecord } from "@three-acts/authoring/cms";
+import { buildReferenceLabelIndex } from "../src/lib/reference-labels.ts";
 import { referenceOptions } from "../src/components/editor/reference-options.ts";
 
 const authors = collectionRegistry.find((collection) => collection.id === "authors")!;
@@ -22,6 +23,14 @@ describe("reference choices", () => {
     assert.deepEqual(referenceOptions(authors, [record("Unsaved", ""), record("Blank", "  "), record("", "legacy"), record("Duplicate", "legacy")], "slug"), [
       { label: "legacy", value: "legacy" }
     ]);
+  });
+
+  it("offers a product to a review by the address the website shows, not one that waits to go live", () => {
+    const products = collectionRegistry.find(({ id }) => id === "products")!;
+    const mug: CmsRecord = { ...record("", "new-mug"), values: { title: "Mug", slug: "new-mug" }, liveValues: { title: "Mug", slug: "mug" } };
+    assert.deepEqual(referenceOptions(products, [mug], "slug", true), [{ label: "Mug", value: "mug" }]);
+    assert.deepEqual(referenceOptions(products, [mug], "slug"), [{ label: "Mug", value: "new-mug" }], "a testimonial keeps the saved one");
+    assert.deepEqual([...buildReferenceLabelIndex(products, [mug], "slug")].sort(), [["mug", "Mug"], ["new-mug", "Mug"]]);
   });
 
   it("configures named article and product relationships without changing their storage type", () => {

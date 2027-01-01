@@ -1,6 +1,6 @@
 import { isSlug, type Site, type Workspace } from "../../domains/agency/index.js";
 import { ApiError } from "../http.js";
-import { currentAgency, currentSite, currentWorkspace } from "../workspaces.js";
+import { currentAgency, currentSite, currentWorkspace, scopedEnvironment } from "../workspaces.js";
 
 export type SharedShop = {
   workspace: string;
@@ -24,7 +24,8 @@ export function unconfigured(): never {
 export function shopBindingForSite(workspace: Workspace, site: Site): SharedShop | null {
   const project = workspace.projects?.find(({ key }) => key === site.projectKey);
   if (!project) return null;
-  const raw = process.env[`WORKSPACE_${envKey(workspace.key)}__PROJECT_${envKey(project.key)}_SHARED_SHOP`];
+  const stored = project.sharing?.shop;
+  const raw = stored ? JSON.stringify(stored) : scopedEnvironment(`WORKSPACE_${envKey(workspace.key)}__PROJECT_${envKey(project.key)}_SHARED_SHOP`);
   if (raw === undefined) return null;
 
   let config: Partial<SharedShop>;

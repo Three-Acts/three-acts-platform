@@ -23,7 +23,7 @@ export type SiteAvailability = {
   checks: { source: boolean; github: boolean; vercel: boolean; domain: boolean; storage?: boolean };
 };
 export type SiteInput = {
-  name: string; slug: string; siteUrl?: string; projectKey?: string;
+  name: string; slug: string; siteUrl?: string; projectKey?: string; timeZone?: string;
   confirm?: boolean; visibility?: SiteAvailability["visibility"];
 };
 export type DuplicateSiteInput = Pick<SiteInput, "name" | "slug" | "confirm" | "visibility">;
@@ -31,7 +31,7 @@ export type DuplicateSiteInput = Pick<SiteInput, "name" | "slug" | "confirm" | "
 export const SHARED_SITE_FEATURES: readonly SiteFeature[] = ["forms", "analytics"];
 export type EditorAccess = { projects: string[]; sites: string[] };
 export type WorkspaceInvitation = { email: string; role: WorkspaceRole; access?: EditorAccess };
-export type SettingsPatch = Partial<{ name: string; replyTo: string; teamDomains: string[]; clientsCanInvite: boolean }>;
+export type SettingsPatch = Partial<{ name: string; replyTo: string; teamDomains: string[]; clientsCanInvite: boolean; publicRepositories: boolean }>;
 export type TeammatePatch = { role?: TeamRole; workspaceKeys?: string[] };
 export type WorkspacePatch = Partial<{ name: string; slug: string; logoUrl: string | null }>;
 export type AcceptInvitationInput = { name?: string; password: string };

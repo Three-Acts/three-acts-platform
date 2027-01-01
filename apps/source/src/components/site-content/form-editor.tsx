@@ -4,10 +4,9 @@ import type { SiteAdministration } from "../../cms/backend-context";
 import { formatBooking, localNow } from "@three-acts/sdk/forms";
 import { MAX_FORM_FIELDS } from "../../cms/site-forms";
 import type { CmsCollectionSummary, CmsRecord } from "../../cms/types";
-import { useAddressReach } from "../../hooks/use-address-reach";
 import { useSiteContent } from "../../hooks/use-site-content";
 import { bookedFor, newlyClosed, type Booked } from "../../lib/bookings";
-import { deviceTimeZone } from "../../lib/time-zone";
+import { deviceTimeZone, zoneName } from "../../lib/time-zone";
 import { canBecome, type FieldDraft } from "../../lib/field-drafts";
 import { useNavigationGuard, useReportSaving } from "../../workspace/navigation";
 import { ConfirmDialog, eyebrowClass, FormField, Input, Select, useToast } from "../atoms";
@@ -26,7 +25,7 @@ import { FormPreview } from "./form-preview";
 import { useFailureToast } from "./use-failure-toast";
 
 type FormEditorProps = {
-  administration: Pick<SiteAdministration, "content" | "members" | "slug">;
+  administration: Pick<SiteAdministration, "content">;
   /** The site's form submissions, for what its fields are called. */
   collection: CmsCollectionSummary;
   /** The form to change, or undefined to make one. */
@@ -43,7 +42,6 @@ export default function FormEditor({ administration, collection, id, messages, o
   const { content } = administration;
   const toast = useToast();
   const problem = useFailureToast();
-  const reach = useAddressReach(administration);
   const { guard, setSettingsDirty } = useNavigationGuard();
   const { failure: loadFailure, reload, setValue: setSettings, value: settings } = useSiteContent(content.forms, "The forms couldn’t be loaded. Check your connection and try again.");
   const [edited, setEdited] = useState<FormDraft>();
@@ -65,7 +63,7 @@ export default function FormEditor({ administration, collection, id, messages, o
   const problems = checked && next ? next.problems : {};
   const label = draft.label.trim();
   const books = draft.defined && draft.availability !== undefined && draft.availability.enabled !== false;
-  // The first form to take bookings sets where the business is. "Time zone…" changes it.
+  // On a site without a time zone, the first form to take bookings sets it. Settings changes it.
   const timeZone = settings?.timeZone ?? deviceTimeZone();
   const booked = useMemo(() => id ? bookedFor(messages, id) : [], [id, messages]);
   const now = localNow(timeZone);
@@ -95,8 +93,9 @@ export default function FormEditor({ administration, collection, id, messages, o
       return;
     }
     setSettingsDirty(false);
-    if (id) toast.push({ tone: "success", title: `Saved “${label}”`, duration: 4000 });
-    else toast.push({ tone: "success", title: `Created “${label}”`, description: "Ask your developer to add it to the site.", actions: [{ label: "Copy form ID", onClick: () => void copyId(savedId) }], duration: 12_000 });
+    const zoneSet = books && !settings.timeZone ? `The site’s time zone is now ${zoneName(timeZone)}. You can change it in Settings.` : "";
+    if (id) toast.push({ tone: "success", title: `Saved “${label}”`, description: zoneSet || undefined, duration: zoneSet ? 8000 : 4000 });
+    else toast.push({ tone: "success", title: `Created “${label}”`, description: ["Ask your developer to add it to the site.", zoneSet].filter(Boolean).join(" "), actions: [{ label: "Copy form ID", onClick: () => void copyId(savedId) }], duration: 12_000 });
     onSaved(id ? undefined : savedId);
   }
 
@@ -190,7 +189,7 @@ export default function FormEditor({ administration, collection, id, messages, o
           {draft.routing === "default" && settings && !settings.environmentInbox && !settings.recipients.default.length
             ? <p className="m-0 mt-1 text-ui text-cms-subtle">There are no default recipients yet, so no one gets an email.</p> : null}
           {draft.routing === "own" ? (
-            <AddressList addresses={draft.addresses} disabled={busy} error={problems.addresses} label="Email addresses for this form" onChange={change} reach={reach} typed={draft.typed} />
+            <AddressList addresses={draft.addresses} disabled={busy} error={problems.addresses} label="Email addresses for this form" onChange={change} typed={draft.typed} />
           ) : null}
         </section>
       ) : null}

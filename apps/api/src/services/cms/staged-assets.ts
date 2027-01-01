@@ -1,14 +1,13 @@
 import { requireAvailableFiles } from "./asset-uses.js";
-import { libraryKey } from "./site-buckets.js";
+import { contentTypeFor } from "./content-types.js";
+import { mentionsUpload, uploadId } from "./site-buckets.js";
 import { CmsError, type CmsCollection, type CmsRecord } from "../../domains/cms-schema/index.js";
 import { getBlobStore, getDataStore } from "./resolve-store.js";
-import type { QueuedFileDeletion } from "./store.js";
+import { isStagedUpload, type QueuedFileDeletion } from "./store.js";
 
 // Future requests are ineligible for cleanup until a publish *after* that time
-// has gone live. Leave room for an in-flight commit before that boundary.
+// has gone live.
 const GRACE_MS = 24 * 60 * 60_000;
-const COMMIT_WINDOW_MS = 15 * 60_000;
-const uploadPath = /(?:^|\/)media_library\/file\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/[^/]+$/;
 
 export async function stageAsset(url: string): Promise<void> {
   await getDataStore().queueFileDeletions([url], new Date(Date.now() + GRACE_MS).toISOString());
@@ -17,15 +16,13 @@ export async function stageAsset(url: string): Promise<void> {
 function receipt(file: unknown) {
   if (typeof file !== "string") return;
   const url = file.replace(/[?#].*$/, "");
-  if (!uploadPath.test(url) && !libraryKey.test(url.split("/").at(-1)!)) return;
-  const blob = getBlobStore().locate(url);
-  const id = blob && (uploadPath.exec(blob.path) ?? libraryKey.exec(blob.path))?.[1];
-  if (id) return { id, url };
+  const id = uploadId(url);
+  if (id && getBlobStore().locate(url)) return { id, url };
 }
 
 async function pending(url: string): Promise<QueuedFileDeletion | undefined> {
   const [entry] = await getDataStore().listFileDeletions({ url, limit: 1 });
-  if (entry && !entry.publishedAt && Date.parse(entry.requestedAt) > Date.now() + COMMIT_WINDOW_MS) return entry;
+  if (entry && isStagedUpload(entry)) return entry;
 }
 
 function expired(): never {
@@ -37,9 +34,43 @@ export async function replacementReceipt(file: unknown) {
   if (upload) return await pending(upload.url) ?? expired();
 }
 
+/** What the content itself says about a file. Fields hold JSON inside JSON. */
+function describe(value: unknown, id: string): Record<string, unknown> | undefined {
+  if (typeof value === "string") {
+    if (!value.includes(id) || !/^\s*[[{]/.test(value)) return;
+    try { value = JSON.parse(value); } catch { return; }
+  }
+  if (!value || typeof value !== "object") return;
+  const found = value as Record<string, unknown>;
+  if ([found.src, found.href].some(url => typeof url === "string" && url.includes(id))) return found;
+  for (const child of Object.values(found)) {
+    const inside = describe(child, id);
+    if (inside) return inside;
+  }
+}
+
+/** The uploads these saved records use that aren't in Assets yet, each with its entry for Assets. */
+export async function savedUploads(records: CmsRecord[]) {
+  const saved = JSON.stringify(records.map(({ values }) => values)).replace(/\\+\//g, "/");
+  if (!/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/.test(saved)) return [];
+  return (await getDataStore().listFileDeletions()).flatMap(entry => {
+    const id = isStagedUpload(entry) && uploadId(entry.url);
+    if (!id || !mentionsUpload(saved, id)) return [];
+    const known = records.map(({ values }) => describe(values, id)).find(Boolean) ?? {};
+    const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
+    return [{ entry, id, values: {
+      // An address alone keeps only a simplified name.
+      assetName: text(known.fileName) || entry.url.split("/").at(-1)!.replace("_" + id, ""),
+      altText: text(known.alt), license: "owned", sensitive: false, file: entry.url, fileType: text(known.contentType) || contentTypeFor(entry.url),
+      fileSize: Number(known.size) || 0, width: Number(known.width) || 0, height: Number(known.height) || 0,
+      uploadedAt: new Date().toISOString()
+    } }];
+  });
+}
+
 /** A failed acknowledgement is safe. The collector checks references again. */
-export async function confirmAsset(entry: QueuedFileDeletion): Promise<void> {
-  await getDataStore().dropFileDeletions([entry]).catch((error: unknown) => console.error("[cms] could not clear the staged upload", error));
+export async function confirmAsset(...entries: QueuedFileDeletion[]): Promise<void> {
+  await getDataStore().dropFileDeletions(entries).catch((error: unknown) => console.error("[cms] could not clear the staged upload", error));
 }
 
 /** The site's primary key serialises overlapping POSTs, even across API instances. */

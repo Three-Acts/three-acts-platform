@@ -32,7 +32,7 @@ function fixture(t: TestContext) {
     AUTH_SECRET: "fixture", CMS_ORIGIN: "https://source.team.test",
     WORKSPACE_STUDIO_FORM_INBOX: JSON.stringify({ inquiry: responder, contact: true }),
     WORKSPACE_STUDIO_PLATFORM_FORMS: "[]",
-    EMAIL_PROVIDER: "resend", EMAIL_FROM: "forms@team.test", RESEND_API_KEY: "fixture"
+    EMAIL_FROM: "forms@team.test", RESEND_API_KEY: "fixture"
   };
   const before = new Map(Object.keys(config).map((key) => [key, process.env[key]]));
   Object.assign(process.env, config);

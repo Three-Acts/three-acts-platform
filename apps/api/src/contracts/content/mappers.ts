@@ -1,4 +1,4 @@
-import { readLanguageRules } from "./languages.js";
+import { displayLocale, readLanguageRules } from "./languages.js";
 import { previousArticleSlugs } from "./redirects.js";
 import { checkAnalyticsId, isAnalyticsProvider, parseImageValue, parseSchemaMarkup, translated, type CmsRecord, type CmsRecordValue } from "../cms/index.js";
 import type { Article, ArticleCategory, Author, Faq, ImageRef, PageSettings, RedirectRule, SiteAnalytics, SiteSettings, Testimonial } from "./models.js";
@@ -234,18 +234,6 @@ export function sortTestimonials(testimonials: Testimonial[]): Testimonial[] {
 }
 
 // --- Site settings -----------------------------------------------------------
-
-/** Parse the complete tag, including legacy underscore separators. No implicit host locale. */
-export function displayLocale(input?: string): string | undefined {
-  if (!input?.trim()) return undefined;
-  try {
-    const [tag] = Intl.getCanonicalLocales(input.trim().replaceAll("_", "-"));
-    if (Intl.DateTimeFormat.supportedLocalesOf(tag).length && Intl.NumberFormat.supportedLocalesOf(tag).length) return tag;
-  } catch {
-    // Older sites may contain unchecked settings. The website supplies its own default.
-  }
-  return undefined;
-}
 
 const SITE_SETTINGS_FIELD = fieldMap([
   "siteName",

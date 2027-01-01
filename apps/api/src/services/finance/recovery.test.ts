@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { VercelRequest } from "@vercel/node";
 import { ApiError } from "../http.js";
-import { requireFinanceOperator } from "./recovery-auth.js";
 import { fakeSite, fakeWebsite } from "./fake-website.js";
-import { recoverPayments, recoveryQueue, runRecovery } from "./recovery.js";
+import { forgetPerson, recoverPayments, recoveryQueue, runRecovery } from "./recovery.js";
 
 const lease = (attempt_id: string) => ({ attempt_id, lease_id: "lease-" + attempt_id });
 
@@ -46,20 +44,18 @@ test("retry store failures fail the scheduler call and rely on automatic lease e
   }), { code: "recovery_unavailable" });
 });
 
-test("finance rejects anonymous local fallbacks and short service tokens", (t) => {
-  const previous = process.env.FINANCE_RECONCILE_TOKEN;
-  t.after(() => {
-    if (previous === undefined) delete process.env.FINANCE_RECONCILE_TOKEN;
-    else process.env.FINANCE_RECONCILE_TOKEN = previous;
+test("forgetting a person in the payments asks for one address on this website, and passes on a refusal", async (t) => {
+  const website = await fakeWebsite(t, { WORKSPACE_TENANT__SITE_SHOP_PLATFORM_FEATURES: "forms" });
+  const asked: unknown[] = [];
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    asked.push([new URL(input instanceof Request ? input.url : input).pathname, JSON.parse(String(init?.body))]);
+    return asked.length === 1 ? Response.json(1) : Response.json({ code: "PGRST202", message: "missing" }, { status: 404 });
   });
-  const request = (token?: string) => ({ headers: { authorization: token && "Bearer " + token } }) as VercelRequest;
-  const check = (token?: string) => requireFinanceOperator(request(token));
-  process.env.FINANCE_RECONCILE_TOKEN = "short";
-  assert.throws(() => check(), { code: "unauthorized" });
-  assert.throws(() => check("short"), { code: "unauthorized" });
-  process.env.FINANCE_RECONCILE_TOKEN = "a".repeat(32);
-  assert.throws(() => check("b".repeat(32)), { code: "unauthorized" });
-  check("a".repeat(32));
+  await website.onSite(async () => {
+    assert.equal((await forgetPerson("amina@example.test")).error, null);
+    assert.equal((await forgetPerson("amina@example.test")).error?.code, "PGRST202");
+  });
+  assert.deepEqual(asked[0], ["/rest/v1/rpc/finance_forget_person", { p_site_key: fakeSite, p_email: "amina@example.test" }]);
 });
 
 test("recovery works while the shop is switched off, names the order and settles a missed paid payment", async (t) => {
@@ -91,6 +87,8 @@ test("recovery works while the shop is switched off, names the order and settles
     const params = JSON.parse(String(init?.body));
     assert.equal(params.p_site_key, fakeSite);
     if (url.pathname === "/rest/v1/rpc/finance_claim_recovery") return Response.json(settlements ? [] : [lease(id)]);
+    // An open attempt stays as it is.
+    if (url.pathname === "/rest/v1/rpc/finance_reopen_checkout") return Response.json(row);
     assert.equal(url.pathname, "/rest/v1/rpc/finance_settle_checkout");
     assert.deepEqual(params, {
       p_site_key: fakeSite, p_id: id, p_provider: "fixture", p_reference: "pay_original", p_amount_minor: 500, p_currency: "zar", p_status: "paid"

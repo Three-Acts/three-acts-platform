@@ -11,16 +11,17 @@ export function parseShopPricing(input: unknown): ShopPricing | undefined {
   if (!input || typeof input !== "object") return;
   const { currency, vatRate, pricesIncludeVat, shipping } = input as ShopPricing;
   if (!shipping || typeof shipping !== "object") return;
-  const { domesticCountry, defaultCountry, delivery, domestic, international, freeOverInclVat, collection } = shipping;
+  const { domesticCountry, defaultCountry, delivery, offerCollection, domestic, international, freeOverInclVat, collection } = shipping;
   if (typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency) ||
       typeof vatRate !== "number" || !(vatRate >= 0 && vatRate <= 1) || Math.round(vatRate * 10_000) / 10_000 !== vatRate ||
       typeof pricesIncludeVat !== "boolean" || !isCountry(domesticCountry) ||
       (defaultCountry != null && !isCountry(defaultCountry)) ||
-      (delivery !== undefined && typeof delivery !== "boolean") ||
+      ![delivery, offerCollection].every((choice) => choice === undefined || typeof choice === "boolean") ||
       ![domestic, international, freeOverInclVat ?? 0].every(validMoney) || freeOverInclVat === undefined ||
       (collection !== undefined && collection !== 0)) return;
   return { currency, vatRate, pricesIncludeVat, shipping: {
-    domesticCountry, defaultCountry, delivery, domestic, international, freeOverInclVat, collection: 0
+    domesticCountry, defaultCountry, delivery, ...(offerCollection ? { offerCollection } : {}),
+    domestic, international, freeOverInclVat, collection: 0
   } };
 }
 

@@ -7,6 +7,10 @@ import handler from "../../../api/index.js";
 import { cmsApiPaths, type CmsRecord } from "../../domains/cms-schema/index.js";
 import { MemoryDataStore } from "./memory-store.js";
 import { listRecordVersions, restoreRecordVersion } from "./history.js";
+import { sampleAgency } from "../../domains/agency/sample.js";
+import { setAgencyStoreForTests } from "../agency/service.js";
+import { MemoryAgencyStore } from "../agency/store.js";
+import { withWorkspace } from "../workspaces.js";
 import { createSlugRedirect, liveRedirects, publicRedirects } from "./redirects.js";
 import { setDataStoreForTests } from "./resolve-store.js";
 import { createRecord, getRecord, importRecords, importUpdates, listRecords, publishQueued, saveRecord, setPublishStatus } from "./service.js";
@@ -29,6 +33,7 @@ function fixture(t: TestContext) {
   t.after(() => {
     process.env = env;
     setDataStoreForTests(undefined);
+    setAgencyStoreForTests(undefined);
   });
 }
 
@@ -120,6 +125,8 @@ test("consecutive published renames flatten to one hop and withdrawing the item 
   assert.equal(rules.length, 2);
   assert.ok(rules.every(rule => rule.targetUrl === "/blog/category/cooking"));
   await setPublishStatus(collection, [id], "not_published");
+  assert.equal((await liveRedirects()).length, 2);
+  await publishQueued(collection);
   assert.deepEqual(await liveRedirects(), []);
   await assert.rejects(createSlugRedirect(collection, id, { liveSlug: "recipes", slug: "cooking" }), { code: "conflict" });
 });
@@ -156,8 +163,39 @@ test("a schema-only site ignores stale links to absent collections and still ser
   fixture(t);
   const rule = await createSlugRedirect(collection, id, change);
   await createRecord("redirect-rules", { sourcePath: "old", targetUrl: "/new" });
-  process.env.SOURCE_SHARED_CMS = "1";
-  assert.deepEqual(await liveRedirects(), [{ ...expected, sourcePath: "old", targetUrl: "/new" }]);
-  assert.deepEqual(publicRedirects([rule], { [collection]: [category] }), []);
-  await assert.rejects(createSlugRedirect(collection, id, change), { code: "validation" });
+  Object.assign(process.env, { AGENCY_SUPABASE_URL: "https://db.example.test", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture" });
+  setAgencyStoreForTests(new MemoryAgencyStore(sampleAgency()));
+  await withWorkspace({ headers: { "x-workspace": "cedar-house", "x-site": "main" } }, true, async () => {
+    assert.deepEqual(await liveRedirects(), [{ ...expected, sourcePath: "old", targetUrl: "/new" }]);
+    assert.deepEqual(publicRedirects([rule], { [collection]: [category] }), []);
+    await assert.rejects(createSlugRedirect(collection, id, change), { code: "validation" });
+  }, true);
+});
+
+test("an accented page the platform published redirects to its new address, through every rename", async t => {
+  fixture(t);
+  const rename = async (slug: string) => {
+    const current = await getRecord(collection, id);
+    await saveRecord(collection, id, { ...current, values: { ...current.values, slug } });
+  };
+  const publish = async () => {
+    await setPublishStatus(collection, [id], "queued_to_publish");
+    await publishQueued(collection);
+  };
+  await rename("reën-jas");
+  await publish();
+  await rename("reën jas (nuut)");
+  const rule = await createSlugRedirect(collection, id, { liveSlug: "reën-jas", slug: "reën jas (nuut)" });
+  assert.deepEqual([rule.values.sourcePath, rule.values.targetUrl], ["blog/category/reën-jas", "/blog/category/reën%20jas%20(nuut)"]);
+  assert.deepEqual(await liveRedirects(), []);
+  await publish();
+  await rename("jas");
+  await createSlugRedirect(collection, id, { liveSlug: "reën jas (nuut)", slug: "jas" });
+  await publish();
+  assert.deepEqual((await liveRedirects()).map(({ sourcePath, targetUrl }) => [sourcePath, targetUrl]).sort(), [
+    ["blog/category/reën%20jas%20(nuut)", "/blog/category/jas"], ["blog/category/reën-jas", "/blog/category/jas"]
+  ]);
+  for (const slug of ["a/b", "..", "a?b", "a%20b", ""]) {
+    await assert.rejects(createSlugRedirect(collection, id, { liveSlug: "jas", slug }), { code: "validation" }, slug);
+  }
 });

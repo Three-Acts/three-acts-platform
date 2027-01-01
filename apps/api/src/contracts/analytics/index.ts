@@ -1,5 +1,7 @@
 /** What every website records, and the reports Source shows from it. */
 
+export * from "./visit-source.js";
+
 export type AnalyticsEvent = { name: string; label: string; when: string };
 
 /** Sent by every website, with no setup in the provider. */
@@ -15,6 +17,72 @@ export const ANALYTICS_EVENTS = [
 ] as const satisfies readonly AnalyticsEvent[];
 
 export const SCROLL_DEPTHS = [25, 50, 75, 90] as const;
+
+/**
+ * What a website's own recording did when someone sent a form. The website adds it to the
+ * submission as `?analytics=refused`. It says nothing else about the visitor.
+ */
+export const FORM_RECORDINGS = ["recorded", "refused", "unanswered", "unrecorded", "blocked"] as const;
+export type FormRecording = (typeof FORM_RECORDINGS)[number];
+export const isFormRecording = (value: unknown): value is FormRecording => FORM_RECORDINGS.some((known) => known === value);
+
+/** Why the platform has a submission that the provider doesn't. `unknown` is what's left once the website's own reasons are counted. */
+export const MISSED_REASONS = {
+  refused: { label: "Declined tracking", detail: "They said no, or their browser asks websites not to track." },
+  unanswered: { label: "Ignored the cookie banner", detail: "Nothing is recorded until a visitor agrees." },
+  blocked: { label: "Tracking was blocked", detail: "The script didn’t load, usually because of an ad blocker." },
+  unrecorded: { label: "Sent from an untracked page", detail: "Such as the cart, checkout and account pages." },
+  unknown: { label: "No reason known", detail: "Recent ones may still appear within two days." }
+} as const satisfies Record<string, { label: string; detail: string }>;
+export type MissedReason = keyof typeof MISSED_REASONS;
+
+/** The platform's own submissions beside the provider's count of the same form and days. */
+export type FormCheck = {
+  /** Kept by the platform, without spam. */
+  submissions: number;
+  /** Marked as spam, by the hidden field or by a person. Never part of `submissions`. */
+  spam: number;
+  /** What the provider counted. Missing while its reports can't be read, and then nothing below is known. */
+  provider?: number;
+  /** Real submissions the provider doesn't have. Only the reasons that apply. */
+  missed: Partial<Record<MissedReason, number>>;
+  /** Spam that the provider counted too, because it came through a page. */
+  spamCounted: number;
+  /** Counted by the provider and no longer here, such as a message someone deleted. */
+  extra: number;
+};
+
+/** One form's submissions by what the website said. `untold` came without a reason, `spamRecorded` is the spam that was also recorded. */
+export type FormTally = Record<FormRecording | "untold" | "spam" | "spamRecorded", number>;
+export const emptyTally = (): FormTally => ({ recorded: 0, refused: 0, unanswered: 0, unrecorded: 0, blocked: 0, untold: 0, spam: 0, spamRecorded: 0 });
+
+/**
+ * The two counts can't be matched message by message, because the provider never learns whose a form was.
+ * What the website said is certain. The rest is compared as a number, and a difference without a reason stays unknown.
+ */
+export function checkForm({ blocked, recorded, refused, spam, spamRecorded, unanswered, unrecorded, untold }: FormTally, provider?: number): FormCheck {
+  const expected = recorded + untold;
+  const submissions = expected + refused + unanswered + blocked + unrecorded;
+  if (provider === undefined) return { submissions, spam, missed: {}, spamCounted: 0, extra: 0 };
+  const over = Math.max(0, provider - expected);
+  const spamCounted = Math.min(over, spamRecorded);
+  const reasons = { refused, unanswered, blocked, unrecorded, unknown: Math.max(0, expected - provider) };
+  return { submissions, spam, provider, missed: Object.fromEntries(Object.entries(reasons).filter(([, count]) => count)), spamCounted, extra: over - spamCounted };
+}
+
+/** Adds up forms that were each checked by themselves, so one form's gap never hides behind another's. */
+export function addChecks(checks: readonly FormCheck[]): FormCheck {
+  const total = (pick: (check: FormCheck) => number | undefined) => checks.reduce((sum, check) => sum + (pick(check) ?? 0), 0);
+  const reasons = Object.keys(MISSED_REASONS) as MissedReason[];
+  return {
+    submissions: total(({ submissions }) => submissions), spam: total(({ spam }) => spam),
+    ...(checks.some(({ provider }) => provider !== undefined) && { provider: total(({ provider }) => provider) }),
+    missed: Object.fromEntries(reasons.map((reason) => [reason, total(({ missed }) => missed[reason])] as const).filter(([, count]) => count)),
+    spamCounted: total(({ spamCounted }) => spamCounted), extra: total(({ extra }) => extra)
+  };
+}
+
+export const missedBy = ({ missed }: FormCheck): number => Object.values(missed).reduce((sum, count) => sum + count, 0);
 
 export type ReportFormat = "text" | "number" | "percent" | "duration";
 /** A column that starts out `hidden` shows once someone adds it. */
@@ -60,7 +128,9 @@ export const ANALYTICS_REPORTS = {
   submissions: {
     label: "Submissions",
     columns: [
-      text("form", "Form"), submissions, { key: "completed", label: "Completed", format: "percent" },
+      text("form", "Form"), submissions, number("missed", "Missed"), number("spam", "Spam"),
+      // From here on the provider's own, about the submissions it has.
+      number("provider", "Seen"), { key: "completed", label: "Completion", format: "percent" },
       text("topPage", "Top page"), text("topSource", "Top source"), text("topCountry", "Top country"), hidden(number("starts", "Started"))
     ]
   },
@@ -104,6 +174,14 @@ export type AnalyticsReport = {
   /** Only the overview has totals, with those of the days before it. */
   totals?: ReportRow;
   previous?: ReportRow;
+  /**
+   * The platform's own count, in `overview` and `submissions`. Their `submissions` then leave out spam and hold
+   * every other message the platform kept. Without it, `submissions` is only what the provider counted: a filter is
+   * about a visitor, and a submission doesn't say anything about them.
+   */
+  forms?: { total: FormCheck; byForm: Record<string, FormCheck>; /** Where the days start and end, such as Europe/Paris. */ zone: string };
+  /** Why the provider's reports can't be read, as an error code. The report then only has the platform's own count. */
+  unavailable?: string;
   /** The provider had more rows than one report returns. */
   more?: boolean;
 };

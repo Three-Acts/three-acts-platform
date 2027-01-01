@@ -2,6 +2,7 @@ import { isInventoryCount, isSellingPrice, MAX_SELLING_PRICE } from "../../contr
 import { displayLocale } from "../../contracts/content/index.js";
 import { isLocalizable, readTranslations, TRANSLATIONS, type Translations } from "../../contracts/cms/index.js";
 import { isUniqueField, uniqueFieldValue } from "./columns.js";
+import { readDateTime, type DateReading } from "./dates.js";
 import { discountCodeKey } from "./discounts.js";
 import { CmsError, isCmsError } from "./errors.js";
 import type { CmsCollection, CmsField, CmsRecord, CmsRecordValue, ImageGalleryField, LinkField, SelectField } from "./types.js";
@@ -49,13 +50,6 @@ export function validateIndexedLength(collection: CmsCollection, values: CmsReco
     if (isUniqueField(field) && typeof value === "string" && value !== previous?.[field.key] && slugBytes(value) > MAX_INDEXED_BYTES) {
       throw validationError(field, `${field.label} is too long. Make it shorter.`);
     }
-  }
-}
-
-/** A zero count is a valid draft. Only an explicit preorder can sell without units. */
-export function validateStockAvailability(collection: CmsCollection, values: CmsRecord["values"]): void {
-  if (collection.id === "products" && values.inventory === 0 && (values.availability === "in_stock" || values.availability === "low_stock")) {
-    throw new CmsError("validation", "Enter available units or choose Out of stock or Pre-order.", { details: { field: "inventory" } });
   }
 }
 
@@ -180,10 +174,15 @@ export function validateCanonicalUrl(collection: CmsCollection, values: CmsRecor
   }
 }
 
+/** An amount nobody typed is 0, but a selling price stays empty: 0 would give the product away. */
+export function emptyNumber(field: CmsField): number | null {
+  return "commerce" in field && field.commerce === "selling-price" ? null : 0;
+}
+
 export function defaultValueForField(field: CmsField): CmsRecordValue {
   if (field.cardinality === "multiple") return "[]";
   if (field.type === "boolean") return false;
-  if (field.type === "number") return 0;
+  if (field.type === "number") return emptyNumber(field);
   if (field.type === "image-gallery") return "[]";
   return "";
 }
@@ -192,35 +191,6 @@ export function defaultValueForField(field: CmsField): CmsRecordValue {
 const UNSTORABLE_TEXT = /\0|\p{Surrogate}/u;
 /** Unique values are indexed, and the database refuses an index entry over about 2,700 bytes. */
 const MAX_INDEXED_BYTES = 2000;
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-
-/** The calendar day written in a date, when it's in a form we can read: year, month and day. */
-function writtenDay(text: string): [number, number, number] | null {
-  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(text);
-  if (iso) return [Number(iso[1]), Number(iso[2]), Number(iso[3])];
-  const slashed = /^(\d{1,2})\/(\d{1,2})\/(\d{4})\b/.exec(text);
-  if (slashed) return [Number(slashed[3]), Number(slashed[1]), Number(slashed[2])];
-  const year = /\b\d{4}\b/.exec(text)?.[0];
-  const named = /\b(\d{1,2})\s+([a-z]{3,})/i.exec(text);
-  const day = named ?? /\b([a-z]{3,})\.?\s+(\d{1,2})\b(?!:)/i.exec(text);
-  const month = day ? MONTHS.indexOf(day[named ? 2 : 1].slice(0, 3).toLowerCase()) : -1;
-  return year && month >= 0 ? [Number(year), month + 1, Number(day![named ? 1 : 2])] : null;
-}
-
-/**
- * A date as ISO UTC, or null when it isn't a real one. `Date.parse` alone rolls
- * 30 February into March and reads "1" as a day in 2001.
- */
-function parseDateTime(text: string): string | null {
-  const parsed = Date.parse(text);
-  // Either a full year, or day, month and year written out.
-  if (Number.isNaN(parsed) || !/\d{4}|\d+\D+\d+\D+\d+/.test(text)) return null;
-  const day = writtenDay(text);
-  if (day && day[2] > new Date(Date.UTC(day[0], day[1], 0)).getUTCDate()) return null;
-  const iso = new Date(parsed).toISOString();
-  // Years outside 0001 to 9999 aren't stored by the database.
-  return /^(?!0000)\d{4}-/.test(iso) ? iso : null;
-}
 
 /** Nothing was given, so there is nothing to lose. */
 function isNoMedia(value: unknown): boolean {
@@ -275,7 +245,9 @@ function named<T>(field: CmsField, read: () => T, message?: string): T {
 export function validateFieldValue(
   field: CmsField, raw: CmsRecordValue, enforceRequired: boolean,
   /** The value is the one already stored, so it mustn't stop the other fields being saved. */
-  unchanged = false
+  unchanged = false,
+  /** The site's time zone, and how dates like 01/02/2027 are written when somebody said so. Without an order they're refused. */
+  dates?: DateReading
 ): CmsRecordValue {
   if (typeof raw === "string") {
     if (UNSTORABLE_TEXT.test(raw)) throw validationError(field, `${field.label} contains characters that can’t be saved. Delete them or type the text again.`);
@@ -291,7 +263,7 @@ export function validateFieldValue(
     const single = { ...field, cardinality: "single" as const, required: field.itemRequired } as CmsField;
     const normalized = items.map((item, index) => {
       try {
-        const value = validateFieldValue(single, item, enforceRequired, unchanged);
+        const value = validateFieldValue(single, item, enforceRequired, unchanged, dates);
         if (["image", "video", "file"].includes(field.type) && item && (!value || (typeof item === "string" && !item.trim().startsWith("{") && !/^(https?:\/\/|\/|blob:)/.test(item)))) throw validationError(field, `${field.label} contains invalid media.`);
         return value;
       }
@@ -305,7 +277,7 @@ export function validateFieldValue(
     if (!item) { if (enforceRequired && field.required) throw validationError(field, `${field.label} is required.`); return ""; }
     const values: Record<string, CmsRecordValue> = {};
     for (const child of field.fields) {
-      try { values[child.key] = validateFieldValue(child, item.values[child.key], enforceRequired, unchanged); }
+      try { values[child.key] = validateFieldValue(child, item.values[child.key], enforceRequired, unchanged, dates); }
       catch (error) {
         if (isCmsError(error) && error.code === "validation") throw new CmsError("validation", error.message, { details: { field: field.key } });
         throw error;
@@ -421,7 +393,7 @@ export function validateFieldValue(
         if (enforceRequired && field.required) {
           throw validationError(field, `${field.label} is required.`);
         }
-        return 0;
+        return emptyNumber(field);
       }
       const num = typeof raw === "number" ? raw : Number(raw);
       // Number() would also read "0x10" as 16.
@@ -475,11 +447,11 @@ export function validateFieldValue(
         }
         return "";
       }
-      const parsed = parseDateTime(text);
-      if (parsed === null) {
-        throw validationError(field, `${field.label} must be a valid date/time.`);
-      }
-      return parsed;
+      const read = readDateTime(text, dates);
+      if ("iso" in read) return read.iso;
+      throw validationError(field, read.problem === "unclear"
+        ? `${field.label} “${text}” doesn’t say whether the day or the month comes first. Write it year first, such as 2027-02-01.`
+        : `${field.label} must be a valid date/time.`);
     }
     default:
       return raw ?? "";
@@ -488,6 +460,29 @@ export function validateFieldValue(
 
 const MAX_LANGUAGES = 40;
 
+/**
+ * What an imported update leaves an item's translations as. A row holds only the
+ * languages its file has, so a language or field it leaves out stays as it is. An
+ * empty text removes that one translation. Unreadable text is left for validation to refuse.
+ */
+export function addTranslations(collection: CmsCollection, stored: CmsRecord["values"], imported: CmsRecordValue): CmsRecordValue {
+  if (!collection.fields.some(({ key, type }) => key === TRANSLATIONS && type === "translations")) return imported;
+  const text = String(imported ?? "").trim();
+  if (!text) return stored[TRANSLATIONS];
+  const added = readTranslations({ [TRANSLATIONS]: text });
+  let given: unknown;
+  try { given = JSON.parse(text); } catch { return imported; }
+  if (!given || Object.keys(given).length !== Object.keys(added).length) return imported;
+  const names = Object.keys(added).map((name) => displayLocale(name));
+  if (names.includes(undefined) || new Set(names).size < names.length) return imported;
+  const result = readTranslations(stored);
+  for (const [name, words] of Object.entries(added)) {
+    const language = displayLocale(name)!;
+    result[language] = { ...result[language], ...words };
+  }
+  return JSON.stringify(result);
+}
+
 function translationError(message: string, path = TRANSLATIONS): CmsError {
   return new CmsError("validation", message, { details: { field: path } });
 }
@@ -495,13 +490,13 @@ function translationError(message: string, path = TRANSLATIONS): CmsError {
 /** A translated value is checked by the rules of its own field, except that none is required: the original fills the gap. */
 export function validateTranslations(
   collection: CmsCollection, values: CmsRecord["values"],
-  { previous = {}, live = {}, publishing = false }: { previous?: CmsRecord["values"]; live?: CmsRecord["values"] | null; publishing?: boolean } = {}
+  { previous = {}, live = {}, publishing = false, timeZone }: { previous?: CmsRecord["values"]; live?: CmsRecord["values"] | null; publishing?: boolean; timeZone?: string } = {}
 ): string {
   const raw = values[TRANSLATIONS] ?? "";
   if (raw === "") return "";
   const input = readTranslations(values);
   let given = -1;
-  try { given = Object.keys(JSON.parse(String(raw))).length; } catch { /* Reported below. */ }
+  try { if (String(raw).trim().startsWith("{")) given = Object.keys(JSON.parse(String(raw))).length; } catch { /* Reported below. */ }
   if (Object.keys(input).length !== given) throw translationError("Translations must be a JSON object, such as {\"fr\":{\"title\":\"…\"}}.");
   if (Object.keys(input).length > MAX_LANGUAGES) throw translationError(`An item can have up to ${MAX_LANGUAGES} translations.`);
 
@@ -524,7 +519,7 @@ export function validateTranslations(
       if (typeof value === "string" && !value.trim()) return [];
       return issues.attempt(() => {
         try {
-          const clean = validateFieldValue({ ...field, required: false }, value, publishing, value === stored[language]?.[field.key]);
+          const clean = validateFieldValue({ ...field, required: false }, value, publishing, value === stored[language]?.[field.key], { timeZone });
           if (publishing) requireLoadableImages(field, clean, published[language]?.[field.key]);
           return clean === "" || clean === null || clean === "[]" ? [] : [[field.key, clean]];
         } catch (error) {

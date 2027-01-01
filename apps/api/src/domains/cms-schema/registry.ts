@@ -189,15 +189,17 @@ const definitions: CmsCollection[] = [
       { key: "slug", label: "Slug", type: "slug", required: true, urlPrefix: "threeacts.dev/shop/" },
       { key: "sku", label: "SKU", type: "text", required: true, unique: true, helpText: "Stock-keeping unit, unique across the catalogue, e.g. TA-MUG-001." },
       { key: "category", label: "Category", type: "text", required: true, reference: { collectionId: "product-categories", valueField: "slug" }, helpText: "Choose the category used in the shop navigation." },
-      { key: "price", label: "Price", type: "number", required: true, commerce: "selling-price", helpText: "Selling price in the product currency, up to two decimal places." },
+      { key: "price", label: "Price", type: "number", required: true, commerce: "selling-price", helpText: "Selling price in the product currency, up to two decimal places. 0 shows as Free. An order that totals 0 can’t be paid by card." },
       { key: "compareAtPrice", label: "Compare-at price", type: "number", helpText: "Original price shown struck through when on sale. Leave 0 or empty when not on sale." },
       { key: "currency", label: "Currency", type: "select", required: true, options: currencyOptions },
-      { key: "inventory", label: "Inventory", type: "number", commerce: "inventory", helpText: "Enter whole units. Saving fewer units limits sales immediately. Extra units go on sale when published." },
+      { key: "inventory", label: "Inventory", type: "number", commerce: "inventory", helpText: "Units you can sell. Saving a new count updates the live shop at once, without publishing. 0 stops sales, but not pre-orders." },
       {
         key: "availability",
         label: "Availability",
         type: "select",
+        commerce: "availability",
         required: true,
+        helpText: "In stock, low stock and out of stock follow the inventory. Pre-orders sell without it.",
         options: [
           { label: "In stock", value: "in_stock" },
           { label: "Low stock", value: "low_stock" },
@@ -269,7 +271,7 @@ const definitions: CmsCollection[] = [
     description: "Customer reviews of products. Only approved reviews are shown on product pages.",
     fields: [
       { key: "title", label: "Title", type: "text", required: true },
-      { key: "product", label: "Product", type: "text", required: true, reference: { collectionId: "products", valueField: "slug" }, helpText: "The product this review is about." },
+      { key: "product", label: "Product", type: "text", required: true, reference: { collectionId: "products", valueField: "slug", follows: true }, helpText: "The product this review is about." },
       { key: "customerName", label: "Customer name", type: "text", required: true, helpText: "Display name, e.g. Nadia J." },
       { key: "customerEmail", label: "Customer email", type: "text", helpText: "The address the reviewer ordered with, if they have an order. Not shown on the site." },
       { key: "rating", label: "Rating", type: "select", required: true, options: ratingOptions },
@@ -386,7 +388,8 @@ const definitions: CmsCollection[] = [
       { key: "billingAddress", label: "Billing address", type: "textarea", readOnly: true },
       { key: "billingCity", label: "Billing city", type: "text", readOnly: true },
       { key: "billingPostalCode", label: "Billing postal code", type: "text", readOnly: true },
-      { key: "billingCountry", label: "Billing country", type: "text", readOnly: true }
+      { key: "billingCountry", label: "Billing country", type: "text", readOnly: true },
+      { key: "visitSource", label: "Came from", type: "readonly" }
     ],
     listColumns: [
       { key: "orderNumber", label: "Order", width: "120px" },
@@ -563,7 +566,7 @@ const definitions: CmsCollection[] = [
       { key: "width", label: "Width", type: "number" },
       { key: "height", label: "Height", type: "number" },
       { key: "sensitive", label: "Sensitive", type: "boolean" },
-      { key: "file", label: "File", type: "asset", bucket: "cms-assets", accept: "image/*,video/*,application/pdf,text/csv,.pdf,.csv" },
+      { key: "file", label: "File", type: "asset", bucket: "cms-assets" },
       { key: "fileType", label: "File type", type: "text", helpText: "The file's media type, set on upload (image/jpeg, video/mp4…)." },
       { key: "fileSize", label: "File size", type: "number", helpText: "Bytes, set on upload." },
       { key: "previousFiles", label: "Previous files", type: "textarea", readOnly: true },
@@ -770,6 +773,13 @@ const definitions: CmsCollection[] = [
         label: "Hide this page from search engines",
         type: "boolean",
         helpText: "Off by default. Also leaves the page out of the sitemap. Visitors can still open it."
+      },
+      {
+        // The page itself comes from the website's code. This is how unpublishing it goes live with the next publish.
+        key: "offline",
+        label: "Taken off the website",
+        type: "boolean",
+        readOnly: true
       },
       { key: "ogTitle", label: "Open graph title", type: "text", helpText: "Empty falls back to the meta title." },
       {

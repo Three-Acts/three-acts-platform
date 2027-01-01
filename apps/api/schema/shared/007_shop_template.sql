@@ -5644,6 +5644,886 @@ update {{shop}}.site_settings set
 where faq_languages <> '' or analytics_paused
   or published_data->>'faqLanguages' <> '' or published_data->>'analyticsPaused' = 'true';
 $shop_step$);
+select source_private.add_shop_step(51, '20261231062426_visit_source', $shop_step$
+-- What brought the buyer to the website, beside the order. The website sends
+-- it and the API checks it. Orders without one keep an empty column.
+
+
+alter table {{shop}}.orders add column if not exists visit_source text;
+
+-- A hosted payment settles from the plan kept at checkout, which settlement
+-- clears afterwards. Take the source from it as the order is made, whichever
+-- function makes it.
+create or replace function {{shop}}.finance_record_visit_source()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  select checkout_payload#>>'{order,visit_source}' into new.visit_source
+    from {{shop}}.finance_checkout_attempts where id = new.payment_attempt_id;
+  return new;
+end;
+$$;
+
+revoke all on function {{shop}}.finance_record_visit_source() from public, anon, authenticated;
+drop trigger if exists finance_record_visit_source on {{shop}}.orders;
+create trigger finance_record_visit_source before insert on {{shop}}.orders
+  for each row when (new.payment_attempt_id is not null and new.visit_source is null)
+  execute function {{shop}}.finance_record_visit_source();
+
+-- Unchanged except that the order keeps the source.
+create or replace function {{shop}}.commit_simulated_checkout(
+  p_site_key text, p_key_hash text, p_request_hash text, p_order jsonb, p_receipt jsonb,
+  p_products jsonb, p_discount jsonb, p_marketing_opt_in boolean, p_low_stock integer
+) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  prior {{shop}}.simulated_checkouts%rowtype;
+  purchase {{shop}}.orders%rowtype;
+  held boolean;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('{{shop}}:' || 'simulated:' || p_site_key || ':' || p_key_hash, 0));
+  select * into prior from {{shop}}.simulated_checkouts where site_key = p_site_key and key_hash = p_key_hash;
+  if found then
+    if prior.request_hash is distinct from p_request_hash then
+      raise sqlstate 'PT422' using message = 'The checkout key belongs to a different request.';
+    end if;
+    return prior.receipt;
+  end if;
+  purchase := jsonb_populate_record(null::{{shop}}.orders, p_order);
+  held := purchase.payment_method = 'eft';
+  if purchase.id is null or purchase.order_number is null or purchase.shop_ownership_required is distinct from true
+    or purchase.order_number is distinct from p_receipt->>'orderNumber'
+    or purchase.status is distinct from (case when held then 'pending' else 'paid' end)
+    or purchase.payment_status is distinct from (case when held then 'awaiting' else 'paid' end)
+    or jsonb_typeof(p_products) is distinct from 'array' or jsonb_array_length(p_products) not between 1 and 50
+    or (select count(distinct item->>'id') from jsonb_array_elements(p_products) as item) <> jsonb_array_length(p_products)
+  then
+    raise sqlstate 'PT409' using message = 'Invalid simulated order.';
+  end if;
+  perform {{shop}}.simulated_stock(p_products, p_low_stock, false);
+  if p_discount is not null then
+    update {{shop}}.discount_codes set times_used = coalesce(times_used, 0) + 1
+      where id = (p_discount->>'id')::uuid and active
+        and (starts_at is null or starts_at <= now()) and (ends_at is null or ends_at >= now())
+        and (coalesce(usage_limit, 0) = 0 or coalesce(times_used, 0) < usage_limit)
+        and code = p_discount->>'code' and discount_type = p_discount->>'kind'
+        and coalesce(amount, 0) = (p_discount->>'amount')::numeric
+        and coalesce(minimum_subtotal, 0) = (p_discount->>'minimumSubtotal')::numeric;
+    if not found then raise sqlstate 'PT409' using message = 'This discount is no longer available.'; end if;
+  end if;
+  if purchase.shop_customer_id is not null then
+    update {{shop}}.customers set
+      total_orders = coalesce(total_orders, 0) + 1,
+      lifetime_value = coalesce(lifetime_value, 0) + case when held then 0 else purchase.total end,
+      first_order_at = coalesce(first_order_at, purchase.placed_at),
+      last_order_at = greatest(last_order_at, purchase.placed_at),
+      marketing_opt_in = coalesce(p_marketing_opt_in, marketing_opt_in),
+      phone = coalesce(nullif(btrim(phone), ''), purchase.customer_phone),
+      address = coalesce(nullif(btrim(address), ''), purchase.billing_address, purchase.shipping_address),
+      city = coalesce(nullif(btrim(city), ''), purchase.billing_city, purchase.shipping_city),
+      postal_code = coalesce(nullif(btrim(postal_code), ''), purchase.billing_postal_code, purchase.shipping_postal_code),
+      country = coalesce(nullif(btrim(country), ''), purchase.billing_country, purchase.shipping_country)
+    where id = purchase.shop_customer_id and lower(btrim(email)) = purchase.customer_email;
+    if not found then raise sqlstate 'PT409' using message = 'The shopper account changed.'; end if;
+  end if;
+  insert into {{shop}}.orders (
+    id, order_number, customer_email, customer_name, shop_customer_id, shop_ownership_required,
+    status, payment_status, payment_method, item_count, items, subtotal, discount_total,
+    discount_code, tax_total, shipping_total, total, currency, placed_at, shipping_name,
+    shipping_address, shipping_city, shipping_postal_code, shipping_country, customer_phone,
+    billing_name, billing_address, billing_city, billing_postal_code, billing_country, tracking_number, notes, visit_source
+  ) values (
+    purchase.id, purchase.order_number, purchase.customer_email, purchase.customer_name, purchase.shop_customer_id, true,
+    purchase.status, purchase.payment_status, purchase.payment_method, purchase.item_count, purchase.items,
+    purchase.subtotal, purchase.discount_total, purchase.discount_code, purchase.tax_total, purchase.shipping_total,
+    purchase.total, purchase.currency, purchase.placed_at, purchase.shipping_name, purchase.shipping_address,
+    purchase.shipping_city, purchase.shipping_postal_code, purchase.shipping_country, purchase.customer_phone,
+    purchase.billing_name, purchase.billing_address, purchase.billing_city, purchase.billing_postal_code,
+    purchase.billing_country, '', purchase.notes, purchase.visit_source
+  );
+  insert into {{shop}}.simulated_checkouts values (
+    p_site_key, p_key_hash, p_request_hash, purchase.id, p_receipt,
+    case when held then 'held' else 'settled' end,
+    case when held then p_products else '[]'::jsonb end,
+    case when held then (p_discount->>'id')::uuid end, p_low_stock
+  );
+  return p_receipt;
+end;
+$$;
+revoke all on function {{shop}}.commit_simulated_checkout(text,text,text,jsonb,jsonb,jsonb,jsonb,boolean,integer) from public, anon, authenticated;
+grant execute on function {{shop}}.commit_simulated_checkout(text,text,text,jsonb,jsonb,jsonb,jsonb,boolean,integer) to service_role;
+$shop_step$);
+select source_private.add_shop_step(52, '20261231070924_queue_unpublish', $shop_step$
+-- Unpublishing waits for the next publish, like any other change. A live item
+-- asked to come off keeps its published copy as 'queued_to_unpublish'. The
+-- publish that follows takes it off together with everything else that waits.
+-- A page from the website's code comes off through page_settings.offline.
+
+alter table "articles" drop constraint if exists "articles_publish_status_check";
+alter table "articles" add constraint "articles_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "authors" drop constraint if exists "authors_publish_status_check";
+alter table "authors" add constraint "authors_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "article_categories" drop constraint if exists "article_categories_publish_status_check";
+alter table "article_categories" add constraint "article_categories_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "faqs" drop constraint if exists "faqs_publish_status_check";
+alter table "faqs" add constraint "faqs_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "testimonials" drop constraint if exists "testimonials_publish_status_check";
+alter table "testimonials" add constraint "testimonials_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "clients" drop constraint if exists "clients_publish_status_check";
+alter table "clients" add constraint "clients_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "services" drop constraint if exists "services_publish_status_check";
+alter table "services" add constraint "services_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "case_studies" drop constraint if exists "case_studies_publish_status_check";
+alter table "case_studies" add constraint "case_studies_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "composer_examples" drop constraint if exists "composer_examples_publish_status_check";
+alter table "composer_examples" add constraint "composer_examples_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "products" drop constraint if exists "products_publish_status_check";
+alter table "products" add constraint "products_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "product_categories" drop constraint if exists "product_categories_publish_status_check";
+alter table "product_categories" add constraint "product_categories_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "product_reviews" drop constraint if exists "product_reviews_publish_status_check";
+alter table "product_reviews" add constraint "product_reviews_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "orders" drop constraint if exists "orders_publish_status_check";
+alter table "orders" add constraint "orders_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "customers" drop constraint if exists "customers_publish_status_check";
+alter table "customers" add constraint "customers_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "discount_codes" drop constraint if exists "discount_codes_publish_status_check";
+alter table "discount_codes" add constraint "discount_codes_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "form_submissions" drop constraint if exists "form_submissions_publish_status_check";
+alter table "form_submissions" add constraint "form_submissions_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "media_library" drop constraint if exists "media_library_publish_status_check";
+alter table "media_library" add constraint "media_library_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "redirect_rules" drop constraint if exists "redirect_rules_publish_status_check";
+alter table "redirect_rules" add constraint "redirect_rules_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "site_settings" drop constraint if exists "site_settings_publish_status_check";
+alter table "site_settings" add constraint "site_settings_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+alter table "page_settings" add column if not exists "offline" boolean;
+
+alter table {{shop}}."page_settings" add column if not exists "published_data" jsonb;
+update {{shop}}."page_settings" set "published_data" = jsonb_build_object('pageName', "page_name", 'pagePath', "page_path", 'metaTitle', "meta_title", 'metaDescription', "meta_description", 'canonicalUrl', "canonical_url", 'noindex', "noindex", 'offline', "offline", 'ogTitle', "og_title", 'ogDescription', "og_description", 'ogImage', "og_image", 'searchTitle', "search_title", 'searchDescription', "search_description", 'searchImage', "search_image", 'schemaMarkup', "schema_markup", 'translations', "translations") where "publish_status" = 'published' and "published_data" is null;
+create or replace function {{shop}}."cms_publish_page_settings"()
+returns bigint language sql security invoker set search_path = '' as $$
+  with promoted as (
+    update {{shop}}."page_settings" set
+      "published_data" = case when "publish_status" = 'queued_to_publish' then jsonb_build_object('pageName', "page_name", 'pagePath', "page_path", 'metaTitle', "meta_title", 'metaDescription', "meta_description", 'canonicalUrl', "canonical_url", 'noindex', "noindex", 'offline', "offline", 'ogTitle', "og_title", 'ogDescription', "og_description", 'ogImage', "og_image", 'searchTitle', "search_title", 'searchDescription', "search_description", 'searchImage', "search_image", 'schemaMarkup', "schema_markup", 'translations', "translations") end,
+      "publish_status" = case when "publish_status" = 'queued_to_publish' then 'published' else 'not_published' end
+    where "publish_status" in ('queued_to_publish', 'queued_to_unpublish') returning 1
+  ) select count(*) from promoted;
+$$;
+revoke all on function {{shop}}."cms_publish_page_settings"() from public;
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    revoke execute on function {{shop}}."cms_publish_page_settings"() from anon;
+  end if;
+  if exists (select 1 from pg_roles where rolname = 'authenticated') then
+    revoke execute on function {{shop}}."cms_publish_page_settings"() from authenticated;
+  end if;
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant execute on function {{shop}}."cms_publish_page_settings"() to service_role;
+  end if;
+  if to_regprocedure('{{shop}}.cms_track_withdrawal()') is not null then
+    drop trigger if exists cms_track_withdrawal on {{shop}}."page_settings";
+    create trigger cms_track_withdrawal after update or delete on {{shop}}."page_settings"
+      for each row execute function {{shop}}.cms_track_withdrawal();
+  end if;
+  if to_regprocedure('{{shop}}.cms_capture_version()') is not null then
+    drop trigger if exists cms_capture_version on {{shop}}."page_settings";
+    create trigger cms_capture_version after update or delete on {{shop}}."page_settings"
+      for each row execute function {{shop}}.cms_capture_version();
+  end if;
+end $$;
+
+alter table "page_settings" drop constraint if exists "page_settings_publish_status_check";
+alter table "page_settings" add constraint "page_settings_publish_status_check" check ("publish_status" in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish', 'not_published'));
+
+-- The promotion of every table also takes off what waits to come off.
+create or replace function {{shop}}."cms_publish_articles"()
+returns bigint language sql security invoker set search_path = '' as $$
+  with promoted as (
+    update {{shop}}."articles" set
+      "published_data" = case when "publish_status" = 'queued_to_publish' then jsonb_build_object('title', "title", 'slug', "slug", 'previousSlugs', "previous_slugs", 'excerpt', "excerpt", 'body', "body", 'coverImage', "cover_image", 'author', "author", 'category', "category", 'tags', "tags", 'publishedAt', "published_at", 'readingTime', "reading_time", 'featured', "featured", 'seoTitle', "seo_title", 'seoDescription', "seo_description", 'translations', "translations") end,
+      "publish_status" = case when "publish_status" = 'queued_to_publish' then 'published' else 'not_published' end
+    where "publish_status" in ('queued_to_publish', 'queued_to_unpublish') returning 1
+  ) select count(*) from promoted;
+$$;
+
+create or replace function {{shop}}."cms_publish_authors"()
+returns bigint language sql security invoker set search_path = '' as $$
+  with promoted as (
+    update {{shop}}."authors" set
+      "published_data" = case when "publish_status" = 'queued_to_publish' then jsonb_build_object('name', "name", 'slug', "slug", 'role', "role", 'bio', "bio", 'avatar', "avatar", 'email', "email", 'websiteUrl', "website_url", 'xHandle', "x_handle", 'instagramHandle', "instagram_handle", 'linkedinUrl', "linkedin_url", 'translations', "translations") end,
+      "publish_status" = case when "publish_status" = 'queued_to_publish' then 'published' else 'not_published' end
+    where "publish_status" in ('queued_to_publish', 'queued_to_unpublish') returning 1
+  ) select count(*) from promoted;
+$$;
+
+create or replace function {{shop}}."cms_publish_article_categories"()
+returns bigint language sql security invoker set search_path = '' as $$
+  with promoted as (
+    update {{shop}}."article_categories" set
+      "published_data" = case when "publish_status" = 'queued_to_publish' then jsonb_build_object('name', "name", 'slug', "slug", 'description', "description", 'sortOrder', "sort_order", 'translations', "translations") end,
+      "publish_status" = case when "publish_status" = 'queued_to_publish' then 'published' else 'not_published' end
+    where "publish_status" in ('queued_to_publish', 'queued_to_unpublish') returning 1
+  ) select count(*) from promoted;
+$$;
+
+create or replace function {{shop}}."cms_publish_faqs"()
+returns bigint language sql security invoker set search_path = '' as $$
+  with promoted as (
+    update {{shop}}."faqs" set
+      "published_data" = case when "publish_status" = 'queued_to_publish' then jsonb_build_object('question', "question", 'answer', "answer", 'topic', "topic", 'sortOrder', "sort_order", 'translations', "translations") end,
+      "publish_status" = case when "publish_status" = 'queued_to_publish' then 'published' else 'not_published' end
+    where "publish_status" in ('queued_to_publish', 'queued_to_unpublish') returning 1
+  ) select count(*) from promoted;
+$$;
+
+create or replace function {{shop}}."cms_publish_testimonials"()
+returns bigint language sql security invoker set search_path = '' as $$
+  with promoted as (
+    update {{shop}}."testimonials" set
+      "published_data" = case when "publish_status" = 'queued_to_publish' then jsonb_build_object('customerName', "customer_name", 'quote', "quote", 'customerTitle', "customer_title", 'company', "company", 'avatar', "avatar", 'rating', "rating", 'product', "product", 'featured', "featured", 'sortOrder', "sort_order", 'translations', "translations") end,
+      "publish_status" = case when "publish_status" = 'queued_to_publish' then 'published' else 'not_published' end
+    where "publish_status" in ('queued_to_publish', 'queued_to_unpublish') returning 1
+  ) select count(*) from promoted;
+$$;
+
+create or replace function {{shop}}."cms_publish_clients"()
+returns bigint language sql security invoker set search_path = '' as $$
+  with promoted as (
+    update {{shop}}."clients" set
+      "published_data" = case when "publish_status" = 'queued_to_publish' then jsonb_build_object('name', "name", 'website', "website", 'translations', "translations") end,
+      "publish_status" = case when "publish_status" = 'queued_to_publish' then 'published' else 'not_published' end
+    where "publish_status" in ('queued_to_publish', 'queued_to_unpublish') returning 1
+  ) select count(*) from promoted;
+$$;
+
+create or replace function {{shop}}."cms_publish_services"()
+returns bigint language sql security invoker set search_path = '' as $$
+  with promoted as (
+    update {{shop}}."services" set
+      "published_data" = case when "publish_status" = 'queued_to_publish' then jsonb_build_object('name', "name", 'description', "description", 'translations', "translations") end,
+      "publish_status" = case when "publish_status" = 'queued_to_publish' then 'published' else 'not_published' end
+    where "publish_status" in ('queued_to_publish', 'queued_to_unpublish') returning 1
+  ) select count(*) from promoted;
+$$;
+
+create or replace function {{shop}}."cms_publish_case_studies"()
+returns bigint language sql security invoker set search_path = '' as $$
+  with promoted as (
+    update {{shop}}."case_studies" set
+      "published_data" = case when "publish_status" = 'queued_to_publish' then jsonb_build_object('title', "title", 'slug', "slug", 'story', "story", 'client', "client", 'services', "services", 'cover', "cover", 'films', "films", 'downloads', "downloads", 'launchedAt', "launched_at", 'duration', "duration", 'featured', "featured", 'sector', "sector", 'website', "website", 'testimonial', "testimonial", 'results', "results", 'translations', "translations") end,
+      "publish_status" = case when "publish_status" = 'queued_to_publish' then 'published' else 'not_published' end
+    where "publish_status" in ('queued_to_publish', 'queued_to_unpublish') returning 1
+  ) select count(*) from promoted;
+$$;
+
+create or replace function {{shop}}."cms_publish_composer_examples"()
+returns bigint language sql security invoker set search_path = '' as $$
+  with promoted as (
+    update {{shop}}."composer_examples" set
+      "published_data" = case when "publish_status" = 'queued_to_publish' then jsonb_build_object('title', "title", 'slug', "slug", 'summary', "summary", 'body', "body", 'tags', "tags", 'format', "format", 'duration', "duration", 'publishedAt', "published_at", 'readingTime', "reading_time", 'featured', "featured", 'importedFrom', "imported_from", 'client', "client", 'services', "services", 'website', "website", 'callToAction', "call_to_action", 'coverImage', "cover_image", 'gallery', "gallery", 'launchFilm', "launch_film", 'pressKit', "press_kit", 'logo', "logo") || jsonb_build_object('testimonial', "testimonial", 'results', "results", 'schemaMarkup', "schema_markup", 'translations', "translations") end,
+      "publish_status" = case when "publish_status" = 'queued_to_publish' then 'published' else 'not_published' end
+    where "publish_status" in ('queued_to_publish', 'queued_to_unpublish') returning 1
+  ) select count(*) from promoted;
+$$;
+
+create or replace function {{shop}}."cms_publish_products"()
+returns bigint language sql security invoker set search_path = '' as $$
+  with promoted as (
+    update {{shop}}."products" set
+      "published_data" = case when "publish_status" = 'queued_to_publish' then jsonb_build_object('title', "title", 'slug', "slug", 'sku', "sku", 'category', "category", 'price', "price", 'compareAtPrice', "compare_at_price", 'currency', "currency", 'inventory', "inventory", 'availability', "availability", 'shortDescription', "short_description", 'description', "description", 'images', "images", 'productVideo', "product_video", 'specSheet', "spec_sheet", 'weightGrams', "weight_grams", 'tags', "tags", 'featured', "featured", 'translations', "translations") end,
+      "publish_status" = case when "publish_status" = 'queued_to_publish' then 'published' else 'not_published' end
+    where "publish_status" in ('queued_to_publish', 'queued_to_unpublish') returning 1
+  ) select count(*) from promoted;
+$$;
+
+create or replace function {{shop}}."cms_publish_product_categories"()
+returns bigint language sql security invoker set search_path = '' as $$
+  with promoted as (
+    update {{shop}}."product_categories" set
+      "published_data" = case when "publish_status" = 'queued_to_publish' then jsonb_build_object('name', "name", 'slug', "slug", 'description', "description", 'image', "image", 'sortOrder', "sort_order", 'translations', "translations") end,
+      "publish_status" = case when "publish_status" = 'queued_to_publish' then 'published' else 'not_published' end
+    where "publish_status" in ('queued_to_publish', 'queued_to_unpublish') returning 1
+  ) select count(*) from promoted;
+$$;
+
+create or replace function {{shop}}."cms_publish_site_settings"()
+returns bigint language sql security invoker set search_path = '' as $$
+  with promoted as (
+    update {{shop}}."site_settings" set
+      "published_data" = case when "publish_status" = 'queued_to_publish' then jsonb_build_object('siteName', "site_name", 'titleTemplate', "title_template", 'defaultMetaDescription', "default_meta_description", 'defaultOgImage', "default_og_image", 'favicon', "favicon", 'analyticsProvider', "analytics_provider", 'analyticsId', "analytics_id", 'analyticsTracking', "analytics_tracking", 'twitterHandle', "twitter_handle", 'locale', "locale", 'languages', "languages", 'languageRules', "language_rules", 'languagePicker', "language_picker", 'allowIndexing', "allow_indexing", 'allowStagingIndexing', "allow_staging_indexing", 'blockAiSearch', "block_ai_search", 'blockAiTraining', "block_ai_training", 'hideLlmsTxt', "hide_llms_txt", 'schemaMarkup', "schema_markup", 'translations', "translations") end,
+      "publish_status" = case when "publish_status" = 'queued_to_publish' then 'published' else 'not_published' end
+    where "publish_status" in ('queued_to_publish', 'queued_to_unpublish') returning 1
+  ) select count(*) from promoted;
+$$;
+
+-- An item that waits to come off is still {{shop}}.
+create or replace function {{shop}}.cms_track_withdrawal()
+returns trigger language plpgsql security invoker set search_path = '' as $$
+begin
+  if tg_table_name = 'redirect_rules' then
+    if tg_op = 'UPDATE' and
+       (old.source_path, old.target_url, old.status_code) is not distinct from
+       (new.source_path, new.target_url, new.status_code) then return null; end if;
+  else
+    if old.published_data is null or old.publish_status not in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish') then
+      return null;
+    end if;
+    if tg_op = 'UPDATE' and new.published_data is not null and
+       new.publish_status in ('published', 'draft', 'queued_to_publish', 'queued_to_unpublish') then return null; end if;
+  end if;
+  update {{shop}}.cms_publication set revision = gen_random_uuid() where id = 1;
+  if not found then raise exception 'Missing publication marker'; end if;
+  return null;
+end;
+$$;
+
+-- The reviewed queue holds both kinds of change.
+create or replace function {{shop}}.cms_base_publish_reviewed(queues jsonb)
+returns jsonb language plpgsql security invoker
+set search_path = ''
+set lock_timeout = '4s'
+as $$
+declare
+  target text;
+  expected jsonb;
+  actual jsonb;
+  affected bigint;
+  total bigint := 0;
+  current_revision uuid;
+begin
+  if jsonb_typeof(queues) is distinct from 'object' then
+    raise sqlstate 'PT400' using message = 'Invalid publication queue';
+  end if;
+
+  -- Lock in a stable order. This prevents a new queued row appearing after
+  -- the comparison and before the generated promotion function runs.
+  for target in select jsonb_object_keys(queues) order by 1 loop
+    if (target not in ('articles', 'authors', 'article_categories', 'faqs', 'testimonials', 'clients',
+                       'services', 'case_studies', 'composer_examples', 'products', 'product_categories',
+                       'site_settings', 'page_settings')
+        and (length(target) > 42 or target !~ '^cms_extra_[a-z][a-z0-9]*(_[a-z0-9]+)*$'))
+       or jsonb_typeof(queues->target) <> 'array'
+       or to_regprocedure(format('{{shop}}.%I()', 'cms_publish_' || target)) is null then
+      raise sqlstate 'PT400' using message = 'Invalid publication collection';
+    end if;
+    execute format('lock table {{shop}}.%I in share row exclusive mode', target);
+    select jsonb_object_agg(item.id, item."modifiedAt") into expected
+      from jsonb_to_recordset(queues->target) as item(id uuid, "modifiedAt" timestamptz);
+    execute format(
+      'select jsonb_object_agg(id, updated_at) from {{shop}}.%I where publish_status in (''queued_to_publish'', ''queued_to_unpublish'')',
+      target
+    ) into actual;
+    if expected is distinct from actual then
+      raise sqlstate 'PT409' using message = 'Publication queue changed';
+    end if;
+  end loop;
+
+  -- Match withdrawal-trigger lock ordering: collection before marker.
+  select revision into strict current_revision from {{shop}}.cms_publication where id = 1 for update;
+  for target in select jsonb_object_keys(queues) order by 1 loop
+    if jsonb_array_length(queues->target) = 0 then continue; end if;
+    execute format('select {{shop}}.%I()', 'cms_publish_' || target) into affected;
+    if affected is distinct from jsonb_array_length(queues->target) then
+      raise sqlstate 'PT409' using message = 'Publication queue changed';
+    end if;
+    total := total + affected;
+  end loop;
+  if total > 0 then
+    update {{shop}}.cms_publication set revision = gen_random_uuid() where id = 1 returning revision into strict current_revision;
+  end if;
+  return jsonb_build_object('published', total, 'revision', current_revision);
+end;
+$$;
+
+create or replace function {{shop}}.cms_base_stage_reviewed(queues jsonb, live_revision uuid, content jsonb)
+returns void language plpgsql security invoker
+set search_path = ''
+set lock_timeout = '4s'
+as $$
+declare
+  target text;
+  expected jsonb;
+  actual jsonb;
+  current_revision uuid;
+begin
+  if jsonb_typeof(queues) is distinct from 'object' then
+    raise sqlstate 'PT400' using message = 'Invalid staging queue';
+  end if;
+  for target in select jsonb_object_keys(queues) order by 1 loop
+    if length(target) > 42 or target !~ '^[a-z][a-z0-9_]*$'
+       or jsonb_typeof(queues->target) <> 'array'
+       or to_regprocedure(format('{{shop}}.%I()', 'cms_publish_' || target)) is null then
+      raise sqlstate 'PT400' using message = 'Invalid staging collection';
+    end if;
+    execute format('lock table {{shop}}.%I in share mode', target);
+    select jsonb_object_agg(item.id, item."modifiedAt") into expected
+      from jsonb_to_recordset(queues->target) as item(id uuid, "modifiedAt" timestamptz);
+    execute format(
+      'select jsonb_object_agg(id, updated_at) from {{shop}}.%I where publish_status in (''queued_to_publish'', ''queued_to_unpublish'')',
+      target
+    ) into actual;
+    if expected is distinct from actual then
+      raise sqlstate 'PT409' using message = 'Staging queue changed';
+    end if;
+  end loop;
+  -- Withdrawals, redirect edits and live promotions rotate this marker.
+  select revision into strict current_revision from {{shop}}.cms_publication where id = 1 for share;
+  if current_revision is distinct from live_revision then
+    raise sqlstate 'PT409' using message = 'Published content changed';
+  end if;
+  insert into {{shop}}.cms_staging_content (id, snapshot) values (1, content)
+    on conflict (id) do update set snapshot = excluded.snapshot;
+end;
+$$;
+
+create or replace function {{shop}}.cms_apply_selection(
+  queues jsonb, live_revision uuid, columns_by_table jsonb default null, content jsonb default null
+) returns jsonb language plpgsql security invoker
+set search_path = ''
+set lock_timeout = '4s'
+as $$
+declare
+  target text;
+  matched bigint;
+  affected bigint;
+  total bigint := 0;
+  current_revision uuid;
+  projection text;
+begin
+  if jsonb_typeof(queues) is distinct from 'object' or queues = '{}'::jsonb
+     or (columns_by_table is null) = (content is null) then
+    raise sqlstate 'PT400' using message = 'Invalid publication selection';
+  end if;
+  if to_regprocedure('{{shop}}.cms_check_schedules(text,jsonb)') is not null then
+    perform {{shop}}.cms_check_schedules(case when content is null then 'production' else 'staging' end, queues);
+  end if;
+
+  -- Same lock order as full publication. No other record is promoted, even
+  -- if another editor added it to the queue before this transaction began.
+  for target in select jsonb_object_keys(queues) order by 1 loop
+    if (target not in ('articles', 'authors', 'article_categories', 'faqs', 'testimonials', 'clients',
+                       'services', 'case_studies', 'composer_examples', 'products', 'product_categories',
+                       'site_settings', 'page_settings')
+        and (length(target) > 42 or target !~ '^cms_extra_[a-z][a-z0-9]*(_[a-z0-9]+)*$'))
+       or jsonb_typeof(queues->target) <> 'array' or queues->target = '[]'::jsonb
+       or to_regprocedure(format('{{shop}}.%I()', 'cms_publish_' || target)) is null then
+      raise sqlstate 'PT400' using message = 'Invalid publication collection';
+    end if;
+    execute format('lock table {{shop}}.%I in share row exclusive mode', target);
+    execute format(
+      'select count(distinct saved.id) from {{shop}}.%I saved
+         join jsonb_to_recordset($1) as item(id uuid, "modifiedAt" timestamptz)
+         on saved.id = item.id and saved.updated_at = item."modifiedAt"
+         where saved.publish_status in (''draft'', ''queued_to_publish'', ''queued_to_unpublish'')',
+      target
+    ) into matched using queues->target;
+    if matched <> jsonb_array_length(queues->target) then
+      raise sqlstate 'PT409' using message = 'The selected items changed';
+    end if;
+    total := total + matched;
+  end loop;
+
+  -- Any promotion, withdrawal, or redirect change since our dependency
+  -- checks invalidates the overlay, for either destination.
+  select revision into strict current_revision from {{shop}}.cms_publication where id = 1 for update;
+  if current_revision is distinct from live_revision then
+    raise sqlstate 'PT409' using message = 'Published content changed';
+  end if;
+  if content is not null then
+    insert into {{shop}}.cms_staging_content (id, snapshot) values (1, content)
+      on conflict (id) do update set snapshot = excluded.snapshot;
+    return jsonb_build_object('published', total, 'revision', content->>'revision');
+  end if;
+
+  for target in select jsonb_object_keys(queues) order by 1 loop
+    -- Match generated cms_publish_* projections, including extension columns.
+    select string_agg(format('%L, %I', key, value), ', ') into projection
+      from jsonb_each_text(columns_by_table->target);
+    if projection is null then raise sqlstate 'PT400' using message = 'Missing publication fields'; end if;
+    execute format(
+      'update {{shop}}.%I set
+           published_data = case when publish_status = ''queued_to_unpublish'' then null else jsonb_build_object(%s) end,
+           publish_status = case when publish_status = ''queued_to_unpublish'' then ''not_published'' else ''published'' end
+         where id in (select item.id from jsonb_to_recordset($1) as item(id uuid))',
+      target, projection
+    ) using queues->target;
+    get diagnostics affected = row_count;
+    if affected <> jsonb_array_length(queues->target) then
+      raise sqlstate 'PT409' using message = 'The selected items changed';
+    end if;
+  end loop;
+  update {{shop}}.cms_publication set revision = gen_random_uuid() where id = 1 returning revision into strict current_revision;
+  return jsonb_build_object('published', total, 'revision', current_revision);
+end;
+$$;
+
+create or replace function {{shop}}.cms_reserve_schedule()
+returns trigger language plpgsql security invoker set search_path = '' set lock_timeout = '4s' as $$
+declare
+  tab text;
+  matches bigint;
+  total bigint := 0;
+begin
+  if not exists(select 1 from {{shop}}.cms_publication_clock
+    where site = new.site and checked_at >= now() - interval '5 minutes') then
+    raise sqlstate 'PT503' using message = 'No recent scheduler heartbeat';
+  end if;
+  if new.scheduled_at <= now() then
+    raise sqlstate 'PT400' using message = 'Schedule must be in the future';
+  end if;
+  begin
+    perform {{shop}}.cms_check_schedules(new.target, new.queues);
+  exception when sqlstate 'PT423' then
+    raise sqlstate 'PT409' using message = 'Already scheduled';
+  end;
+  if (select count(*) from {{shop}}.cms_publication_schedules
+      where site = new.site and target = new.target and status = 'scheduled') >= 250 then
+    raise sqlstate 'PT409' using message = 'Too many pending schedules';
+  end if;
+
+  -- The editor may have changed the item, or a publication may have won
+  -- the race for the lock, since the API reviewed the proposed selection.
+  for tab in select jsonb_object_keys(new.queues) order by 1 loop
+    if length(tab) > 42 or tab !~ '^[a-z][a-z0-9_]*$' or
+       to_regprocedure(format('{{shop}}.%I()', 'cms_publish_' || tab)) is null then
+      raise sqlstate 'PT400' using message = 'Invalid collection';
+    end if;
+    execute format(
+      'select count(*) from {{shop}}.%I c join jsonb_to_recordset($1) as i(id uuid, "modifiedAt" timestamptz)
+       on c.id = i.id and c.updated_at = i."modifiedAt" where c.publish_status in (''draft'',''queued_to_publish'',''queued_to_unpublish'')', tab
+    ) into matches using new.queues->tab;
+    total := total + matches;
+  end loop;
+  if total <> jsonb_array_length(new.reviewed) then
+    raise sqlstate 'PT409' using message = 'Saved versions changed';
+  end if;
+  return new;
+end;
+$$;
+$shop_step$);
+select source_private.add_shop_step(53, '20261231073000_review-addresses', $shop_step$
+-- A review names its product by web address. When a live product is published
+-- under another address, its reviews move with it, in the same transaction. All
+-- moves in one publish apply at once, so two products can swap. The API keeps
+-- the address of a product that has reviews while it is off the website.
+
+create or replace function {{shop}}.cms_move_product_reviews()
+returns trigger language plpgsql security invoker set search_path = ''
+-- The changed rows have no statistics, so Postgres would compare every one with every other.
+set enable_nestloop = off as $$
+begin
+  -- Every sale updates products. Only a changed address goes further.
+  if not exists (
+    select from before_change old_row join after_change new_row using (id)
+      where old_row.published_data->>'slug' <> new_row.published_data->>'slug'
+  ) then
+    return null;
+  end if;
+  update {{shop}}.product_reviews review set product = moved.address
+    from (
+      select old_row.published_data->>'slug' as previous, new_row.published_data->>'slug' as address
+        from before_change old_row join after_change new_row using (id)
+    ) moved
+    where review.product = moved.previous and moved.previous <> '' and moved.address <> '' and moved.address <> moved.previous;
+  return null;
+end $$;
+revoke all on function {{shop}}.cms_move_product_reviews() from public;
+do $$
+declare
+  caller text;
+begin
+  for caller in select rolname from pg_roles where rolname in ('anon', 'authenticated') loop
+    execute format('revoke all on function {{shop}}.cms_move_product_reviews() from %I', caller);
+  end loop;
+  if exists (select from pg_roles where rolname = 'service_role') then
+    grant execute on function {{shop}}.cms_move_product_reviews() to service_role;
+  end if;
+end $$;
+drop trigger if exists cms_move_product_reviews on {{shop}}.products;
+create trigger cms_move_product_reviews after update on {{shop}}.products
+  referencing old table as before_change new table as after_change
+  for each statement execute function {{shop}}.cms_move_product_reviews();
+$shop_step$);
+select source_private.add_shop_step(54, '20261231074500_product-stock', $shop_step$
+-- A product has one stock count. Sales, cancelled orders and restocks change
+-- it at once, on the live copy too, and it never waits for a publish. In stock,
+-- low stock and out of stock follow it. Pre-order and discontinued are chosen
+-- by staff and still wait for a publish.
+
+create or replace function {{shop}}.cms_product_stock()
+returns trigger language plpgsql set search_path = '' as $$
+declare
+  state text;
+begin
+  new.inventory := coalesce(new.inventory, 0);
+  -- LOW_STOCK_UNITS in src/contracts/commerce/presentation.ts is the same number.
+  state := case when new.inventory = 0 then 'out_of_stock' when new.inventory <= 5 then 'low_stock' else 'in_stock' end;
+  if coalesce(new.availability, '') not in ('preorder', 'discontinued') then
+    new.availability := state;
+  end if;
+  if new.published_data is not null then
+    new.published_data := new.published_data || jsonb_build_object('inventory', new.inventory, 'availability',
+      case when new.published_data->>'availability' in ('preorder', 'discontinued') then new.published_data->>'availability' else state end);
+  end if;
+  -- An edit gives its own time. A sale doesn't, so it can't make someone's open
+  -- editor or reviewed publish out of date.
+  if tg_op = 'UPDATE' and (new.updated_at is distinct from old.updated_at
+    or to_jsonb(new) - array['inventory', 'availability', 'published_data'] is distinct from to_jsonb(old) - array['inventory', 'availability', 'published_data']
+    or new.published_data - array['inventory', 'availability'] is distinct from old.published_data - array['inventory', 'availability'])
+  then
+    new.updated_at := now();
+  end if;
+  return new;
+end $$;
+revoke all on function {{shop}}.cms_product_stock() from public;
+do $$
+declare
+  caller text;
+begin
+  for caller in select rolname from pg_roles where rolname in ('anon', 'authenticated') loop
+    execute format('revoke all on function {{shop}}.cms_product_stock() from %I', caller);
+  end loop;
+  if exists (select from pg_roles where rolname = 'service_role') then
+    grant execute on function {{shop}}.cms_product_stock() to service_role;
+  end if;
+end $$;
+drop trigger if exists cms_product_stock on {{shop}}.products;
+create trigger cms_product_stock before insert or update on {{shop}}.products
+  for each row execute function {{shop}}.cms_product_stock();
+drop trigger if exists trg_products_updated_at on {{shop}}.products;
+drop function if exists {{shop}}.set_products_updated_at();
+
+-- Until now the lower of the saved and the published count could be sold.
+update {{shop}}.products set inventory = case
+    when published_data->>'availability' in ('in_stock', 'low_stock') and jsonb_typeof(published_data->'inventory') = 'number'
+      then least(inventory, (published_data->>'inventory')::numeric)
+    else inventory end
+  where id is not null;
+$shop_step$);
+select source_private.add_shop_step(55, '20261231080000_payment_time_limit', $shop_step$
+-- A checkout that nobody paid ends by itself. The API decides when, and gives
+-- the time its stock is held as `p_hold`, so the limit is written in one place.
+-- Ending it is the same close as by hand. No payment rule changes.
+
+
+-- Unchanged except that an attempt without a reference is due once its time is
+-- over, that a closed attempt waits ten minutes for its next turn, now that
+-- closing is routine, and that one run takes up to ten.
+drop function if exists {{shop}}.finance_claim_recovery(text);
+create or replace function {{shop}}.finance_claim_recovery(p_site_key text, p_hold interval)
+returns table(attempt_id uuid, provider_name text, lease_id uuid)
+language sql security definer set search_path = '' as $$
+  update {{shop}}.finance_checkout_attempts set unpaid_order = null
+  where id in (
+    select id from {{shop}}.finance_checkout_attempts
+    where site_key = p_site_key and unpaid_order is not null and recovery_issue is null
+      and updated_at < now() - interval '30 days'
+    order by updated_at limit 100 for update skip locked
+  );
+  with due as (
+    select id from {{shop}}.finance_checkout_attempts
+    where site_key = p_site_key and (recovery_after is null or recovery_after <= now())
+      and (payable_until > now() or (status in ('reserved', 'pending')
+        and created_at <= now() - case when provider_reference is null
+          then p_hold else interval '5 minutes' end))
+    order by coalesce(recovery_after, created_at), id
+    limit 10 for update skip locked
+  )
+  update {{shop}}.finance_checkout_attempts a
+  set recovery_lease = gen_random_uuid(),
+      recovery_count = a.recovery_count + 1,
+      recovery_after = now() + case when a.payable_until is null then interval '2 minutes' else interval '10 minutes' end
+  from due
+  where a.id = due.id and a.site_key = p_site_key
+  returning a.id, a.provider, a.recovery_lease;
+$$;
+
+-- Unchanged except that no delay goes past the moment the attempt's time is over,
+-- and that ending it is tried again after five minutes.
+drop function if exists {{shop}}.finance_defer_recovery(text, uuid, uuid, text);
+create or replace function {{shop}}.finance_defer_recovery(
+  p_site_key text, p_id uuid, p_lease uuid, p_issue text, p_hold interval
+) returns void language sql security definer set search_path = '' as $$
+  update {{shop}}.finance_checkout_attempts
+  set recovery_lease = null,
+      recovery_issue = case when p_issue in ('credentials', 'mismatch', 'unavailable') then p_issue end,
+      recovery_after = least(
+        now() + case
+          when p_issue is null then interval '5 minutes'
+          when p_issue in ('credentials', 'mismatch') then interval '1 hour'
+          else least(interval '1 hour', interval '5 minutes' * (2 ^ least(4, recovery_count - 1))) end,
+        case when created_at + p_hold > now() then created_at + p_hold else now() + interval '5 minutes' end)
+  where site_key = p_site_key and id = p_id and recovery_lease = p_lease
+    and status in ('reserved', 'pending');
+$$;
+
+revoke all on function {{shop}}.finance_claim_recovery(text, interval) from public, anon, authenticated;
+grant execute on function {{shop}}.finance_claim_recovery(text, interval) to service_role;
+revoke all on function {{shop}}.finance_defer_recovery(text, uuid, uuid, text, interval) from public, anon, authenticated;
+grant execute on function {{shop}}.finance_defer_recovery(text, uuid, uuid, text, interval) to service_role;
+$shop_step$);
+select source_private.add_shop_step(56, '20261231090000_forget_unpaid_checkouts', $shop_step$
+-- Clears what orders and checkouts hold beyond a sales record when a person's
+-- details are deleted: who an ended, unpaid checkout was for, before its 30 days
+-- are over, and the ads and pages that brought them. A payment that somebody
+-- still has to look at keeps what its order needs. The API may only read payments,
+-- so it calls this.
+
+
+create or replace function {{shop}}.finance_forget_person(p_site_key text, p_email text)
+returns void language sql security definer set search_path = '' as $$
+  -- Payments before orders, as settling one does. One that settles meanwhile leaves no source for its order.
+  update {{shop}}.finance_checkout_attempts set checkout_payload = checkout_payload #- '{order,visit_source}',
+      unpaid_order = unpaid_order #- '{checkout,payload,order,visit_source}'
+    where site_key = p_site_key and lower(btrim(coalesce(unpaid_order->>'customer_email', checkout_payload#>>'{order,customer_email}'))) = lower(btrim(p_email));
+  update {{shop}}.finance_checkout_attempts set unpaid_order = null
+    where site_key = p_site_key and status in ('failed', 'expired') and recovery_issue is null
+      and lower(btrim(unpaid_order->>'customer_email')) = lower(btrim(p_email));
+  update {{shop}}.orders set visit_source = null
+    where visit_source is not null and lower(btrim(customer_email)) = lower(btrim(p_email));
+$$;
+
+-- What brought the buyer is no part of the sale, so a paid order can lose it. Any other change still meets the guard.
+drop trigger if exists finance_guard_paid_order on {{shop}}.orders;
+create trigger finance_guard_paid_order before insert or delete on {{shop}}.orders
+  for each row execute function {{shop}}.finance_guard_paid_order();
+drop trigger if exists finance_guard_paid_order_update on {{shop}}.orders;
+create trigger finance_guard_paid_order_update before update on {{shop}}.orders
+  for each row when (new.visit_source is not null or (to_jsonb(new) - 'visit_source') is distinct from (to_jsonb(old) - 'visit_source'))
+  execute function {{shop}}.finance_guard_paid_order();
+
+revoke all on function {{shop}}.finance_forget_person(text, text) from public, anon, authenticated;
+grant execute on function {{shop}}.finance_forget_person(text, text) to service_role;
+$shop_step$);
+select source_private.add_shop_step(57, '20261231093000_sign_out', $shop_step$
+-- Signing out gives the account a new session version, which ends its logins on
+-- every device. The API could only read that column before.
+
+
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant update (session_version) on {{shop}}.shop_identities to service_role;
+  end if;
+end;
+$$;
+$shop_step$);
+select source_private.add_shop_step(58, '20261231100000_late_orders', $shop_step$
+-- A payment that arrives after its checkout was closed becomes a normal order
+-- when the items are still in stock. Otherwise it is left to a person, who can
+-- still turn it into that order once there is stock.
+
+
+-- Unchanged except that a checkout closed without the provider's final answer
+-- keeps everything its order needs. It goes when the name and email go.
+create or replace function {{shop}}.finance_keep_unpaid_order()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  new.unpaid_order := jsonb_build_object(
+    'customer_name', old.checkout_payload->'order'->'customer_name',
+    'customer_email', old.checkout_payload->'order'->'customer_email',
+    'items', old.checkout_payload->'order'->'items');
+  if old.payable_until is not null then
+    new.unpaid_order := new.unpaid_order || jsonb_build_object('checkout', jsonb_build_object(
+      'payload', old.checkout_payload, 'products', old.products, 'discount_id', old.discount_id));
+  end if;
+  return new;
+end;
+$$;
+
+-- Holds a closed checkout's stock and discount again, all of it or nothing, so
+-- that the payment the API has just verified settles like any other. The API
+-- settles it next. If that fails, the attempt is open and still says that it was
+-- paid late, so the scheduled check settles it or lists it again. Money that a
+-- person already looks at only becomes an order when `p_actor` decides so.
+create or replace function {{shop}}.finance_reopen_checkout(p_site_key text, p_id uuid, p_reference text, p_actor text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  attempt {{shop}}.finance_checkout_attempts%rowtype;
+  checkout jsonb;
+  line jsonb;
+begin
+  select * into attempt from {{shop}}.finance_checkout_attempts where id = p_id and site_key = p_site_key for update;
+  if not found then
+    raise sqlstate 'PT404' using message = 'Finance attempt not found.';
+  end if;
+  checkout := attempt.unpaid_order->'checkout';
+  if attempt.status not in ('failed', 'expired') or checkout is null
+    or (attempt.late_payment_at is not null and (p_actor is null or attempt.recovery_issue is distinct from 'late_payment'))
+    or exists (select from {{shop}}.finance_checkout_attempts
+      where provider = attempt.provider and provider_reference = p_reference and id <> p_id)
+  then
+    return to_jsonb(attempt);
+  end if;
+
+  begin
+    for line in
+      select item from jsonb_array_elements(checkout->'products') as item
+        where not (item->>'preorder')::boolean order by item->>'id'
+    loop
+      -- The product's stock trigger brings its live copy and availability along.
+      update {{shop}}.products set inventory = inventory - (line->>'quantity')::numeric
+        where id = (line->>'id')::uuid and inventory >= (line->>'quantity')::numeric;
+      if not found then
+        raise no_data_found;
+      end if;
+    end loop;
+  exception when no_data_found then
+    return to_jsonb(attempt);
+  end;
+  -- The customer paid the reduced price, so the code counts even if it has ended or run out.
+  update {{shop}}.discount_codes set times_used = coalesce(times_used, 0) + 1
+    where id = (checkout->>'discount_id')::uuid;
+
+  update {{shop}}.finance_checkout_attempts set
+    status = 'pending', provider_reference = coalesce(provider_reference, p_reference),
+    checkout_payload = checkout->'payload', products = checkout->'products', discount_id = (checkout->>'discount_id')::uuid,
+    unpaid_order = null, payable_until = null, recovery_after = null, updated_at = now(),
+    late_payment_at = null, recovery_issue = 'late_payment', late_payment_handled_by = p_actor
+  where id = p_id returning * into attempt;
+  return to_jsonb(attempt);
+end;
+$$;
+
+-- Unchanged except that a failed check doesn't forget that the money is there.
+create or replace function {{shop}}.finance_defer_recovery(
+  p_site_key text, p_id uuid, p_lease uuid, p_issue text, p_hold interval
+) returns void language sql security definer set search_path = '' as $$
+  update {{shop}}.finance_checkout_attempts
+  set recovery_lease = null,
+      recovery_issue = case when recovery_issue = 'late_payment' then recovery_issue
+        when p_issue in ('credentials', 'mismatch', 'unavailable') then p_issue end,
+      recovery_after = least(
+        now() + case
+          when p_issue is null then interval '5 minutes'
+          when p_issue in ('credentials', 'mismatch') then interval '1 hour'
+          else least(interval '1 hour', interval '5 minutes' * (2 ^ least(4, recovery_count - 1))) end,
+        case when created_at + p_hold > now() then created_at + p_hold else now() + interval '5 minutes' end)
+  where site_key = p_site_key and id = p_id and recovery_lease = p_lease
+    and status in ('reserved', 'pending');
+$$;
+
+revoke all on function {{shop}}.finance_reopen_checkout(text, uuid, text, text) from public, anon, authenticated;
+grant execute on function {{shop}}.finance_reopen_checkout(text, uuid, text, text) to service_role;
+$shop_step$);
 select source_private.upgrade_shops();
 
 -- Reads and writes one table, or calls one function, in the website's own shop.
@@ -5660,7 +6540,8 @@ begin
     if actor_id is not null or not coalesce(
       (operation='select' and input->>'table'='finance_checkout_attempts') or
       (operation='call' and input->>'name' in ('finance_claim_recovery','finance_defer_recovery','finance_record_session',
-        'finance_settle_checkout','finance_flag_payment','finance_record_refund')),false) then
+        'finance_settle_checkout','finance_close_checkout','finance_reopen_checkout','finance_flag_payment',
+        'finance_handle_late_payment','finance_record_refund')),false) then
       raise sqlstate 'PT403' using message='Operation denied';
     end if;
     select s.schema_name into shop from source_private.shops s where s.workspace=ws and s.site=website
@@ -5676,7 +6557,7 @@ begin
   if operation='call' then
     if input->>'name' not in ('register_shop_customer','shopper_orders','platform_site_ready',
         'finance_reserve_checkout','finance_record_session','finance_settle_checkout','finance_record_refund',
-        'finance_close_checkout','finance_flag_payment','finance_handle_late_payment',
+        'finance_close_checkout','finance_reopen_checkout','finance_flag_payment','finance_handle_late_payment',
         'finance_claim_recovery','finance_defer_recovery','commit_simulated_checkout') then
       raise sqlstate 'PT403' using message='Operation denied';
     end if;

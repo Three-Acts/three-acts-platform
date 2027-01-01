@@ -1,5 +1,7 @@
-import type { CmsCollection, CmsRecord, CmsRecordValue, PublishStatus } from "./types.js";
+import type { CmsCollection, CmsRecord, CmsRecordValue, MemberRole, PublishStatus } from "./types.js";
 import { isUniqueField, uniqueFieldValue } from "./columns.js";
+import { namesNoDay, readDateTime } from "./dates.js";
+import { redirectSource } from "./redirects.js";
 
 /**
  * Rules the CSV imports outside the CMS's collections share between the
@@ -63,12 +65,13 @@ export function redirectStatusCode(raw: string): string {
 }
 
 /**
- * A redirect's From path as redirects store it: no origin and no leading
- * slash ("https://old.example/docs/" → "docs/"). A trailing slash is kept,
- * since it's a different URL.
+ * A redirect's From path as redirects store it, without the old website's
+ * origin ("https://old.example/caf%C3%A9/" → "café"). One that can't redirect
+ * stays as the file has it, for the check to name.
  */
 export function redirectSourcePath(raw: string): string {
-  return raw.trim().replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").replace(/^\/+/, "");
+  const path = raw.trim().replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "");
+  return redirectSource(path) ?? path.replace(/^\/+/, "");
 }
 
 /**
@@ -87,14 +90,44 @@ export function personImportProblem(person: { name?: unknown; email?: unknown })
   return null;
 }
 
+/** A last day counts in full, so a time some systems write after it says nothing, and must not move it to another day. */
+export const withoutTime = (text: string) => text.length > 100 ? text : text.trim().replace(/[T\s,]+(?:at\s+)?(?:\d{1,2}:\d{2}.*|\d{1,2}\s*[ap]\.?m\.?)$/i, "");
+/** The text of an optional cell. */
+const cellText = (value: unknown) => (value === undefined || value === null ? "" : String(value).trim());
+const unreadDate = (problem: "unclear" | "invalid") => (problem === "unclear" ? "must be written year first, such as 2027-02-01" : "must be a date");
+
+/**
+ * The website role an imported person gets, by the name or ID it has on this
+ * site, and its last day. Null when the row has neither.
+ */
+export function importedRole(
+  person: { role?: unknown; roleEndsOn?: unknown }, roles: readonly MemberRole[]
+): { role: string; endsOn?: string } | { problem: { field: "role" | "roleEndsOn"; message: string } } | null {
+  const name = cellText(person.role);
+  const ends = cellText(person.roleEndsOn);
+  if (!name) return ends ? { problem: { field: "roleEndsOn", message: "Role ends needs a role in the same row." } } : null;
+  const role = roles.find(({ label }) => label.trim().toLowerCase() === name.toLowerCase()) ?? roles.find(({ id }) => id === name);
+  if (!role) {
+    const known = roles.length ? `Use ${roles.map(({ label }) => `“${label}”`).join(" or ")} in the file instead, or skip this row.` : "It has none yet.";
+    return { problem: { field: "role", message: `This website has no role called “${name}” that you can give people. ${known}` } };
+  }
+  if (!ends) return { role: role.id };
+  const day = withoutTime(ends);
+  if (namesNoDay(day)) return { problem: { field: "roleEndsOn", message: "Role ends needs a day, such as 2027-12-31." } };
+  const read = readDateTime(day);
+  return "iso" in read ? { role: role.id, endsOn: read.iso.slice(0, 10) } : { problem: { field: "roleEndsOn", message: `Role ends ${unreadDate(read.problem)}.` } };
+}
+
 /** A date an import keeps (when someone joined, when a form was sent): readable, since 1900 and not in the future. */
-export function importedPastDate(value: unknown, now = Date.now()): { iso: string } | { problem: string } | null {
+export function importedPastDate(value: unknown, timeZone = "UTC", now = Date.now()): { iso: string } | { problem: string } | null {
   if (value === undefined || value === null || (typeof value === "string" && !value.trim())) return null;
-  const time = typeof value === "string" ? Date.parse(value) : Number.NaN;
-  if (!Number.isFinite(time)) return { problem: "must be a date" };
-  if (time > now) return { problem: "can’t be in the future" };
+  const read = typeof value === "string" ? readDateTime(value, { timeZone }) : { problem: "invalid" as const };
+  if (!("iso" in read)) return { problem: unreadDate(read.problem) };
+  const time = Date.parse(read.iso);
+  // Today may have begun already where the person is, but not on the site's clock.
+  if (time > now + 14 * 60 * 60_000) return { problem: "can’t be in the future" };
   if (time < Date.UTC(1900, 0, 1)) return { problem: "must be after 1900" };
-  return { iso: new Date(time).toISOString() };
+  return { iso: read.iso };
 }
 
 /** "Single origin" → "single-origin": the slug a category created by an import gets. */
@@ -107,10 +140,13 @@ export function slugify(value: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+/** What makes two rows the same redirect. */
+export const redirectKey = ({ sourcePath, targetUrl, statusCode }: Record<string, CmsRecordValue>) => JSON.stringify([sourcePath, targetUrl, String(statusCode ?? "")]);
+
 /**
  * Splits import rows into those to create and those to skip because one of
  * their unique values (a redirect's source path) already belongs to a record.
- * Duplicates within the file aren't skipped: the unique check still refuses them.
+ * Duplicates within the file aren't skipped, except a redirect written twice: the unique check still refuses them.
  */
 export function withoutExistingUniqueValues<T extends { values: Record<string, CmsRecordValue> }>(
   collection: CmsCollection,
@@ -120,6 +156,12 @@ export function withoutExistingUniqueValues<T extends { values: Record<string, C
   const fields = collection.fields.filter(isUniqueField);
   if (fields.length === 0) return { kept: [...candidates], skipped: 0 };
   const taken = new Map(fields.map((field) => [field.key, new Set(existing.map((record) => uniqueFieldValue(field, record.values[field.key])).filter((value) => value !== "" && value !== null && value !== undefined))]));
-  const kept = candidates.filter((candidate) => !fields.some((field) => taken.get(field.key)?.has(uniqueFieldValue(field, candidate.values[field.key]))));
+  const seen = new Set<string>();
+  const kept = candidates.filter(({ values }) => {
+    if (fields.some((field) => taken.get(field.key)?.has(uniqueFieldValue(field, values[field.key])))) return false;
+    if (collection.id !== "redirect-rules") return true;
+    const key = redirectKey(values);
+    return !seen.has(key) && Boolean(seen.add(key));
+  });
   return { kept, skipped: candidates.length - kept.length };
 }

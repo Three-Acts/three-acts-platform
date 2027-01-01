@@ -18,14 +18,11 @@ import * as SitePanel from "../site/site-panel";
 import * as Toolbar from "../workspace/toolbar";
 import { RecordResultCount, ViewOptions, type ViewOption } from "../workspace/record-filters";
 import {
-  ACCEPTED_ASSET_SUMMARY,
-  ACCEPTED_ASSET_TYPES,
   assetFileProblem,
   assetKindOf,
   assetMeta,
   detailsMeta,
   formatBytes,
-  isAcceptedAssetFile,
   mediaTypeOf,
   toAsset,
   typeLabel,
@@ -51,7 +48,8 @@ const KINDS: Array<{ id: AssetKind | "all"; label: string; title: string }> = [
 const filterOptions: Array<ViewOption<AssetFilter>> = [
   { label: "All assets", value: "all" },
   { label: "Missing alt text", value: "missing-alt", description: "Images screen readers can’t describe." },
-  { label: "Sensitive", value: "sensitive", description: "Blurred until someone clicks them." }
+  { label: "Sensitive", value: "sensitive", description: "Blurred until someone clicks them." },
+  { label: "Not used", value: "unused", description: "No page, item or redirect uses them." }
 ];
 
 const sortOptions: Array<ViewOption<AssetSort>> = [
@@ -146,7 +144,9 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
     for (const asset of assets) byKind[asset.kind] += 1;
     return byKind;
   }, [assets]);
-  const shown = useMemo(() => viewAssets(assets, { filter, kind, query, sort }), [assets, filter, kind, query, sort]);
+  const { lookup: everyUse, retry: checkUsesAgain } = useAssetUses(filter === "unused" ? assets : []);
+  const used = useMemo(() => filter === "unused" && everyUse?.complete ? new Set(everyUse.uses.map(({ assetUrl }) => assetUrl)) : undefined, [everyUse, filter]);
+  const shown = useMemo(() => viewAssets(assets, { filter, kind, query, sort, used }), [assets, filter, kind, query, sort, used]);
   const total = counts[kind];
   const pendingEdit = openId ? changes.get(openId) : undefined;
   const open = assets.find((asset) => asset.id === openId)
@@ -162,17 +162,11 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
   // --- Uploads -------------------------------------------------------------
 
   async function upload(files: File[]) {
-    const refused = files.filter((file) => !isAcceptedAssetFile(file));
-    const accepted = files.filter(isAcceptedAssetFile);
-    if (refused.length > 0) {
-      const names = refused.length === 1 ? `${refused[0].name} wasn’t` : `${refused[0].name} and ${plural(refused.length - 1, "other")} weren’t`;
-      toast.push({ tone: "warning", emphasis: "tinted", title: "That file type isn’t accepted here.", description: `${names} uploaded. Use ${ACCEPTED_ASSET_SUMMARY}.`, duration: 8000 });
-    }
-    const unsendable = accepted.flatMap((file) => assetFileProblem(file) ?? []);
+    const unsendable = files.flatMap((file) => assetFileProblem(file) ?? []);
     if (unsendable.length > 0) {
       toast.push({ tone: "warning", emphasis: "tinted", title: unsendable.length === 1 ? "That file wasn’t uploaded." : `${unsendable.length} files weren’t uploaded.`, description: unsendable.join(" "), duration: 8000 });
     }
-    const sendable = accepted.filter((file) => !assetFileProblem(file));
+    const sendable = files.filter((file) => !assetFileProblem(file));
     if (sendable.length === 0) return;
 
     await send(sendable.map((file) => ({
@@ -270,7 +264,15 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
       dragDepth.current = 0;
       setDragging(false);
       if (records === null) return;
-      void upload([...event.dataTransfer.files]);
+      // A dropped folder arrives as a file that can't be read.
+      const folders = new Set([...event.dataTransfer.items].flatMap((item) => {
+        const entry = item.kind === "file" ? item.webkitGetAsEntry() : null;
+        return entry?.isDirectory ? [entry.name] : [];
+      }));
+      if (folders.size > 0) {
+        toast.push({ tone: "warning", emphasis: "tinted", title: "Folders can’t be uploaded.", description: "Open the folder and drop the files in it.", duration: 8000 });
+      }
+      void upload([...event.dataTransfer.files].filter(({ name }) => !folders.has(name)));
     }
   };
 
@@ -278,10 +280,6 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
 
   // The server confirms whether this site's build can follow replacements.
   function replace(asset: Asset, file: File, usedIn: number) {
-    if (!isAcceptedAssetFile(file)) {
-      toast.push({ tone: "warning", emphasis: "tinted", title: "That file type isn’t accepted here.", description: `${file.name} wasn’t uploaded. Use ${ACCEPTED_ASSET_SUMMARY}.`, duration: 8000 });
-      return;
-    }
     const problem = assetFileProblem(file);
     if (problem) {
       toast.push({ tone: "warning", emphasis: "tinted", title: "That file wasn’t uploaded.", description: problem, duration: 8000 });
@@ -389,7 +387,11 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
   } else if (dragging) {
     body = <DropZone onBrowse={chooseFiles} />;
   } else if (assets.length === 0 && pending.length === 0) {
-    body = <CenteredMessage description="Upload images, videos and documents here to reuse them in compatible fields on this site." title="No assets yet" />;
+    body = <CenteredMessage description="Upload files here to reuse them on this site. Files you upload inside an item appear here once it’s saved." title="No assets yet" />;
+  } else if (filter === "unused" && !used) {
+    body = everyUse
+      ? <CenteredMessage action={<Button onClick={checkUsesAgain}>Try again</Button>} description={everyUse.problem ?? "Some pages and items couldn’t be read."} title="Couldn’t check where files are used" />
+      : <CenteredMessage title="Checking where files are used…" />;
   } else if (shown.length === 0 && shownPending.length === 0) {
     body = query.trim()
       ? (
@@ -481,7 +483,6 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
           </div>
         ) : null}
         <input
-          accept={ACCEPTED_ASSET_TYPES}
           className="sr-only"
           hidden
           multiple
@@ -786,7 +787,6 @@ function AssetDetails({ asset, onOpenRecord, edit, removing, onClose, onDelete, 
               Replace
             </Button>
             <input
-              accept={ACCEPTED_ASSET_TYPES}
               disabled={replacingDisabled}
               hidden
               onChange={(event) => {

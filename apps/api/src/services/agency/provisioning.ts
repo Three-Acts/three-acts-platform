@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  conflict, createSite, duplicateSite, forbidden, invalid, isAgencyAdmin, isAgencyError, requireSlug, workspaceCapabilities,
+  conflict, createSite, duplicateSite, forbidden, invalid, isAgencyAdmin, isAgencyError, repositoryVisibility, requireSlug, workspaceCapabilities,
   type AgencyDocument, type Command, type SiteHosting, type WorkspaceView
 } from "../../domains/agency/index.js";
 import { inheritedSiteFeatures } from "../features.js";
@@ -27,7 +27,7 @@ function authorize(doc: AgencyDocument, actor: string, key: string) {
 export function hostingView(doc: AgencyDocument, actor: string, view: WorkspaceView): WorkspaceView {
   if (!managedSites() || !view.capabilities.manageSites) return view;
   const admin = isAgencyAdmin(doc, actor);
-  const setup = { allowed: admin, org: process.env.SOURCE_GITHUB_ORG, visibility: process.env.SOURCE_REPO_VISIBILITY };
+  const setup = { allowed: admin, org: process.env.SOURCE_GITHUB_ORG, visibility: repositoryVisibility(doc) };
   return Object.assign({}, view, { setup, sites: view.sites.map(site => {
     const h = doc.hosting?.[view.key + "/" + site.slug];
     if (!h || !admin) return site;
@@ -52,7 +52,8 @@ function reserved(doc: AgencyDocument, slug: string) {
 export async function availability({ doc, person, params: { key }, body }: Request, suggest = true) {
   authorize(doc, person.id, key);
   const slug = requireSlug("slug", body.slug);
-  const { org, visibility } = policy();
+  const { org } = policy();
+  const visibility = repositoryVisibility(doc);
   await verifyTemplate();
   async function check(name: string) {
     let source = !reserved(doc, name);
@@ -88,7 +89,8 @@ export async function provision(request: Request, retry = false, source?: string
   authorize(request.doc, id, key);
   const slug = requireSlug("slug", retry ? siteSlug : body.slug);
   const identity = key + "/" + slug;
-  const { org, team, visibility } = policy();
+  const { org, team } = policy();
+  const visibility = repositoryVisibility(request.doc);
   if (body.confirm !== true || (!retry && body.visibility !== visibility)) {
     throw invalid("visibility", "Confirm the " + visibility + " GitHub repository in " + org + " and both Vercel projects.");
   }
@@ -103,7 +105,7 @@ export async function provision(request: Request, retry = false, source?: string
     const bindings = doc.hosting ??= {};
     if (!retry) {
       if (reserved(doc, slug)) throw conflict("address_taken", "This address is reserved.", "slug");
-      if (source === undefined) createSite(doc, context, { key, slug, name: body.name, projectKey: body.projectKey });
+      if (source === undefined) createSite(doc, context, { key, slug, name: body.name, projectKey: body.projectKey, timeZone: body.timeZone });
       else duplicateSite(doc, context, { key, siteSlug: source, slug, name: body.name, inherited: () => inheritedSiteFeatures(key, source) });
       bindings[identity] = { org, team, visibility, repo: slug, state: "working", step: "repository" };
     }

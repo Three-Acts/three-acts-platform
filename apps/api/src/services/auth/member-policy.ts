@@ -39,7 +39,9 @@ const policy = z.strictObject({
   plans: z.record(planKey, roleKey).default({})
 });
 const configuration = z.strictObject({ version, policy });
-const assignment = z.strictObject({ id: identity, roles, suspended: z.boolean(), version, policyVersion: version });
+const assignment = z.strictObject({ id: identity, roles, suspended: z.boolean(), version, policyVersion: version,
+  // The last day of the roles given by hand. Left out, it stays as it is.
+  endsOn: z.iso.date().nullable().optional() });
 
 function invalid(message: string): never {
   throw new ApiError(400, "invalid_membership", message);

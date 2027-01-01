@@ -43,7 +43,7 @@ const field = "mb-0 w-140 max-w-full";
 
 /**
  * The agency's own settings: name and reply-to email, who can join the team
- * and whether clients invite people, then ownership. Owners and admins edit
+ * and whether clients invite people, who sees the code of new websites, then ownership. Owners and admins edit
  * and save; editors see the same values locked.
  */
 export default function AgencySettingsTab({ agency, me, onLeaveGuard }: AgencySettingsTabProps) {
@@ -204,6 +204,11 @@ export default function AgencySettingsTab({ agency, me, onLeaveGuard }: AgencySe
                 <Toggle checked={ready.draft.clientsCanInvite} disabled={locked} onChange={(clientsCanInvite) => edit({ clientsCanInvite })} />
               </FormField>
             </div>
+          </EditorSection>
+          <EditorSection className={section} title="Websites">
+            <FormField className={field} description="Anyone can see the code of a new website on GitHub. Existing websites stay as they are." label="Public repositories">
+              <Toggle checked={ready.draft.publicRepositories} disabled={locked} onChange={(publicRepositories) => edit({ publicRepositories })} />
+            </FormField>
           </EditorSection>
           <EditorSection className={section} title="Ownership">
             {ready.saved.owner ? (

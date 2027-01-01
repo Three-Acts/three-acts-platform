@@ -179,8 +179,14 @@ export function configuredWorkspaces(selected?: { key: string; site: string }): 
   }
 }
 
+/** One database holds the agency and every website. Without it, each local website has its own store. */
 export function sharedCms() {
-  return process.env.SOURCE_SHARED_CMS === "1";
+  return Boolean(process.env.AGENCY_SUPABASE_URL || process.env.AGENCY_SUPABASE_SERVICE_ROLE_KEY);
+}
+
+/** A website in production is set up in Source alone. Variables per website or project are for local work, an isolated preview and the older mode. */
+export function scopedEnvironment(name: string): string | undefined {
+  return sharedCms() && isHosted() && process.env.VERCEL_ENV !== "preview" ? undefined : process.env[name];
 }
 
 export function requestScope() {
@@ -201,6 +207,9 @@ export function currentSite(): Site | undefined {
   return context.getStore()?.site;
 }
 
+/** The site's own clock. Dates in its content, its website and its bookings all use it. A site that hasn't chosen one is on UTC. */
+export const siteTimeZone = (): string => currentSite()?.forms?.timeZone ?? "UTC";
+
 /** The agency document the current request was resolved against, when the agency store is on. */
 export function currentAgency(): AgencyDocument | undefined {
   return context.getStore()?.agency;
@@ -217,10 +226,11 @@ export function managedHosting() {
   return host;
 }
 
-export function buildCredential(identity: string, project: string) {
+/** A site's key for one use, such as a Vercel project or an automation. Nothing stores it: each end works it out or is given it. */
+export function buildCredential(identity: string, use: string) {
   const root = process.env.SOURCE_STAGING_KEY;
   if (!root || root.length < 32) return;
-  return createHmac("sha256", root).update(identity + ":" + project).digest("hex");
+  return createHmac("sha256", root).update(identity + ":" + use).digest("hex");
 }
 
 /** Signs payment messages between the API and a managed site's production website. */
@@ -228,10 +238,31 @@ export function paymentCredential(site: string, productionId: string) {
   return buildCredential(site + "/payments", productionId);
 }
 
+/** The settings code asks for by name, as Source stores them. */
+function storedSetting(site: string, { setup, shop, shopSession }: Partial<SiteConfig>, name: string): string | undefined {
+  const on = (value: boolean | undefined, text: string) => value === undefined ? undefined : value ? text : "";
+  switch (name) {
+    case "SHOP_PRICING": return shop && JSON.stringify(shop);
+    case "SHOP_SESSION_VERSION": return shopSession;
+    case "FORM_RESPONDERS": return setup?.responders?.join(",");
+    case "INQUIRY_BRIEFS": return on(setup?.briefs, "1");
+    case "SHOP_SAVED_CART": return on(setup?.savedCart, "true");
+    case "R2_PRIVATE_MEDIA": return on(setup?.privateFiles, "1");
+    case "PUBLISH_CANONICAL_ORIGIN": return setup?.canonicalOrigin;
+    case "DRAFT_PREVIEW_ORIGIN": return setup?.previewOrigin;
+    case "DRAFT_PREVIEW_SECRET": return setup?.previewOrigin && buildCredential(site, "preview");
+    case "SITE_AUTOMATIONS": return setup?.automations && JSON.stringify(setup.automations.map((rule) => rule.action.type === "webhook"
+      ? { ...rule, action: { ...rule.action, secret: buildCredential(site, `automations/${rule.id}`) } } : rule));
+  }
+}
+
 /** A site's own setting: saved in Source first, then its environment. */
 export function siteEnv(workspaceKey: string, site: Pick<Site, "slug" | "config">, name: string): string | undefined {
-  if (name === "SHOP_PRICING" && site.config?.shop) return JSON.stringify(site.config.shop);
-  return process.env[environmentPrefix(workspaceKey, site.slug) + name];
+  const identity = `${workspaceKey}/${site.slug}`;
+  const stored = storedSetting(identity, site.config ?? {}, name);
+  if (stored !== undefined) return stored;
+  return scopedEnvironment(environmentPrefix(workspaceKey, site.slug) + name) ??
+    (name === "SUBSCRIPTION_SITE_SECRET" && sharedCms() && isHosted() ? buildCredential(identity, "subscriptions") : undefined);
 }
 
 /** Main sites preserve legacy settings. Additional sites have independent credentials and deploy hooks. */

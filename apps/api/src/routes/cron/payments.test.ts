@@ -40,6 +40,7 @@ test("one scheduled call checks every shop in the directory and reports the ones
       return Response.json(host === "database" && row.status === "pending" ? [row] : []);
     }
     if (action === "finance_claim_recovery") return Response.json(host === "database" && row.status === "pending" ? [{ attempt_id: id, lease_id: id }] : []);
+    if (host === "database" && action === "finance_reopen_checkout") return Response.json(row);
     assert.equal(`${host} ${action}`, "database finance_settle_checkout");
     assert.equal(JSON.parse(String(init?.body)).p_site_key, fakeSite);
     row.status = "paid";

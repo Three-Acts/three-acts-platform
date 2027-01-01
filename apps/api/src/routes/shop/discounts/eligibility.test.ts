@@ -153,3 +153,19 @@ test("free delivery is rechecked against the actual destination without consumin
   assert.equal((await checkout(input, null)).order.shippingTotal, 0);
   assert.equal(await used(), 1);
 });
+
+test("a code that only helps with delivery is kept while the buyer looks at collection", async (t) => {
+  fixture(t);
+  process.env.SHOP_PRICING = JSON.stringify({
+    currency: "ZAR", vatRate: 0, pricesIncludeVat: false,
+    shipping: { domesticCountry: "ZA", delivery: true, offerCollection: true, domestic: 0, international: 450, freeOverInclVat: null }
+  });
+  await promotion("SHIPONLY", 0, 0, "free_shipping");
+  const input = cart("SHIPONLY");
+  const abroad = await preview(input, { country: "GB", shippingMethod: "domestic" });
+  assert.deepEqual([abroad.valid, abroad.breakdown?.shippingTotal], [true, 0]);
+  const collected = await preview(input, { country: "GB", shippingMethod: "collection" });
+  assert.deepEqual([collected.valid, collected.destinationDependent, collected.cartBlocked], [false, true, undefined]);
+  await promotion("TEN", 10, 0);
+  assert.equal((await preview(cart("TEN"), { country: "GB", shippingMethod: "collection" })).breakdown?.total, 90);
+});

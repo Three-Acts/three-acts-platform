@@ -15,6 +15,7 @@ import {
   type ImageValue,
   type SelectField
 } from "../../cms/types";
+import { useSiteTimeZone } from "../../cms/backend-context";
 import { formatDateTime } from "../../lib/format";
 import { linkLabel } from "../../lib/table-values";
 import { Checkbox, ListFieldCell, PopoverPopup, Select, useTextLanguage, useToast } from "../atoms";
@@ -55,6 +56,7 @@ function ReferenceValue({ field, value }: { field: CmsField; value: string }) {
 
 /** What a cell shows for a value it doesn't edit in place (Figma ListField / Value). */
 export function CellValue({ field, readOnly, value }: { field: CmsField; readOnly?: boolean; value: CmsRecordValue | undefined }) {
+  const timeZone = useSiteTimeZone();
   const tone = readOnly ? "text-cms-muted" : undefined;
   const format = (field as { format?: string }).format;
   if (field.type === "boolean") return <span className={tone}>{value ? "Yes" : "No"}</span>;
@@ -94,7 +96,7 @@ export function CellValue({ field, readOnly, value }: { field: CmsField; readOnl
       </>
     );
   }
-  if (field.type === "datetime") return isEmpty(value) ? <span className={empty}>Pick a date</span> : <span className={cn("truncate", tone)}>{formatDateTime(String(value))}</span>;
+  if (field.type === "datetime") return isEmpty(value) ? <span className={empty}>Pick a date</span> : <span className={cn("truncate", tone)}>{formatDateTime(String(value), { timeZone })}</span>;
   if (field.type === "select") {
     const option = (field as SelectField).options.find((item) => item.value === String(value ?? ""));
     return isEmpty(value) ? <span className={empty}>Choose…</span> : <span className={cn("truncate", tone)}>{option?.label ?? String(value)}</span>;

@@ -1,5 +1,6 @@
 import type { InquiryBriefDownload } from "../../contracts/forms/models.js";
-import { effectiveInventory } from "../../contracts/commerce/presentation.js";
+import type { RecordCollectionEngine } from "./collection-engine.js";
+import type { RuleChange } from "./redirects.js";
 import type { RecordVersion, VersionQuery } from "./versions.js";
 import { collectionRegistry, type CmsCollection, type CmsRecord, type CmsRecordValue, type ListRecordsOptions, type ListRecordsResult, type PublishStatus } from "../../domains/cms-schema/index.js";
 
@@ -20,18 +21,22 @@ import { collectionRegistry, type CmsCollection, type CmsRecord, type CmsRecordV
  * merge the patch into `liveValues` as well as `values`, so a published
  * record stays published instead of becoming a draft. Stores without live
  * snapshots ignore it.
+ *
+ * `stockChange`: how many units an edit of a product adds or takes away. The
+ * store applies it to the count at that moment, whatever `record` holds, so
+ * a sale during the edit is kept.
  */
-export type UpdateRecordOptions = { liveValuesPatch?: Record<string, CmsRecordValue> };
+export type UpdateRecordOptions = { liveValuesPatch?: Record<string, CmsRecordValue>; stockChange?: number };
 
-/** Project both counts from one read, without exposing any working fields. */
-export function publicSnapshot(collection: CmsCollection, record: CmsRecord): CmsRecord {
-  const { liveValues, id, createdAt, modifiedAt, publishStatus } = record;
-  const values = { ...liveValues };
-  if (collection.id === "products" && (values.availability === "in_stock" || values.availability === "low_stock")) {
-    values.inventory = effectiveInventory(values.inventory, record.values.inventory);
-    if (values.inventory === 0) values.availability = "out_of_stock";
-  }
-  return { id, createdAt, modifiedAt, publishStatus, values };
+/** `record` with its stock count moved from the one stored now. It never goes below zero. */
+export function withStockChange(record: CmsRecord, stored: CmsRecord, change: number | undefined): CmsRecord {
+  if (change === undefined) return record;
+  return { ...record, values: { ...record.values, inventory: Math.max(0, Number(stored.values.inventory || 0) + change) } };
+}
+
+/** What the live site shows, without exposing any working fields. */
+export function publicSnapshot({ liveValues, id, createdAt, modifiedAt, publishStatus }: CmsRecord): CmsRecord {
+  return { id, createdAt, modifiedAt, publishStatus, values: { ...liveValues } };
 }
 
 /** A stored file to delete: when its asset was deleted, and when the first publish after that started. */
@@ -52,6 +57,15 @@ export function selectFileDeletions(entries: QueuedFileDeletion[], { limit, publ
   const by = publishedBy === undefined ? undefined : Date.parse(publishedBy);
   const selected = by === undefined ? entries : entries.filter(({ publishedAt }) => publishedAt !== undefined && Date.parse(publishedAt) <= by);
   return selected.filter((entry) => url === undefined || entry.url === url).sort(byPublishThenRequest).slice(0, limit);
+}
+
+// An upload is queued for a day ahead, in case nothing is saved with it. Leave
+// room for a save that is under way when that time comes.
+const COMMIT_WINDOW_MS = 15 * 60_000;
+
+/** An upload still waiting for its first save, rather than a deleted file. */
+export function isStagedUpload({ publishedAt, requestedAt }: QueuedFileDeletion): boolean {
+  return !publishedAt && Date.parse(requestedAt) > Date.now() + COMMIT_WINDOW_MS;
 }
 
 /** Marks entries requested by `publishedAt` and not yet published. */
@@ -125,13 +139,16 @@ export interface CmsDataStore {
   /** Returns whether a row was actually deleted. */
   deleteRecord(collection: CmsCollection, recordId: string, expectedModifiedAt?: string): Promise<boolean>;
 
-  /** Persistent stores promote the exact preflight snapshots and advance one site revision atomically. */
-  publishReviewed?(queues: PublicationQueues, liveRevision?: string): Promise<{ published: number; revision: string }>;
+  /**
+   * Persistent stores promote the exact preflight snapshots and advance one site revision atomically.
+   * `retired` are redirect rules to remove in the same transaction. Only the shared store takes them.
+   */
+  publishReviewed?(queues: PublicationQueues, liveRevision?: string, retired?: string[]): Promise<{ published: number; revision: string }>;
 
   /** Promote only these saved versions. Refuse stale reviews without touching other queued rows. */
-  publishSelected?(collections: CmsCollection[], queues: PublicationQueues, liveRevision?: string): Promise<{ published: number; revision?: string }>;
+  publishSelected?(collections: CmsCollection[], queues: PublicationQueues, liveRevision?: string, retired?: string[]): Promise<{ published: number; revision?: string }>;
 
-  /** Flips every `queued_to_publish` record in this collection to `published`; returns the count changed. */
+  /** Puts every `queued_to_publish` record in this collection on the site and takes every `queued_to_unpublish` one off it; returns the count changed. */
   publishQueued(collection: CmsCollection): Promise<number>;
 
   /**
@@ -140,6 +157,9 @@ export interface CmsDataStore {
    * in the same order as `recordIds`, silently skipping unknown ids.
    */
   setPublishStatus(collection: CmsCollection, recordIds: string[], status: PublishStatus): Promise<CmsRecord[]>;
+
+  /** One commit for changed redirect rules and the items they go with, where the store holds both. */
+  changeWithRules?(collection: CmsCollection, rules: RuleChange, change: (engine: RecordCollectionEngine) => CmsRecord[]): Promise<CmsRecord[]>;
 
   /**
    * The site's queue of stored files to delete (`collectDeletedFiles` in
@@ -174,7 +194,7 @@ export type StoredBlob = { bucket: string; path: string };
 export interface CmsBlobStore {
   readonly name: string;
 
-  upload(input: BlobLocation & { data: Buffer }): Promise<BlobReference>;
+  upload(input: BlobLocation & { data: Uint8Array }): Promise<BlobReference>;
   prepareUpload?(input: BlobLocation & { size: number }): Promise<BlobUploadTarget>;
   /**
    * The stored file a public URL points at, when it's this store's file in

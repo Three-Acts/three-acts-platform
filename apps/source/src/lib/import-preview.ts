@@ -1,7 +1,7 @@
-import { defaultValueForField, hasPublishWorkflow, isReadOnlyField, parseMultipleValue, uniqueFieldValue } from "@three-acts/authoring/cms";
+import { daysInMonthOf, defaultValueForField, hasPublishWorkflow, isReadOnlyField, parseMultipleValue, possibleDateOrders, readDateTime, uniqueFieldValue, type DateOrder, type DateReading } from "@three-acts/authoring/cms";
 import { isCustomFormId } from "@three-acts/sdk/forms";
 import { numberFromText } from "./number-text";
-import { normalizeLinkHref, serializeLinkValue, validateFieldValue, type CmsCollection, type CmsField, type CmsRecord, type CmsRecordValue } from "../cms/types";
+import { normalizeLinkHref, redirectKey, serializeLinkValue, validateFieldValue, type CmsCollection, type CmsField, type CmsRecord, type CmsRecordValue } from "../cms/types";
 import type { CsvTable } from "./csv";
 import { transferValue, type ReferenceTransfer } from "./reference-transfer";
 import { parseSubmissionSnapshot } from "./form-submission";
@@ -13,7 +13,7 @@ export type ImportIssue = { row: number; field: string; message: string };
 
 export function importableFields(collection: CmsCollection): CmsField[] {
   return collection.fields.filter((field) => !isReadOnlyField(field) ||
-    (collection.id === "form-submissions" && field.key === "customFields"));
+    (collection.id === "form-submissions" && (field.key === "customFields" || field.key === "spam" || field.key === "analytics" || field.key === "visitSource")));
 }
 
 /** "Published at", "published_at" and "publishedAt" all compare as "publishedat". */
@@ -38,6 +38,8 @@ const FIELD_ALIASES: Readonly<Record<string, readonly string[]>> = {
   statusCode: ["status code", "status", "code", "type"],
   pagePath: ["url", "path", "page url"],
   joinedAt: ["joined", "created", "signed up", "date joined"],
+  role: ["level", "member level", "membership", "membership level", "membership plan", "membership tier", "membership type", "tier", "plan"],
+  roleEndsOn: ["end date", "ends", "expires", "expires at", "expires on", "expiration", "expiry", "expiry date", "expiration date", "membership end date", "membership expires", "valid until"],
   ogTitle: ["og title", "social title"],
   ogDescription: ["og description", "social description"],
   ogImage: ["og image", "share image", "social image"],
@@ -182,13 +184,38 @@ function csvValue(field: CmsField, value: string): CmsRecordValue {
   return value;
 }
 
-function validateImportField(collection: CmsCollection, field: CmsField, value: CmsRecordValue, required: boolean): CmsRecordValue {
+/** The problem of every date that waits for an answer: one question, not one mistake per row. */
+export const DATE_ORDER_NEEDED = "Choose how these dates are written.";
+
+const monthAndYear = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" });
+
+/** The orders a cell can be read in, or null when it needs none. A range of days can't be read in any. */
+export const readableOrders = (value: string): DateOrder[] | null =>
+  possibleDateOrders(value)?.filter((order) => "iso" in readDateTime(value, { order })) ?? null;
+
+/** What is wrong with a date cell and what to do about it, or null. */
+function dateProblem(value: string, order: DateOrder | undefined): string | null {
+  const orders = readableOrders(value);
+  if (orders?.length && !order) return DATE_ORDER_NEEDED;
+  if (!value.trim() || "iso" in readDateTime(value, { order })) return null;
+  const short = daysInMonthOf(value, order);
+  const reason = short ? `doesn’t exist: ${monthAndYear.format(new Date(short.year, short.month - 1))} has ${short.days} days`
+    : orders?.length && order && !orders.includes(order) ? `isn’t a real date with the ${order.replace("-first", "")} first`
+    : "isn’t a real date, or can’t be read";
+  return `“${value.trim()}” ${reason}. Correct it in your spreadsheet and replace the file, or turn on “Skip this row”.`;
+}
+
+function validateImportField(collection: CmsCollection, field: CmsField, value: CmsRecordValue, required: boolean, dates?: DateReading): CmsRecordValue {
+  if (field.type === "datetime" && field.cardinality !== "multiple" && typeof value === "string") {
+    const problem = dateProblem(value, dates?.order);
+    if (problem) throw new Error(problem);
+  }
   // A restored custom form may have been retired and be absent from current site options.
   if (collection.id === "form-submissions" && field.key === "form" && typeof value === "string") {
     const form = value.trim();
     if (isCustomFormId(form)) return form;
   }
-  return validateFieldValue(field, value, required);
+  return validateFieldValue(field, value, required, false, dates);
 }
 
 /**
@@ -201,7 +228,7 @@ function validateImportField(collection: CmsCollection, field: CmsField, value: 
  */
 export type ImportPreviewOptions = {
   transfer?: ReferenceTransfer;
-  /** Rewrites a cell before it's checked, by field key (a status code column to 301/302). */
+  /** Rewrites a cell before it's checked, by field key (a status code column to 301/302), or throws what is wrong with it. */
   transforms?: Readonly<Record<string, (raw: string) => string>>;
   /**
    * Reference fields whose missing targets the import creates (a product's
@@ -213,6 +240,10 @@ export type ImportPreviewOptions = {
   imageLinks?: boolean;
   /** Extra checks on a whole row (an email's format), reported like any other problem. */
   checkRow?: (row: Record<string, CmsRecordValue>) => Array<{ field: string; message: string }>;
+  /** How each date field's column is written, by field key (`importDateColumns`). A date that needs it and has none is a problem. */
+  dateOrders?: Readonly<Record<string, DateOrder | undefined>>;
+  /** The site's own, for dates and times that name none. UTC without it. */
+  timeZone?: string;
 };
 
 export function previewImport(
@@ -237,12 +268,14 @@ export function previewImport(
   const issues: ImportIssue[] = [];
   let incompleteCount = 0;
   const uniqueValues = new Map<string, Map<string, number>>();
+  const redirects = new Set<string>();
   const rows = table.rows.map((source, index) => {
     const rowNumber = table.rowNumbers[index] ?? index + 2;
     const row: Record<string, CmsRecordValue> = Object.fromEntries(fields.flatMap((field) => {
       const value = collection.createDefaults?.[field.key];
       return value === undefined ? [] : [[field.key, value]];
     }));
+    const duplicates: ImportIssue[] = [];
     for (const field of mappedFields) {
       const header = table.headers[Number(mapping[field.key])];
       const cell = source[header] ?? "";
@@ -251,7 +284,14 @@ export function previewImport(
         continue;
       }
       const transform = options.transforms?.[field.key];
-      const raw = csvValue(field, transform && cell.trim() ? transform(cell) : cell);
+      let raw = csvValue(field, cell);
+      try {
+        if (transform && cell.trim()) raw = csvValue(field, transform(cell));
+      } catch (error) {
+        row[field.key] = raw;
+        issues.push({ row: rowNumber, field: field.label, message: (error as Error).message });
+        continue;
+      }
       if (options.imageLinks && (field.type === "image" || field.type === "image-gallery") && typeof raw === "string" && /^https?:\/\//i.test(raw.trim())) {
         row[field.key] = raw.trim();
         // The import downloads over https only, as the API does.
@@ -262,7 +302,7 @@ export function previewImport(
         const input = options.transfer && field.type === "reference"
           ? transferValue(field, cell, options.transfer, references?.get(field.key))
           : raw;
-        row[field.key] = validateImportField(collection, field, input, false);
+        row[field.key] = validateImportField(collection, field, input, false, { order: options.dateOrders?.[field.key], timeZone: options.timeZone });
       } catch (error) {
         row[field.key] = raw;
         issues.push({ row: rowNumber, field: field.label, message: error instanceof Error ? error.message : "Invalid value." });
@@ -305,13 +345,16 @@ export function previewImport(
         if (existing.some((record) => String(uniqueFieldValue(field, record.values[field.key]) ?? "").trim() === value)) {
           issues.push({ row: rowNumber, field: field.label, message: `${field.label} “${value}” is already used by an existing item. Each value must be unique.` });
         } else if (priorRow !== undefined) {
-          issues.push({ row: rowNumber, field: field.label, message: `${field.label} duplicates row ${priorRow}. Each value must be unique.` });
+          duplicates.push({ row: rowNumber, field: field.label, message: `${field.label} duplicates row ${priorRow}. Each value must be unique.` });
         } else {
           seen.set(value, rowNumber);
         }
         uniqueValues.set(field.key, seen);
       }
     }
+    // The same redirect written twice is imported once.
+    if (collection.id !== "redirect-rules" || !redirects.has(redirectKey(row))) issues.push(...duplicates);
+    redirects.add(redirectKey(row));
     const missingRequired = fields.filter((field) => {
       if (!field.required) return false;
       try {

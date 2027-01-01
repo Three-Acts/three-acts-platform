@@ -34,17 +34,32 @@ run_query -f schema/shared/013_live_data.sql
 run_query -f schema/shared/014_site_services.sql
 for _ in first second; do run_query -f schema/shared/015_languages.sql; done
 for _ in first second; do run_query -f schema/shared/016_bookings.sql; done
+for _ in first second; do run_query -f schema/shared/017_directory_changes.sql; done
+for _ in first second; do run_query -f schema/shared/018_possible_spam.sql; done
+for _ in first second; do run_query -f schema/shared/019_submission_counts.sql; done
+run_query -f integration/directory-changes.sql
+for _ in first second; do run_query -f schema/shared/021_delete_person.sql; done
+for _ in first second; do run_query -f schema/shared/022_queue_unpublish.sql; done
+for _ in first second; do run_query -f schema/shared/023_member_end_dates.sql; done
 run_query -f integration/content-capacity.sql
 run_query -f integration/member-access.sql
 run_query -f integration/member-events.sql
 run_query -f integration/site-automation.sql
 run_query -f integration/site-services.sql
+run_query -f integration/delete-person.sql
 run_query -c 'create database live template postgres'
 node --import tsx integration/live-data.mjs "$base" live
 # Concurrent sessions. They add template steps, so they use a copy.
 run_query -c 'create database races template postgres'
 node integration/shared-races.mjs "$base" races
 run_query -c 'create database writers template postgres'
+# The second time changes nothing.
+for _ in first second; do run_query -f schema/shared/020_waiting_form_emails.sql; done
+run_query -f integration/form-emails.sql
+run_query -c 'create database emails template postgres'
+node --import tsx integration/form-emails.mjs "$base" emails
+run_query -c 'create database sales template postgres'
+node --import tsx integration/order-emails.mjs "$base" sales
 run_query -f integration/shared-forms.sql
 run_query -f integration/bookings.sql
 run_query -f integration/shared-dashboard.sql

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeftIcon, CheckCircleIcon, ClipboardTextIcon, EnvelopeIcon, KeyIcon, PaperPlaneTiltIcon, ProhibitIcon, TrashIcon, XIcon } from "@phosphor-icons/react";
 import { cn } from "../../lib/class-names";
-import { useCmsConnection } from "../../cms/backend-context";
+import { useCmsConnection, useSiteTimeZone } from "../../cms/backend-context";
 import { describeCmsError } from "../../cms/errors";
-import { isCmsError, type CmsPeopleAdapter, type CmsRecordValue, type CustomerReviewQuery, type SitePerson, type SitePersonAction, type SitePersonImport } from "../../cms/types";
+import { isCmsError, type CmsPeopleAdapter, type CmsRecordValue, type CustomerReviewQuery, type MemberRole, type SitePerson, type SitePersonAction } from "../../cms/types";
 import { CustomerReviewDialog } from "./customer-review-dialog";
+import { DeleteDetailsDialog } from "./delete-details-dialog";
+import type { DeleteScope } from "./delete-details";
 import { exportRecords } from "../../lib/export-records";
 import { formatDateTime } from "../../lib/format";
 import { BareIconButton, Button, ConfirmDialog, DetailList, DetailRow, NavItem, ScrollArea, Section, StatusBadge, Tooltip, useToast, type ToastOptions } from "../atoms";
@@ -94,10 +96,21 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
   const [deleting, setDeleting] = useState<SitePerson[] | null>(null);
   const [removedLogin, setRemovedLogin] = useState<CustomerReviewQuery | null>(null);
   const [review, setReview] = useState<CustomerReviewQuery | "lookup" | null>(null);
+  /** Whose details to delete: a known person, or someone to look up. */
+  const [erasing, setErasing] = useState<{ email?: string } | null>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
+  const eraseButton = useRef<HTMLButtonElement>(null);
   const [focusId, setFocusId] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [roles, setRoles] = useState<MemberRole[] | null>(null);
+  const checkImportRow = useMemo(() => peopleImport.checkRow(roles), [roles]);
+  useEffect(() => {
+    if (!isImportOpen) return;
+    let cancelled = false;
+    adapter.listMemberRoles().catch(() => null).then((next) => { if (!cancelled) setRoles(next); });
+    return () => { cancelled = true; };
+  }, [adapter, isImportOpen]);
 
   useLayoutEffect(() => {
     const ids = notices.current;
@@ -153,7 +166,8 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
 
   const counts = useMemo(() => countPeople(people ?? []), [people]);
   const shown = useMemo(() => viewPeople(people ?? [], { filter, query, sort }), [filter, people, query, sort]);
-  const rows = useMemo(() => shown.map(toPersonRecord), [shown]);
+  const timeZone = useSiteTimeZone();
+  const rows = useMemo(() => shown.map((person) => toPersonRecord(person, timeZone)), [shown, timeZone]);
   const open = people?.find((person) => person.id === openId) ?? null;
   const loaded = people !== null;
   useEffect(() => {
@@ -195,21 +209,17 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
 
   /** Adds the CSV's people as Invited; the toast offers to email them their invites. */
   async function importPeople(rows: Array<Record<string, CmsRecordValue>>) {
-    const cell = (value: CmsRecordValue | undefined) => (typeof value === "string" ? value.trim() : "");
-    const result = await adapter.importPeople(rows.map((row): SitePersonImport => ({
-      name: cell(row.name),
-      email: cell(row.email),
-      ...(cell(row.phone) ? { phone: cell(row.phone) } : {}),
-      ...(cell(row.joinedAt) ? { joinedAt: cell(row.joinedAt) } : {})
-    }))).catch((error: unknown) => {
+    const result = await adapter.importPeople(rows.map((row) => peopleImport.toPerson(row, timeZone))).catch((error: unknown) => {
       if (active.current) refused(error);
       throw error;
     });
     if (!active.current) return;
     setPeople((current) => [...result.people, ...(current ?? [])]);
+    // An import that finishes an earlier one may be the first to show the people that one added.
+    if (result.skipped) retry();
     setIsImportOpen(false);
     const ids = result.people.map(({ id }) => id);
-    const notice = peopleImport.notice(ids.length, result.skipped);
+    const notice = peopleImport.notice(ids.length, result.skipped, result.roles === undefined ? undefined : { given: result.roles, asked: rows.filter((row) => peopleImport.toPerson(row, timeZone).role).length });
     const toastId = notify({
       tone: "success",
       ...notice,
@@ -275,6 +285,18 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
     }
   }
 
+  const { personDetails, deletePersonDetails, deletePerson } = adapter;
+  const eraser = useMemo(() => personDetails && deletePersonDetails ? { personDetails, deletePersonDetails, deletePerson } : null, [deletePerson, deletePersonDetails, personDetails]);
+
+  /** The dialog says what happened. Here the person leaves the list, and notices about them go. */
+  function erased({ accountId, email, scope }: { accountId: string | null; email: string; scope: DeleteScope }) {
+    notices.current.forEach((dismiss, id) => { if (dismiss) toast.dismiss(id); });
+    const customerId = people?.find(({ id }) => id === accountId)?.customerId;
+    setRemovedLogin(scope === "sign-in" && customerId && adapter.reviewCustomerData ? { email, customerId } : null);
+    setPeople((current) => current?.filter(({ id }) => id !== accountId) ?? current);
+    if (openId === accountId) setOpenId(null);
+  }
+
   async function exportView(list: SitePerson[]) {
     if (busy) return;
     setBusy(true);
@@ -287,7 +309,7 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
         toast.update(pending, { tone: "warning", title: "People changed", description: "Check the refreshed list before exporting again." });
         return;
       }
-      const fileName = exportRecords(PEOPLE_COLLECTION, records.map(toPersonRecord));
+      const fileName = exportRecords(PEOPLE_COLLECTION, records.map((person) => toPersonRecord(person, timeZone)));
       toast.update(pending, { tone: "success", title: `Exported ${records.length} ${records.length === 1 ? "person" : "people"}`, description: `${fileName} is in your downloads.`, duration: 6000 });
     } catch (error) {
       if (!active.current || refused(error)) return;
@@ -366,12 +388,20 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
             </NavItem>
           ))}
         </SitePanel.List>
-        {adapter.reviewCustomerData && people && !loadError ? (
+        {(adapter.reviewCustomerData || eraser) && people && !loadError ? (
           <SitePanel.Group>
+            {adapter.reviewCustomerData ? (
             <Button className="w-full justify-start" disabled={busy} onClick={() => startReview("lookup")} ref={reviewButton} variant="ghost">
               <ClipboardTextIcon aria-hidden="true" size={14} />
               Review customer data
             </Button>
+            ) : null}
+            {eraser ? (
+              <Button className="w-full justify-start" disabled={busy} onClick={() => setErasing({})} ref={eraseButton} variant="ghost">
+                <TrashIcon aria-hidden="true" size={14} />
+                Delete someone’s details…
+              </Button>
+            ) : null}
           </SitePanel.Group>
         ) : null}
       </SitePanel.Root>
@@ -379,8 +409,9 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
       {isImportOpen ? (
         <LazyArea fallback={<div className="flex-1" />} onClose={() => setIsImportOpen(false)}>
           <ImportScreen
+            addsToExisting={peopleImport.addsToExisting}
             checkExisting={peopleImport.checkExisting}
-            checkRow={peopleImport.checkRow}
+            checkRow={checkImportRow}
             collection={peopleImportCollection}
             existing={importExisting}
             fieldCopy={peopleImport.fieldCopy}
@@ -468,7 +499,7 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
             refused={refused}
             onAction={(action) => void act(open, action)}
             onBack={close}
-            onDelete={() => setDeleting([open])}
+            onDelete={() => eraser ? setErasing({ email: open.email }) : setDeleting([open])}
             onReview={open.status === "disabled" && adapter.reviewCustomerData ? () => startReview({ email: open.email, customerId: open.customerId }) : undefined}
             person={open}
           />
@@ -484,6 +515,9 @@ function People({ adapter, onOpenedChange, site, onDenied }: PeopleProps & { onD
           read={adapter.reviewCustomerData}
           site={site}
         />
+      ) : null}
+      {erasing && eraser ? (
+        <DeleteDetailsDialog adapter={eraser} email={erasing.email} finalFocus={() => eraseButton.current ?? true} onClose={() => setErasing(null)} onDeleted={erased} onDenied={onDenied} site={site} />
       ) : null}
       {deleting ? (
         <ConfirmDialog
@@ -527,6 +561,7 @@ function PersonDetail({
   onReview?: () => void;
   person: SitePerson;
 }) {
+  const timeZone = useSiteTimeZone();
   const rootRef = useRef<HTMLElement>(null);
   const [confirmEnable, setConfirmEnable] = useState(false);
   useEffect(() => {
@@ -568,7 +603,7 @@ function PersonDetail({
             <DetailRow label="Name">{person.name}</DetailRow>
             <DetailRow label="Email">{person.email}</DetailRow>
             {person.phone ? <DetailRow label="Phone">{person.phone}</DetailRow> : null}
-            <DetailRow label="Joined">{formatDate(person.createdAt)}</DetailRow>
+            <DetailRow label="Joined">{formatDateTime(person.createdAt, { dateOnly: true, timeZone }) || "—"}</DetailRow>
           </DetailList>
         </Section>
         <Section title="Sign-in">
@@ -591,7 +626,7 @@ function PersonDetail({
           end={
             <Button disabled={busy} onClick={onDelete} variant="danger-subtle">
               <TrashIcon aria-hidden="true" size={13} />
-              Delete account
+              Delete their details…
             </Button>
           }
           start={onReview ? (
@@ -662,7 +697,6 @@ function AccessHistory({ adapter, personId, refused }: {
   );
 }
 
-const formatDate = (value: string) => formatDateTime(value, { dateOnly: true }) || "—";
 
 function actionToast(person: SitePerson, action: SitePersonAction, delivery: "email" | "none" | undefined) {
   if ((action === "password-reset" || action === "invite") && delivery === "none") {

@@ -14,7 +14,7 @@ import { authenticate, requireCmsAuth, requireShopAuth } from "../../services/au
 import { ApiError } from "../../services/http.js";
 
 const TEST_SECRET = "auth-test-secret";
-const ENV_KEYS = ["AUTH_SECRET", "AUTH_TOKEN_TTL_SECONDS", "CMS_AUTH_MODE", "CMS_EDITORS", "SHOP_OPEN_PASSWORDS", "PUBLISH_TOKEN", "VERCEL_ENV", "NODE_ENV"] as const;
+const ENV_KEYS = ["AUTH_SECRET", "CMS_AUTH_MODE", "CMS_EDITORS", "SHOP_OPEN_PASSWORDS", "PUBLISH_TOKEN", "VERCEL_ENV", "NODE_ENV"] as const;
 
 /** Fresh seeded memory store + memory identity store + known auth env, torn down after the test. */
 function setupAuthTest(t: TestContext): void {

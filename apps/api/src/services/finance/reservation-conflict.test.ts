@@ -62,6 +62,6 @@ test("a shopper at the unfinished payment limit is told what to do", async (t) =
   t.mock.method(globalThis, "fetch", async () => Response.json({ code: "PT429", message: "limit" }, { status: 429 }));
   await assert.rejects(paymentStore().reserve({} as NewAttempt), {
     status: 429, code: "checkout_attempt_limit",
-    message: "You have three unfinished payments. Finish one of them, or try again in an hour."
+    message: "You have three unfinished payments. Finish one of them, or try again in about half an hour."
   });
 });

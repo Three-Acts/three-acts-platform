@@ -26,9 +26,41 @@ export function parsePageRoutes(value: unknown, site: string, canonicalOrigin: s
     if (!record(route) || !validPath(route.path) || seen.has(route.path.toLowerCase()) ||
         typeof route.title !== "string" || !route.title.trim() || typeof route.description !== "string") unavailable();
     seen.add(route.path.toLowerCase());
-    return { path: route.path, title: route.title, description: route.description };
+    return { path: route.path, title: route.title, description: route.description, ...(route.offline === true && { offline: true as const }) };
   });
   return { routes, titleTemplate: value.titleTemplate, builtAt: value.builtAt, canonicalOrigin };
+}
+
+type PageLink = { title: string; pages: { path: string; title: string }[]; pageCount: number; menu: boolean };
+/** `links`: what leads to each page from the website's code. `prefixes`: where it puts each collection's own pages, such as /blog/. */
+export type PageLinks = { links: Map<string, PageLink>; prefixes: Map<string, string> };
+
+/** What the live build found while it went through its own pages. */
+export function parsePageLinks(value: unknown, site: string): PageLinks {
+  if (!record(value) || value.version !== 1 || value.source !== "api" || value.site !== site || !Array.isArray(value.routes) || !record(value.detailRoutes)) unavailable();
+  const prefixes = new Map(Object.entries(value.detailRoutes).flatMap(([id, prefix]) =>
+    typeof prefix === "string" && /^\/(?:[\w-]+\/)*$/.test(prefix) ? [[id, prefix] as const] : []));
+  const links = new Map(value.routes.map((route: unknown) => {
+    if (!record(route) || !validPath(route.path)) unavailable();
+    const from: unknown[] = Array.isArray(route.linkedFrom) ? route.linkedFrom : [];
+    const pages = from.flatMap((page) => record(page) && typeof page.path === "string" && /^\/(?!\/)/.test(page.path) && typeof page.title === "string"
+      ? [{ path: page.path, title: page.title }] : []);
+    const count = Number.isSafeInteger(route.linkCount) ? route.linkCount as number : 0;
+    return [route.path, { title: typeof route.title === "string" ? route.title : "", pages, pageCount: Math.max(count, pages.length), menu: route.inMenu === true }] as const;
+  }));
+  return { links, prefixes };
+}
+
+/** Null when there is no live website yet, or it can't say. Unpublishing never waits for this. */
+export async function readPageLinks(): Promise<PageLinks | null> {
+  const origin = workspaceEnv("PUBLISH_VERIFY_ORIGIN");
+  if (!origin) return null;
+  try {
+    const { readLiveMarker, verificationOrigin } = await import("../publishing/revision.js");
+    return parsePageLinks(await readLiveMarker(verificationOrigin(origin), "three-acts-pages.json"), siteKey());
+  } catch {
+    return null;
+  }
 }
 
 export async function readPageRoutes(): Promise<PageRouteManifest | null> {

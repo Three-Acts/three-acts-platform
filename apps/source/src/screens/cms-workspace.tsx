@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { CalendarBlankIcon, DownloadIcon, EnvelopeSimpleIcon, GlobeSimpleIcon, PencilLineIcon, PlusIcon, SlidersHorizontalIcon, TrashIcon } from "@phosphor-icons/react";
+import { CalendarBlankIcon, DownloadIcon, EnvelopeSimpleIcon, PencilLineIcon, PlusIcon, SlidersHorizontalIcon, TrashIcon } from "@phosphor-icons/react";
 import { cn } from "../lib/class-names";
 import type { SiteFeature } from "@three-acts/sdk";
 import type { AuthUser } from "@three-acts/sdk/auth";
@@ -7,7 +7,7 @@ import { collectionRegistry } from "@three-acts/authoring/cms";
 import { useCollectionAccess, useSiteAccess } from "../hooks/use-site-access";
 import { isEditorLocked } from "../auth/editor-lock";
 import type { CmsSiteFeatures } from "../cms/resolve-backend";
-import type { CmsCollectionSummary, CmsRecord } from "../cms/types";
+import { isLeaving, type CmsCollectionSummary, type CmsRecord } from "../cms/types";
 import { formatDayMonth, recordNoun, singularize } from "../lib/format";
 import { isTranslatable } from "../lib/languages";
 import { MAX_FORMS, OTHER_FORMS_ID } from "../cms/site-forms";
@@ -16,11 +16,10 @@ import { canDeleteEditorRecord } from "../lib/order-editor";
 import { canCreate, hasPublishWorkflow, getRecordTitle } from "../lib/records";
 import { UNSAVED_ID } from "../lib/unsaved-record";
 import { describeDeleteImpact, isReferencedCollection, loadReferenceUses, recordReferenceUses } from "../lib/reference-uses";
-import { useUnpublishImpact } from "../components/editor/use-unpublish-impact";
-import type { ReferenceUse } from "@three-acts/authoring/cms";
+import { UnpublishDialog } from "../components/editor/unpublish-dialog";
 import { DeleteRecordsDialog } from "../components/editor/delete-records-dialog";
 import { onOpenSite } from "../components/assets/library-uploads";
-import { useCmsBackend, useCmsConnection, useSiteAdministration } from "../cms/backend-context";
+import { useCmsBackend, useCmsConnection, useSiteAdministration, useSiteTimeZone } from "../cms/backend-context";
 import { journalWarning } from "../lib/journal-warning";
 import { BareIconButton, Button, ConfirmDialog, CONTEXT_MENU_HINT, ContextMenu, focusRing, NavItem, TextLanguage, ToastProvider, Tooltip, useToast, ViewportBarrier, type MenuItemOption } from "../components/atoms";
 import { CollectionSidebar, RecordListPane, Toolbar, RecordTable, type LeadingRow, type RowGroup } from "../components/workspace";
@@ -29,6 +28,7 @@ import { matchesPayment } from "../cms/payment-recovery";
 import { useDocumentTitle } from "../hooks/use-document-title";
 import { useOrderPayments } from "../hooks/use-order-payments";
 import { CardMenu } from "../components/dashboard/card-menu";
+import { DeleteDetailsDialog, type DeleteDetailsAdapter } from "../components/people/delete-details-dialog";
 import { EmptyState } from "../components/dashboard/empty-state";
 import { CollectionLoadState } from "../components/workspace/collection-load-state";
 import { LanguageSwitcher } from "../components/site/language-switcher";
@@ -45,7 +45,9 @@ import { BookingLayoutControl, type BookingLayout } from "../components/bookings
 import { CapacityText } from "../components/bookings/capacity-ring";
 import { askedQuestions } from "../components/forms/answers";
 import { bookedFor, bookingForm, bookingGroups, bookingNote, bookingOf, isCancelled } from "../lib/bookings";
-import { formRow, formTable, tableQuestions } from "../lib/form-table";
+import { formRow, formTable, spamQuestions, spamRow, tableQuestions } from "../lib/form-table";
+import { SPAM, submissionList } from "../lib/form-submission";
+import { matchesField } from "../lib/record-query";
 import { canExportRecords, countByForm, formFilter, formLabel, isDefinedForm, listedForms, recordCountLabel, type FormOption } from "../components/forms/submissions";
 // Not needed for the first paint: settings screens and the CSV import dialog load on demand.
 const SiteSettingsView = retryLazy(() => import("../components/settings").then((module) => ({ default: module.SiteSettingsView })));
@@ -58,7 +60,6 @@ const CollectionEditor = retryLazy(() => import("../components/site-content/coll
 const CollectionMenuDialog = retryLazy(() => import("../components/site-content/collection-menu-dialogs"));
 const FormEditor = retryLazy(() => import("../components/site-content/form-editor"));
 const FormMenuDialog = retryLazy(() => import("../components/site-content/form-menu-dialogs"));
-const TimeZoneDialog = retryLazy(() => import("../components/site-content/time-zone-dialog"));
 const BookingsView = retryLazy(() => import("../components/bookings/bookings-view").then((module) => ({ default: module.BookingsView })));
 const DefaultRecipientsDialog = retryLazy(() => import("../components/site-content/default-recipients-dialog"));
 const FormBuilder = retryLazy(() => import("../components/forms/form-builder"));
@@ -277,9 +278,9 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
   const collectionMenuFor = managesCollections ? ({ id, label, fields }: CmsCollectionSummary) => isCustomCollection(id)
     // Every item's title and web address aren't fields someone added.
     ? editMenu(() => editCollection(id), (action) => setContentMenu({ kind: "collection", action, collection: { id, label, fields: fields.length - 2 } })) : undefined : undefined;
-  const formMenuFor = ({ label, value: id }: FormOption, defined: boolean, messages: number) => {
-    if (id === OTHER_FORMS_ID) return undefined;
-    const items = editMenu(() => editForm(id), (action) => setContentMenu({ kind: "form", action, form: { id, label, messages } }));
+  const formMenuFor = ({ label, value: id }: FormOption, defined: boolean, messages: number, spam: number) => {
+    if (id === OTHER_FORMS_ID || id === SPAM) return undefined;
+    const items = editMenu(() => editForm(id), (action) => setContentMenu({ kind: "form", action, form: { id, label, messages, spam } }));
     // The website sets up the others, so only who hears about them can change here.
     return defined ? items : items.slice(0, 1);
   };
@@ -572,6 +573,14 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     onAllWorkspaces: siteSwitcher.onAllWorkspaces && (() => guard(() => siteSwitcher.onAllWorkspaces?.()))
   };
 
+  function openMessages(form?: string) {
+    guard(() => {
+      setArea("forms");
+      actions.collections.select(FORM_SUBMISSIONS_ID);
+      actions.list.setFieldFilter(form ? formFilter(form) : null);
+    });
+  }
+
   /** Settings opens on the section in the address. */
   function openSettings(section: SettingsSection) {
     guard(() => {
@@ -667,7 +676,6 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
             forms={administration?.manageSite ? {
               menuFor: formMenuFor,
               onDefaultRecipients: () => setContentMenu({ kind: "recipients" }),
-              onTimeZone: () => setContentMenu({ kind: "time-zone" }),
               onNew: () => editForm()
             } : undefined}
             menuFor={area === "cms" ? collectionMenuFor : undefined}
@@ -693,7 +701,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
         ) : standalone ? (
           <main className="relative flex min-h-0 min-w-0 flex-1">
             <LazyArea fallback={settingsFallback} resetKey={area}>
-              {standalone === "people" ? <PeopleView key={addressReads} onOpenedChange={setOpened} /> : <AnalyticsView key={addressReads} onOpenSettings={() => openSettings("analytics")} />}
+              {standalone === "people" ? <PeopleView key={addressReads} onOpenedChange={setOpened} /> : <AnalyticsView key={addressReads} onOpenSettings={() => openSettings("analytics")} onOpenMessages={inboxAvailable ? openMessages : undefined} />}
             </LazyArea>
           </main>
         ) : settingsCollection ? (
@@ -713,6 +721,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
                 initialRecordId={settingsEntry.recordId}
                 key={`${settingsCollection.id}-${settingsEntry.revision}`}
                 onDirtyChange={setSettingsDirty}
+                onOpenRecord={openWorkspaceRecord}
                 onSaved={actions.collections.refresh}
                 onSelectionChange={setOpened}
               />
@@ -728,6 +737,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
                 onSaved={handleSettingsSaved}
                 onSectionChange={setSettingsSection}
                 onSelectionChange={setOpened}
+                onTimeZoneChanged={() => void actions.collections.refresh()}
                 redirectCollection={redirectRulesCollection}
                 sells={features.includes("commerce")}
               />
@@ -816,7 +826,6 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
       {contentMenu && administration ? (
         <LazyArea className="fixed inset-x-4 bottom-4 z-60 mx-auto max-w-md rounded-cms border border-cms-line-strong bg-cms-surface p-4" fallback={null} onClose={() => setContentMenu(null)} resetKey={contentMenu}>
           {contentMenu.kind === "recipients" ? <DefaultRecipientsDialog administration={administration} onClose={() => setContentMenu(null)} />
-            : contentMenu.kind === "time-zone" ? <TimeZoneDialog content={administration.content} onChanged={() => void actions.collections.refresh()} onClose={() => setContentMenu(null)} />
             : contentMenu.kind === "form" ? <FormMenuDialog
               action={contentMenu.action}
               content={administration.content}
@@ -854,9 +863,8 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
 /** A dialog opened from the panel's menus. */
 type ContentMenu =
   | { kind: "collection"; action: "rename" | "delete"; collection: { id: string; label: string; fields: number } }
-  | { kind: "form"; action: "rename" | "delete"; form: { id: string; label: string; messages: number } }
-  | { kind: "recipients" }
-  | { kind: "time-zone" };
+  | { kind: "form"; action: "rename" | "delete"; form: { id: string; label: string; messages: number; spam: number } }
+  | { kind: "recipients" };
 
 /** Surfaces each workspace error once as a toast, then clears it. */
 function ErrorToasts() {
@@ -914,7 +922,7 @@ function NoticeToasts() {
       } else {
         if (inboxOpen && !store.get().collections.items.some(({ id }) => id === FORM_SUBMISSIONS_ID)) return;
         const id: string = toast.push({
-          tone: "success", ...(typeof message === "string" ? { title: message } : message), duration: 4000,
+          tone: "success", duration: 4000, ...(typeof message === "string" ? { title: message } : message),
           onClose: () => inboxNotices.current.delete(id)
         });
         if (inboxOpen) inboxNotices.current.add(id);
@@ -1060,10 +1068,9 @@ const selectListView = (view: RecordListView) => view;
 
 /** What someone who sets up the site's forms can do from their list. */
 type ManagesForms = {
-  menuFor: (form: FormOption, defined: boolean, messages: number) => MenuItemOption[] | undefined;
+  menuFor: (form: FormOption, defined: boolean, messages: number, spam: number) => MenuItemOption[] | undefined;
   onDefaultRecipients: () => void;
   onNew: () => void;
-  onTimeZone: () => void;
 };
 
 /** Forms' panel: one row per form, with what it has received. One of them is always open. */
@@ -1072,20 +1079,23 @@ function FormsSidebar({ manages, onOpen }: { manages?: ManagesForms; onOpen: () 
   const { list, session } = useWorkspaceActions();
   const selectedRecordId = useRecordSession(selectSelectedId);
   const { collection, fieldFilter, filteredRecords, isLoading, loadError, records } = useRecordList(selectListView);
+  const { backend: { people }, site } = useCmsConnection();
   const [backup, setBackup] = useState(false);
+  const [erasing, setErasing] = useState(false);
   const ready = collection?.id === FORM_SUBMISSIONS_ID && !isLoading;
   // Without the messages a form's counts, and what editing it would touch, are unknown.
   const counted = ready && !loadError;
   // A cancelled booking no longer counts, but it is still something the form holds.
   const counts = countByForm(records);
   const held = countByForm(records, true);
+  const spam = records.filter((record) => submissionList(record) === SPAM);
   const unreadCounts = countByForm(counted ? records.filter((record) => record.values.unread === "yes") : []);
   const forms = listedForms(collection, held);
   const defined = forms.filter(({ value }) => isDefinedForm(collection, value)).length;
   const current = fieldFilter?.value;
   // A submission opened from a link or the search shows beside its own form. Without one, a form that's gone gives way to the first.
-  const opened = records.find(({ id }) => id === selectedRecordId)?.values.form;
-  const landing = !ready ? undefined : opened ? String(opened) : forms.some(({ value }) => value === current) ? current : forms[0]?.value;
+  const opened = records.find(({ id }) => id === selectedRecordId);
+  const landing = !ready ? undefined : opened ? submissionList(opened) : forms.some(({ value }) => value === current) ? current : forms[0]?.value;
   useLayoutEffect(() => {
     if (landing && landing !== current) list.setFieldFilter(formFilter(landing));
   }, [current, landing, list]);
@@ -1100,10 +1110,11 @@ function FormsSidebar({ manages, onOpen }: { manages?: ManagesForms; onOpen: () 
   const canBackUp = counted && canExportRecords(collection);
   const options: MenuItemOption[] = [
     ...(manages ? [
-      { label: "Default email recipients…", icon: <EnvelopeSimpleIcon size={14} />, onSelect: manages.onDefaultRecipients },
-      { label: "Time zone…", icon: <GlobeSimpleIcon size={14} />, onSelect: manages.onTimeZone }
+      { label: "Default email recipients…", icon: <EnvelopeSimpleIcon size={14} />, onSelect: manages.onDefaultRecipients }
     ] : []),
-    ...(canBackUp ? [{ label: "Download backup…", icon: <DownloadIcon size={14} />, onSelect: () => setBackup(true) }] : [])
+    ...(canBackUp ? [{ label: "Download backup…", icon: <DownloadIcon size={14} />, onSelect: () => setBackup(true) }] : []),
+    // Also for sites without accounts, where People doesn't show.
+    ...(collection?.submissionAccess === "manage" && people?.personDetails ? [{ label: "Delete someone’s details…", icon: <TrashIcon size={14} />, onSelect: () => setErasing(true) }] : [])
   ];
   return (
     <SitePanel.Root
@@ -1118,7 +1129,8 @@ function FormsSidebar({ manages, onOpen }: { manages?: ManagesForms; onOpen: () 
       <SitePanel.List>
         {forms.map((form) => {
           const unread = unreadCounts.get(form.value);
-          const menu = counted ? manages?.menuFor(form, isDefinedForm(collection, form.value), held.get(form.value) ?? 0) : undefined;
+          const suspected = spam.filter(({ values }) => values.form === form.value).length;
+          const menu = counted ? manages?.menuFor(form, isDefinedForm(collection, form.value), (held.get(form.value) ?? 0) + suspected, suspected) : undefined;
           const books = bookingForm(collection, form.value, records) !== undefined;
           const row = (
             <NavItem active={current === form.value} count={counted ? counts.get(form.value) ?? 0 : undefined} description={menu && CONTEXT_MENU_HINT} onSelect={() => open(form.value)} status={books ? <CalendarBlankIcon aria-label="Takes bookings" role="img" size={16} /> : undefined}>
@@ -1137,6 +1149,15 @@ function FormsSidebar({ manages, onOpen }: { manages?: ManagesForms; onOpen: () 
         open={backup && canBackUp}
         title={`Back up ${filteredRecords.length} ${filteredRecords.length === 1 ? "submission" : "submissions"}?`}
       />
+      {erasing && people?.personDetails && people.deletePersonDetails ? (
+        <DeleteDetailsDialog
+          adapter={people as DeleteDetailsAdapter}
+          onClose={() => setErasing(false)}
+          onDeleted={() => { session.select(null); void list.refresh(); }}
+          onDenied={() => { setErasing(false); void list.refresh(); }}
+          site={site?.name ?? "this site"}
+        />
+      ) : null}
     </SitePanel.Root>
   );
 }
@@ -1168,9 +1189,9 @@ function usePaymentRows({ attempts }: OrderPaymentsProps["payments"]): LeadingRo
 }
 
 /** What a submission's row adds in the narrow list: who came with it or, for a message, when it arrived. */
-function submissionNote(record: CmsRecord): string {
+function submissionNote(record: CmsRecord, timeZone: string): string {
   const booking = bookingOf(record);
-  return booking ? bookingNote(booking) : formatDayMonth(String(record.values.submittedAt || record.createdAt));
+  return booking ? bookingNote(booking) : formatDayMonth(String(record.values.submittedAt || record.createdAt), timeZone);
 }
 
 /** The headings over a booking form's rows. Another order than the booking date mixes sessions up, so it has none. */
@@ -1201,6 +1222,7 @@ function ListPane({ collection, payments }: { collection: CmsCollectionSummary }
   const selectedId = useRecordSession(selectSelectedId);
   const paymentId = useWorkspaceState(selectOpenPayment);
   const leading = usePaymentRows(payments);
+  const timeZone = useSiteTimeZone();
   const selectedRecordId = selectedId ?? paymentId;
   const groups = useBookingGroups(collection, true);
   if (!selectedRecordId) return null;
@@ -1209,7 +1231,7 @@ function ListPane({ collection, payments }: { collection: CmsCollectionSummary }
       collection={collection}
       groups={groups}
       leading={leading}
-      noteFor={collection.id === FORM_SUBMISSIONS_ID ? submissionNote : undefined}
+      noteFor={collection.id === FORM_SUBMISSIONS_ID ? (record) => submissionNote(record, timeZone) : undefined}
       title={listTitle(collection, fieldFilter)}
       loadError={articlePage?.error ?? loadError}
       onRetry={() => (articlePage ? list.loadPage(articlePage.offset) : list.retryLoad())}
@@ -1232,7 +1254,7 @@ function RecordsView({ collection, onLayout, payments }: CollectionViewProps) {
   const { collections, list, session } = useWorkspaceActions();
   const { articlePage, bulkIssue, fieldFilter, filteredRecords, isLoading, loadError, records, search, selectedIds, selectedRecords, selectionMode, sort, status } = useRecordList(selectListView);
   // In Forms the panel narrows the table to one form: counts are out of that form's submissions.
-  const scoped = fieldFilter ? records.filter((record) => String(record.values[fieldFilter.key] ?? "") === fieldFilter.value) : records;
+  const scoped = fieldFilter ? records.filter((record) => matchesField(record, fieldFilter)) : records;
   const leading = usePaymentRows(payments);
   const isForms = collection.id === FORM_SUBMISSIONS_ID;
   const formId = isForms ? fieldFilter?.value : undefined;
@@ -1242,12 +1264,13 @@ function RecordsView({ collection, onLayout, payments }: CollectionViewProps) {
   // Every form is a table of its own: its questions are the columns.
   const table = useMemo(() => {
     if (!isForms) return collection;
-    const messages = records.filter(({ values }) => values.form === formId);
+    if (formId === SPAM) return formTable(collection, spamQuestions);
+    const messages = records.filter((record) => submissionList(record) === formId);
     return formTable(collection, tableQuestions(askedQuestions(collection, messages), bookingForm(collection, formId, records)), bookingForm(collection, formId, records));
   }, [collection, formId, isForms, records]);
-  const rows = useMemo(() => isForms ? filteredRecords.map(formRow) : filteredRecords, [filteredRecords, isForms]);
+  const rows = useMemo(() => !isForms ? filteredRecords : formId === SPAM ? filteredRecords.map((record) => spamRow(record, formLabel(collection, record.values.form))) : filteredRecords.map(formRow), [collection, filteredRecords, formId, isForms]);
   const canExport = canExportRecords(collection);
-  const [pendingUnpublish, setPendingUnpublish] = useState<{ ids: string[]; selected: number; uses: ReferenceUse[]; reviewed?: typeof selectedRecords } | null>(null);
+  const [pendingUnpublish, setPendingUnpublish] = useState<{ ids: string[]; selected: number; reviewed?: typeof selectedRecords } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{ ids: string[]; live: number; impact: string | null; reviewed?: typeof selectedRecords } | null>(null);
   const reviewed = articlePage ? selectedRecords : undefined;
   const review = (proceed: () => void) => list.reviewSelection(selectedRecords, proceed);
@@ -1256,7 +1279,6 @@ function RecordsView({ collection, onLayout, payments }: CollectionViewProps) {
   useEffect(() => {
     if (isReferencedCollection(collection.id)) void loadReferenceUses(data, collection.id);
   }, [collection.id, data]);
-  const unpublishImpact = useUnpublishImpact(collection.id, pendingUnpublish?.ids ?? [], pendingUnpublish?.uses ?? []);
   const publishable = hasPublishWorkflow(collection);
   const deleteCount = pendingDelete?.ids.length ?? 0;
 
@@ -1309,6 +1331,7 @@ function RecordsView({ collection, onLayout, payments }: CollectionViewProps) {
               {canExport && selectedRecords.length > 0 && !(articlePage && (articlePage.error || isLoading)) ? (
                 <>
                   <Toolbar.ExportSelected onClick={() => list.exportRecords(selectedRecords)} />
+                  {isForms && formId !== SPAM && !booking && collection.fields.some(({ key }) => key === "spam") ? <Toolbar.MarkSpam onClick={() => void list.markSelectedSpam()} /> : null}
                   {selectedRecords.every((record) => canDeleteEditorRecord(collection.id, record)) ? <Toolbar.DeleteSelected
                     onClick={() => review(() => {
                       const uses = selectedRecords.flatMap((record) => recordReferenceUses(data, collection.id, record) ?? []);
@@ -1328,20 +1351,14 @@ function RecordsView({ collection, onLayout, payments }: CollectionViewProps) {
                         { disabled: !selectedRecords.some((record) => record.publishStatus !== "queued_to_publish"), label: "Queue to publish", onSelect: () => void list.updateStatus("queued_to_publish") },
                         { label: "Move to draft", onSelect: () => void list.updateStatus("draft") },
                         {
-                          disabled: !selectedRecords.some((record) => Boolean(record.liveValues)),
+                          disabled: !selectedRecords.some(canUnpublish),
                           label: "Unpublish",
                           // Only live items change; the dialog says how many.
-                          onSelect: () => review(() => {
-                            const liveRecords = selectedRecords.filter((record) => Boolean(record.liveValues));
-                            const uses = liveRecords.flatMap((record) => recordReferenceUses(data, collection.id, record) ?? []);
-                            const distinct = uses.filter((use, index) => uses.findIndex((other) => other.collectionId === use.collectionId && other.id === use.id) === index);
-                            setPendingUnpublish({
-                              reviewed,
-                              ids: liveRecords.map((record) => record.id),
-                              selected: selectedRecords.length,
-                              uses: distinct
-                            });
-                          })
+                          onSelect: () => review(() => setPendingUnpublish({
+                            reviewed,
+                            ids: selectedRecords.filter(canUnpublish).map((record) => record.id),
+                            selected: selectedRecords.length
+                          }))
                         }
                       ]}
                     />
@@ -1364,7 +1381,7 @@ function RecordsView({ collection, onLayout, payments }: CollectionViewProps) {
               // Importing creates new records, so it follows the same permission as New ….
               create={canCreate(collection) ? { label: singularize(collection.label), onClick: () => guard(() => void session.create()) } : null}
               onExport={canExport && !loadError ? () => list.exportRecords(filteredRecords) : undefined}
-              onImport={!loadError && (canCreate(collection) || (collection.importable && isForms && canExport && !booking)) ? () => list.setImportOpen(true) : null}
+              onImport={!loadError && (canCreate(collection) || (collection.importable && isForms && canExport && !booking && formId !== SPAM)) ? () => list.setImportOpen(true) : null}
               onSearch={list.setSearch}
               onSelect={canExport && !loadError ? () => {
                 pendingFocus.current = "rows";
@@ -1417,18 +1434,18 @@ function RecordsView({ collection, onLayout, payments }: CollectionViewProps) {
         {payments.more ? ` · Showing the first ${payments.attempts.length} payments without an order` : null}
       </footer> : null}
 
-      <ConfirmDialog
-        confirmLabel="Unpublish"
-        description={unpublishDescription(pendingUnpublish && { ...pendingUnpublish, impact: unpublishImpact })}
-        onConfirm={() => {
-          if (pendingUnpublish?.ids.length && pendingUnpublish.reviewed === reviewed) void list.updateStatus("not_published", pendingUnpublish.ids);
-        }}
-        onOpenChange={(open) => {
-          if (!open) setPendingUnpublish(null);
-        }}
-        open={pendingUnpublish !== null && pendingUnpublish.reviewed === reviewed}
-        title={`Unpublish ${pendingUnpublish?.ids.length ?? 0} live item${pendingUnpublish?.ids.length === 1 ? "" : "s"}?`}
-      />
+      {pendingUnpublish && pendingUnpublish.reviewed === reviewed ? <UnpublishDialog
+        collectionId={collection.id}
+        ids={pendingUnpublish.ids}
+        note={unpublishNote(pendingUnpublish)}
+        onClose={() => setPendingUnpublish(null)}
+        onOpen={(use) => guard(() => {
+          collections.select(use.collectionId);
+          session.select(use.id);
+        })}
+        onUnpublish={(redirect) => void list.updateStatus("not_published", pendingUnpublish.ids, redirect)}
+        title={`Unpublish ${pendingUnpublish.ids.length} ${recordNoun(collection, pendingUnpublish.ids.length)}`}
+      /> : null}
       {canExport && pendingDelete && pendingDelete.reviewed === reviewed ? <DeleteRecordsDialog
         collectionId={collection.id}
         ids={pendingDelete.ids}
@@ -1490,12 +1507,11 @@ function CollectionView(props: CollectionViewProps) {
   );
 }
 
-function unpublishDescription(pending: { ids: string[]; selected: number; impact: string | null } | null) {
-  if (!pending) return "";
-  const live = pending.ids.length;
-  const scope = live < pending.selected ? `${live} of the ${pending.selected} selected ${live === 1 ? "is" : "are"} live. Only ${live === 1 ? "that one changes" : "those change"}. ` : "";
-  const impact = pending.impact ? `${pending.impact} ` : "";
-  return `${scope}${impact}${live === 1 ? "It comes" : "They come"} off the website at the next rebuild. The content stays here as ${live === 1 ? "an unpublished item" : "unpublished items"}.`;
+/** On the website, and not on its way off it yet. */
+const canUnpublish = (record: CmsRecord) => Boolean(record.liveValues) && !isLeaving(record);
+
+function unpublishNote({ ids: { length: live }, selected }: { ids: string[]; selected: number }) {
+  return live < selected ? `Only ${live} of the ${selected} selected ${live === 1 ? "changes" : "change"}.` : undefined;
 }
 
 function deleteDescription(pending: { ids: string[]; live: number; impact: string | null } | null) {
@@ -1504,7 +1520,7 @@ function deleteDescription(pending: { ids: string[]; live: number; impact: strin
   const prefix = impact ? `${impact} ` : "";
   if (live === 0) return `${prefix}This cannot be undone.`;
   const who = ids.length === 1 ? "This item is" : live === ids.length ? `All ${ids.length} are` : `${live} of the ${ids.length} selected are`;
-  return `${prefix}${who} live on the site. Deleting removes ${ids.length === 1 ? "it" : "them"} from the site at the next rebuild. To keep ${ids.length === 1 ? "the item" : "items"} but take ${ids.length === 1 ? "it" : "them"} off the site, Unpublish instead. This cannot be undone.`;
+  return `${prefix}${who} live on the site. Deleting removes ${ids.length === 1 ? "it" : "them"} from the site at the next rebuild. To keep ${ids.length === 1 ? "the item" : "items"} but take ${ids.length === 1 ? "it" : "them"} off the site, unpublish instead. This cannot be undone.`;
 }
 
 const bulkVerbs: Record<BulkIssue["status"], { cant: string; others: (count: number) => string }> = {

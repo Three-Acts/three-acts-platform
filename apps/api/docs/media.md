@@ -1,16 +1,49 @@
 # Media storage and delivery
 
-The Media Library uploads images, video and documents for use in published content. Those objects use the site's public storage prefix and the CDN configured by `R2_PUBLIC_ORIGIN`. The Sensitive checkbox obscures an asset in Source previews.
+The Media Library, called Assets in Source, holds every file staff upload, whatever its type. Those objects use the site's public storage prefix and the CDN configured by `R2_PUBLIC_ORIGIN`. The Sensitive checkbox obscures an asset in Source previews.
 
 On shared sites, replacing a file keeps every published link to it working. The replacement joins the publish queue, and the next publish points the old address at the new file. This covers images, videos and documents such as PDF and CSV. A replacement must be the same kind: an image for an image, a video for a video, a document for a document. `POST /api/site/media` takes up to 100 `paths` from the website build and returns the approved replacements as `files`, keyed by the old path, with the content `revision`.
+
+## Every upload is an asset
+
+All uploads go through `POST /api/cms/collections/:collectionId/assets/:fieldKey`, for any field that takes a file: images, galleries, videos, files, file links, shop photos, page and site images, and the evidence on a redirect. Images that an import downloads are stored the same way.
+
+- An upload waits for 24 hours in the site's file deletion queue. When an item that uses it is saved, by anyone or any tool, the API adds it to the Media Library and takes it off the queue. This never fails the save. If it doesn't work, the file stays while the item uses it, and the next save that day tries again.
+- An upload that is never saved doesn't show in Assets. It is deleted after the first publish that follows those 24 hours.
+- Removing a file from an item, or deleting the item, leaves the file in Assets, where **Filter & sort → Not used** finds it. Delete it there, then publish, to take it offline. An asset that something still uses can't be deleted.
+- Files that visitors send with a form stay with their submission and never enter the Media Library. A workspace's logo belongs to the agency, not to a website, so it isn't an asset either.
+
+### How soon a deleted file is gone
+
+Deleting an asset removes its file from storage after the next publish is live. Cloudflare keeps its own copies. Uploads carry `s-maxage=3600`, so Cloudflare checks storage again after an hour and stops serving a deleted file. To take one down sooner, purge its address in Cloudflare under **Caching → Configuration → Custom Purge**. A browser that already loaded a file can keep its own copy either way.
+
+## What a photo keeps
+
+A photo or video loses what it says about the person who took it before it is stored. The picture itself isn't encoded again.
+
+| Removed | Kept |
+| --- | --- |
+| Place, date and time | Rotation and colour profile |
+| Phone or camera, lens, settings and serial numbers | Animation and transparency |
+| Names of the owner, author and people shown | Copyright and credit lines |
+| Captions, keywords, editing software and history | The link to the licence |
+| Embedded previews, and the clip or original that some phones put after the picture | The label in its XMP data that says a picture was made with AI |
+
+This covers JPEG, PNG, WebP, GIF, HEIC, AVIF, MP4 and MOV. One that is too damaged to read is refused, and so is an MP4 with a camera maker's own data after its end. HDR photos that keep their extra brightness after the picture, as Android phones do, become standard ones.
+
+Source does this in the browser, so the original never leaves the device. The API does it for files sent through it and for images an import downloads, and the Source MCP server does it before it uploads. A program that asks for a direct upload URL and sends its own file has to use `removePhotoDetails` first, since the API never sees that file.
+
+It doesn't change documents (a PDF or Word file can name its author), TIFF or RAW photos, WebM, MKV or AVI videos, private files, or files that visitors send with a form. A video from a drone, dashcam or action camera can hold a separate track with its position, second by second. That track stays.
+
+## Private files
 
 **Private files** in Source's Assets area use a dedicated bucket and the authenticated editor's current site. Editors can upload, download and remove files. These files have no published record, do not enter the Media Library or a collection picker, and cannot be selected for public delivery by their ID.
 
 ## Configure a site
 
 1. Create a dedicated private R2 bucket. Leave both public development URLs and custom domains disabled. Verify that requesting a known object without authentication fails before uploading real files. Grant a separate R2 access key Object Read & Write access only to this bucket. [R2 public bucket settings](https://developers.cloudflare.com/r2/buckets/public-buckets/) · [R2 API tokens](https://developers.cloudflare.com/r2/api/tokens/)
-2. Set `R2_PRIVATE_BUCKET`, `R2_PRIVATE_ACCESS_KEY_ID` and `R2_PRIVATE_SECRET_ACCESS_KEY` in the API environment. Set `R2_PRIVATE_ACCOUNT_ID` when the account differs from `R2_ACCOUNT_ID`.
-3. Enable the site with `R2_PRIVATE_MEDIA=1` under its existing environment prefix. A named workspace's main site uses `WORKSPACE_<WORKSPACE>_R2_PRIVATE_MEDIA`. An additional site uses `WORKSPACE_<WORKSPACE>__SITE_<SITE>_R2_PRIVATE_MEDIA`.
+2. Set `R2_PRIVATE_BUCKET`, `R2_PRIVATE_ACCESS_KEY_ID` and `R2_PRIVATE_SECRET_ACCESS_KEY` in the API environment. The bucket belongs to the account in `R2_ACCOUNT_ID`.
+3. Turn on `privateFiles` in the site's [setup](site-settings.md#setup). Without the agency database, set `R2_PRIVATE_MEDIA=1` with the site's usual prefix instead.
 4. Configure closed CMS sign-in and an explicit `AUTH_SECRET` of at least 32 characters. In env-based auth the API checks the current `CMS_EDITORS` allowlist as well as workspace membership. With the agency store it checks the person's current role and workspace access. Never reassign a populated site namespace to an unrelated client.
 5. Verify upload, download and deletion in Source with a disposable file. Test a signed download after the 60-second expiry and confirm an editor from another workspace cannot request a link. The API uses the R2 S3 API endpoint for the signed GET. No private-bucket CORS rule is required for Source's server-mediated uploads and navigation downloads. [R2 presigned URLs](https://developers.cloudflare.com/r2/api/s3/presigned-urls/)
 

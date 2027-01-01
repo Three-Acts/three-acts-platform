@@ -7,7 +7,11 @@ export type EmailMessage = {
   text: string;
   html: string;
   replyTo?: string;
+  /** The site's name, shown as the sender's when nobody chose another for the site. */
+  fromName?: string;
   idempotencyKey?: string;
+  /** Extra headers of the email itself. Never put anything a visitor typed in one. */
+  headers?: Record<string, string>;
 };
 
 export class EmailDeliveryError extends Error {
@@ -21,8 +25,8 @@ export const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character] ?? character);
 
 /**
- * Sends through `EMAIL_PROVIDER`. Only Resend is wired today (`RESEND_API_KEY`,
- * `EMAIL_FROM`). Returns `unconfigured` when no provider is set, so each
+ * Sends through Resend (`RESEND_API_KEY`, `EMAIL_FROM`). Returns
+ * `unconfigured` without a key, so each
  * caller decides what that means (the agency hands over a link; site account
  * emails are simply not sent). A provider that is set but broken throws.
  *
@@ -32,24 +36,30 @@ export const escapeHtml = (value: string) =>
 export async function sendEmail(
   message: EmailMessage, timeoutMs = 10_000, from = process.env.EMAIL_FROM?.trim()
 ): Promise<"email" | "unconfigured"> {
-  const provider = process.env.EMAIL_PROVIDER?.trim().toLowerCase();
-  if (!provider) return "unconfigured";
-  if (provider !== "resend") throw new ApiError(503, "email_unconfigured", `EMAIL_PROVIDER "${provider}" isn't supported. Use resend.`);
-
   const apiKey = process.env.RESEND_API_KEY?.trim();
-  if (!apiKey || !from) throw new ApiError(503, "email_unconfigured", "Set RESEND_API_KEY and EMAIL_FROM to send email.");
+  if (!apiKey) return "unconfigured";
+  if (!from) throw new ApiError(503, "email_unconfigured", "Set EMAIL_FROM to send email.");
   return deliver(message, { apiKey, from }, timeoutMs);
 }
 
 /** Whether `sendSiteEmail` would try to send. */
 export function siteEmailConfigured(): boolean {
-  return Boolean(process.env.EMAIL_PROVIDER?.trim());
+  return Boolean(process.env.RESEND_API_KEY?.trim());
+}
+
+/** `"Cedar Shop" <orders@example.com>`. The name can hold anything a person typed. */
+function named(name: string, from: string): string {
+  const shown = name.replace(/["\\<>\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  return shown ? `"${shown}" <${/<([^<>]+)>\s*$/.exec(from)?.[1] ?? from}>` : from;
 }
 
 /** Sends on behalf of the current site through the agency's account, under the sender saved for the site when there is one. */
 export async function sendSiteEmail(message: EmailMessage, timeoutMs = 10_000): Promise<"email" | "unconfigured"> {
   const sender = currentSite()?.config?.email;
-  return sendEmail(sender ? { ...message, replyTo: message.replyTo ?? sender.replyTo } : message, timeoutMs, sender?.from);
+  const from = sender?.from ?? process.env.EMAIL_FROM?.trim();
+  // The agency's own name would mean nothing to a shop's buyer.
+  const shown = from && message.fromName && !(sender && from.includes("<")) ? named(message.fromName, from) : from;
+  return sendEmail(sender ? { ...message, replyTo: message.replyTo ?? sender.replyTo } : message, timeoutMs, shown);
 }
 
 async function deliver(message: EmailMessage, { apiKey, from }: { apiKey: string; from: string }, timeoutMs: number): Promise<"email"> {
@@ -65,7 +75,8 @@ async function deliver(message: EmailMessage, { apiKey, from }: { apiKey: string
         subject: message.subject,
         text: message.text,
         html: message.html,
-        ...(message.replyTo ? { reply_to: message.replyTo } : {})
+        ...(message.replyTo ? { reply_to: message.replyTo } : {}),
+        ...(message.headers ? { headers: message.headers } : {})
       }),
       signal: AbortSignal.timeout(timeoutMs)
     });

@@ -1,0 +1,21 @@
+// One finished website for the browser tests: `node browser-site.mjs <id> [blueprint name]`.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { blueprints } from "./blueprints.mjs";
+import { Person, Simulation } from "./client.mjs";
+import * as steps from "./scenarios.mjs";
+const [id, name = "School of Rivers"] = process.argv.slice(2);
+const folder = `${process.env.LAB_DIR}/runs/browser`;
+mkdirSync(folder, { recursive: true });
+const mood = { network: "fibre", visitorNetwork: "fibre", agencyNetwork: "fibre", clicks: "once" };
+const sim = new Simulation({ id, blueprint: blueprints.find((entry) => entry.name === name), mood, logFile: `${folder}/${id}.jsonl` });
+sim.number = 900 + (id.charCodeAt(id.length - 1) % 90);
+const owner = new Person(sim, { name: "agency", address: "10.255.0.2" });
+await owner.signIn("owner@agency.example");
+await steps.setUp(sim, owner);
+await steps.writeContent(sim);
+await steps.goLive(sim);
+await steps.shop(sim);
+const result = sim.result();
+if (result.failed.length) console.error(result.failed.slice(0, 4));
+writeFileSync(`${folder}/${id}.json`, JSON.stringify({ key: sim.key, slug: sim.slug, collections: sim.blueprint.collections.map(({ id: key, label }) => ({ id: key, label })) }));
+console.log(sim.key);

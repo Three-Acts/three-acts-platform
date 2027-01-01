@@ -49,7 +49,7 @@ function fakeBackend(options: { validationDetails?: boolean } = {}) {
   const sameAsLive = (values: CmsRecord["values"], live: CmsRecord["values"]) => Object.keys({ ...values, ...live }).every((key) => (values[key] ?? "") === (live[key] ?? ""));
   const backendOptions = options;
   const extraRecords: CmsRecord[] = [];
-  const control = { holdGet: null as Promise<void> | null, holdSave: null as Promise<void> | null, holdCreate: null as Promise<void> | null, holdList: null as Promise<void> | null, missing: false, failSave: false, loseAnswer: false, failRead: false, inFlight: 0, maxInFlight: 0, saves: [] as CmsRecord[] };
+  const control = { holdGet: null as Promise<void> | null, holdSave: null as Promise<void> | null, holdCreate: null as Promise<void> | null, holdList: null as Promise<void> | null, missing: false, failSave: false, loseAnswer: false, failRead: false, inFlight: 0, maxInFlight: 0, saves: [] as CmsRecord[], statuses: [] as unknown[] };
   const data = {
     listCollections: async () => [collection],
     listRecords: async () => {
@@ -96,6 +96,18 @@ function fakeBackend(options: { validationDetails?: boolean } = {}) {
       } finally {
         control.inFlight -= 1;
       }
+    },
+    setPublishStatus: async (_collectionId: string, ids: string[], status: string, redirect?: unknown) => {
+      control.statuses.push([status, redirect ?? null]);
+      const target = [stored, ...extraRecords].find((item) => item.id === ids[0])!;
+      const live = target.liveValues ?? null;
+      version += 1;
+      Object.assign(target, {
+        modifiedAt: `v${version}`,
+        publishStatus: status === "not_published" ? (live ? "queued_to_unpublish" : status) : status === "draft" && live && sameAsLive(target.values, live) ? "published" : status
+      });
+      if (control.loseAnswer) throw new CmsError("unavailable", "No answer.");
+      return [clone(target)];
     }
   } as unknown as CmsDataAdapter;
   const storage = { uploadAsset: async () => ({ path: "", url: "", fileName: "", size: 0 }) } as CmsStorageAdapter;
@@ -118,8 +130,32 @@ test("a clean record can still change status after authentication", async () => 
   const { session, control } = await openRecord();
   setEditorLocked(true);
   setEditorLocked(false);
+  assert.equal(await session.changeStatus("queued_to_publish"), false);
   assert.equal(await session.changeStatus("not_published"), true);
   assert.equal(control.saves.length, 1);
+});
+
+test("unpublishing saves the edits first, then queues the item with where its visitors go", async () => {
+  const { session, control, stored } = await openRecord();
+  const redirect = { targetUrl: "/blog", statusCode: "302" } as const;
+  session.updateValue("title", "Edited");
+  assert.equal(await session.changeStatus("not_published", redirect), true);
+  assert.deepEqual([stored.values.title, stored.publishStatus, stored.liveValues?.title], ["Edited", "queued_to_unpublish", "Live"]);
+  // Keeping it is the same kind of call. A save can't do it by accident.
+  assert.equal(await session.changeStatus("draft"), true);
+  assert.deepEqual(control.statuses, [["not_published", redirect], ["draft", null]]);
+  assert.equal(control.saves.length, 1);
+  assert.equal(stored.publishStatus, "draft");
+});
+
+test("an unpublish that got no answer isn’t a conflict for the next save", async () => {
+  const { session, control, stored } = await openRecord();
+  control.loseAnswer = true;
+  assert.equal(await session.changeStatus("not_published"), false);
+  control.loseAnswer = false;
+  session.updateValue("title", "Edited");
+  assert.equal(await session.save(), true);
+  assert.equal(stored.values.title, "Edited");
 });
 
 test("a pending 401 keeps the draft dirty until the editor retries after authentication", async (t) => {

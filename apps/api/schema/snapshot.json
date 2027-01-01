@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-27T05:39:56.697Z",
+  "generatedAt": "2026-12-31T07:09:24.736Z",
   "tables": {
     "articles": {
       "collectionId": "articles",
@@ -126,6 +126,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -230,6 +231,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -297,6 +299,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -371,6 +374,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -474,6 +478,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -528,6 +533,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -582,6 +588,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -723,6 +730,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -911,6 +919,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -1070,6 +1079,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -1143,6 +1153,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -1245,6 +1256,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -1427,30 +1439,6 @@
           "fieldType": "datetime",
           "fieldKey": "placedAt"
         },
-        "shipping_city": {
-          "type": "text",
-          "kind": "field",
-          "fieldType": "text",
-          "fieldKey": "shippingCity"
-        },
-        "shipping_country": {
-          "type": "text",
-          "kind": "field",
-          "fieldType": "text",
-          "fieldKey": "shippingCountry"
-        },
-        "tracking_number": {
-          "type": "text",
-          "kind": "field",
-          "fieldType": "text",
-          "fieldKey": "trackingNumber"
-        },
-        "notes": {
-          "type": "text",
-          "kind": "field",
-          "fieldType": "textarea",
-          "fieldKey": "notes"
-        },
         "shipping_name": {
           "type": "text",
           "kind": "field",
@@ -1463,11 +1451,41 @@
           "fieldType": "textarea",
           "fieldKey": "shippingAddress"
         },
+        "shipping_city": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "text",
+          "fieldKey": "shippingCity"
+        },
         "shipping_postal_code": {
           "type": "text",
           "kind": "field",
           "fieldType": "text",
           "fieldKey": "shippingPostalCode"
+        },
+        "shipping_country": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "text",
+          "fieldKey": "shippingCountry"
+        },
+        "customer_phone": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "text",
+          "fieldKey": "customerPhone"
+        },
+        "tracking_number": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "text",
+          "fieldKey": "trackingNumber"
+        },
+        "notes": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "textarea",
+          "fieldKey": "notes"
         },
         "billing_name": {
           "type": "text",
@@ -1504,12 +1522,19 @@
           "kind": "field",
           "fieldType": "text",
           "fieldKey": "customerPhone"
+        },
+        "visit_source": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "readonly",
+          "fieldKey": "visitSource"
         }
       },
       "publishStatuses": [
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -1620,6 +1645,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -1717,6 +1743,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -1855,6 +1882,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -1964,6 +1992,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -2056,6 +2085,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -2224,6 +2254,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     },
@@ -2292,6 +2323,12 @@
           "fieldType": "boolean",
           "fieldKey": "noindex"
         },
+        "offline": {
+          "type": "boolean",
+          "kind": "field",
+          "fieldType": "boolean",
+          "fieldKey": "offline"
+        },
         "og_title": {
           "type": "text",
           "kind": "field",
@@ -2345,6 +2382,7 @@
         "published",
         "draft",
         "queued_to_publish",
+        "queued_to_unpublish",
         "not_published"
       ]
     }

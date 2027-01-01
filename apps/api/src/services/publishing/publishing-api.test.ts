@@ -475,7 +475,7 @@ test("the selected HTTP publish path requires a reviewed destination and isolate
 test("managed hosting keeps its pinned branch, reviewed staging snapshot and recorded production address", async t => {
   const previous = process.env;
   process.env = {
-    NODE_ENV: "test", AGENCY_STORE: "memory", SOURCE_SHARED_CMS: "1",
+    NODE_ENV: "test", AGENCY_STORE: "memory",
     AGENCY_SUPABASE_URL: "https://db.example.org", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture",
     SOURCE_GITHUB_ORG: "Studio", SOURCE_VERCEL_TEAM_ID: "team_fixture", SOURCE_VERCEL_TOKEN: "fixture",
     SOURCE_STAGING_KEY: "fixture-staging-master-key-for-tests"
@@ -546,7 +546,7 @@ test("managed hosting keeps its pinned branch, reviewed staging snapshot and rec
 test("a managed site publishes on its own address until a custom domain is confirmed, then switches with its canonical", async t => {
   const previous = process.env;
   process.env = {
-    NODE_ENV: "production", AGENCY_STORE: "memory", SOURCE_SHARED_CMS: "1",
+    NODE_ENV: "production", AGENCY_STORE: "memory",
     AGENCY_SUPABASE_URL: "https://db.example.org", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture",
     SOURCE_GITHUB_ORG: "Studio", SOURCE_VERCEL_TEAM_ID: "team_fixture", SOURCE_VERCEL_TOKEN: "fixture",
     SOURCE_STAGING_KEY: "fixture-staging-master-key-for-tests"

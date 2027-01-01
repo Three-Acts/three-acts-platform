@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { clampDate, dayOf, localNow, monthOf, outsideLimits, parseDate, showDate, timeOf, withTime } from "../../lib/calendar";
 
 /**
- * "YYYY-MM-DD", or "YYYY-MM-DDTHH:mm" once it has a time, in the reader's own zone.
+ * "YYYY-MM-DD", or "YYYY-MM-DDTHH:mm" once it has a time, in the reader's own zone or the one given.
  * Without an end date there is no `to`.
  */
 export type DateValue = { from: string; to?: string };
@@ -19,21 +19,24 @@ export type DateDraftOptions = {
   time?: DateExtra;
   min?: string;
   max?: string;
+  /** Whose clock "now" and today are on. The reader's own without one. */
+  timeZone?: string;
 };
 
 const same = (one: DateValue, other?: DateValue) => one.from === other?.from && one.to === other?.to;
 
-function startingValue({ endDate, max, min, time, value }: DateDraftOptions): DateValue {
+function startingValue({ endDate, max, min, time, timeZone, value }: DateDraftOptions): DateValue {
   const timed = time === "required" || (time === "optional" && Boolean(value && timeOf(value.from)));
-  const fit = (at: string) => (timed ? withTime(dayOf(at), timeOf(at) || timeOf(localNow(true))) : dayOf(at));
-  const from = value ? fit(value.from) : clampDate(localNow(timed), min, max);
+  const fit = (at: string) => (timed ? withTime(dayOf(at), timeOf(at) || timeOf(localNow(true, undefined, timeZone))) : dayOf(at));
+  const from = value ? fit(value.from) : clampDate(localNow(timed, undefined, timeZone), min, max);
   const to = endDate === "required" ? value?.to ?? from : endDate === "optional" ? value?.to : undefined;
   return to === undefined ? { from } : { from, to: fit(to) };
 }
 
 /** What `DatePickerBody` shows and changes. A form with its own button calls `settle` before using the value. */
 export function useDateDraft(options: DateDraftOptions) {
-  const { endDate = "none", max, min, onChange, time = "none" } = options;
+  const { endDate = "none", max, min, onChange, time = "none", timeZone } = options;
+  const now = (timed: boolean) => localNow(timed, undefined, timeZone);
   const [value, setValue] = useState(() => startingValue(options));
   const [month, setMonth] = useState(() => monthOf(value.to ?? value.from));
   const [active, setActive] = useState<DatePart>("from");
@@ -59,7 +62,7 @@ export function useDateDraft(options: DateDraftOptions) {
     for (const part of ["from", "to"] as const) {
       const text = typed[part];
       if (text === undefined || next[part] === undefined) continue;
-      const read = parseDate(text, hasTime ? timeOf(value[part]!) : undefined);
+      const read = parseDate(text, hasTime ? timeOf(value[part]!) : undefined, now(false));
       if (!read) return wrong(part, `Enter a date like ${showDate(value[part]!)}.`);
       const side = outsideLimits(read, min, max);
       if (side === "early") return wrong(part, `Choose ${showDate(min!)} or later.`);
@@ -105,20 +108,20 @@ export function useDateDraft(options: DateDraftOptions) {
   }
 
   function toggleTime(on: boolean) {
-    const clock = on ? timeOf(localNow(true)) : "";
+    const clock = on ? timeOf(now(true)) : "";
     const at = (one: string) => (on ? clampDate(withTime(dayOf(one), clock), min, max) : dayOf(one));
     commit(value.to === undefined ? { from: at(value.from) } : { from: at(value.from), to: at(value.to) });
   }
 
   return {
-    value, month, active, typed, problem, hasEnd, hasTime, endDate, time, min, max, inputs,
+    value, month, active, typed, problem, hasEnd, hasTime, endDate, time, min, max, today: now(false), inputs,
     setMonth, settle, pickDay, pickTime, toggleEnd, toggleTime,
     focusPart: (part: DatePart) => { setActive(part); setMonth(monthOf(value[part] ?? value.from)); },
     type: (part: DatePart, text: string) => { setTyped((now) => ({ ...now, [part]: text })); setProblem(undefined); },
     forgetTyped: () => { setTyped({}); setProblem(undefined); },
     /** Today, or this moment with a time. */
-    pickNow: () => commit({ from: localNow(hasTime) }, localNow(false)),
-    nowOff: outsideLimits(localNow(hasTime), min, max) !== undefined
+    pickNow: () => commit({ from: now(hasTime) }, now(false)),
+    nowOff: outsideLimits(now(hasTime), min, max) !== undefined
   };
 }
 

@@ -21,7 +21,9 @@ const query = sql => execFileSync("psql", ["-X", "-qAt", "-h", socket, "-U", "fi
   { input: sql, encoding: "utf8", stdio: "pipe" }).trim();
 const literal = value => value == null ? "null" : "'" + String(value).replaceAll("'", "''") + "'";
 const realFetch = globalThis.fetch;
-const procedures = new Set(["source_cms", "source_forms", "source_history", "source_staging", "source_schema_guard", "source_shop", "source_members", "source_member_reserve", "source_shop_install", "source_shop_publish"]);
+const procedures = new Set(["source_cms", "source_forms", "source_history", "source_staging", "source_schema_guard", "source_shop", "source_members", "source_member_reserve", "source_shop_install", "source_shop_publish", "source_shop_notify", "source_automation", "source_form_submit", "source_bookings", "source_delete_person"]);
+/** What happens between a product being read and written, once. */
+let beforeProductWrite;
 globalThis.fetch = async (url, init) => {
   const target = new URL(url);
   if (target.hostname === "127.0.0.1") return realFetch(url, init);
@@ -37,7 +39,13 @@ globalThis.fetch = async (url, init) => {
   }
   const method = target.pathname.split("/").at(-1);
   assert.ok(target.pathname.startsWith("/rest/v1/rpc/") && procedures.has(method), target.pathname);
-  const args = Object.entries(JSON.parse(init.body)).map(([name, value]) =>
+  const sent = JSON.parse(init.body);
+  if (beforeProductWrite && sent.operation === "update" && sent.input.table === "products") {
+    const interrupt = beforeProductWrite;
+    beforeProductWrite = undefined;
+    await interrupt();
+  }
+  const args = Object.entries(sent).map(([name, value]) =>
     `${name}=>${literal(value && typeof value === "object" ? JSON.stringify(value) : value)}`);
   try {
     return json(query(`set role service_role; select to_json(public.${method}(${args.join(",")}));`));
@@ -49,7 +57,7 @@ globalThis.fetch = async (url, init) => {
   }
 };
 Object.assign(process.env, {
-  SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://shared.invalid", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture",
+  AGENCY_SUPABASE_URL: "https://shared.invalid", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture",
   AUTH_SECRET: "fixture-auth-secret", CMS_ORIGIN: "https://source.example.test"
 });
 process.env.WORKSPACE_CEDAR_HOUSE__SITE_SHOP_SHOP_SAVED_CART = "true";
@@ -199,11 +207,16 @@ try {
   assert.equal((await call("GET", "/shop/products/teapot", { site: "journal" })).product.price, 40);
   await call("GET", `${records("products")}/${made.id}/history`, { token: admin });
 
-  // Restoring the website publishes old content under one revision with the shop, and changes nothing it sells.
+  // Restoring the website waits for a publish, which keeps one revision with the shop and changes nothing it sells.
   const renameTeapot = async title => call("PUT", `${records("products")}/${made.id}`, { token: admin, body: {
     expectedModifiedAt: (await call("GET", `${records("products")}/${made.id}`, { token: admin })).modifiedAt,
     record: { ...made, values: { ...made.values, title }, publishStatus: "draft" }
   } });
+  // A product without a price is stored without one, and can't go live.
+  const unpriced = await call("POST", records("products"), { token: admin, body: { values: { ...product, slug: "unpriced", sku: "TEA-0", price: "" } } });
+  assert.deepEqual([unpriced.values.price, query(`select price is null from ${a}.products where id='${unpriced.id}';`)], [null, "t"]);
+  assert.match((await call("POST", "/cms/collections/products/status", { token: admin, body: { recordIds: [unpriced.id], publishStatus: "queued_to_publish" }, status: 400 })).message, /Price is required/);
+  await call("DELETE", `${records("products")}/${unpriced.id}`, { token: admin });
   await renameTeapot("Unpublished teapot");
   const catalogue = () => query(`select md5(string_agg(t::text,'' order by id)) from ${a}.products t;`);
   const sold = catalogue();
@@ -216,14 +229,82 @@ try {
     record: { ...edited, values: { ...edited.values, title: "Closing" }, publishStatus: "draft" } } });
   const mistake = await call("POST", "/cms/publish", { token: admin, body: { collectionId: "custom-news", reviewed: await queue("shop", [["custom-news", article.id]]) } });
   assert.deepEqual(await news(), ["Closing"]);
-  const restored = await call("POST", "/cms/history", { token: admin, body: { revision: published.revision, confirm: true, expectedRevision: mistake.revision } });
+  const { changing } = await call("POST", "/cms/history", { token: admin, body: { revision: published.revision, confirm: true, expectedRevision: mistake.revision } });
+  assert.deepEqual(changing.map(({ id }) => id), [article.id]);
+  assert.deepEqual([live(), marker(), await news()], [mistake.revision, mistake.revision, ["Closing"]]);
+  const restored = await call("POST", "/cms/publish", { token: admin, body: { collectionId: "custom-news", reviewed: await queue("shop", [["custom-news", article.id]]) } });
   assert.deepEqual([live(), marker()], [restored.revision, restored.revision]);
   assert.deepEqual(await news(), ["Opening"]);
-  const [version] = await newest();
-  assert.deepEqual([version.revision, version.event], [restored.revision, "restored"]);
   assert.equal(catalogue(), sold);
   assert.equal((await call("GET", "/shop/products")).products[0].title, "Teapot");
   await renameTeapot("Teapot");
+
+  // A web address of a live product, which reviews name it by --------------------
+  const cup = await call("POST", records("products"), { token: admin, body: { values: { ...product, title: "Cup", slug: "cup", sku: "CUP-1" } } });
+  await call("POST", "/cms/publish", { token: admin, body: { collectionId: "products", reviewed: await queue("shop", [["products", cup.id], ["products", made.id]]) } });
+  for (const [slug, title] of [["teapot", "Pours well"], ["cup", "Holds tea"]]) {
+    await call("POST", records("product-reviews"), { token: admin, body: { values: { title, product: slug, customerName: "Ada", rating: "5", approved: true } } });
+  }
+  const reviewed2 = async (slug, status) => (await call("GET", `/shop/products/${slug}/reviews`, { status })).reviews?.map(({ title }) => title);
+  const move = async (id, slug, status = 200) => {
+    const saved = await call("GET", `${records("products")}/${id}`, { token: admin });
+    await call("PUT", `${records("products")}/${id}`, { token: admin, status, body: { expectedModifiedAt: saved.modifiedAt, record: { ...saved, values: { ...saved.values, slug }, publishStatus: "draft" } } });
+  };
+  const publishBoth = async () => call("POST", "/cms/publish", { token: admin, body: { reviewed: await queue("shop", [["products", made.id], ["products", cup.id], ["custom-news", article.id]]) } });
+  await move(made.id, "tea-pot");
+  assert.deepEqual(await reviewed2("teapot"), ["Pours well"], "a saved address changes nothing on the website");
+  // A draft may use the address meanwhile. Its own rename leaves the live product's reviews alone.
+  const draft = await call("POST", records("products"), { token: admin, body: { values: { ...product, title: "Draft", slug: "teapot", sku: "DRAFT-1" } } });
+  await move(draft.id, "elsewhere");
+  assert.deepEqual(await reviewed2("teapot"), ["Pours well"]);
+  await call("DELETE", `${records("products")}/${draft.id}`, { token: admin });
+  assert.equal((await publishBoth()).published, 3, "it publishes, together with other items");
+  await call("GET", "/shop/products/teapot", { status: 404 });
+  assert.deepEqual(await reviewed2("tea-pot"), ["Pours well"]);
+  await move(made.id, "teapot");
+  await publishBoth();
+  // Its reviews move only with a live product, so its new address is published before it is taken down.
+  const takeDown = (status) => call("POST", records("products").replace(/records$/, "status"), { token: admin, status, body: { recordIds: [cup.id], publishStatus: "not_published" } });
+  await move(made.id, "between");
+  await move(cup.id, "teapot");
+  await takeDown(400);
+  await publishBoth();
+  const [cupLeaving] = await takeDown(200);
+  // Its reviews can't follow it off the website, so its address stays while it waits.
+  await move(cup.id, "cup", 400);
+  await call("POST", "/cms/publish", { token: admin, body: { collectionId: "products", reviewed: [{ collectionId: "products", id: cup.id, modifiedAt: cupLeaving.modifiedAt }] } });
+  assert.deepEqual([await reviewed2("between"), await reviewed2("teapot")], [["Pours well"], ["Holds tea"]]);
+  await move(cup.id, "cup", 400);
+  await publishBoth();
+  await move(cup.id, "cup");
+  await move(made.id, "teapot");
+  await publishBoth();
+  assert.deepEqual([await reviewed2("teapot"), await reviewed2("cup")], [["Pours well"], ["Holds tea"]]);
+  // Two products swap addresses in one publish.
+  await move(made.id, "between");
+  await move(cup.id, "teapot");
+  await move(made.id, "cup");
+  await publishBoth();
+  assert.deepEqual([await reviewed2("cup"), await reviewed2("teapot")], [["Pours well"], ["Holds tea"]]);
+  await move(made.id, "between");
+  await move(cup.id, "cup");
+  await move(made.id, "teapot");
+  await publishBoth();
+  assert.deepEqual([await reviewed2("teapot"), await reviewed2("cup")], [["Pours well"], ["Holds tea"]]);
+  query(`delete from ${a}.product_reviews; delete from ${a}.products where id='${cup.id}';`);
+  // A product comes off at the next publish, together with where its visitors go, and back the same way.
+  const teapot = async publishStatus => (await call("POST", "/cms/collections/products/status", { token: admin, body: { recordIds: [made.id], publishStatus,
+    ...(publishStatus === "not_published" && { redirect: { targetUrl: "/shop", statusCode: "302" } }) } }))[0];
+  const release = async ({ id, modifiedAt }) => call("POST", "/cms/publish", { token: admin, body: { collectionId: "products", reviewed: [{ collectionId: "products", id, modifiedAt }] } });
+  const away = async () => (await call("GET", "/content/redirects")).redirects;
+  const leaving = await teapot("not_published");
+  assert.equal(leaving.publishStatus, "queued_to_unpublish");
+  assert.deepEqual([(await call("GET", "/shop/products")).products.length, await away()], [1, []]);
+  await release(leaving);
+  assert.deepEqual([(await call("GET", "/shop/products")).products, (await away()).map(({ sourcePath, targetUrl, statusCode }) => [sourcePath, targetUrl, statusCode])],
+    [[], [["shop/teapot", "/shop", 302]]]);
+  await release(await teapot("queued_to_publish"));
+  assert.deepEqual([(await call("GET", "/shop/products")).products.length, await away(), live() === marker()], [1, [], true]);
 
   // Shoppers ---------------------------------------------------------------------
   const other = contents(b);
@@ -231,6 +312,14 @@ try {
   const account = await call("POST", "/auth/sign-up", { body: shopper });
   await call("POST", "/auth/sign-in", { site: "journal", body: { ...shopper, scope: "shop" }, status: 401 });
   await call("GET", "/shop/orders", { token: account.token, site: "journal", status: 401 });
+
+  // Signing out ends every login the account has, so a copied token stops working.
+  const copied = account.token;
+  await call("GET", "/auth/access", { token: copied });
+  await call("POST", "/auth/sign-out", { token: copied });
+  await call("GET", "/auth/access", { token: copied, status: 401 });
+  await call("GET", "/shop/orders", { token: copied, status: 401 });
+  account.token = (await call("POST", "/auth/sign-in", { body: { ...shopper, scope: "shop" } })).token;
 
   const cart = { cart: { lines: [{ slug: "teapot", quantity: 1 }], updatedAt: new Date().toISOString() }, lineRevisions: { teapot: randomUUID() } };
   const saveCart = (revision, status) => call("POST", "/shop/cart", { token: account.token, body: { action: "save", revision, snapshot: cart }, status });
@@ -251,6 +340,41 @@ try {
   await call("GET", `/shop/orders/${order.orderNumber}`, { token: account.token, site: "journal", status: 401 });
   assert.equal(query(`select inventory from ${a}.products;`), "3");
   assert.equal(contents(b), other, "a checkout left the other shop alone");
+
+  // Editing a product while it sells ------------------------------------------
+  {
+    const path = `${records("products")}/${made.id}`;
+    const read = () => call("GET", path, { token: admin });
+    const save = (from, values, more) => call("PUT", path, { token: admin, body: { expectedModifiedAt: from.modifiedAt, stockFrom: from.values.inventory,
+      record: { ...from, values: { ...from.values, ...values }, ...more } } });
+    // What a checkout does to stock, without an order.
+    const sell = quantity => query(`select ${a}.simulated_stock(${literal(JSON.stringify([{ id: made.id, slug: "teapot", price: 25, currency: "USD", quantity, preorder: false }]))}::jsonb, 5, false);`);
+    const live = async () => (await call("GET", "/shop/products")).products[0];
+    const opened = await read();
+    assert.deepEqual([opened.values.inventory, opened.publishStatus], [3, "published"]);
+    // The last units sell while the editor is open, and one more between the save's own read and write.
+    sell(2);
+    beforeProductWrite = () => sell(1);
+    const renamed = await save(opened, { title: "Tall teapot" });
+    assert.deepEqual([renamed.values.inventory, renamed.values.availability, renamed.publishStatus], [0, "out_of_stock", "draft"]);
+    assert.deepEqual([(await live()).title, (await live()).availability], ["Teapot", "out_of_stock"]);
+    // Ten arrive. They sell at once, and the new title still waits.
+    const restocked = await save(renamed, { inventory: 10 });
+    assert.deepEqual([(await live()).title, (await live()).inventory, (await live()).availability], ["Teapot", 10, "in_stock"]);
+    // Five more, typed over the 10, while one sells before the save and two during it.
+    sell(1);
+    beforeProductWrite = () => sell(2);
+    assert.equal((await save(restocked, { inventory: 15 })).values.inventory, 12);
+    const queued = await save(await read(), {}, { publishStatus: "queued_to_publish" });
+    sell(12);
+    await call("POST", "/cms/publish", { token: admin, body: { collectionId: "products", reviewed: [{ collectionId: "products", id: made.id, modifiedAt: queued.modifiedAt }] } });
+    assert.deepEqual([(await live()).title, (await live()).inventory, (await live()).availability], ["Tall teapot", 0, "out_of_stock"]);
+    // Without the count it was read with, the number is the new count.
+    const last = await read();
+    await call("PUT", path, { token: admin, body: { expectedModifiedAt: last.modifiedAt, record: { ...last, values: { ...last.values, title: "Teapot", inventory: 3 }, publishStatus: "queued_to_publish" } } });
+    await call("POST", "/cms/publish", { token: admin, body: { collectionId: "products" } });
+    assert.deepEqual([(await live()).title, (await live()).inventory], ["Teapot", 3]);
+  }
   assert.equal(query("select count(*) from source_private.records where collection in ('orders','customers','products');"), "0", "no shop record reaches the content store");
   assert.equal((await call("GET", records("orders"), { token: admin })).total, 1);
   assert.equal((await call("GET", records("orders"), { token: admin, site: "journal" })).total, 0);
@@ -344,7 +468,8 @@ try {
     const [key, secret] = ["cedar-house/" + slug, `fixture-payment-secret-for-${slug}-website`];
     const account = { provider: "fixture", mode: slug === "shop" ? "live" : "test", fingerprint: "fixture" };
     let payment;
-    const references = ["pay_" + slug, "pay_late", "pay_short", "pay_notice", "pay_nobody"];
+    let silent = false;
+    const references = ["pay_" + slug, "pay_late", "pay_short", "pay_notice", "pay_nobody", "pay_silent", "pay_next"];
     const server = createServer(async (request, response) => {
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
@@ -354,14 +479,16 @@ try {
         const { attemptId, amountMinor, currency } = JSON.parse(text);
         payment = { attemptId, amountMinor, currency, status: "pending", reference: references.shift(), redirectUrl: "https://pay.example.test/" + slug };
       }
-      const reply = JSON.stringify(request.url === websitePaymentPaths.describe
+      const status = silent && request.url === websitePaymentPaths.retrieve ? 503 : 200;
+      const reply = JSON.stringify(status === 503 ? { error: { code: "provider_unavailable" } } : request.url === websitePaymentPaths.describe
         ? { ...account, methods: ["card"], currencies: { usd: { min: 50, max: 99_999_999 } } } : { account, payment });
-      response.setHeader(paymentSignatureHeader, await signPaymentMessage(secret, { kind: "reply", request: signature, status: 200, site: key, body: reply }));
+      response.setHeader(paymentSignatureHeader, await signPaymentMessage(secret, { kind: "reply", request: signature, status, site: key, body: reply }));
+      response.statusCode = status;
       response.end(reply);
     });
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
-    websites.push({ server, slug, secret, pay: (reported) => { payment = { ...payment, status: "paid", redirectUrl: undefined, ...reported }; } });
+    websites.push({ server, slug, secret, silence: (value) => { silent = value; }, pay: (reported) => { payment = { ...payment, status: "paid", redirectUrl: undefined, ...reported }; } });
     document.workspaces.find(x => x.key === "cedar-house").sites.find(x => x.slug === slug).siteUrl = `http://127.0.0.1:${server.address().port}`;
     const prefix = `WORKSPACE_CEDAR_HOUSE__SITE_${slug.toUpperCase()}_`;
     Object.assign(process.env, { [prefix + "PAYMENT_PROVIDER"]: "website", [prefix + "PAYMENT_SITE_SECRET"]: secret, CRON_SECRET: "fixture-worker-secret-of-32-characters" });
@@ -383,7 +510,7 @@ try {
     assert.equal((await call("POST", "/shop/checkout", { key: randomUUID(), body, status: 401 })).code, "membership_signin_required");
     for (const { slug, pay } of websites) {
       const token = slug === "shop" ? account.token : undefined;
-      const { payment } = await call("POST", "/shop/checkout", { site: slug, token, key: randomUUID(), body, status: 201 });
+      const { payment } = await call("POST", "/shop/checkout", { site: slug, token, key: randomUUID(), body, status: 201, headers: { "X-Visit-Source": JSON.stringify({ ads: [], pages: ["/" + slug] }) } });
       assert.equal(payment.redirectUrl, "https://pay.example.test/" + slug);
       pay();
     }
@@ -391,11 +518,13 @@ try {
     await configure(1, {});
     assert.equal((await recover()).checked, 0, "a fresh payment is left to the shopper and the notice");
     for (const shop of [a, b]) query(`update ${shop}.finance_checkout_attempts set created_at = now() - interval '10 minutes' where status = 'pending';`);
-    const { checked, paid, review } = await recover();
-    assert.deepEqual({ checked, paid, review }, { checked: 2, paid: 2, review: [] });
+    // Two runs at once, as when one takes longer than a minute, check each payment once.
+    const runs = await Promise.all([recover(), recover()]);
+    const sum = (count) => runs.reduce((total, run) => total + run[count], 0);
+    assert.deepEqual([sum("checked"), sum("paid"), runs.flatMap(({ review }) => review)], [2, 2, []]);
     assert.deepEqual((await access()).roles, ["paid"], "recovered payment honors the role at reservation");
     for (const [shop, reference] of [[a, "pay_shop"], [b, "pay_journal"]]) {
-      assert.equal(query(`select o.payment_status || '|' || t.provider_reference from ${shop}.orders o join ${shop}.finance_checkout_attempts t on t.id = o.payment_attempt_id;`), "paid|" + reference);
+      assert.equal(query(`select o.payment_status || '|' || t.provider_reference || '|' || o.visit_source from ${shop}.orders o join ${shop}.finance_checkout_attempts t on t.id = o.payment_attempt_id;`), `paid|${reference}|{"ads":[],"pages":["/${reference.slice(4)}"]}`);
     }
     assert.equal((await recover()).checked, 0);
 
@@ -429,16 +558,22 @@ try {
     }
     assert.equal(stored(), facts);
 
-    // Closed by hand while the customer's page is still open, then paid. This notice is lost too.
+    // Closed by hand while the customer's page is still open, then paid. This notice is lost too. The item
+    // is still there, so it becomes the order it was meant to be, even though the site is archived by now.
     const { payment } = await call("POST", "/shop/checkout", { key: randomUUID(), body: { ...checkout(), paymentMethod: "card" }, status: 201 });
     const decide = action => call("POST", "/finance/resolve", { token: admin, body: { attemptId: payment.attemptId, action } });
+    const units = () => Number(query(`select inventory from ${a}.products where id='${made.id}';`));
+    const held = units();
     await decide("close_unpaid");
+    assert.equal(units(), held + 1);
+    await call("DELETE", site("shop"), { token: owner });
     websites[0].pay();
     const late = await recover();
-    assert.deepEqual([late.checked, late.paid, late.review], [1, 0, ["cedar-house/shop"]]);
-    assert.deepEqual(await paymentsToReview(), [{ id: payment.attemptId, status: "expired", issue: "late_payment", reference: "pay_late" }]);
+    assert.deepEqual([late.checked, late.paid, late.review], [1, 1, []]);
+    await call("POST", site("shop") + "/restore", { token: owner });
+    assert.equal(units(), held);
+    assert.equal(query(`select shipping_address || '|' || payment_status from ${a}.orders where payment_attempt_id='${payment.attemptId}';`), "1 Road|paid");
     assert.equal((await recover()).checked, 0);
-    await decide("late_payment_handled");
 
     // The website reports another amount. The order isn't paid, and the list shows what arrived.
     const short = await call("POST", "/shop/checkout", { key: randomUUID(), body: { ...checkout(), paymentMethod: "card" }, status: 201 });
@@ -459,6 +594,7 @@ try {
     assert.equal(query(`select unpaid_order is null from ${a}.finance_checkout_attempts where id='${short.payment.attemptId}';`), "t",
       "the customer's details go once it is handled");
 
+    query(`update ${a}.products set inventory=5 where id='${made.id}';`);
     // Archived while a customer is paying. The website's notice still makes it an order.
     const settings = await call("GET", site("shop") + "/features", { token: admin });
     const startPayment = () => call("POST", "/shop/checkout", { key: randomUUID(), body: { ...checkout(), paymentMethod: "card" }, status: 201 });
@@ -495,6 +631,48 @@ try {
     await recover();
     assert.equal(attemptOf(leaving), "expired|true");
     await call("POST", site("shop") + "/restore", { token: owner });
+
+    // The last one is held for whoever starts paying first. Their provider never says anything, as PayFast
+    // does for an abandoned payment, and the site is archived meanwhile. The time limit frees it all the same.
+    const stock = () => query(`select inventory::int || '|' || (published_data->>'inventory') from ${a}.products where id='${made.id}';`);
+    query(`update ${a}.products set inventory=1, published_data=published_data||'{"inventory":1}' where id='${made.id}';`);
+    const silent = await startPayment();
+    const refused = await call("POST", "/shop/checkout", { key: randomUUID(), status: 400,
+      body: { ...checkout(), customer: { email: "second@example.test", name: "Second" }, paymentMethod: "card" } });
+    assert.deepEqual([refused.message, stock()], ['"Teapot" is out of stock.', "0|0"]);
+    websites[0].silence(true);
+    await call("DELETE", site("shop"), { token: owner });
+    const wait = minutes => query(`update ${a}.finance_checkout_attempts set created_at = created_at - interval '${minutes} minutes', recovery_after = recovery_after - interval '${minutes} minutes' where id='${silent.payment.attemptId}';`);
+    wait(34);
+    const early = await recover();
+    assert.deepEqual([early.checked, early.unavailable, stock()], [1, 1, "0|0"]);
+    wait(1);
+    const over = await recover();
+    assert.deepEqual([over.checked, over.expired, over.review, stock()], [1, 1, [], "1|1"]);
+    assert.equal(query(`select closed_by from ${a}.finance_checkout_attempts where id='${silent.payment.attemptId}';`), "time limit");
+    await call("POST", site("shop") + "/restore", { token: owner });
+    // The next shopper gets it. The first one pays after all, which makes no order and is left to a person.
+    websites[0].silence(false);
+    const next = await startPayment();
+    websites[0].pay({ attemptId: silent.payment.attemptId, reference: "pay_silent" });
+    const after = await recover();
+    assert.deepEqual([after.checked, after.paid, after.review], [1, 0, ["cedar-house/shop"]]);
+    assert.equal(stock(), "0|0");
+    assert.deepEqual(await paymentsToReview().then(rows => rows.map(({ id, issue }) => [id, issue])),
+      [[silent.payment.attemptId, "late_payment"], [query(`select id from ${a}.finance_checkout_attempts where status='pending';`), null]]);
+    assert.equal(query(`select count(*) from ${a}.orders where payment_attempt_id='${silent.payment.attemptId}';`), "0");
+    // Staff keep the sale. That waits for stock, and makes one order however often they ask.
+    const createOrder = status => call("POST", "/finance/resolve", { token: admin, status, body: { attemptId: silent.payment.attemptId, action: "create_order" } });
+    assert.equal((await call("GET", "/finance/recovery", { token: admin })).attempts[0].canCreateOrder, true);
+    assert.equal((await createOrder(409)).code, "not_enough_stock");
+    query(`update ${a}.products set inventory=1 where id='${made.id}';`);
+    for (let press = 0; press < 2; press++) assert.deepEqual(await createOrder(), { attemptId: silent.payment.attemptId, status: "paid" });
+    assert.equal(query(`select count(*) || '|' || min(shipping_address) from ${a}.orders where payment_attempt_id='${silent.payment.attemptId}';`), "1|1 Road");
+    assert.equal(stock(), "0|0");
+    assert.equal((await paymentsToReview()).length, 1);
+    websites[0].pay({ attemptId: next.payment.attemptId, reference: "pay_next", status: "expired" });
+    query(`update ${a}.finance_checkout_attempts set created_at = now() - interval '10 minutes' where status = 'pending';`);
+    assert.equal((await recover()).expired, 1);
   } finally {
     for (const { server } of websites) server.close();
   }
@@ -520,6 +698,55 @@ try {
   assert.equal((await call("GET", "/shop/products")).products[0].title, "Teapot");
   await call("GET", `/shop/orders/${order.orderNumber}`, { token: account.token });
 
+  // Deleting a person's details ---------------------------------------------------
+  // The forms suite ends with an installation without 005. This one has forms again.
+  query("alter function public.source_forms_off(text,text,text,text,text,jsonb) rename to source_forms; alter function public.source_form_submit_off(text,text,jsonb) rename to source_form_submit;");
+  const contact = (email, name = "Ada") => call("POST", "/forms/submit", { body: { form: "contact", name, email, message: "Ask ada@example.test" }, key: randomUUID(), status: 201 });
+  await contact(shopper.email);
+  await contact("someone@example.test", "Someone");
+  const details = (body, options) => call("POST", "/cms/people/details", { token: admin, body, ...options });
+  const erase = (body, options) => call("POST", "/cms/people/details/delete", { token: admin, body, ...options });
+  await details({ email: shopper.email }, { token: editor, status: 403 });
+  assert.equal((await details({ email: shopper.email }, { site: "journal" })).profile, null, "the other shop never had this account");
+  // The payments above left ended checkouts of hers. Here one ended unpaid, and another has money that somebody still has to look at.
+  query(`update ${a}.finance_checkout_attempts set unpaid_order=null where status in ('failed','expired');`);
+  const unpaid = (issue) => query(`update ${a}.finance_checkout_attempts set recovery_issue=${issue}, unpaid_order='{"customer_name":"Ada","customer_email":"ADA@example.test","items":"[]"}'
+    where id=(select id from ${a}.finance_checkout_attempts where status in ('failed','expired') and unpaid_order is null and recovery_issue is null order by id limit 1);`);
+  unpaid("null"); unpaid("'late_payment'");
+  const seen = await details({ email: "ADA@example.test" });
+  assert.deepEqual([seen.name, Boolean(seen.accountId), seen.signInOnly, seen.submissions.map(({ form }) => form), seen.mentions.map(({ form, from }) => [form, from]), seen.checkouts, seen.payments],
+    ["Ada", true, true, ["Contact"], [["Contact", "Someone"]], 1, 1]);
+  assert.ok(seen.profile.includes("Email") && seen.orders > 0);
+  const orderRows = () => query(`select md5(string_agg((to_jsonb(o) - 'shop_customer_id' - 'updated_at' - 'visit_source')::text,'' order by id)) from ${a}.orders o;`);
+  const ordersBefore = orderRows();
+  // Each order remembers what brought the buyer, and so does a payment that isn't settled yet.
+  query(`alter table ${a}.orders disable trigger finance_guard_paid_order_update; update ${a}.orders set visit_source='{"pages":["/"]}'; alter table ${a}.orders enable trigger finance_guard_paid_order_update;`);
+  assert.equal((await details({ email: shopper.email })).broughtBy, true);
+  const waiting = query(`update ${a}.finance_checkout_attempts set checkout_payload='{"order":{"customer_email":"ADA@example.test ","total":1,"visit_source":"private"}}'
+    where id=(select id from ${a}.finance_checkout_attempts where status='paid' order by id limit 1) returning id;`).split("\n")[0];
+  await contact(shopper.email);
+  await erase({ email: shopper.email, revision: seen.revision }, { token: editor, status: 403 });
+  assert.equal((await erase({ email: shopper.email, revision: seen.revision }, { status: 409 })).code, "conflict");
+  // Without the database update nothing goes, and the message says why.
+  query("alter function public.source_delete_person(text,text,text,text,jsonb) rename to source_delete_person_off;");
+  const latest = await details({ email: shopper.email });
+  assert.equal((await erase({ email: shopper.email, revision: latest.revision }, { status: 503 })).code, "people_not_installed");
+  query("alter function public.source_delete_person_off(text,text,text,text,jsonb) rename to source_delete_person;");
+  assert.equal((await details({ email: shopper.email })).revision, latest.revision);
+  await erase({ email: shopper.email, revision: latest.revision });
+  const after = await details({ email: shopper.email });
+  assert.deepEqual([after.name, after.accountId, after.profile, after.submissions, after.orders, after.mentions.length, after.checkouts, after.payments, after.broughtBy], ["", null, null, [], seen.orders, 1, 0, 1, false]);
+  // Somebody handles that payment, and its details go too.
+  query(`update ${a}.finance_checkout_attempts set recovery_issue=null, unpaid_order=null where recovery_issue='late_payment' and unpaid_order->>'customer_email'='ADA@example.test';`);
+  assert.equal(orderRows(), ordersBefore, "orders only lose the link to the profile and what brought her");
+  assert.equal(query(`select count(*) from ${a}.orders where (visit_source is null) <> (lower(btrim(customer_email))='${shopper.email}');`), "0");
+  assert.equal(query(`select checkout_payload from ${a}.finance_checkout_attempts where id='${waiting}';`), '{"order": {"total": 1, "customer_email": "ADA@example.test "}}');
+  query(`update ${a}.finance_checkout_attempts set checkout_payload='{}' where id='${waiting}';`);
+  assert.equal(query(`select count(*) from ${a}.shop_saved_carts;`), "0");
+  await call("GET", "/shop/orders", { token: account.token, status: 401 });
+  const again = await call("POST", "/auth/sign-up", { body: shopper });
+  assert.deepEqual((await call("GET", "/shop/orders", { token: again.token })).orders, [], "a new account doesn't get the earlier orders");
+
   // An empty shop turns off through the API, and stays installed.
   await call("PATCH", site("second") + "/features", { token: admin, body: { features: ["forms"] } });
   await call("GET", "/shop/products", { site: "second", status: 404 });
@@ -533,9 +760,7 @@ try {
     return refusal.message;
   });
   const wholeWorkspace = "/cms/agency/workspaces/cedar-house";
-  payments("payable_until=now()+interval '30 minutes'");
-  assert.match(await refusedDeletion(site("shop"), "payments_unsettled"), /payment page may still be open\. Wait up to 30 minutes/);
-  payments("payable_until=null, " + unhandled);
+  payments(unhandled);
   assert.match(await refusedDeletion(site("shop"), "payments_unsettled"), /^Money arrived for 1 checkout /);
   await resolvePayment("late_payment_handled");
 
@@ -547,7 +772,9 @@ try {
   closedEarlier();
   payments("status='pending'");
   assert.match(await refusedDeletion(wholeWorkspace, "payments_unsettled"), /^1 payment is still open on .+\. Wait for it to finish\.$/);
-  payments(unhandled);
+  payments("status='expired', payable_until=now()+interval '30 minutes'");
+  assert.match(await refusedDeletion(wholeWorkspace, "payments_unsettled"), /payment page may still be open\. Wait up to 30 minutes/);
+  payments("payable_until=null, " + unhandled);
   assert.match(await refusedDeletion(wholeWorkspace, "payments_unsettled"), /^Money arrived for 1 checkout .* restore it first\.$/);
   await call("POST", site("shop") + "/restore", { token: owner });
   await resolvePayment("late_payment_handled");

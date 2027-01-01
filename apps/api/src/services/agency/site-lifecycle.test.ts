@@ -59,9 +59,10 @@ function setup(t: TestContext, env: Record<string, string> = {}, doc = sampleAge
 
 const sites = "workspaces/cedar-house/sites";
 const hosted = {
-  SOURCE_MANAGED_SITES: "1", SOURCE_SHARED_CMS: "1", SOURCE_GITHUB_TOKEN: "github-token-value",
-  SOURCE_GITHUB_ORG: "Studio", SOURCE_WEB_TEMPLATE: "template", SOURCE_VERCEL_TOKEN: "vercel-token-value",
-  SOURCE_VERCEL_TEAM_ID: "team_example", SOURCE_REPO_VISIBILITY: "private",
+  AGENCY_SUPABASE_URL: "https://db.example.test", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture-database-key",
+  SOURCE_GITHUB_TOKEN: "github-token-value",
+  SOURCE_GITHUB_ORG: "Studio", SOURCE_VERCEL_TOKEN: "vercel-token-value",
+  SOURCE_VERCEL_TEAM_ID: "team_example",
   SOURCE_API_ORIGIN: "https://api.example.org", R2_PUBLIC_ORIGIN: "https://media.example.org",
   SOURCE_STAGING_KEY: "staging-master-key-for-fixtures-only"
 };
@@ -101,13 +102,13 @@ function providers(t: TestContext) {
       return state.bucket === undefined ? missing() : Response.json({ result: { name: "bucket", creation_date: state.bucket } });
     }
     if (hostname === "api.github.com") {
-      if (pathname === "/repos/Studio/template") return Response.json({ full_name: "Studio/template", is_template: true, default_branch: "main" });
+      if (pathname === "/repos/Studio/three-acts-web") return Response.json({ full_name: "Studio/three-acts-web", is_template: true, default_branch: "main" });
       if (pathname.endsWith("/generate")) {
         return write("repo", () => {
           const repo: Repo = {
             id: 100 + state.repos.size, full_name: "Studio/" + body.name, owner: { login: "Studio" }, private: body.private,
             visibility: body.private ? "private" : "public", fork: false, default_branch: "main",
-            template_repository: { full_name: "Studio/template" }, created_at: new Date().toISOString(), commits: 1
+            template_repository: { full_name: "Studio/three-acts-web" }, created_at: new Date().toISOString(), commits: 1
           };
           state.repos.set(body.name, repo);
           return repo;
@@ -213,14 +214,11 @@ test("a shop is archived in one step, and its workspace is deleted only once eve
 
   // Only what a person has to do keeps a shop from being archived. Open payments settle afterwards.
   const page = row("expired", null, new Date(Date.now() + 40 * 60_000).toISOString());
-  const late = "Money arrived for 1 checkout on Shop after it ended. Check it at the top of Orders, then mark it as handled.";
+  const late = "Money arrived for 1 checkout on Shop after it ended. Check it at the top of Orders and decide what to do.";
   const cases: [Row[], string][] = [
     [[row("expired", "late_payment"), row("pending")], late],
-    [[page, row("reserved")],
-      "1 payment on Shop was closed, but the customer’s payment page may still be open. Wait up to 40 minutes, then try again."],
-    [[page, page, row("failed", "mismatch"), row("expired", "credentials"), row("pending")],
-      "Money arrived for 2 checkouts on Shop after they ended. Check them at the top of Orders, then mark them as handled. " +
-      "2 payments on Shop were closed, but the customers’ payment pages may still be open. Wait up to 40 minutes, then try again."]
+    [[page, row("failed", "mismatch"), row("expired", "credentials"), row("pending")],
+      "Money arrived for 2 checkouts on Shop after they ended. Check them at the top of Orders and decide what to do."]
   ];
   for (const [rows, message] of cases) {
     found = rows;
@@ -228,7 +226,7 @@ test("a shop is archived in one step, and its workspace is deleted only once eve
   }
   found = { status: 500, code: "XX000" };
   refused(await archive(), 503, "payment_attempts_unavailable");
-  found = [row("reserved"), row("pending", "unavailable")];
+  found = [page, row("reserved"), row("pending", "unavailable")];
   refused(await api("DELETE", shop, daniel), 403, "forbidden");
   const before = await stored();
   data(await archive());
@@ -242,7 +240,8 @@ test("a shop is archived in one step, and its workspace is deleted only once eve
   t.mock.timers.tick(59_000);
   refused(await remove(), 409, "shop_closing");
   t.mock.timers.tick(1000);
-  assert.equal(await unsettled(remove), "2 payments are still open on Shop. Wait for them to finish.");
+  assert.equal(await unsettled(remove), "2 payments are still open on Shop. Wait for them to finish. " +
+    "1 payment on Shop was closed, but the customer’s payment page may still be open. Wait up to 39 minutes, then try again.");
   found = [page];
   assert.match(await unsettled(remove), /Wait up to 39 minutes, then try again\.$/);
   // Nobody can open an archived site, so it has to come back once a person is needed.
@@ -456,7 +455,7 @@ test("a name taken between two attempts is refused rather than claimed", async t
   assert.equal((await binding()).pending, undefined);
   state.fail = undefined;
   state.repos.set("launch", { id: 5, full_name: "Studio/launch", owner: { login: "Studio" }, private: true, visibility: "private", fork: false,
-    default_branch: "main", template_repository: { full_name: "Studio/template" }, created_at: new Date().toISOString(), commits: 1 });
+    default_branch: "main", template_repository: { full_name: "Studio/three-acts-web" }, created_at: new Date().toISOString(), commits: 1 });
   const second = await retry();
   assert.equal(second.state, "failed");
   assert.match(second.problem!.message, /there before this attempt/);

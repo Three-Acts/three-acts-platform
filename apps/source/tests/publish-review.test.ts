@@ -41,6 +41,20 @@ test("queue combines collections by recency and keeps their original identities 
   assert.equal(changes[0].modifiedAt, "2026-01-03T00:00:00Z");
 });
 
+test("items that come off the website are part of the queue, and say so", async () => {
+  const live = { title: "Live", slug: "old" };
+  const page = { ...row("faq", 3), values: { pageName: "FAQ", pagePath: "/faq", offline: true }, liveValues: { pageName: "FAQ", pagePath: "/faq" } };
+  const records = [row("new", 1), { ...row("leaving", 2, "queued_to_unpublish"), values: { title: "Edited", slug: "new" }, liveValues: live }];
+  const changes = await loadQueuedChanges({
+    listCollections: async () => [articles, { ...articles, id: "page-settings", titleField: "pageName", queuedCount: 1 }],
+    listRecords: async (id, options) => {
+      const rows = (id === "articles" ? records : [page]).filter(({ publishStatus }) => publishStatus === options?.publishStatus);
+      return { records: rows, total: rows.length };
+    }
+  }, new AbortController().signal);
+  assert.deepEqual(changes.map(({ id, leaving, addressChange }) => [id, leaving, addressChange]), [["faq", true, undefined], ["leaving", true, undefined], ["new", undefined, undefined]]);
+});
+
 test("incomplete or duplicated rows cannot be confirmed as a complete review", async () => {
   for (const records of [[], [row("a", 1)], [row("a", 1), row("a", 2)]]) {
     await assert.rejects(loadQueuedChanges({

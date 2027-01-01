@@ -78,7 +78,7 @@ test("the grace period protects delayed replacements and orphaned bytes are recl
   await assert.rejects(createRecord(library.id, values(abandoned.url)), /no longer pending/);
 });
 
-test("signed targets are staged before issuing the receipt, ordinary field uploads are excluded, references survive", async (t) => {
+test("signed targets are staged before issuing the receipt, an unsaved field upload is reclaimed, references survive", async (t) => {
   class Direct extends MemoryBlobStore {
     async prepareUpload(input: { bucket: string; path: string }) {
       const { url, path } = await this.upload({ ...input, contentType: "image/jpeg", data: Buffer.from("a") });
@@ -93,9 +93,9 @@ test("signed targets are staged before issuing the receipt, ordinary field uploa
   const articles = collectionRegistry.find(({ id }) => id === "articles")!;
   const other = await uploadAsset(articles.id, "coverImage", { ...metadata, data: "YQ==" });
   await store.insertRecords(articles, [{ values: { coverImage: JSON.stringify({ src: url }) }, publishStatus: "draft" }]);
-  assert.equal((await store.listFileDeletions()).length, 1);
+  assert.equal((await store.listFileDeletions()).length, 2);
   await publish(25);
-  assert.ok(blobs.has(other.url));
+  assert.ok(!blobs.has(other.url));
   assert.ok(blobs.has(url));
 });
 

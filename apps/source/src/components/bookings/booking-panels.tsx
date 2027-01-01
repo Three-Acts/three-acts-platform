@@ -93,6 +93,8 @@ type NewBookingPanelProps = {
 /** A booking someone makes by phone or at the desk. */
 export function NewBookingPanel({ form, onAdded, onClose, onStart, start }: NewBookingPanelProps) {
   const id = useId();
+  // Kept while the panel is open, so adding again after a lost connection never books twice.
+  const [bookingId] = useState(() => crypto.randomUUID());
   const { list } = useWorkspaceActions();
   const { setSettingsDirty } = useNavigationGuard();
   const records = useRecordList(selectRecords);
@@ -124,7 +126,7 @@ export function NewBookingPanel({ form, onAdded, onClose, onStart, start }: NewB
     setBusy(true);
     try {
       const fields = Object.fromEntries(Object.entries(answers).filter(([, value]) => value !== ""));
-      const saved = await list.addBooking({ form: form.id as `custom-${string}`, name: name.trim(), ...(email.trim() ? { email: email.trim() } : {}), fields, booking: request });
+      const saved = await list.addBooking({ id: bookingId, form: form.id as `custom-${string}`, name: name.trim(), ...(email.trim() ? { email: email.trim() } : {}), fields, booking: request });
       setSettingsDirty(false);
       onAdded(saved);
     } catch (error) {

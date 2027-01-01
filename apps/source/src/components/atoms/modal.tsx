@@ -15,12 +15,14 @@ type ModalProps = {
   /** Where focus goes on closing, when the control that opened it is gone. */
   finalFocus?: () => HTMLElement | true;
   footer?: ReactNode;
+  /** Beside the footer's actions, at the left edge. */
+  footerStart?: ReactNode;
   onClose: () => void;
   open: boolean;
   title: string;
 };
 
-export function Modal({ bodyClassName, children, className, finalFocus, footer, onClose, open, title }: ModalProps) {
+export function Modal({ bodyClassName, children, className, finalFocus, footer, footerStart, onClose, open, title }: ModalProps) {
   // Base UI can't know the opener of a dialog that mounts already open, so note it here.
   const [opener, setOpener] = useState(() => (open ? document.activeElement : null));
   const [wasOpen, setWasOpen] = useState(open);
@@ -69,7 +71,7 @@ export function Modal({ bodyClassName, children, className, finalFocus, footer, 
           <ScrollArea className="flex min-h-0 flex-1 flex-col overflow-hidden" viewportClassName={cn("min-h-0 h-auto flex-1 p-3 text-ui", bodyClassName)}>
             {children}
           </ScrollArea>
-          {footer ? <Bar edge="top" end={footer} render={<footer />} /> : null}
+          {footer ? <Bar edge="top" end={footer} render={<footer />} start={footerStart} /> : null}
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

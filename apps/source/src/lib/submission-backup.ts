@@ -15,7 +15,7 @@ export function submissionCell(key: string, value: CmsRecordValue): CmsRecordVal
 export function submissionBackup(collection: CmsCollection, records: CmsRecord[]): string {
   if (collection.id !== FORMS) throw new Error("Backups are only available for form submissions.");
   const fields = collection.fields.filter((field) => field.key !== "briefName" &&
-    (field.key === "customFields" || (!field.readOnly && field.type !== "readonly")));
+    (field.key === "customFields" || field.key === "spam" || field.key === "analytics" || field.key === "visitSource" || (!field.readOnly && field.type !== "readonly")));
   return toCsv([MARKER, VERSION, FORMS], [
     fields.map(({ key }) => key),
     ...records.map(({ values }) => fields.map(({ key }) => "v:" + JSON.stringify(submissionCell(key, values[key]) ?? null)))

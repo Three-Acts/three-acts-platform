@@ -1,4 +1,4 @@
-import { referencingFields, type ReferenceUse } from "@three-acts/authoring/cms";
+import { isCmsError, referencingFields, type ReferenceUse } from "@three-acts/authoring/cms";
 import type { CmsDataAdapter } from "../cms/types";
 
 /**
@@ -36,6 +36,13 @@ export function isReferencedCollection(collectionId: string): boolean {
   return referencingFields(collectionId).length > 0;
 }
 
+/** The uses that keep a value from changing. One that follows a live item, such as a review its product, doesn't. */
+export function usesHolding(collectionId: string, uses: readonly ReferenceUse[], live: boolean): ReferenceUse[] {
+  if (!live) return [...uses];
+  const following = new Set(referencingFields(collectionId).filter(({ follows }) => follows).map(({ collection }) => collection.id));
+  return uses.filter((use) => !following.has(use.collectionId));
+}
+
 /** The fields (on this collection) that other records point at, e.g. an author's `slug`. */
 export function referencedValueFields(collectionId: string): string[] {
   return [...new Set(referencingFields(collectionId).map((reference) => reference.valueField))];
@@ -54,7 +61,11 @@ export function loadReferenceUses(data: CmsDataAdapter, targetCollectionId: stri
 
   entry.stale = false;
   const sources = [...new Map(references.map((reference) => [reference.collection.id, reference.collection])).values()];
-  entry.pending = Promise.all(sources.map(async (collection) => [collection.id, (await data.listRecords(collection.id)).records] as const))
+  entry.pending = Promise.all(sources.map(async (collection) => [collection.id, await data.listRecords(collection.id).then(({ records }) => records, (error: unknown) => {
+    // A collection this website doesn't have holds no references.
+    if (isCmsError(error) && error.code === "not_found") return [];
+    throw error;
+  })] as const))
     .then((loaded) => {
       const recordsOf = new Map(loaded);
       const index: Index = new Map();
@@ -185,5 +196,7 @@ export function describeDeleteImpact(targetCollectionId: string, uses: ReadonlyA
     ])
   ];
   const what = labels.length === 1 ? `their ${labels[0]}` : labels.length === 2 ? `their ${labels.join(" and ")}` : "those references";
-  return `Used by ${describeReferenceCount([...uses])} — ${what} will show as unavailable.`;
+  const following = referencingFields(targetCollectionId).find(({ collection, follows }) => follows && uses.some((use) => use.collectionId === collection.id));
+  return `Used by ${describeReferenceCount([...uses])} — ${what} will show as unavailable.` +
+    (following ? ` Delete the ${following.collection.label.toLowerCase()} too if another item will use this ${following.valueField}.` : "");
 }

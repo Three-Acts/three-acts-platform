@@ -5,13 +5,9 @@ Three Acts configures [website member roles](website-members.md) on the shop own
 ## Enable a site
 
 1. **Apply the shared database updates through at least 011 before rolling out this API to any shared shop.** All shared hosted checkouts use the new reservation function, even on sites without a policy. Complete the shared update sequence through 014. The membership policy, paid grants and received activity use 010, 011 and 012 respectively. Enable authentication on the site. One-time purchases also use the existing commerce and [hosted checkout](payment-adapters.md) setup.
-2. Before advertising access, enable the relevant paths below and test a complete sign-in, purchase or subscription, content read and withdrawal on a disposable installation. The sample server environment for workspace key `cedar-house` and site slug `shop` is
+2. Before advertising access, enable the relevant paths below and test a complete sign-in, purchase or subscription, content read and withdrawal on a disposable installation.
 
-   ```dotenv
-   WORKSPACE_CEDAR_HOUSE__SITE_SHOP_SUBSCRIPTION_SITE_SECRET=<unique random secret of at least 32 characters>
-   ```
-
-   Only recurring subscriptions require this additional secret. For the main site, use `WORKSPACE_CEDAR_HOUSE_` as the prefix. Keep the subscription secret on the API and website server only, separate from the checkout secret, provider keys and other sites. The website reads it as `SUBSCRIPTION_SITE_SECRET` in the example.
+   Only recurring subscriptions need one more secret, `SUBSCRIPTION_SITE_SECRET` on the website's server. [Work out its value](cms/shared-source.md#credentials-derived-from-source_staging_key). The API works out the same one. Locally, set it on the API too, as `WORKSPACE_CEDAR_HOUSE__SITE_SHOP_SUBSCRIPTION_SITE_SECRET` for workspace `cedar-house` and site `shop`.
 3. As an agency administrator, merge these fields into the existing policy, using the correct product UUID, plan key and role ID. See [policy setup](website-members.md#enable-a-website) for the full versioned update.
 
    ```json
@@ -25,7 +21,7 @@ Three Acts configures [website member roles](website-members.md) on the shop own
 
 ## One-time purchases
 
-A mapped product requires an active signed-in shopper at reservation. The reservation records the buyer's immutable identity and the configured role in a private table. No extra fields travel to the payment provider or the customer's order. Ordinary products retain guest checkout. Simulated checkouts, test payments, late payments, holds and orders placed before setup give no access.
+A mapped product requires an active signed-in shopper at reservation. The reservation records the buyer's immutable identity and the configured role in a private table. No extra fields travel to the payment provider or the customer's order. Ordinary products retain guest checkout. Simulated checkouts, test payments, late payments without an order, holds and orders placed before setup give no access.
 
 Source checks the settled payment, ownership and refund records each time access is requested. A **successful partial or full refund** withdraws all roles from that checkout because the current refund record has no per-product allocation. A separately paid subscription or another qualifying order still counts. Existing purchases keep their original role when a mapping changes. Retiring that role ends its permissions for everyone.
 

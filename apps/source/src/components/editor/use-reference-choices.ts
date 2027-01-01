@@ -3,7 +3,7 @@ import type { CmsRecord } from "../../cms/types";
 import { useCmsBackend } from "../../cms/backend-context";
 import { describeCmsError } from "../../cms/errors";
 import { useHeldCollections } from "../../workspace";
-import { referenceOptions } from "./reference-options";
+import { referenceOptions, referenceValue } from "./reference-options";
 
 /** A record that can be linked: its stored value, title, and publish state. */
 export type ReferenceChoice = {
@@ -26,9 +26,9 @@ type ChoiceState = {
 /**
  * The records of another collection a reference can point at, loaded through
  * the CMS adapter. `loading` until they arrive; `retry` after an error.
- * `valueField` stores that field instead of the record ID.
+ * `valueField` stores that field instead of the record ID, and `follows` its live value.
  */
-export function useReferenceChoices(collectionId: string | undefined, valueField?: string) {
+export function useReferenceChoices(collectionId: string | undefined, valueField?: string, follows = false) {
   const { data } = useCmsBackend();
   const heldCollections = useHeldCollections();
   const source = `${collectionId}:${valueField ?? "$id"}`;
@@ -47,10 +47,10 @@ export function useReferenceChoices(collectionId: string | undefined, valueField
         if (!collection) throw new Error("This related collection is unavailable.");
         const statuses = new Map<string, { status: CmsRecord["publishStatus"]; live: boolean }>();
         for (const record of records) {
-          const target = String(valueField ? record.values[valueField] ?? "" : record.id);
+          const target = referenceValue(record, valueField, follows);
           if (target && !statuses.has(target)) statuses.set(target, { status: record.publishStatus, live: Boolean(record.liveValues) });
         }
-        const choices = referenceOptions(collection, records, valueField).map((option) => ({ ...option, ...statuses.get(option.value) }));
+        const choices = referenceOptions(collection, records, valueField, follows).map((option) => ({ ...option, ...statuses.get(option.value) }));
         setState({ source, backend: data, choices, collectionLabel: collection.label, error: null });
       })
       .catch((error: unknown) => {
@@ -58,7 +58,7 @@ export function useReferenceChoices(collectionId: string | undefined, valueField
       });
 
     return () => { current = false; };
-  }, [collectionId, data, heldCollections, valueField, source, attempt]);
+  }, [collectionId, data, heldCollections, valueField, follows, source, attempt]);
 
   const loaded = state?.source === source && state.backend === data ? state : null;
   return {

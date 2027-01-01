@@ -47,7 +47,7 @@ declare
   plan jsonb := jsonb_build_object(
     'lowStockThreshold', 5, 'customer', jsonb_build_object('updateProfile', true, 'marketingOptIn', false),
     'order', jsonb_build_object(
-      'order_number', 'FIN-EXPIRE', 'shop_customer_id', shopper_id, 'customer_email', 'finance-shopper@example.test',
+      'order_number', 'FIN-EXPIRE', 'visit_source', '{"pages":["/"]}', 'shop_customer_id', shopper_id, 'customer_email', 'finance-shopper@example.test',
       'customer_name', 'Finance identity', 'payment_method', 'card', 'currency', 'USD', 'total', 55,
       'shipping_name', 'Recipient', 'shipping_address', '10 Delivery Road', 'shipping_city', 'Cape Town',
       'shipping_postal_code', '8000', 'shipping_country', 'ZA',
@@ -156,7 +156,7 @@ begin
     or (select status from public.finance_checkout_attempts where id = paid_id) <> 'paid'
     or (select count(*) from public.orders where payment_attempt_id = paid_id and order_number = 'FIN-PAID'
       and status = 'paid' and payment_status = 'paid' and shop_customer_id = shopper_id
-      and shop_ownership_required and total = 55) <> 1
+      and shop_ownership_required and total = 55 and visit_source = '{"pages":["/"]}') <> 1
     or (select inventory from public.products where id = product_id) <> 1
     or (select times_used from public.discount_codes where id = discount_id) <> 1
     or (select total_orders from public.customers where id = shopper_id) <> 2

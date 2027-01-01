@@ -4,7 +4,8 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { MAX_DIRECT_ASSET_UPLOAD_BYTES, type PreparedAssetUpload } from "../../domains/cms-schema/index.js";
 import { signSessionToken } from "../../domains/auth/server/index.js";
 import assetHandler from "../../routes/cms/collections/[collectionId]/assets/[fieldKey].js";
-import { setBlobStoreForTests } from "./resolve-store.js";
+import { MemoryDataStore } from "./memory-store.js";
+import { setBlobStoreForTests, setDataStoreForTests } from "./resolve-store.js";
 import type { ApiResponse } from "../http.js";
 
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
@@ -60,7 +61,11 @@ test("workspace editors receive a Cloudflare PUT scoped to the site, validated f
       else process.env[key] = original;
     });
   }
-  t.after(() => setBlobStoreForTests(undefined));
+  setDataStoreForTests(new MemoryDataStore());
+  t.after(() => {
+    setBlobStoreForTests(undefined);
+    setDataStoreForTests(undefined);
+  });
 
   const [allowed, duplicate, forbidden, wrongType, oversized, landing] = await Promise.all([
     prepare("client-one", editor),
@@ -74,11 +79,12 @@ test("workspace editors receive a Cloudflare PUT scoped to the site, validated f
   assert.equal(allowed.status, 200);
   assert.ok(allowed.body.ok && allowed.body.data.mode === "direct");
   const { asset, headers, uploadUrl } = allowed.body.data;
-  assert.match(asset.path, /^client-one\/cms-assets\/products\/productVideo\/[\da-f-]+-a-little-film\.mp4$/);
+  assert.match(asset.path, /^client-one\/cms-assets\/media_library\/file\/[\da-f-]{36}\/a-little-film\.mp4$/);
   assert.equal(asset.url, `${MEDIA_ORIGIN}/${asset.path}`);
   assert.equal(asset.size, MAX_DIRECT_ASSET_UPLOAD_BYTES);
   assert.equal(headers["Content-Type"], "video/mp4");
   assert.equal(headers["If-None-Match"], "*");
+  assert.match(headers["Cache-Control"], /s-maxage=3600\b/, "Cloudflare lets go of a deleted file within the hour");
 
   const signed = new URL(uploadUrl);
   assert.equal(signed.origin, `https://${ACCOUNT}.r2.cloudflarestorage.com`);
@@ -90,7 +96,7 @@ test("workspace editors receive a Cloudflare PUT scoped to the site, validated f
   assert.notEqual(duplicate.body.data.asset.path, asset.path, "two uploads never sign the same object key");
   assert.equal(landing.status, 200);
   assert.ok(landing.body.ok && landing.body.data.mode === "direct");
-  assert.match(landing.body.data.asset.path, /^client-one\/sites\/launch\/cms-assets\/products\/productVideo\//);
+  assert.match(landing.body.data.asset.path, /^client-one\/sites\/launch\/cms-assets\/media_library\/file\//);
   assert.equal(new URL(landing.body.data.uploadUrl).pathname, `/site-media/${landing.body.data.asset.path}`);
   assert.equal(landing.body.data.asset.url, `${MEDIA_ORIGIN}/${landing.body.data.asset.path}`);
   assert.equal(forbidden.status, 403);

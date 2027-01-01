@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { sampleAgency } from "../../domains/agency/sample.js";
-import type { CmsRecord } from "../../domains/cms-schema/index.js";
+import { isQueued, type CmsRecord } from "../../domains/cms-schema/index.js";
 import { setAgencyStoreForTests } from "../agency/service.js";
 import { MemoryAgencyStore } from "../agency/store.js";
 import { requestScope, withWorkspace } from "../workspaces.js";
 import { listRecordVersions, restoreRecordVersion } from "./history.js";
 import { MemoryBlobStore } from "./memory-store.js";
 import { setBlobStoreForTests } from "./resolve-store.js";
-import { restoreSite } from "./site-restore.js";
+import { planRestore, restoreSite } from "./site-restore.js";
+import { createRecord, deleteRecord, saveRecord, uploadAsset } from "./service.js";
 import { sharedStore } from "./shared-store.js";
 import { siteCollectionRegistry } from "./site-registry.js";
 
@@ -26,7 +27,7 @@ type Version = {
 function fixture(t: TestContext) {
   const original = process.env;
   process.env = {
-    NODE_ENV: "test", SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://shared.invalid",
+    NODE_ENV: "test", AGENCY_SUPABASE_URL: "https://shared.invalid",
     AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture", R2_PUBLIC_ORIGIN: "https://assets.example.org",
     R2_SITE_DOMAIN: "example.org"
   };
@@ -223,8 +224,8 @@ test("documents and videos replace on the next publish like images, and only wit
   const { run, records } = fixture(t);
   const base = "https://cedar-house--journal-assets.example.org/";
   const files = [
-    { type: "application/pdf", old: "pdf/menu_42b16320-8808-480b-8231-83302a784bae.pdf", next: "pdf/menu-2_52b16320-8808-480b-8231-83302a784bae.pdf" },
-    { type: "text/csv", old: "media/prices_62b16320-8808-480b-8231-83302a784bae.csv", next: "media/prices-2_72b16320-8808-480b-8231-83302a784bae.csv" },
+    { type: "application/pdf", old: "pdf/menu_42b16320-8808-480b-8231-83302a784bae.pdf", next: "files/menu-2_52b16320-8808-480b-8231-83302a784bae.pdf" },
+    { type: "text/csv", old: "media/prices_62b16320-8808-480b-8231-83302a784bae.csv", next: "files/prices-2_72b16320-8808-480b-8231-83302a784bae.csv" },
     { type: "video/mp4", old: "videos/tour_82b16320-8808-480b-8231-83302a784bae.mp4", next: "videos/tour-2_92b16320-8808-480b-8231-83302a784bae.mp4" }
   ];
   await run(async store => {
@@ -266,15 +267,14 @@ async function publishItem(store: Store, values: CmsRecord["values"], id?: strin
   return row.id;
 }
 
-test("restoring a version brings back the whole website and keeps everything it replaces", async t => {
+test("restoring a version waits for the next publish and keeps everything it replaces", async t => {
   const { run, records, versions, define } = fixture(t);
   define([copy, { key: "note", label: "Note", type: "text" }]);
   const rules = "redirect-rules";
   await run(async store => {
     await publishItem(store, { slug: "one", title: "One", copy: "First\nline", note: "Old note" }, "one");
-    await publishItem(store, { slug: "gone", title: "Gone", copy: "Kept" }, "gone");
-    await store.insertRecords(collection(rules), ["kept", "removed"].map(id =>
-      ({ id, publishStatus: "published", values: { sourcePath: "/" + id, targetUrl: "/old", statusCode: "301", hits: 1 } })));
+    for (const id of ["gone", "lost", "hidden", "wanted", "closing"]) await publishItem(store, { slug: id, title: id, copy: "Kept" }, id);
+    await store.insertRecords(collection(rules), [{ id: "kept", publishStatus: "published", values: { sourcePath: "/kept", targetUrl: "/old", statusCode: "301" } }]);
     await publishItem(store, { slug: "same", title: "Same" }, "same");
   });
   const version = versions.at(-1)!;
@@ -285,48 +285,100 @@ test("restoring a version brings back the whole website and keeps everything it 
     await publishItem(store, { slug: "one", title: "Two", copy: "Second", place: "Leeds" }, "one");
     const one = (await store.getRecord(c, "one"))!;
     await store.updateRecord(c, { ...one, publishStatus: "draft", values: { ...one.values, title: "My draft", place: "York" } });
-    await store.deleteRecord(c, "gone", (await store.getRecord(c, "gone"))!.modifiedAt);
+    for (const id of ["gone", "lost"]) await store.deleteRecord(c, id);
+    const taken = await store.setPublishStatus(c, ["hidden", "wanted"], "not_published");
+    await store.publishSelected([c], { [c.tableName]: taken.map(review) });
+    await store.setPublishStatus(c, ["closing"], "not_published");
     await publishItem(store, { slug: "later", title: "Later" }, "later");
     await store.insertRecords(c, [
       { id: "idea", publishStatus: "draft", values: { slug: "idea", title: "Idea" } },
       { id: "ready", publishStatus: "queued_to_publish", values: { slug: "ready", title: "Ready" } }
     ]);
-    const redirects = collection(rules);
-    const kept = (await store.getRecord(redirects, "kept"))!;
-    await store.updateRecord(redirects, { ...kept, values: { ...kept.values, targetUrl: "/new", hits: 9 } });
-    await store.deleteRecord(redirects, "removed", (await store.getRecord(redirects, "removed"))!.modifiedAt);
-    await store.insertRecords(redirects, [{ id: "added", publishStatus: "published", values: { sourcePath: "/added", targetUrl: "/x", statusCode: "301" } }]);
+    const kept = (await store.getRecord(collection(rules), "kept"))!;
+    await store.updateRecord(collection(rules), { ...kept, values: { ...kept.values, targetUrl: "/new" } });
   });
 
   const before = structuredClone(records);
-  const answer = await run(() => restoreSite(version.revision, versions.at(-1)!.revision));
-  const made = versions.at(-1)!;
-  assert.deepEqual(answer, { revision: made.revision, publishedAt: made.publishedAt });
-  assert.deepEqual([made.event, made.restoredFrom], ["restored", version.revision]);
+  const newest = versions.at(-1)!.revision;
+  const count = versions.length;
+  const plan = await run(() => planRestore(version.revision, newest));
+  assert.deepEqual(records, before, "looking changes nothing");
+  const ids = (entries: { id: string }[]) => entries.map(({ id }) => id).sort();
+  assert.deepEqual([ids(plan.changing), ids(plan.leaving)], [["one"], ["later"]]);
+  assert.deepEqual(plan.missing.map(({ id, was }) => [id, was]).sort(),
+    [["closing", "unpublished"], ["gone", "deleted"], ["hidden", "unpublished"], ["lost", "deleted"], ["wanted", "unpublished"]]);
+
+  const bringBack = ["gone", "wanted"].map(id => ({ collectionId: custom, id }));
+  const done = await run(() => restoreSite(version.revision, newest, bringBack));
+  assert.deepEqual(ids(done.changing), ["gone", "one", "wanted"]);
+  assert.equal(versions.length, count, "nothing went live");
   const row = (id: string, name = custom) => records[name].find(item => item.id === id)!;
 
-  // Changed: live and saved text both go back. The field added since keeps what is live, not somebody's draft of it.
+  // Changed: the saved text goes back and waits. The field added since keeps what is live, not somebody's draft of it.
   const one = row("one");
   assert.deepEqual(one.values, { slug: "one", title: "One", copy: "First\nline", place: "Leeds" });
-  assert.deepEqual([one.liveValues, one.publishStatus], [one.values, "published"]);
+  assert.deepEqual([one.liveValues!.title, one.publishStatus], ["Two", "queued_to_publish"]);
   await run(async () => {
     const { versions: [replaced] } = await listRecordVersions(custom, "one");
     assert.deepEqual([replaced.values.title, replaced.values.place], ["My draft", "York"]);
   });
-  // Deleted: back under its own ID. Fields it never had start at their default.
-  assert.deepEqual([row("gone").values, row("gone").publishStatus], [{ title: "Gone", slug: "gone", copy: "Kept", place: "", translations: "" }, "published"]);
-  // Added: off the website, with its text kept.
-  assert.deepEqual([row("later").publishStatus, row("later").liveValues, row("later").values.title], ["not_published", null, "Later"]);
-  // Never live, or the same in both: untouched.
+  // Chosen: back under its own ID. Fields it never had start at their default.
+  assert.deepEqual([row("gone").values, row("gone").publishStatus, row("gone").liveValues],
+    [{ title: "gone", slug: "gone", copy: "Kept", place: "", translations: "" }, "queued_to_publish", null]);
+  assert.equal(row("wanted").publishStatus, "queued_to_publish");
+  // Not chosen: what staff took down or deleted since stays that way.
+  assert.equal(row("lost"), undefined);
+  for (const id of ["hidden", "closing"]) assert.deepEqual(row(id), before[custom].find(item => item.id === id));
+  // Added: comes off with the same publish.
+  assert.deepEqual([row("later").publishStatus, row("later").liveValues!.title], ["queued_to_unpublish", "Later"]);
+  // Never live, or the same in both: untouched. So are redirects.
   for (const id of ["idea", "ready", "same"]) assert.deepEqual(row(id), before[custom].find(item => item.id === id));
-  assert.deepEqual(records[rules].map(({ id, values }) => [id, values.targetUrl, values.hits]).sort(), [["kept", "/old", 9], ["removed", "/old", 0]]);
-  assert.doesNotMatch(JSON.stringify(records[rules]), /editHistory/);
-  assert.deepEqual(new Set(made.records.map(({ id }) => id)), new Set(["one", "gone", "same", "kept", "removed"]));
+  assert.deepEqual(records[rules], before[rules]);
 
-  // The newest version again changes nothing but the version list.
+  await run(async store => {
+    const c = collection();
+    const queue = (await store.listRecords(c, {})).records.filter(isQueued);
+    await store.publishReviewed({ [c.tableName]: queue.map(review) }, newest);
+  });
+  assert.equal(versions.length, count + 1);
+  assert.deepEqual(ids(versions.at(-1)!.records), ["gone", "kept", "one", "ready", "same", "wanted"]);
+
+  // The newest version again changes nothing.
   const settled = structuredClone(records);
-  await run(() => restoreSite(made.revision, made.revision));
+  await run(() => restoreSite(versions.at(-1)!.revision, versions.at(-1)!.revision, []));
   assert.deepEqual(records, settled);
+});
+
+test("a page's settings go back without putting an unpublished page online", async t => {
+  const { run, records, versions } = fixture(t);
+  const pages = collection("page-settings");
+  const publish = async (store: Store, id: string, values: CmsRecord["values"]) => {
+    const existing = await store.getRecord(pages, id);
+    const saved = existing ? await store.updateRecord(pages, { ...existing, values: { ...existing.values, ...values }, publishStatus: "queued_to_publish" })
+      : (await store.insertRecords(pages, [{ id, publishStatus: "queued_to_publish", values }]))[0];
+    assert.ok(saved && saved !== "conflict");
+    await store.publishSelected([pages], { [pages.tableName]: [review(saved)] });
+  };
+  await run(async store => {
+    await publish(store, "about", { pageName: "About", pagePath: "/about", metaTitle: "Then" });
+    await publish(store, "old", { pageName: "Old", pagePath: "/old", offline: true });
+  });
+  const version = versions.at(-1)!;
+  await run(async store => {
+    await publish(store, "about", { metaTitle: "Now", offline: true });
+    await publish(store, "old", { offline: false });
+    await publish(store, "faq", { pageName: "FAQ", pagePath: "/faq", metaTitle: "New" });
+  });
+  const newest = versions.at(-1)!.revision;
+  const row = (id: string) => records["page-settings"].find(item => item.id === id)!;
+  const plan = await run(() => restoreSite(version.revision, newest, []));
+  assert.deepEqual(plan.missing.map(({ id, was }) => [id, was]), [["about", "unpublished"]]);
+  assert.deepEqual(plan.leaving.map(({ id }) => id), ["old"]);
+  assert.deepEqual([row("about").values.metaTitle, row("about").values.offline], ["Then", true]);
+  assert.deepEqual([row("old").values.offline, row("old").publishStatus], [true, "queued_to_publish"]);
+  assert.equal(row("faq").publishStatus, "published", "settings added since stay");
+  await run(() => restoreSite(version.revision, newest, [{ collectionId: "page-settings", id: "about" }]));
+  assert.notEqual(row("about").values.offline, true);
 });
 
 test("a collection or field that became something else is skipped by a restore", async t => {
@@ -337,8 +389,8 @@ test("a collection or field that became something else is skipped by a restore",
   versions[0].records.push({ collection: "custom-left", id: "x", values: { slug: "x", title: "X" } });
   define([copy]);
   await run(store => publishItem(store, { slug: "one", title: "Two", copy: "Words" }, "one"));
-  await run(() => restoreSite(versions[0].revision, versions[1].revision));
-  assert.deepEqual(records[custom][0].liveValues, { slug: "one", title: "One", copy: "Words" });
+  await run(() => restoreSite(versions[0].revision, versions[1].revision, []));
+  assert.deepEqual(records[custom][0].values, { slug: "one", title: "One", copy: "Words" });
   assert.equal(records["custom-left"], undefined);
 });
 
@@ -349,7 +401,7 @@ test("a restore changes nothing when a file is gone, an address is taken or some
   await run(store => publishItem(store, { slug: "one", title: "One", copy: `${first} ${second} ${shared}` }, "one"));
   await run(store => publishItem(store, { slug: "one", title: "Two", copy: shared }, "one"));
   const [old, current] = versions;
-  const restore = (expected: string | null = current.revision) => run(() => restoreSite(old.revision, expected));
+  const restore = (expected: string | null = current.revision) => run(() => restoreSite(old.revision, expected, []));
   const before = JSON.stringify(records);
 
   await blobs.delete(blobs.locate(first)!);
@@ -379,11 +431,11 @@ test("a restore changes nothing when a file is gone, an address is taken or some
     await store.readVersion(old.revision);
     records[custom][0].modifiedAt = "2026-12-22T00:00:00.000Z";
     await run(other => other.insertRecords(collection(), [{ publishStatus: "draft", values: { slug: "race", title: "Race" } }]));
-    return restoreSite(old.revision, current.revision);
+    return restoreSite(old.revision, current.revision, []);
   }), { code: "conflict" });
   assert.equal(versions.length, 2);
   await restore();
-  assert.equal(records[custom].find(({ id }) => id === "one")!.liveValues!.title, "One");
+  assert.equal(records[custom].find(({ id }) => id === "one")!.values.title, "One");
 });
 
 test("a restore waits for the database that can answer with a whole version", async t => {
@@ -396,7 +448,7 @@ test("a restore waits for the database that can answer with a whole version", as
     const { publishedAt, collections, records } = await response.json();
     return Response.json({ publishedAt, collections, records });
   });
-  await assert.rejects(run(() => restoreSite(versions[0].revision, versions[0].revision)), { code: "unavailable" });
+  await assert.rejects(run(() => restoreSite(versions[0].revision, versions[0].revision, [])), { code: "unavailable" });
   assert.equal(versions.length, 1);
 });
 
@@ -423,4 +475,28 @@ test("tracking paused in settings from before the languages migration stays off"
     store.discard();
     assert.equal((await store.getRecord(settings, id))!.values.analyticsTracking, "ask", "until someone chooses again");
   });
+});
+
+test("on a shared site a photo uploaded inside an item is filed once, even when two people save at the same moment", async t => {
+  const { run, records, define } = fixture(t);
+  define([{ key: "photo", label: "Photo", type: "image" }, { key: "guide", label: "Guide", type: "file" }]);
+  const upload = (field: string, fileName: string, contentType: string) =>
+    run(() => uploadAsset(custom, field, { fileName, contentType, size: 1, data: "YQ==" }));
+  const photo = await upload("photo", "Pupils.jpg", "image/jpeg");
+  const guide = await upload("guide", "Terms.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+  assert.deepEqual(records["media-library"] ?? [], []);
+
+  const value = (file: { url: string; fileName: string }) => JSON.stringify({ src: file.url, fileName: file.fileName });
+  const [first] = await Promise.all(["one", "two"].map(slug =>
+    run(() => createRecord(custom, { title: slug, slug, photo: value(photo), guide: value(guide) }))));
+  assert.deepEqual(records["media-library"].map(({ values }) => values.assetName).sort(), ["Pupils.jpg", "Terms.docx"]);
+  assert.ok(records["media-library"].every(row => row.publishStatus === "not_published" && !row.liveValues), "filing it publishes nothing");
+  assert.deepEqual(await run(store => store.listFileDeletions()), []);
+
+  const asset = records["media-library"].find(({ values }) => values.assetName === "Terms.docx")!;
+  await assert.rejects(run(() => deleteRecord("media-library", asset.id)), /still in use/);
+  const second = records[custom].find(row => row.id !== first.id)!;
+  for (const item of [first, second]) await run(() => saveRecord(custom, item.id, { ...item, values: { ...item.values, guide: "" } }, item.modifiedAt));
+  await run(() => deleteRecord("media-library", asset.id));
+  assert.equal((await run(store => store.listFileDeletions())).length, 1);
 });

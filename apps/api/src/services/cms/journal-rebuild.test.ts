@@ -102,7 +102,7 @@ test("overlapping releases share the pending reader request, and failed readers 
   assert.equal(destinations.length, 2);
 });
 
-test("publish, update and every live withdrawal rebuild only the opted-in journal", async (t) => {
+test("publish, update, a published withdrawal and a delete rebuild only the opted-in journal", async (t) => {
   const { inSite } = fixture(t);
   const prefix = "WORKSPACE_CEDAR_HOUSE__SITE_JOURNAL_";
   const hook = "https://api.vercel.com/v1/integrations/deploy/prj_example/fixture";
@@ -133,7 +133,7 @@ test("publish, update and every live withdrawal rebuild only the opted-in journa
     assert.deepEqual(burst, [{ published: 1 }, { published: 1 }, { published: 1 }]);
     assert.deepEqual(calls, ["cedar-house/journal"]);
     const live = await getRecord("articles", "article");
-    const draft = await saveRecord("articles", "article", { ...live, values: { ...live.values, title: "Updated" } });
+    await saveRecord("articles", "article", { ...live, values: { ...live.values, title: "Updated" } });
     assert.equal((await read()).records[0].values.title, "Opening day");
     assert.equal(calls.length, 1);
     await queue();
@@ -142,25 +142,19 @@ test("publish, update and every live withdrawal rebuild only the opted-in journa
     const report = t.mock.fn();
     const failures = [{ name: "Journal", slug: "journal" }];
     accepted = false;
-    await saveRecord("articles", "article", { ...draft, publishStatus: "not_published" }, undefined, report);
-    assert.deepEqual(report.mock.calls[0].arguments, [failures]);
+    assert.equal((await setPublishStatus("articles", ["article"], "not_published"))[0].publishStatus, "queued_to_unpublish");
+    assert.equal((await read()).total, 1);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(await publish(), { published: 1, journalRebuildFailures: failures });
     assert.equal((await read()).total, 0);
     assert.equal(calls.length, 3);
-    await queue();
-    accepted = true;
-    await publish();
-    accepted = false;
-    await setPublishStatus("articles", ["article"], "not_published", report);
-    assert.deepEqual(report.mock.calls[1].arguments, [failures]);
-    assert.equal((await read()).total, 0);
-    assert.equal(calls.length, 5);
     await queue();
     assert.deepEqual(await publish(), { published: 1, journalRebuildFailures: failures });
     assert.equal((await read()).total, 1);
     await deleteRecord("articles", "article", report);
-    assert.deepEqual(report.mock.calls[2].arguments, [failures]);
-    assert.equal(report.mock.callCount(), 3);
+    assert.deepEqual(report.mock.calls[0].arguments, [failures]);
+    assert.equal(report.mock.callCount(), 1);
     assert.equal((await read()).total, 0);
-    assert.deepEqual(calls, Array(7).fill("cedar-house/journal"));
+    assert.deepEqual(calls, Array(5).fill("cedar-house/journal"));
   });
 });

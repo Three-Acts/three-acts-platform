@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowSquareOutIcon, PlusIcon, UploadIcon } from "@phosphor-icons/react";
 import { useClientSiteOrigin } from "../../cms/backend-context";
-import type { CmsField, CmsRecord, CmsRecordValue, ImageField, PublishStatus } from "../../cms/types";
-import { parseSchemaMarkup } from "../../cms/types";
+import type { AwayRedirect, CmsField, CmsRecord, CmsRecordValue, ImageField, RequestedStatus } from "../../cms/types";
+import { isOnSite, parseSchemaMarkup, shownStatus } from "../../cms/types";
 import { canCreate, isEditable } from "../../lib/records";
 import { cn } from "../../lib/class-names";
 import { languagePath } from "../../lib/languages";
@@ -13,6 +13,8 @@ import { Toggle } from "../atoms/editor";
 import { EditorSection, FieldControl } from "../editor";
 import { LanguageField } from "../editor/language-field";
 import { SettingsHeader } from "../editor/settings-header";
+import { LeavingNote } from "../editor/leaving-note";
+import { UnpublishDialog } from "../editor/unpublish-dialog";
 import { SchemaMarkupField, SeoTextField } from "./page-settings/fields";
 import { PageList } from "./page-settings/page-list";
 import { SearchResultPreview, SocialCardPreview } from "./page-settings/previews";
@@ -43,7 +45,7 @@ const noop = () => {};
  * previews beside the fields that supply the published head.
  */
 export function PageSettingsView({
-  collection, initialRecordId, onDirtyChange, onSaved, onSelectionChange
+  collection, initialRecordId, onDirtyChange, onOpenRecord, onSaved, onSelectionChange
 }: SettingsViewProps) {
   const settings = usePageSettings(collection, { initialRecordId, onDirtyChange, onSaved });
   const { draft, isDirty, isSaving, pages, selectedId } = settings;
@@ -109,6 +111,8 @@ export function PageSettingsView({
   // The "check this page" toast: one at a time, closed once the page is valid or another page opens.
   const formRef = useRef<HTMLDivElement>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
+  /** A page that had no settings yet. It got them to hold its place in the queue. */
+  const [unpublishing, setUnpublishing] = useState<string>();
   useEffect(() => {
     if (createdId && selectedId === createdId) formRef.current?.querySelector<HTMLInputElement>("input")?.focus();
   }, [createdId, selectedId]);
@@ -128,7 +132,7 @@ export function PageSettingsView({
     field?.focus({ preventScroll: true });
   }
 
-  async function handleSave(nextStatus?: Exclude<PublishStatus, "published">) {
+  async function handleSave(nextStatus?: RequestedStatus, redirect?: AwayRedirect | null) {
     // Unpublishing may carry an unfinished page; a page that's saved or queued must be complete and valid.
     if (blockingErrors.length > 0 && nextStatus !== "not_published") {
       setShowRequired(true);
@@ -151,7 +155,7 @@ export function PageSettingsView({
       return;
     }
 
-    const saved = await settings.save(nextStatus);
+    const saved = await settings.save(nextStatus, undefined, redirect);
     if (saved) {
       setShowRequired(false);
     }
@@ -192,10 +196,19 @@ export function PageSettingsView({
               Save keeps a draft; Queue to publish / Move to draft / Unpublish / Revert to live are explicit.
               The URL is a read-only field in the form, not a chip here. */}
           <SettingsHeader
-            editor={{ collection, onSave: handleSave, settings }}
+            editor={{ collection, onOpenRecord, onSave: handleSave, settings }}
             more={editable ? [{ label: "Import page settings", icon: <UploadIcon aria-hidden="true" className="size-4" />, onSelect: () => guard(() => { if (isDirty) void settings.discard(); setIsImportOpen(true); }) }] : undefined}
             title={pageName || "Untitled page"}
           />
+          {settings.lastSaved && shownStatus(collection.id, settings.lastSaved) === "queued_to_unpublish" ? (
+            <LeavingNote
+              collectionId={collection.id}
+              id={draft.id}
+              key={draft.id}
+              modifiedAt={settings.lastSaved.modifiedAt}
+              onChange={editable ? () => setUnpublishing(draft.id) : undefined}
+            />
+          ) : null}
 
           <div className="flex min-h-0 flex-1">
             <ScrollArea className="min-h-0 min-w-0 flex-1" viewportClassName="[overflow-anchor:none]">
@@ -215,7 +228,7 @@ export function PageSettingsView({
                   record={draft}
                   saved={settings.lastSaved}
                   route={route}
-                  retired={Boolean(settings.manifest && !route)}
+                  retired={Boolean(settings.manifest && !route && isOnSite(collection.id, draft))}
                   stale={settings.routeStatus === "failed"}
                   site={settings.site}
                   stored={settings.stored}
@@ -229,6 +242,7 @@ export function PageSettingsView({
         <NewPageSettings
           editable={editable && canCreate(collection)}
           onAdd={async () => setCreatedId((await settings.createPage()) ?? null)}
+          onUnpublish={async () => setUnpublishing(await settings.createPage())}
           route={settings.selectedRoute}
           settings={settings}
         />
@@ -243,6 +257,16 @@ export function PageSettingsView({
         </div>
       )}
 
+      {unpublishing && unpublishing === draft?.id ? (
+        <UnpublishDialog
+          collectionId={collection.id}
+          ids={[unpublishing]}
+          onClose={() => setUnpublishing(undefined)}
+          onOpen={onOpenRecord && (({ collectionId, id }) => onOpenRecord(collectionId, id))}
+          onUnpublish={(redirect) => void handleSave("not_published", redirect)}
+          title={`Unpublish “${pageName}”`}
+        />
+      ) : null}
       <ConfirmDialog
         {...discardPageCopy}
         onConfirm={() => pendingAction?.()}
@@ -257,9 +281,10 @@ export function PageSettingsView({
   );
 }
 
-function NewPageSettings({ editable, onAdd, route, settings }: {
+function NewPageSettings({ editable, onAdd, onUnpublish, route, settings }: {
   editable: boolean;
   onAdd: () => void;
+  onUnpublish: () => void;
   route: PageRoute;
   settings: ReturnType<typeof usePageSettings>;
 }) {
@@ -291,6 +316,7 @@ function NewPageSettings({ editable, onAdd, route, settings }: {
               <PlusIcon aria-hidden="true" className="shrink-0" size={14} />
               <span className="min-w-0 break-all">{adding ? "Adding settings…" : `Add search settings for ${route.path}`}</span>
             </Button>
+            {route.path === "/" ? null : <Button disabled={adding || addError || routeStatus !== "ready"} onClick={onUnpublish}>Unpublish</Button>}
             {addError || routeStatus === "failed" ? (
               <div className="grid justify-items-start gap-2 text-ui text-cms-text" role="alert">
                 {addError ? "Couldn’t confirm these settings. Check the latest routes before trying again." : "The last build is shown. Check the live routes to continue."}

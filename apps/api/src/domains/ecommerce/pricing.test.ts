@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { shopConfig } from "./config.js";
-import type { Discount, Product } from "./models.js";
+import type { Discount, Product, ShippingMethod } from "./models.js";
 import { applyDiscount, availabilityLabel, formatMoney, isPurchasable, priceCart, shippingFor } from "./pricing.js";
 
 function product(overrides: Partial<Product> = {}): Product {
@@ -73,6 +73,20 @@ describe("priceCart", () => {
     const { subtotal, discountTotal, taxTotal, total } = price(100);
     assert.deepEqual({ subtotal, discountTotal, taxTotal, total }, { subtotal: 500, discountTotal: 100, taxTotal: 60, total: 460 });
     assert.equal(price(86.96).total, 475);
+  });
+
+  it("counts the VAT inside the delivery fee, without changing what the buyer pays", () => {
+    const price = (country: string, shippingMethod: ShippingMethod, pricesIncludeVat = true, fee = 99) => {
+      const { subtotal, taxTotal, shippingTotal, total, freeShipping } = priceCart([{ product: product({ price: pricesIncludeVat ? 1150 : 1000, currency: "ZAR" }), quantity: 1 }], {
+        shippingMethod, country, pricing: { currency: "ZAR", vatRate: 0.15, pricesIncludeVat,
+          shipping: { domesticCountry: "ZA", domestic: fee, international: 450, collection: 0, freeOverInclVat: null } }
+      });
+      return [subtotal, taxTotal, shippingTotal, total, freeShipping];
+    };
+    assert.deepEqual(price("ZA", "domestic"), [1000, 162.91, 86.09, 1249, false]);
+    assert.deepEqual(price("ZA", "domestic", false), [1000, 162.91, 86.09, 1249, false]);
+    assert.deepEqual(price("ZA", "domestic", true, 0), [1000, 150, 0, 1150, true]);
+    assert.deepEqual(price("NA", "international"), [1000, 0, 450, 1450, false]);
   });
 
   it("caps a fixed-amount discount at the subtotal (never goes negative)", () => {
