@@ -4,7 +4,8 @@ import type { Session } from "@three-acts/sdk/auth";
 import { useAuth } from "@three-acts/sdk/auth/react";
 import { TooltipProvider } from "./components/atoms";
 import type { ResolvedCmsBackend } from "./cms/resolve-backend";
-import { invitationToken, WORKSPACES_PATH } from "./cms/workspace-paths";
+import { CONNECT_PATH, invitationToken, WORKSPACES_PATH } from "./cms/workspace-paths";
+import { ConnectScreen } from "./screens/connect-screen";
 import { EditorSession } from "./screens/editor-session";
 import { EditorPassword } from "./screens/editor-password";
 import { InvitationScreen } from "./screens/invitation-screen";
@@ -15,7 +16,8 @@ export function App({ cms }: { cms: ResolvedCmsBackend }) {
   // An invitation link opens its own screen, signed in or not.
   const [invitation, setInvitation] = useState(() => invitationToken(window.location));
   const [recoveryLink, setRecoveryLink] = useState(0);
-  const recovering = window.location.pathname.replace(/\/+$/, "") === "/editor-password";
+  const path = window.location.pathname.replace(/\/+$/, "");
+  const recovering = path === "/editor-password";
   const [joined, setJoined] = useState<string>();
 
   // Pasting a second link into the same tab only changes the fragment.
@@ -50,6 +52,8 @@ export function App({ cms }: { cms: ResolvedCmsBackend }) {
     <TooltipProvider>
       {recovering ? (
         <EditorPassword key={recoveryLink} />
+      ) : path === CONNECT_PATH ? (
+        <ConnectScreen />
       ) : invitation !== undefined ? (
         <InvitationScreen agency={cms.agency} key={invitation} onAccepted={accepted} onLeave={leaveInvitation} signedInAs={user?.email} token={invitation} />
       ) : status === "initializing" ? (

@@ -27,6 +27,7 @@ export const config: VercelConfig = {
     // The agency's Team and Settings tabs, and where invitation links land.
     { source: "/team", destination: "/" },
     { source: "/settings", destination: "/" },
+    { source: "/connect", destination: "/" },
     { source: "/editor-password", destination: "/" },
     { source: "/invitations", destination: "/" }
   ]

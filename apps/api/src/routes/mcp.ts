@@ -1,13 +1,27 @@
+import type { VercelRequest } from "@vercel/node";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { registerCatalog, serverInfo, serverOptions } from "../../tools/source-mcp/catalog.mjs";
 import { removePhotoDetails } from "../domains/cms-schema/index.js";
 import { invokeManagement } from "../http/dispatch.js";
 import { requireAgencyPerson } from "../services/agency/service.js";
-import { readBearer } from "../services/auth/sessions.js";
+import { challenge, connectedPerson } from "../services/auth/mcp-connections.js";
+import { mcpSession, readBearer } from "../services/auth/sessions.js";
 import { ApiError, withApi } from "../services/http.js";
 import { configuredOrigins } from "../services/cors.js";
 import { agencyEnabled } from "../services/workspaces.js";
+
+/**
+ * What the tools sign their own requests with. An agent's access token only
+ * opens this route, so it is exchanged for a session that never leaves the API.
+ */
+async function sessionFor(request: VercelRequest, bearer: string | null): Promise<string> {
+  if (!bearer) throw new ApiError(401, "unauthorized", "Sign in to Source to connect.");
+  const person = await connectedPerson(bearer);
+  if (person) return mcpSession(person);
+  await requireAgencyPerson(request);
+  return bearer;
+}
 
 /** Stateless Streamable HTTP. Every call has a fresh server and an individually
  * verified Source bearer. Route handlers enforce their own site permissions. */
@@ -18,12 +32,11 @@ export default withApi(["POST"], async (request, response) => {
   if (origin && !configuredOrigins().includes(origin)) {
     throw new ApiError(403, "forbidden", "Unknown MCP origin.");
   }
-  const token = readBearer(request);
-  if (!token) {
-    response.setHeader("WWW-Authenticate", 'Bearer realm="Three Acts Source"');
-    throw new ApiError(401, "unauthorized", "Supply a Source session.");
-  }
-  await requireAgencyPerson(request);
+  const bearer = readBearer(request);
+  const token = await sessionFor(request, bearer).catch((error: unknown) => {
+    if (error instanceof ApiError && error.status === 401) response.setHeader("WWW-Authenticate", challenge(request, Boolean(bearer)));
+    throw error;
+  });
   if (!request.body || typeof request.body !== "object" || Array.isArray(request.body)) {
     throw new ApiError(400, "invalid_request", "Send one JSON-RPC request.");
   }

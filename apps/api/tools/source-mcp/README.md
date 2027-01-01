@@ -1,10 +1,31 @@
 # Three Acts Source
 
-The MCP server identifies itself as **Three Acts Source** with the ID `three_acts_source`. It uses the same Source session, workspace membership and site permissions as the editor. Keep unrelated MCP connections under their own IDs.
+The MCP server identifies itself as **Three Acts Source** with the ID `three_acts_source`. It has the same workspace membership and site permissions as the person who connects it. Keep unrelated MCP connections under their own IDs.
 
-## Sign in
+## Connect
 
-The MCP needs a Source CMS session token in `SOURCE_SESSION_TOKEN`. Get one in the terminal that will start the client. The password is read from a hidden prompt, so it never becomes an argument or part of the shell history. This works in bash and zsh.
+Give your agent this line:
+
+> Add the Three Acts Source MCP from https://api.threeacts.dev/api/mcp
+
+It opens Source in your browser. Sign in if you aren't already, then select **Allow**. The agent renews its own access after that. You approve again only if it hasn't been used for 90 days, or after you sign out of Source or change your password: both disconnect every agent you connected.
+
+To do it yourself, run one of these. Codex opens the browser straight away.
+
+```sh
+codex mcp add three_acts_source --url https://api.threeacts.dev/api/mcp
+```
+
+```sh
+claude mcp add --transport http three_acts_source https://api.threeacts.dev/api/mcp
+claude mcp login three_acts_source
+```
+
+Any MCP client with OAuth support works the same way. [How the connection works](#how-the-connection-works)
+
+## Connect without a browser
+
+For a script or the standalone stdio client, use a Source session token in `SOURCE_SESSION_TOKEN`. Get one in the terminal that will start the client. The password is read from a hidden prompt, so it never becomes an argument or part of the shell history. This works in bash and zsh.
 
 ```sh
 printf 'Source email: '; read -r email
@@ -20,17 +41,9 @@ fetch("https://api.threeacts.dev/api/auth/sign-in", { method: "POST", headers: {
 unset password
 ```
 
-A session lasts 14 days. It ends sooner when the same person signs out of Source. When tools answer `unauthorized`, run these commands again and restart the client. Treat the token like the password.
+A session lasts 90 days. It ends sooner when the same person signs out of Source. When tools answer `unauthorized`, run these commands again and restart the client. Treat the token like the password.
 
-## Connect
-
-Use Streamable HTTP at [the production MCP endpoint](https://api.threeacts.dev/api/mcp) with a signed Source CMS session as a bearer token. Each POST authenticates independently. For Codex, supply the session in the client environment and register the URL once.
-
-```sh
-codex mcp add three_acts_source --url https://api.threeacts.dev/api/mcp --bearer-token-env-var SOURCE_SESSION_TOKEN
-```
-
-Alternatively run the standalone stdio client with Node 24. Set `SOURCE_SESSION_TOKEN` in its secret environment. The stdio client uses the production API by default. Set `SOURCE_API_ORIGIN` only for a trusted HTTPS deployment or a loopback development API at `http://127.0.0.1`. Use one transport per connection.
+The hosted MCP accepts this token as a bearer token too. The stdio client needs Node 24 and uses the production API by default. Set `SOURCE_API_ORIGIN` only for a trusted HTTPS deployment or a loopback development API at `http://127.0.0.1`. Use one transport per connection.
 
 ```sh
 npm ci --ignore-scripts --prefix tools/source-mcp
@@ -88,6 +101,23 @@ Rich-text fields take a small Markdown subset: `##` and `###` headings, `- ` and
 | Auth-enabled website accounts | `list_site_users`, `get_site_user`, `manage_site_user`, `delete_site_user`, `import_site_users`, `invite_site_users` |
 
 Use `invite_editor` for restricted access. `invite_workspace_member` grants the entire workspace. Invitation tools omit secret acceptance links. If delivery returns `link`, copy it in Source. Shared editorial sites support Source members. Customer account tools require a dedicated auth-enabled site.
+
+## How the connection works
+
+The API follows the [MCP authorization specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization). A refused call names `/.well-known/oauth-protected-resource/api/mcp`, which leads the agent to the rest:
+
+| Address | For |
+| --- | --- |
+| `/.well-known/oauth-authorization-server` | Where everything below is |
+| `POST /api/auth/mcp/register` | The agent introduces itself. This gives no access |
+| `<CMS_ORIGIN>/connect` | The person approves in Source |
+| `POST /api/auth/mcp/token` | Trades the approval, then each renewal, for an hour of access |
+
+- An access token only opens `/api/mcp`. Each call checks the person again, so removing them or ending their logins takes effect at once.
+- A code or renewal works once. An old one that comes back ends the connection, because somebody has a copy.
+- `source_private.mcp_connections` counts each connection's steps. It holds no token and doesn't say whose connection it is.
+- Hosted, the API needs `SOURCE_API_ORIGIN` and `CMS_ORIGIN`. They must be the addresses people use.
+- Approvals go to this computer, an `https` website or an editor listed in `APP_LINKS` in `src/services/auth/mcp-connections.ts`. Source names the website before anyone allows it.
 
 ## Verification
 

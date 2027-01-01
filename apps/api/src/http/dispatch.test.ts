@@ -15,6 +15,11 @@ test("one deployment entry receives both nested platform routes and the enquiry 
     assert.equal(routing.transforms[0].args.replace("$endpoint", match?.groups?.endpoint ?? ""), path);
   }
   assert.equal(edgeMatch.test("/other/api/enquiries"), false);
+  const discovery = project.routes[1];
+  for (const path of ["/.well-known/oauth-protected-resource/api/mcp", "/.well-known/oauth-authorization-server"]) {
+    const document = new RegExp(discovery.src).exec(path)?.groups?.document ?? "";
+    assert.equal(discovery.transforms[0].args.replace("$document", document), path);
+  }
 
   const server = createServer(handler);
   server.listen(0, "127.0.0.1");

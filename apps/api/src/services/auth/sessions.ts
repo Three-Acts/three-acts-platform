@@ -23,11 +23,14 @@ import {
 import { getAuthSecret, getCmsEditors } from "./config.js";
 import { getIdentityStore, type Identity } from "./identity-store.js";
 
+/** Three months for people who work in Source. Signing out ends it sooner. */
+const CMS_SESSION_SECONDS = 90 * 24 * 3600;
+
 /** Signs a `Session` for `user`, using the configured secret and TTL (see `config.ts`). */
 export function issueSession(user: AuthUser): Session {
   const baseSecret = getAuthSecret();
   const secret = user.scope === "shop" ? shopSessionSecret(baseSecret) : baseSecret;
-  const ttlSeconds = DEFAULT_TOKEN_TTL_SECONDS;
+  const ttlSeconds = user.scope === "cms" ? CMS_SESSION_SECONDS : DEFAULT_TOKEN_TTL_SECONDS;
 
   if (user.scope === "shop" && workspacesEnabled()) {
     user = { ...user, workspace: requireWorkspace().key, site: currentSite()?.slug ?? MAIN_SITE_SLUG };
@@ -50,6 +53,11 @@ export function issueSession(user: AuthUser): Session {
   );
 
   return { token: signed.token, user, expiresAt: signed.expiresAt };
+}
+
+/** For one MCP call, after the agent's own token was checked. Long enough for the slowest tool. */
+export function mcpSession({ id, email, name, sessionVersion }: Person): string {
+  return signSessionToken({ sub: id, email, name, scope: "cms", sessionVersion, ttlSeconds: 600 }, getAuthSecret()).token;
 }
 
 /** `Authorization: Bearer <token>` -> `<token>`, or `null` when absent/malformed. */

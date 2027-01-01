@@ -2,6 +2,8 @@ export const WORKSPACES_PATH = "/workspaces";
 /** The agency's tabs sit at the root, so no workspace slug can ever shadow them. */
 export const TEAM_PATH = "/team";
 export const SETTINGS_PATH = "/settings";
+/** Where an agent sends the person who connects it to the Source MCP. The API names this address too. */
+export const CONNECT_PATH = "/connect";
 /** Where an invitation link lands: `/invitations#<token>`. The token stays in the fragment, out of server logs. */
 export const INVITATIONS_PATH = "/invitations";
 

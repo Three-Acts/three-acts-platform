@@ -42,6 +42,8 @@ for _ in first second; do run_query -f schema/shared/021_delete_person.sql; done
 for _ in first second; do run_query -f schema/shared/022_queue_unpublish.sql; done
 for _ in first second; do run_query -f schema/shared/023_member_end_dates.sql; done
 for _ in first second; do run_query -f schema/shared/024_waiting_publications.sql; done
+for _ in first second; do run_query -f schema/shared/025_mcp_connections.sql; done
+run_query -f integration/mcp-connections.sql
 run_query -f integration/content-capacity.sql
 run_query -f integration/member-access.sql
 run_query -f integration/member-events.sql

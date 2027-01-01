@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { sampleAgency, SAMPLE_PEOPLE } from "../src/domains/agency/sample.ts";
@@ -71,6 +72,10 @@ globalThis.fetch = async (url, init) => {
   if (target.pathname === "/rest/v1/rpc/source_schema_guard") {
     return answer("set role service_role; select to_jsonb(public.source_schema_guard());");
   }
+  if (target.pathname === "/rest/v1/rpc/source_mcp_connection") {
+    const { connection, seen } = JSON.parse(init.body);
+    return answer("set role service_role; select coalesce(to_jsonb(public.source_mcp_connection(connection=>" + literal(connection) + ",seen=>" + literal(seen) + ")),'null');");
+  }
   const method = target.pathname.split("/").at(-1);
   assert.ok(["source_cms", "source_history", "source_staging"].includes(method));
   const { ws, website, actor_id, session_nonce, operation, input } = JSON.parse(init.body);
@@ -139,6 +144,35 @@ const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
 const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
 const endpoint = new URL("http://127.0.0.1:" + api.address().port + "/api/mcp");
 const remote = new Client({ name: "remote", version: "1" });
+
+// An agent connects through the browser approval, renews, and is cut off when a copy of its renewal appears.
+{
+  const origin = endpoint.origin;
+  const post = async (path, body, bearer) => (await originalFetch(origin + "/api/auth/mcp/" + path, {
+    method: "POST", body: body instanceof URLSearchParams ? body : JSON.stringify(body),
+    headers: { ...(body instanceof URLSearchParams ? {} : { "Content-Type": "application/json" }), ...(bearer && { Authorization: "Bearer " + bearer }) }
+  })).json();
+  const redirect_uri = "http://127.0.0.1:1/callback";
+  const { client_id } = await post("register", { client_name: "Agent", redirect_uris: [redirect_uri] });
+  const verifier = "v".repeat(43);
+  const { data } = await post("approval", { allow: true, response_type: "code", client_id, redirect_uri, code_challenge_method: "S256",
+    code_challenge: createHash("sha256").update(verifier).digest("base64url") }, token);
+  const code = new URL(data.redirect).searchParams.get("code");
+  const first = await post("token", new URLSearchParams({ grant_type: "authorization_code", code, client_id, redirect_uri, code_verifier: verifier }));
+  const agent = new Client({ name: "agent", version: "1" });
+  await agent.connect(new StreamableHTTPClientTransport(endpoint, { fetch: originalFetch, requestInit: { headers: { Authorization: "Bearer " + first.access_token } } }));
+  const read = async site => JSON.parse((await agent.callTool({ name: "get_item", arguments: { workspace: w.key, site, collectionId: collection, recordId: draft.id } })).content[0].text);
+  assert.equal((await read("journal")).values.tickets, 7);
+  assert.equal((await read("main")).status, 403);
+  await agent.close();
+  const renew = refresh_token => post("token", new URLSearchParams({ grant_type: "refresh_token", refresh_token, client_id }));
+  const second = await renew(first.refresh_token);
+  const third = await renew(second.refresh_token);
+  assert.ok(third.access_token);
+  assert.equal((await renew(first.refresh_token)).error, "invalid_grant");
+  assert.equal((await renew(third.refresh_token)).error, "invalid_grant");
+  console.log("Passed an agent's approval, site limits, renewal and cut-off against PostgreSQL");
+}
 try {
   const scope = { workspace: w.key, site: "journal" };
   const selection = { collectionId: collection, recordId: draft.id };
