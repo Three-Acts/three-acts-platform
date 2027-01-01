@@ -1,4 +1,5 @@
-import { routes, type VercelConfig } from "@vercel/config/v1";
+// Only the type. The release reads this file before anything is installed, so it can't run a package.
+import type { VercelConfig } from "@vercel/config/v1";
 
 const apiOrigin = process.env.API_ORIGIN?.replace(/\/+$/, "");
 
@@ -20,13 +21,13 @@ export const config: VercelConfig = {
     ]
   }],
   rewrites: [
-    ...(apiOrigin ? [routes.rewrite("/api/(.*)", `${apiOrigin}/api/$1`)] : []),
-    routes.rewrite("/workspaces", "/"),
-    routes.rewrite("/workspaces/(.*)", "/"),
+    ...(apiOrigin ? [{ source: "/api/(.*)", destination: `${apiOrigin}/api/$1` }] : []),
+    { source: "/workspaces", destination: "/" },
+    { source: "/workspaces/(.*)", destination: "/" },
     // The agency's Team and Settings tabs, and where invitation links land.
-    routes.rewrite("/team", "/"),
-    routes.rewrite("/settings", "/"),
-    routes.rewrite("/editor-password", "/"),
-    routes.rewrite("/invitations", "/")
+    { source: "/team", destination: "/" },
+    { source: "/settings", destination: "/" },
+    { source: "/editor-password", destination: "/" },
+    { source: "/invitations", destination: "/" }
   ]
 };

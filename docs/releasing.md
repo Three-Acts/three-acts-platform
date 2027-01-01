@@ -5,7 +5,7 @@ A merge to `main` releases the API and Source on its own. Each step waits for th
 1. **Checks.** Types, lint, tests, builds, database tests and the browser suite.
 2. **Build on Vercel.** The new API and Source are built with their real settings. Nobody sees them yet.
 3. **Database updates.** The shared database gets the files in `apps/api/schema/shared` that it doesn't have. [How to change the database](../apps/api/docs/cms/database-updates.md)
-4. **Release.** The API goes live, then Source. The last step checks that the API answers.
+4. **Release.** The API goes live, then Source. The last step checks that the API answers, also through Source.
 
 If a step fails, the ones after it don't run and the live version stays. A database update that ran is kept, so a file must also work with the version before it. To try again without a new commit, use **Re-run failed jobs**, or **Run workflow** on `main`.
 
