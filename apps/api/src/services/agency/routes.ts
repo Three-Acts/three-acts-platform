@@ -1,4 +1,4 @@
-import { availability, hostingView, provision } from "./provisioning.js";
+import { availability, connect, hostingView, provision } from "./provisioning.js";
 import { managedSites } from "./providers.js";
 import { readSiteConfig, updateSiteConfig } from "./site-config.js";
 import { removeSchemaEntry, saveSiteSchema, siteSchema } from "./site-schema.js";
@@ -297,6 +297,8 @@ route("PATCH", "workspaces/:key/projects/:projectKey/setup", async (context) => 
 route("POST", "workspaces/:key/sites/availability", context => availability(context));
 route("POST", "workspaces/:key/sites/:siteSlug/provision", async context =>
   workspaceDetailView(await provision(context, true), context.person.id, context.params.key));
+route("POST", "workspaces/:key/sites/:siteSlug/connect", async context =>
+  workspaceDetailView(await connect(context), context.person.id, context.params.key));
 route("DELETE", "workspaces/:key/projects/:projectKey", async (context) => {
   const { doc } = await run(context, deleteProject, {
     key: context.params.key,

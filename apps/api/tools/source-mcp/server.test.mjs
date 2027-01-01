@@ -154,6 +154,7 @@ test("every advertised tool makes its documented scoped request and rejects miss
   await check("check_site_availability", site, "POST", ws + "/sites/availability", { slug: "shop" });
   await check("create_site", { ...site, name, visibility: "public", confirm: true }, "POST", ws + "/sites", { slug: "shop", name, visibility: "public", confirm: true });
   await check("retry_site_setup", site, "POST", web + "/provision", { confirm: true });
+  await check("connect_site", { ...site, repository: "Books" }, "POST", web + "/connect", { repository: "Books", confirm: true });
   await check("delete_site", site, "DELETE", web);
   await check("get_site_features", site, "GET", web + "/features");
   await check("set_site_features", { ...site, features: ["analytics"] }, "PATCH", web + "/features", { features: ["analytics"] });

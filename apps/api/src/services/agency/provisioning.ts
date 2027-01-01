@@ -6,10 +6,12 @@ import {
 import { inheritedSiteFeatures } from "../features.js";
 import {
   HostingError, RejectedWrite, recoverBuild, recoverProject, recoverRepository, requireNoProject, requireNoRepository,
-  configureProject, createProject, deployGit, freeNames, generate, managedSites, policy, repositoryReady, verifyTemplate
+  configureProject, connectProjects, createProject, findExisting, deployGit, freeNames, generate, managedSites, policy, repositoryReady, verifyTemplate
 } from "./providers.js";
 import { writeInitialSiteSettings } from "../cms/initial-settings.js";
 import { managedBucketName } from "../cms/site-buckets.js";
+import { ApiError } from "../http.js";
+import { readLiveMarker } from "../publishing/revision.js";
 import { mutateAgency, queryAgency } from "./service.js";
 import { copyShopFeatures } from "./site-features.js";
 
@@ -77,6 +79,53 @@ export async function availability({ doc, person, params: { key }, body }: Reque
   return { slug, org, visibility, ...result, alternative, ...(process.env.R2_SITE_DOMAIN && { bucket: managedBucketName(slug) }) };
 }
 
+const resourceName = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/;
+
+/** One provider resource never serves two sites, archived ones included. */
+function requireUnused(doc: AgencyDocument, identity: string, { repoId, productionId, stagingId }: Partial<SiteHosting>) {
+  const ids = [repoId, productionId, stagingId].filter(value => value !== undefined);
+  if (ids.length && Object.entries(doc.hosting ?? {}).some(([other, h]) => other !== identity &&
+      ids.some(value => value === h.repoId || value === h.productionId || value === h.stagingId))) {
+    throw new HostingError(repoId === undefined ? "vercel" : "github", "This resource already belongs to another site in Source. Check both sites’ hosting before retrying.");
+  }
+}
+
+/**
+ * Connects a site to the repository and projects it already has, for a website
+ * that Source didn't create. Its live address must already serve this site, so
+ * a wrong name can't hand over another website. Content is never touched.
+ */
+export async function connect({ doc, person: { id }, body, params: { key, siteSlug } }: Request, marker = readLiveMarker) {
+  const identity = key + "/" + siteSlug;
+  const check = (current: AgencyDocument) => {
+    const site = authorize(current, id, key).sites.find(s => s.slug === siteSlug);
+    if (!site) throw new ApiError(404, "not_found", "This website isn’t in Source.");
+    if (current.hosting?.[identity]) throw conflict("hosting_connected", "This website already has its hosting in Source.");
+    return site;
+  };
+  const before = check(doc).siteUrl;
+  const names = { repository: body.repository ?? siteSlug, production: body.production ?? siteSlug, staging: body.staging ?? siteSlug + "-staging" };
+  for (const [field, value] of Object.entries(names)) {
+    if (typeof value !== "string" || !resourceName.test(value)) throw invalid(field, "Enter the exact name, without the organization or team.");
+  }
+  if (body.confirm !== true) throw invalid("confirm", "Confirm the repository and both Vercel projects.");
+  const { host, siteUrl } = await findExisting({ ...names as Record<keyof typeof names, string>, siteUrl: before });
+  requireUnused(doc, identity, host);
+  const served = await marker(new URL(siteUrl)).catch(() => undefined);
+  if (!served || typeof served !== "object" || !("site" in served) || served.site !== identity) {
+    throw new HostingError("vercel", `${siteUrl} doesn’t show that it serves ${identity}. Check the names and the project’s PUBLIC_WORKSPACE and PUBLIC_SITE, deploy it, then retry.`);
+  }
+  await connectProjects(host, identity);
+  const save: Command<void, void> = current => {
+    const site = check(current);
+    if (site.siteUrl !== before) throw conflict("setup_changed", "The website’s address changed. Refresh this workspace.");
+    requireUnused(current, identity, host);
+    (current.hosting ??= {})[identity] = host;
+    site.siteUrl = siteUrl;
+  };
+  return (await mutateAgency(save, id, undefined)).doc;
+}
+
 /** An absent resource may still be on its way for this long after a lost reply. */
 const SETTLE_MS = 60_000;
 
@@ -126,12 +175,7 @@ export async function provision(request: Request, retry = false, source?: string
     const site = authorize(doc, id, key).sites.find(s => s.slug === slug);
     const row = doc.hosting?.[identity];
     if (!site || row?.lease !== lease) throw changed();
-    // One provider resource never serves two sites, archived ones included.
-    const ids = [patch.repoId, patch.productionId, patch.stagingId].filter(value => value !== undefined);
-    if (ids.length && Object.entries(doc.hosting ?? {}).some(([other, h]) => other !== identity &&
-        ids.some(value => value === h.repoId || value === h.productionId || value === h.stagingId))) {
-      throw new HostingError(patch.repoId === undefined ? "vercel" : "github", "This resource already belongs to another site in Source. Check both sites’ hosting before retrying.");
-    }
+    requireUnused(doc, identity, patch);
     Object.assign(row, patch);
     if (row.state === "working") row.expires = Date.now() + 120000;
     else { delete row.lease; delete row.expires; }
