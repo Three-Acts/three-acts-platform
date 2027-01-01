@@ -15,6 +15,7 @@ type Run = {
   /** Limit promotion to the supplied record versions, even if the queue grows. */
   scope?: PublishScope;
   beforePublish?: () => Promise<unknown>;
+  /** The items changed: right after the publish, and again once the build decided how it went. */
   onPublished?: () => void;
   onJournalRebuildFailure?: ReportJournalFailures;
   onProgress: (target: PublishTarget, phase: "preparing" | "building") => void;
@@ -25,12 +26,12 @@ export type PublicationResult =
   | { ok: true; completed: PublishTarget[] }
   | { ok: false; completed: PublishTarget[]; target: PublishTarget; reason: string; retry: "publish" | "deployment" | null };
 
-async function confirmBuild(publishing: CmsPublishingAdapter, check: DeploymentCheck, checks: DeploymentChecks, wait: typeof sleep) {
+async function confirmBuild(publishing: CmsPublishingAdapter, check: DeploymentCheck, checks: DeploymentChecks, wait: typeof sleep, report?: ReportJournalFailures) {
   let failures = 0;
   for (let attempt = 0; attempt < 80 && failures < 3; attempt += 1) {
     await wait(attempt === 0 ? 1200 : 2500);
     try {
-      const result = await checkDeployment(publishing, check, checks);
+      const result = await checkDeployment(publishing, check, checks, report);
       failures = 0;
       if (result !== "pending") return result;
     } catch {
@@ -39,6 +40,8 @@ async function confirmBuild(publishing: CmsPublishingAdapter, check: DeploymentC
   }
   return "unconfirmed";
 }
+
+const stillQueued = "Your changes are still queued.";
 
 /**
  * Each destination has its own content revision, build and status lookup.
@@ -61,9 +64,19 @@ export async function publishTargets(run: Run): Promise<PublicationResult> {
     const version = run.environments?.[target]?.version;
     let revision: string | undefined;
     let canPrepare = false;
+    // The server decides with the production build whether the published items went live or back in the queue.
+    let settles = false;
+    let promoted = false;
+    const failed = (reason: string): PublicationResult => {
+      if (settles) run.onPublished?.();
+      return settles && promoted
+        ? { ok: false, completed, target, reason: `${reason} ${stillQueued}`, retry: "publish" }
+        : { ok: false, completed, target, reason, retry: "deployment" };
+    };
     try {
       const current = await publishing.get();
       canPrepare = Boolean(current.prepareDeployment);
+      settles = target === "production" && Boolean(current.requeues);
       // Older API versions ignore unknown body keys. Require opt-in before
       // sending any mutation, and never substitute a newly attached domain.
       if (targets.some((key) => !destinations[key] || current.destinations?.[key] !== destinations[key] ||
@@ -78,7 +91,10 @@ export async function publishTargets(run: Run): Promise<PublicationResult> {
         const result = await backend.data.publishQueued(undefined, reviewed, target, version, run.scope);
         revision = result.revision;
         if (result.journalRebuildFailures?.length) run.onJournalRebuildFailure?.(result.journalRebuildFailures);
-        if (target === "production" && result.published > 0) run.onPublished?.();
+        if (target === "production" && result.published > 0) {
+          promoted = true;
+          run.onPublished?.();
+        }
       }
     } catch (error) {
       return { ok: false, completed, target, reason: describeCmsError(error), retry };
@@ -98,21 +114,25 @@ export async function publishTargets(run: Run): Promise<PublicationResult> {
       const trigger = await publishing.deploy(revision, target, version);
       if (!trigger.triggered) {
         checks.update(check, true);
-        return { ok: false, completed, target, reason: "The build could not start.", retry: "deployment" };
+        return failed("The build could not start.");
       }
       const id = [trigger.deploymentId, trigger.jobId].find(value => value && /^dpl_[a-z0-9]{1,120}$/i.test(value));
       check = { ...check, ...(id && { id }), revision: trigger.revision ?? prepared.revision, triggeredAt: trigger.triggeredAt ?? prepared.triggeredAt, baselineDeploymentId: trigger.baselineDeploymentId };
-      const status = checks.update(check) ? await confirmBuild(publishing, check, checks, run.wait ?? sleep) : "superseded";
+      const status = checks.update(check) ? await confirmBuild(publishing, check, checks, run.wait ?? sleep, run.onJournalRebuildFailure) : "superseded";
       if (status === "unconfirmed" || status === "superseded") {
-        return { ok: false, completed, target, reason: "Check the existing build before starting another.", retry: null };
+        return { ok: false, completed, target, reason: settles && promoted ? "Your changes stay queued until the build is confirmed." : "Check the existing build before starting another.", retry: null };
       }
-      if (status === "failed") return { ok: false, completed, target, reason: "The build failed. The previous site is still available.", retry: "deployment" };
+      if (status === "failed") return failed("The build failed. The previous site is still available.");
+      if (settles) run.onPublished?.();
     } catch (error) {
       if (check) {
         if (isCmsError(error) && error.status >= 400 && error.status < 500) checks.update(check, true);
-        else return { ok: false, completed, target, reason: "The build request lost its connection. Check its status before rebuilding.", retry: null };
+        else if (settles && promoted && await publishing.get().then(({ waiting }) => waiting !== "building", () => false)) {
+          return failed("The build could not start.");
+        } else return { ok: false, completed, target, reason: "The build request lost its connection. Check its status before rebuilding.", retry: null };
       }
-      return { ok: false, completed, target, reason: describeCmsError(error), retry: "deployment" };
+      // Without a check, no build was asked for yet. A rebuild still takes this publish live.
+      return check ? failed(describeCmsError(error)) : { ok: false, completed, target, reason: describeCmsError(error), retry: "deployment" };
     }
     completed.push(target);
   }

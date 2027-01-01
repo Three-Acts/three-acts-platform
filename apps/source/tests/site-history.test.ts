@@ -5,7 +5,8 @@ import { mockCmsBackend, mockSiteHistory, mockVersionHistory } from "../src/cms/
 import { liveRevision, restSiteHistory, type PublishedVersion, type PublishEvent } from "../src/cms/site-history.ts";
 import { contentFailure, historyFailure, notOnThisSite } from "../src/components/site-content/content-errors.ts";
 
-Object.assign(globalThis, { window: globalThis });
+// No website to build, so a publish is live at once.
+Object.assign(globalThis, { window: globalThis, sessionStorage: { getItem: (key: string) => key === "three-acts:mock-deploy" ? "unconfigured" : null } });
 const { data } = mockCmsBackend;
 const newest = async () => (await mockSiteHistory.versions(0, 1))[0];
 

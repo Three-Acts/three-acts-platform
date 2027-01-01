@@ -34,5 +34,8 @@ export function createMockSiteHistory({ actor, apply, live }: { actor: () => str
       apply(itemsOf(revision, expectedRevision), bringBack.map(({ collectionId, id }) => `${collectionId}/${id}`))
   };
 
-  return { capture, client };
+  /** The newest version never went live after all. */
+  const discard = () => void checkpoints.shift();
+
+  return { capture, client, discard };
 }

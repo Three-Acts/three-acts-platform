@@ -385,16 +385,23 @@ export async function listCollections(visible: (id: string) => boolean = () => t
       ...(sharedCms() && !hasPublishWorkflow(collection) && !isShopCollection(collection) && { versionHistory: false }),
       count: await store.countRecords(collection),
       queuedCount: hasPublishWorkflow(collection) || (sharedCms() && collection.id === MEDIA_LIBRARY)
-        ? await countQueued(store, collection)
+        ? await countQueued(store, collection) + ((await waitingStatuses(store, collection))?.size ?? 0)
         : 0
     }))
   );
 }
 
+/** While the website builds from the last publish, its items still show as queued. */
+async function waitingStatuses(store: CmsDataStore, collection: CmsCollection) {
+  return hasPublishWorkflow(collection) || collection.id === MEDIA_LIBRARY ? store.waitingStatuses?.(collection) : undefined;
+}
+
 export async function listRecords(collectionId: string, options: ListRecordsOptions): Promise<ListRecordsResult> {
   const collection = getCollectionOrThrow(collectionId);
   const store = getDataStore();
-  return store.listRecords(collection, options.articlePage ? await articleQuery(store, collection, options, getCollectionOrThrow) : options);
+  const query = options.articlePage ? await articleQuery(store, collection, options, getCollectionOrThrow) : options;
+  const waiting = await waitingStatuses(store, collection);
+  return store.listRecords(collection, waiting?.size ? { ...query, waiting } : query);
 }
 
 /**
@@ -472,6 +479,13 @@ export async function markSubmissionSpam(recordId: string): Promise<CmsRecord> {
   if (!record) throw new CmsError("not_found", "This submission no longer exists.");
   if (record.values.spam !== "yes") throw new CmsError("validation", "Cancel this booking first, so its time is free again.");
   return record;
+}
+
+/** A record as an editor sees it: as queued while the website still builds from the publish it was in. */
+export async function readRecord(collectionId: string, recordId: string): Promise<CmsRecord> {
+  const record = await getRecord(collectionId, recordId);
+  const waiting = await waitingStatuses(getDataStore(), getCollectionOrThrow(collectionId));
+  return { ...record, publishStatus: waiting?.get(recordId) ?? record.publishStatus };
 }
 
 export async function getRecord(collectionId: string, recordId: string): Promise<CmsRecord> {
@@ -1855,13 +1869,20 @@ async function validateRelease(collections: CmsCollection[], queued: Map<string,
   return retired;
 }
 
-export async function publishQueued(collectionId?: string, reviewed?: ReviewedRecord[], scope?: "selected"): Promise<{ published: number; revision?: string; journalRebuildFailures?: JournalRebuildFailure[] }> {
-  const { result, changed } = await siteWrite(() => publishOnce(collectionId, reviewed, scope));
+/**
+ * `awaitBuild`: the publish only counts once the website build is live. Until
+ * then its items show as queued, and a failed build puts them back. Only the
+ * shared store can do that. Elsewhere the publish counts at once.
+ */
+export async function publishQueued(collectionId?: string, reviewed?: ReviewedRecord[], scope?: "selected", awaitBuild = false): Promise<{ published: number; revision?: string; journalRebuildFailures?: JournalRebuildFailure[] }> {
+  const { result, changed, held } = await siteWrite(() => publishOnce(collectionId, reviewed, scope, awaitBuild));
+  // What follows waits until the website is live (services/publishing/settle.ts).
+  if (held) return result;
   const journalRebuildFailures = await finishPublish(changed);
   return journalRebuildFailures.length ? { ...result, journalRebuildFailures } : result;
 }
 
-async function publishOnce(collectionId?: string, reviewed?: ReviewedRecord[], scope?: "selected") {
+async function publishOnce(collectionId?: string, reviewed?: ReviewedRecord[], scope?: "selected", awaitBuild = false) {
   const store = getDataStore();
   // Pin the live data used for dependency and uniqueness checks. The SQL
   // transaction compares this marker and all selected modification times.
@@ -1869,13 +1890,16 @@ async function publishOnce(collectionId?: string, reviewed?: ReviewedRecord[], s
     ? await (await import("../publishing/revision.js")).readRevision() : undefined;
   const { collections, queues, queued, retired } = await validatedQueue(collectionId, reviewed, scope);
 
+  const ids = collections.filter(({ id }) => queued.get(id)?.length).map(({ id }) => id);
+  const hold = awaitBuild && store.waitingStatuses ? { startedAt: new Date().toISOString(), changed: ids } : undefined;
   let result: { published: number; revision?: string };
+  let held: boolean | undefined;
   if (scope === "selected") {
     if (!store.publishSelected) throw new CmsError("unavailable", "This store cannot publish individual items.");
     const chosen = collections.filter(c => queues[c.tableName]?.length);
-    result = await withFollowers(store, chosen, () => store.publishSelected!(chosen, queues, liveRevision, retired));
+    ({ held, ...result } = await withFollowers(store, chosen, () => store.publishSelected!(chosen, queues, liveRevision, retired, hold)));
   } else if (store.publishReviewed) {
-    result = await store.publishReviewed(queues, liveRevision, retired);
+    ({ held, ...result } = await store.publishReviewed(queues, liveRevision, retired, hold));
   } else {
     // Single-process development stores have no cross-table transaction.
     result = await withFollowers(store, collections, async () => {
@@ -1893,16 +1917,14 @@ async function publishOnce(collectionId?: string, reviewed?: ReviewedRecord[], s
     if (result.revision) result.revision = await (await import("../publishing/revision.js")).readRevision().catch(() => undefined) ?? result.revision;
   }
 
-  const changed = result.published ? collections.filter(({ id }) => queued.get(id)?.length).map(({ id }) => id) : [];
-  return { result, changed };
+  return { result, changed: result.published ? ids : [], held };
 }
 
 /** What follows once these collections went live: deleted files, and the websites that read this journal. */
-export async function finishPublish(changed: string[]): Promise<JournalRebuildFailure[]> {
+export async function finishPublish(changed: string[], publishedAt = new Date().toISOString()): Promise<JournalRebuildFailure[]> {
   // Files deleted before this publish are due once content read after it is
   // live. Stamped once the records are promoted, so a deployment that started
   // reading during the promotions doesn't count.
-  const publishedAt = new Date().toISOString();
   await getDataStore().markFileDeletionsPublished(publishedAt).catch((error: unknown) => console.error("[cms] couldn’t mark deleted asset files as published; the next publish will", error));
   // With no site to rebuild, the content API serves the new snapshot now. In
   // workspaces its answers aren't cached, so this publish's deletes can go.

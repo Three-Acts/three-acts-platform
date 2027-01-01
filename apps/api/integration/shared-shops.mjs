@@ -24,9 +24,27 @@ const realFetch = globalThis.fetch;
 const procedures = new Set(["source_cms", "source_forms", "source_history", "source_staging", "source_schema_guard", "source_shop", "source_members", "source_member_reserve", "source_shop_install", "source_shop_publish", "source_shop_notify", "source_automation", "source_form_submit", "source_bookings", "source_delete_person"]);
 /** What happens between a product being read and written, once. */
 let beforeProductWrite;
+/** The shop's website project. `build` is the deployment that the last request started. */
+let build;
+let refuseBuild = false;
+function hosting({ pathname }, init) {
+  if (pathname === "/v1/integrations/deploy/prj_shop/rebuild") {
+    if (refuseBuild) return Response.json({}, { status: 500 });
+    build = { uid: `dpl_shop${randomUUID().slice(0, 8)}`, readyState: "BUILDING", createdAt: Date.now(), projectId: "prj_shop" };
+    return Response.json({ job: { id: "job" } });
+  }
+  assert.equal(init.headers.Authorization, "Bearer fixture-hosting");
+  if (pathname === "/v9/projects/prj_shop") return Response.json({ id: "prj_shop", name: "shop" });
+  if (pathname === "/v9/projects/prj_shop/domains") return Response.json({ domains: [{ name: "shop.example.org", verified: true }] });
+  if (pathname === "/v6/domains/shop.example.org/config") return Response.json({ misconfigured: false });
+  if (pathname === "/v6/deployments") return Response.json({ deployments: build ? [build] : [] });
+  if (build && pathname === "/v13/deployments/" + build.uid) return Response.json(build);
+  return Response.json({}, { status: 404 });
+}
 globalThis.fetch = async (url, init) => {
   const target = new URL(url);
   if (target.hostname === "127.0.0.1") return realFetch(url, init);
+  if (target.origin === "https://api.vercel.com") return hosting(target, init);
   assert.equal(target.origin, "https://shared.invalid");
   const json = result => new Response(result || "null", { headers: { "Content-Type": "application/json" } });
   if (target.pathname === "/rest/v1/agency_documents") {
@@ -193,7 +211,7 @@ try {
   assert.equal(live(), first);
   assert.equal((await call("GET", "/shop/products")).products.length, 0);
 
-  const published = await call("POST", "/cms/publish", { token: admin, body: { reviewed } });
+  let published = await call("POST", "/cms/publish", { token: admin, body: { reviewed } });
   assert.equal(published.published, 3);
   assert.deepEqual([live(), marker()], [published.revision, published.revision]);
   assert.equal((await call("GET", "/shop/products")).products[0].title, "Teapot");
@@ -206,6 +224,94 @@ try {
   }
   assert.equal((await call("GET", "/shop/products/teapot", { site: "journal" })).product.price, 40);
   await call("GET", `${records("products")}/${made.id}/history`, { token: admin });
+
+  // A publish only counts once the website build is live -------------------------
+  {
+    const hostingKeys = { VERCEL_PROJECT_ID: "prj_shop", VERCEL_TOKEN: "fixture-hosting", VERCEL_DEPLOY_HOOK_URL: "https://api.vercel.com/v1/integrations/deploy/prj_shop/rebuild" };
+    for (const [name, value] of Object.entries(hostingKeys)) process.env["WORKSPACE_CEDAR_HOUSE__SITE_SHOP_" + name] = value;
+    const item = (collectionId, id) => call("GET", `${records(collectionId)}/${id}`, { token: admin });
+    const rename = async (collectionId, id, title) => {
+      const row = await item(collectionId, id);
+      await call("PUT", `${records(collectionId)}/${id}`, { token: admin, body: { expectedModifiedAt: row.modifiedAt, record: { ...row, values: { ...row.values, title }, publishStatus: "draft" } } });
+    };
+    const statuses = async () => [(await item("products", made.id)).publishStatus, (await item("custom-news", article.id)).publishStatus];
+    const shown = async () => [(await call("GET", "/shop/products")).products[0].title, (await call("GET", "/content/collections/custom-news/records")).records.map(row => row.values.title).sort().join()];
+    const versionCount = () => Number(query("select count(*) from source_private.checkpoints where workspace='cedar-house' and site='shop';"));
+    const waiting = () => query("select publication is not null from source_private.sites where workspace='cedar-house' and slug='shop';") === "t";
+    const toProduction = body => call("POST", "/cms/publish", { token: admin, body: { target: "production", ...body } });
+    const askBuild = (revision, status) => call("POST", "/deploy", { token: admin, status, body: { target: "production", revision } });
+    const buildStatus = () => call("GET", `/deploy-status?target=production&id=${build.uid}`, { token: admin });
+    const count = async (id) => (await call("GET", "/cms/collections", { token: admin })).find(row => row.id === id).queuedCount;
+
+    await rename("products", made.id, "Copper teapot");
+    await rename("custom-news", article.id, "Reopening");
+    const extra = await call("POST", records("custom-news"), { token: admin, body: { values: { title: "New", slug: "new" } } });
+    const renamed = () => queue("shop", [["products", made.id], ["custom-news", article.id], ["custom-news", extra.id]]);
+    const [beforeLive, beforeVersions] = [live(), versionCount()];
+    const held = await toProduction({ reviewed: await renamed() });
+    assert.equal(held.published, 3);
+    // The build reads the new content, while editors still see it waiting, in lists and counts too.
+    assert.deepEqual(await shown(), ["Copper teapot", "New,Reopening"]);
+    assert.deepEqual(await statuses(), ["queued_to_publish", "queued_to_publish"]);
+    assert.deepEqual([await count("products"), await count("custom-news")], [1, 2]);
+    for (const id of ["products", "custom-news"]) {
+      const of = async status => (await call("GET", `${records(id)}?publishStatus=${status}`, { token: admin })).total;
+      assert.deepEqual([await of("queued_to_publish"), await of("published")], id === "products" ? [1, 0] : [2, 0]);
+    }
+    await askBuild(held.revision);
+    assert.equal((await buildStatus()).state, "BUILDING");
+    assert.equal((await call("POST", "/cms/publish", { token: admin, status: 409, body: { target: "production", reviewed: [] } })).code, "conflict");
+    assert.equal((await call("GET", "/cms/publishing", { token: admin })).waiting, "building");
+    // A sale, and an edit made during the build, both survive the failure.
+    query(`update ${a}.products set inventory=3, published_data=published_data||'{"inventory":3}' where id='${made.id}';`);
+    await rename("custom-news", extra.id, "Edited meanwhile");
+    build.readyState = "ERROR";
+    assert.equal((await buildStatus()).state, "ERROR");
+    assert.ok(!waiting());
+    assert.deepEqual(await shown(), ["Teapot", "Opening"]);
+    assert.deepEqual(await statuses(), ["queued_to_publish", "queued_to_publish"]);
+    assert.equal(query(`select published_data->>'inventory' from ${a}.products where id='${made.id}';`), "3");
+    const kept = await item("custom-news", extra.id);
+    assert.deepEqual([kept.publishStatus, kept.values.title, kept.liveValues], ["draft", "Edited meanwhile", null]);
+    assert.deepEqual([live(), marker(), versionCount()], [beforeLive, beforeLive, beforeVersions], "the failed version never happened");
+
+    // The same queue again, now with a build that works.
+    const again = await toProduction({ reviewed: await queue("shop", [["products", made.id], ["custom-news", article.id]]) });
+    await askBuild(again.revision);
+    build.readyState = "READY";
+    assert.equal((await buildStatus()).state, "READY");
+    assert.ok(!waiting());
+    assert.deepEqual(await statuses(), ["published", "published"]);
+    assert.deepEqual([await shown(), live(), marker(), versionCount()], [["Copper teapot", "Reopening"], again.revision, again.revision, beforeVersions + 1]);
+
+    // Nobody followed this one. Opening the site settles it.
+    await rename("custom-news", article.id, "Unfollowed");
+    const unfollowed = await toProduction({ reviewed: await queue("shop", [["custom-news", article.id]]) });
+    await askBuild(unfollowed.revision);
+    build.readyState = "CANCELED";
+    assert.equal((await call("GET", "/cms/publishing", { token: admin })).waiting, "failed");
+    assert.deepEqual([await shown(), live()], [["Copper teapot", "Reopening"], again.revision]);
+
+    // A build that is refused gives the queue back at once, and so does an unpublish that didn't get through.
+    refuseBuild = true;
+    const [leaving] = await call("POST", "/cms/collections/custom-news/status", { token: admin, body: { recordIds: [article.id], publishStatus: "not_published" } });
+    const refusedPublish = await toProduction({ reviewed: [{ collectionId: "custom-news", id: leaving.id, modifiedAt: leaving.modifiedAt }] });
+    assert.equal((await shown())[1], "");
+    await askBuild(refusedPublish.revision, 502);
+    refuseBuild = false;
+    assert.ok(!waiting());
+    assert.equal((await shown())[1], "Reopening");
+    assert.equal((await item("custom-news", article.id)).publishStatus, "queued_to_unpublish");
+    const [back] = await call("POST", "/cms/collections/custom-news/status", { token: admin, body: { recordIds: [article.id], publishStatus: "draft" } });
+    await call("PUT", `${records("custom-news")}/${article.id}`, { token: admin, body: { expectedModifiedAt: back.modifiedAt, record: { ...back, values: { ...back.values, title: "Reopening" }, publishStatus: "draft" } } });
+    for (const name of Object.keys(hostingKeys)) delete process.env["WORKSPACE_CEDAR_HOUSE__SITE_SHOP_" + name];
+    // What follows expects the shop as it was first published.
+    await rename("products", made.id, "Teapot");
+    await rename("custom-news", article.id, "Opening");
+    await call("DELETE", `${records("custom-news")}/${extra.id}`, { token: admin });
+    query(`update ${a}.products set inventory=5, published_data=published_data||'{"inventory":5}' where id='${made.id}';`);
+    published = await call("POST", "/cms/publish", { token: admin, body: { reviewed: await queue("shop", [["products", made.id], ["custom-news", article.id]]) } });
+  }
 
   // Restoring the website waits for a publish, which keeps one revision with the shop and changes nothing it sells.
   const renameTeapot = async title => call("PUT", `${records("products")}/${made.id}`, { token: admin, body: {
@@ -220,7 +326,7 @@ try {
   await renameTeapot("Unpublished teapot");
   const catalogue = () => query(`select md5(string_agg(t::text,'' order by id)) from ${a}.products t;`);
   const sold = catalogue();
-  const newest = async () => (await call("GET", "/cms/history?limit=2", { token: admin })).versions;
+  const newest = async () => (await call("GET", "/cms/history", { token: admin })).versions.filter(({ revision }) => [published.revision, staged.revision].includes(revision));
   assert.deepEqual((await newest()).map(({ revision, event, itemCount }) => [revision, event, itemCount]),
     [[published.revision, "production", 1], [staged.revision, "staging", 1]], "products aren't part of a version");
   const news = async () => (await call("GET", "/content/collections/custom-news/records")).records.map(({ values }) => values.title);

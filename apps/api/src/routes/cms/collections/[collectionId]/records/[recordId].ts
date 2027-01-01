@@ -1,7 +1,7 @@
 import type { SaveRecordBody } from "../../../../../domains/cms-schema/index.js";
 import { ApiError, ok, readJsonBody, withApi } from "../../../../../services/http.js";
 import { requireCollectionAccess, requireSubmissionReader } from "../../../../../services/auth/operations.js";
-import { assertInputFields, deleteRecord, getRecord, markSubmissionNotSpam, markSubmissionRead, markSubmissionSpam, saveRecord } from "../../../../../services/cms/service.js";
+import { assertInputFields, deleteRecord, readRecord, markSubmissionNotSpam, markSubmissionRead, markSubmissionSpam, saveRecord } from "../../../../../services/cms/service.js";
 import { journalWrite } from "../../../../../services/cms/journal-rebuild.js";
 
 const readStringParam = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
@@ -32,7 +32,7 @@ export default withApi(["GET", "PUT", "DELETE", "POST"], async (request, respons
   }
 
   if (request.method === "GET") {
-    ok(response, await getRecord(collectionId, recordId));
+    ok(response, await readRecord(collectionId, recordId));
     return;
   }
 

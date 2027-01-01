@@ -204,6 +204,15 @@ export async function replacedByNewerBuild(
   }
 }
 
+/** Whether the website shows the latest publication, whichever build put it there. */
+export async function servesLatestPublication(address: string): Promise<boolean> {
+  try {
+    return samePublication(await readLiveMarker(verificationOrigin(address)), await publicationMarker());
+  } catch {
+    return false;
+  }
+}
+
 /** Settings opened outside a publish run must also confirm the current revision. */
 export async function currentPublication(id: string | undefined, address?: string) {
   if (!verifyDeployments()) return { live: true };

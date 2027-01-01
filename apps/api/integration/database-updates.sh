@@ -44,16 +44,17 @@ structure fresh >"$base/fresh"
 passed 'a new database, and a second run that changes nothing'
 
 # Files somebody ran by hand are found and kept, whichever was the last.
+# A later file may add an empty column to the sites, but changes nothing they hold.
 for last in 004 006 008 014 015; do
   new_agency "by_hand_$last"
   for file in schema/shared/[0-9]*.sql; do
     name="$(basename "$file")"
     [[ "${name%%_*}" > "$last" ]] || as_owner "by_hand_$last" -f "$file" >/dev/null
   done
-  before="$(as_owner "by_hand_$last" -c 'select md5(string_agg(s::text,chr(10) order by workspace,slug)) from source_private.sites s')"
+  before="$(as_owner "by_hand_$last" -c 'select md5(string_agg(jsonb_strip_nulls(to_jsonb(s))::text,chr(10) order by workspace,slug)) from source_private.sites s')"
   update "by_hand_$last" >"$base/out"
   grep -q '001_source.sql was already in the database' "$base/out"
-  [ "$before" = "$(as_owner "by_hand_$last" -c 'select md5(string_agg(s::text,chr(10) order by workspace,slug)) from source_private.sites s')" ]
+  [ "$before" = "$(as_owner "by_hand_$last" -c 'select md5(string_agg(jsonb_strip_nulls(to_jsonb(s))::text,chr(10) order by workspace,slug)) from source_private.sites s')" ]
   structure "by_hand_$last" | diff "$base/fresh" -
   [ "$(update "by_hand_$last")" = 'The database is up to date. Nothing to run.' ]
 done

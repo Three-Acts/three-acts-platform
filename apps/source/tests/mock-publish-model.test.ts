@@ -5,9 +5,10 @@ import { mockCmsBackend } from "../src/cms/mock-adapter.ts";
 import { shownStatus } from "../src/cms/types.ts";
 
 // The mock adapter intentionally models browser latency through window.setTimeout.
+// No website to build, so a publish is live at once.
 Object.defineProperty(globalThis, "window", {
   configurable: true,
-  value: { setTimeout: globalThis.setTimeout.bind(globalThis) }
+  value: { sessionStorage: { getItem: (key: string) => key === "three-acts:mock-deploy" ? "unconfigured" : null }, setTimeout: globalThis.setTimeout.bind(globalThis) }
 });
 
 const { data } = mockCmsBackend;
