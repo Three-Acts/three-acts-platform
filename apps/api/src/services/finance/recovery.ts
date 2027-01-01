@@ -31,8 +31,29 @@ function issueFor(error: unknown): Issue {
 
 const nothing = { checked: 0, paid: 0, failed: 0, expired: 0, pending: 0, credentials: 0, mismatch: 0, unavailable: 0 };
 
-/** One bounded claim per call. Settlement decisions stay in the checkout service. */
-export async function runRecovery({ claim, check, defer }: RecoveryWork) {
+/** How many payments `finance_claim_recovery` hands out at once. */
+const BATCH = 10;
+/** One shop starts no new batch after this, so the other shops get their turn before the function ends. */
+const PASS_MS = 60_000;
+
+/**
+ * Checks everything that is due, in bounded claims. The schedule can be as rare
+ * as once a day, and what is left over would hold its stock until the next run.
+ */
+export async function runRecovery(work: RecoveryWork) {
+  const summary = { ...nothing };
+  const end = Date.now() + PASS_MS;
+  let checked: number;
+  do {
+    const batch = await checkBatch(work);
+    checked = batch.checked;
+    for (const name of Object.keys(nothing) as (keyof typeof nothing)[]) summary[name] += batch[name];
+  } while (checked === BATCH && Date.now() < end);
+  return summary;
+}
+
+/** Settlement decisions stay in the checkout service. */
+async function checkBatch({ claim, check, defer }: RecoveryWork) {
   const leases = await claim();
   const results = await Promise.allSettled(leases.map(async (row) => {
     let outcome: Outcome;

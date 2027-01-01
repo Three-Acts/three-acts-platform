@@ -13,7 +13,7 @@ Use this setup for a [shared Source installation](cms/shared-source.md). Three A
 
 **Live payment acceptance is on hold** until Three Acts chooses which providers to offer. The review site is a test fixture. Leave live payment credentials, real recipients and client webhook destinations disabled there. Record the outcome of the provider checks below before accepting live orders.
 
-The shared API needs one scheduled check for all sites using [website activity](site-automation.md). When the first client needs deliveries, configure the authenticated check to run every minute. Each site only needs its own rules and destinations. A site with no deliveries needs no schedule of its own.
+The shared API needs one scheduled check for all sites using [website activity](site-automation.md). When the first client needs deliveries, [run it every minute](payment-recovery.md#schedule-the-check). Until then it runs once a day. Each site only needs its own rules and destinations. A site with no deliveries needs no schedule of its own.
 
 ## How to set up a site
 
@@ -27,7 +27,7 @@ The shared API needs one scheduled check for all sites using [website activity](
 
 * **Reading current information.** An Astro island can refresh a value while the page is visible and use it for a calculation. The website owns its presentation and formula. Validate any binding price or availability again when the customer takes action.
 * **Claiming capacity.** The API checks and reserves a quantity in one transaction. Keep the returned result and the original request ID for retries and release. Reservations persist until released. Product checkout already owns its own inventory and holds. Avoid representing the same stock in two counters.
-* **Responding to an event.** For a submitted form, new account or settled order, configure one or more emails or signed webhooks. A CRM that requires another format can use a small server adapter. A failed delivery can retry independently. The receiver must deduplicate by delivery ID. Schedule `GET /api/cron/automations` every minute as described in [Website activity](site-automation.md). Alert Three Acts on worker failures and failed actions.
+* **Responding to an event.** For a submitted form, new account or settled order, configure one or more emails or signed webhooks. A CRM that requires another format can use a small server adapter. A failed delivery can retry independently. The receiver must deduplicate by delivery ID. `GET /api/cron/automations` runs [once a day for now](payment-recovery.md#schedule-the-check). Alert Three Acts on worker failures and failed actions.
 * **Checking access.** One role always carries the same permissions on that site. A member may hold it through signup, a direct assignment, another role, a purchase or a subscription. Ending one grant leaves the others intact. Suspension overrides them on the next protected request. Existing copies cannot be recalled. Paid access requires verified settlement or a signed update from the subscription adapter.
 
 ## Before accepting a deployment

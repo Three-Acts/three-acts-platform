@@ -17,12 +17,14 @@ Under **Settings → Secrets and variables → Actions** in this repository, add
 
 | Secret | Value |
 | --- | --- |
-| `SUPABASE_DB_URL` | [The shared database's Session pooler address](../apps/api/docs/cms/database-updates.md#set-up-once), the same one `three-acts-api` has |
+| `SUPABASE_DB_URL` | [The shared database's Session pooler address](../apps/api/docs/cms/database-updates.md#set-up-once), the same one the old API repository has |
 | `VERCEL_TOKEN` | A token from **Account Settings → Tokens** in Vercel, for the `craig-chihururu` account |
 
 Without either, only the checks run. With only `SUPABASE_DB_URL`, the database is updated and nothing is released.
 
-The workflow points the `three-acts-api` and `three-acts-source` Vercel projects at `apps/api` and `apps/source` itself. In the API project, remove **Database updates** from **Settings → Build and Deployment → Deployment Checks**. The workflow keeps that order now. If you connect this repository to the projects, Vercel builds previews but leaves `main` to the workflow.
+The workflow points the `three-acts-api` and `three-acts-source` Vercel projects at `apps/api` and `apps/source` itself. This repository is connected to both, so Vercel builds previews but leaves `main` to the workflow.
+
+The Vercel team is on Hobby, which refuses an API with a job that runs more than once a day. So its two jobs run daily for now. Pro allows every minute. [What waits until then, and how to switch](../apps/api/docs/payment-recovery.md#schedule-the-check)
 
 ## The SDK
 

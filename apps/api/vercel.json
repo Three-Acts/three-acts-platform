@@ -3,8 +3,8 @@
   "outputDirectory": "public",
   "git": { "deploymentEnabled": { "main": false } },
   "crons": [
-    { "path": "/api/cron/automations", "schedule": "* * * * *" },
-    { "path": "/api/cron/payments", "schedule": "* * * * *" }
+    { "path": "/api/cron/automations", "schedule": "0 13 * * *" },
+    { "path": "/api/cron/payments", "schedule": "0 1 * * *" }
   ],
   "routes": [
     {
