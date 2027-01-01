@@ -24,7 +24,7 @@ const settings: Record<string, string | undefined> = {
   VERCEL: "1", VERCEL_ENV: "preview",
   AGENCY_SUPABASE_URL: "https://database.lab.example", AGENCY_SUPABASE_SERVICE_ROLE_KEY: serviceKey,
   AUTH_SECRET: "local-lab-auth-secret-of-at-least-32-characters",
-  CMS_OWNER_EMAIL: "owner@agency.example", CMS_EDITORS: "owner@agency.example:lab-password-1", CMS_AGENCY_NAME: "Lab Agency",
+  CMS_OWNER_EMAIL: "owner@agency.example", CMS_EDITORS: "owner@agency.example:lab-password-1",
   CMS_WORKSPACES: JSON.stringify([{ slug: "agency-own", name: "Agency's own", members: [], sites: [{ slug: "main", name: "Agency site" }] }]),
   WORKSPACE_AGENCY_OWN_SUPABASE_URL: "https://unused.lab.example", WORKSPACE_AGENCY_OWN_SUPABASE_SERVICE_ROLE_KEY: "unused",
   CMS_ORIGIN: "https://source.lab.example", EMAIL_FROM: "Lab <mail@agency.example>", RESEND_API_KEY: "lab",

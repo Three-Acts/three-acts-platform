@@ -247,7 +247,7 @@ test("the agency's admins set a website up in Source, and no secret is stored", 
   assert.deepEqual(await settings(), names.map(() => undefined));
 });
 
-test("a hosted website is set up in Source alone, whatever its variables say", async () => {
+test("a website in production is set up in Source alone, whatever its variables say", async () => {
   sharedShop();
   Object.assign(process.env, {
     [PREFIX + "FORM_RESPONDERS"]: "left@over.example", [PREFIX + "SHOP_PRICING"]: JSON.stringify(shop), [PREFIX + "SUBSCRIPTION_SITE_SECRET"]: "left-over"
@@ -257,6 +257,8 @@ test("a hosted website is set up in Source alone, whatever its variables say", a
   Object.assign(process.env, { VERCEL: "1", SOURCE_STAGING_KEY: "k".repeat(32) });
   assert.deepEqual(await settings(), [undefined, undefined, createHmac("sha256", "k".repeat(32)).update("cedar-house/shop:subscriptions").digest("hex")]);
   assert.equal((await read()).source.shop, "none");
+  process.env.VERCEL_ENV = "preview";
+  assert.equal((await settings())[0], "left@over.example", "an isolated preview can still use its own");
 });
 
 test("the agency's admins choose what a project's websites use from one of them", async () => {

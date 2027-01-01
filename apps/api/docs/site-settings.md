@@ -1,6 +1,6 @@
 # Site settings saved in Source
 
-Source holds a site's prices, its email sender, what a sale sends, where its reports come from and how the site is set up. A hosted API with the agency database reads them from Source alone. Locally, environment variables fill in for a section that isn't saved. The two are never mixed.
+Source holds a site's prices, its email sender, what a sale sends, where its reports come from and how the site is set up. In production, with the agency database, the API reads them from Source alone. Locally and on an isolated preview, environment variables fill in for a section that isn't saved. The two are never mixed.
 
 Source stores no keys. A payment provider and its keys belong to the [website](finance.md). Email always goes through the agency's account.
 

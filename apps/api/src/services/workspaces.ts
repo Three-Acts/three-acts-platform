@@ -184,9 +184,9 @@ export function sharedCms() {
   return Boolean(process.env.AGENCY_SUPABASE_URL || process.env.AGENCY_SUPABASE_SERVICE_ROLE_KEY);
 }
 
-/** A hosted website is set up in Source alone. Variables per website or project are for local work and the older mode. */
+/** A website in production is set up in Source alone. Variables per website or project are for local work, an isolated preview and the older mode. */
 export function scopedEnvironment(name: string): string | undefined {
-  return sharedCms() && isHosted() ? undefined : process.env[name];
+  return sharedCms() && isHosted() && process.env.VERCEL_ENV !== "preview" ? undefined : process.env[name];
 }
 
 export function requestScope() {
@@ -261,8 +261,8 @@ export function siteEnv(workspaceKey: string, site: Pick<Site, "slug" | "config"
   const identity = `${workspaceKey}/${site.slug}`;
   const stored = storedSetting(identity, site.config ?? {}, name);
   if (stored !== undefined) return stored;
-  if (name === "SUBSCRIPTION_SITE_SECRET" && sharedCms() && isHosted()) return buildCredential(identity, "subscriptions");
-  return scopedEnvironment(environmentPrefix(workspaceKey, site.slug) + name);
+  return scopedEnvironment(environmentPrefix(workspaceKey, site.slug) + name) ??
+    (name === "SUBSCRIPTION_SITE_SECRET" && sharedCms() && isHosted() ? buildCredential(identity, "subscriptions") : undefined);
 }
 
 /** Main sites preserve legacy settings. Additional sites have independent credentials and deploy hooks. */

@@ -23,7 +23,7 @@ A website that Source created before it wrote `PAYMENT_SITE_SECRET` doesn't have
 
 ### API settings
 
-A site that Source created needs none of these, and a hosted API with the agency database doesn't read them. Locally, use the workspace and site prefix, for example `WORKSPACE_CEDAR_HOUSE__SITE_SHOP_PAYMENT_SITE_SECRET`.
+A site that Source created needs none of these, and in production, with the agency database, the API doesn't read them. Elsewhere, use the workspace and site prefix, for example `WORKSPACE_CEDAR_HOUSE__SITE_SHOP_PAYMENT_SITE_SECRET`.
 
 | Setting | Use |
 | --- | --- |

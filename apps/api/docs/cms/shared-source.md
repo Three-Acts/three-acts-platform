@@ -1,6 +1,6 @@
 # One Supabase project for agency websites
 
-Use this mode for agency-managed websites. A new site starts empty and can also use forms, analytics, and its own [shop and customer accounts](#shops-and-customer-accounts). Keep sites that need scheduled publishing on the dedicated backend. It applies to an entire API deployment as soon as the agency database is configured, and a hosted API then reads no variables for a single website or project. [What each website needs is saved in Source](../site-settings.md). R2 storage, private file access, website builds and domain configuration remain separate.
+Use this mode for agency-managed websites. A new site starts empty and can also use forms, analytics, and its own [shop and customer accounts](#shops-and-customer-accounts). Keep sites that need scheduled publishing on the dedicated backend. It applies to an entire API deployment as soon as the agency database is configured, and in production the API then reads no variables for a single website or project. [What each website needs is saved in Source](../site-settings.md). R2 storage, private file access, website builds and domain configuration remain separate.
 
 ## Install once
 
