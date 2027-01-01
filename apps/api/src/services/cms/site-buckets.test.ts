@@ -10,16 +10,31 @@ const id = "42b16320-8808-480b-8231-83302a784bae";
 const path = "media_library/file/" + id + "/hero.home.webp";
 
 test("one folder per file type with the upload id, preserving the useful part of the name", () => {
-  assert.equal(siteFileKey(path, "image/webp"), "media/hero.home_" + id + ".webp");
+  assert.equal(siteFileKey(path, "image/webp"), "images/hero.home_" + id + ".webp");
   assert.equal(libraryKey.exec(siteFileKey(path, "image/webp"))?.[1], id);
   assert.equal(siteFileKey("products/video/" + id + "-tour.mp4", "video/mp4"), "videos/tour-" + id + ".mp4");
-  assert.equal(siteFileKey("posts/image/" + id + "-image.jpg", "image/jpeg"), "cms-images/image-" + id + ".jpg");
-  assert.equal(siteFileKey("media_library/file/" + id + "/guide.pdf", "application/pdf"), "pdf/guide_" + id + ".pdf");
+  assert.equal(siteFileKey("posts/image/" + id + "-image.jpg", "image/jpeg"), "images/image-" + id + ".jpg");
+  assert.equal(siteFileKey("media_library/file/" + id + "/guide.pdf", "application/pdf"), "files/guide_" + id + ".pdf");
+  const folder = (name: string, type: string) => siteFileKey("media_library/file/" + id + "/" + name, type).split("/")[0];
+  assert.equal(folder("logo.svg", "image/svg+xml"), "images");
+  assert.equal(folder("jingle.mp3", "audio/mpeg"), "audio");
+  assert.equal(folder("prices.csv", "text/csv; charset=utf-8"), "files");
+  assert.equal(folder("tour.mkv", "application/octet-stream"), "videos");
+  assert.equal(folder("unknown.abc", ""), "files");
   assert.ok(!siteObject("media/extra/hero_" + id + ".svg"));
   assert.ok(siteObject("tour-" + id + ".mp4"));
   assert.ok(!libraryKey.test("tour-" + id + ".mp4"));
   assert.ok(!siteObject("../" + siteFileKey(path, "image/webp")));
   assert.throws(() => siteFileKey("bad/path", "image/png"));
+});
+
+test("files uploaded to the earlier folders keep working", () => {
+  for (const old of ["media/hero_" + id + ".webp", "pdf/guide_" + id + ".pdf", "videos/tour_" + id + ".mp4", "hero_" + id + ".webp"]) {
+    assert.equal(libraryKey.exec(old)?.[1], id);
+    assert.ok(siteObject(old));
+  }
+  assert.ok(siteObject("cms-images/image-" + id + ".jpg"));
+  assert.ok(!siteObject("private/hero_" + id + ".webp"));
 });
 
 test("bucket and origin isolation, concurrent setup, direct uploads and failed provisioning", async t => {
@@ -36,7 +51,7 @@ test("bucket and origin isolation, concurrent setup, direct uploads and failed p
   assert.equal(siteBucket("agency/lumacast", true)?.domain, "lumacast-assets.example.org");
   let connect = 0;
   let denied = true;
-  let occupied = false;
+  let occupied: string | undefined;
   t.mock.method(globalThis, "fetch", async (input: string, init: RequestInit) => {
     assert.ok(input.startsWith("https://api.cloudflare.com/"));
     assert.equal(init.redirect, "error");
@@ -55,7 +70,7 @@ test("bucket and origin isolation, concurrent setup, direct uploads and failed p
       assert.equal(access.accessKeyId, command.input.Bucket === storage.bucket ? process.env.R2_SITE_TOKEN_ID : "old");
       return {};
     }
-    if (command instanceof ListObjectsV2Command) return { Contents: occupied ? [{ Key: "private" }] : [] };
+    if (command instanceof ListObjectsV2Command) return { Contents: occupied ? [{ Key: occupied, Size: 0 }] : [] };
     if (command instanceof PutObjectCommand) {
       assert.equal(command.input.IfNoneMatch, "*");
       markers.push(command.input.Key!);
@@ -71,10 +86,11 @@ test("bucket and origin isolation, concurrent setup, direct uploads and failed p
   await assert.rejects(upload, /unavailable/);
   denied = false;
   assert.equal(await bucketAvailable("new-site"), true);
-  occupied = true;
+  occupied = "private";
   await assert.rejects(upload, /unavailable/);
   assert.equal(connect, 0);
-  occupied = false;
+  // A setup that stopped halfway can have left the earlier folders behind.
+  occupied = "cms-images/";
   const [asset] = await Promise.all([upload(), ensureSiteBucket(siteKey())]);
   assert.equal(connect, 1);
   assert.equal(cors, 1);
