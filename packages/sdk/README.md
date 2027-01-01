@@ -93,7 +93,7 @@ if (features.includes("forms")) {
 
 The browser client defaults to the same-origin `/api` proxy. An explicit remote `baseUrl` includes the API path, for example `https://api.example.com/api`. Use HTTPS for remote endpoints. HTTP on localhost and loopback addresses supports local development. The API validates the selected workspace/site and caller independently. The identifiers are public routing information.
 
-- `auth` exposes `signIn`, `signUp`, `restore` and `signOut`. Browser sessions are scoped to the configured API, workspace and site. Set `storage: null` for in-memory session storage. `signOut` clears the stored session before it returns its promise, so the device is signed out even if the network hangs or the page closes. It then tells the API, and the promise settles when the API answers or after two seconds.
+- `auth` exposes `signIn`, `signUp`, `restore` and `signOut`. Browser sessions are scoped to the configured API, workspace and site. Set `storage: null` for in-memory session storage. `signOut` clears the stored session before it returns its promise, so the device is signed out even if the network hangs or the page closes. It then tells the API, which ends the account's logins on every device if it can be reached, and the promise settles when the API answers or after two seconds.
 - `account` exposes `get` and `update` using the active shopper session.
 - `commerce` exposes product and review reads, review submission, discount validation, quotes, checkout and shopper orders. The shared API calculates the quote. The same route contracts and response types are available from the commerce subpath.
 - `forms.definition` reads an enabled site's published custom form definition. `forms.availability` reads the [times people can book](#bookings). `forms.submit` accepts built-in forms and typed custom fields. Local validators and React hooks provide input feedback. The API applies the published site's validation rules.
@@ -296,10 +296,10 @@ A website takes payments with its own provider account. The provider's keys are 
 
 ```ts
 // Server code only. Importing this entry in browser code fails the build.
-import { createPaymentsHandler, definePayments, stripe } from "@three-acts/sdk/payments";
+import { createPaymentsHandler } from "@three-acts/sdk/payments";
+import { acme } from "./payments/acme.js";
 
-const payments = definePayments(stripe);
-export default { fetch: createPaymentsHandler(payments, process.env) };
+export default { fetch: createPaymentsHandler(acme, process.env) };
 ```
 
 Serve the handler at `/api/payments/*`. The API calls `describe`, `start`, `retrieve` and `find`. The provider calls `webhook`. The handler enforces the same rules for every adapter.
@@ -316,9 +316,8 @@ Serve the handler at `/api/payments/*`. The API calls `describe`, `start`, `retr
 | `PAYMENT_SITE_SECRET` | Shared with the API for this website, at least 32 characters. Payments are off without it |
 | `PAYMENT_MODE` | `test` allows test keys. Live keys refuse it |
 | `PUBLIC_WORKSPACE`, `PUBLIC_SITE`, `API_ORIGIN` | The website's usual identity and API. `PUBLIC_API_URL` also works in place of `API_ORIGIN` |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Read by the `stripe` adapter |
 
-For another provider, pass `definePayments` a function that returns a `PaymentAdapter`. Throw `InvalidWebhookError` for a wrong signature and `PaymentProviderError` for an unusable answer. [Set up a website, and a complete adapter example](https://github.com/Three-Acts/three-acts-web/blob/main/docs/payments.md)
+The SDK has no provider of its own. Write the adapter in the website: pass `definePayments` a function that returns a `PaymentAdapter`. Throw `InvalidWebhookError` for a wrong signature and `PaymentProviderError` for an unusable answer. The website template has one for Stripe. [Set up a website, and a complete adapter example](https://github.com/Three-Acts/three-acts-web/blob/main/docs/payments.md)
 
 ## Publish a version
 

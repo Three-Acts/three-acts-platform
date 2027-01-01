@@ -5,7 +5,7 @@ import { ApiRequestError } from "@three-acts/sdk";
 import { editorGeneration, isEditorLocked } from "../auth/editor-lock";
 import { CmsBackendProvider } from "../cms/backend-context";
 import { listenForAccessChecks, suspendManagement, useDashboardAgency } from "../cms/dashboard-access";
-import type { ResolvedCmsBackend } from "../cms/resolve-backend";
+import type { ClientSite, ResolvedCmsBackend } from "../cms/resolve-backend";
 import { WORKSPACES_PATH, sitePath, workspacePath, workspaceRoute, workspaceTabPath } from "../cms/workspace-paths";
 import { ToastProvider } from "../components/atoms";
 import type { LeaveGuard, Navigate } from "../components/dashboard";
@@ -47,12 +47,14 @@ function useSiteConnection(
   updateWorkspaces: (change: (current: DirectoryWorkspace[]) => DirectoryWorkspace[]) => void
 ) {
   const connection = useMemo(() => key && slug ? cms.openSite({ key }, { slug }, editorId) : null, [key, slug, cms, editorId]);
-  const onSiteAddress = useCallback((origin: string | null) => {
+  const updateSite = useCallback((change: Partial<ClientSite>) => {
     updateWorkspaces((items) => items.map((entry) => entry.key === key ? {
-      ...entry, sites: entry.sites.map((item) => item.slug === slug ? { ...item, siteUrl: origin ?? undefined } : item)
+      ...entry, sites: entry.sites.map((item) => item.slug === slug ? { ...item, ...change } : item)
     } : entry));
   }, [key, slug, updateWorkspaces]);
-  return { connection, onSiteAddress };
+  const onSiteAddress = useCallback((origin: string | null) => updateSite({ siteUrl: origin ?? undefined }), [updateSite]);
+  const onSiteTimeZone = useCallback((timeZone: string) => updateSite({ timeZone }), [updateSite]);
+  return { connection, onSiteAddress, onSiteTimeZone };
 }
 
 export function ClientWorkspaces({
@@ -205,7 +207,7 @@ export function ClientWorkspaces({
   const updateWorkspaces = useCallback((change: (current: DirectoryWorkspace[]) => DirectoryWorkspace[]) => {
     setDirectory((current) => current.status === "ready" ? { ...current, workspaces: change(current.workspaces) } : current);
   }, []);
-  const { connection, onSiteAddress } = useSiteConnection(cms, user.id, key, siteSlug, updateWorkspaces);
+  const { connection, onSiteAddress, onSiteTimeZone } = useSiteConnection(cms, user.id, key, siteSlug, updateWorkspaces);
   const noticeShown = useCallback(() => setNotice(undefined), []);
   useEffect(() => {
     onScopeChange?.(key ? { key, site: siteSlug } : undefined);
@@ -213,7 +215,7 @@ export function ClientWorkspaces({
 
   if (connection && workspace && site) {
     return (
-      <CmsBackendProvider key={sitePath(workspace.key, site.slug)} {...connection} site={site} workspace={workspace} onSiteAddress={onSiteAddress} agency={agency} capabilities={workspace.capabilities}>
+      <CmsBackendProvider key={sitePath(workspace.key, site.slug)} {...connection} site={site} workspace={workspace} onSiteAddress={onSiteAddress} onSiteTimeZone={onSiteTimeZone} agency={agency} capabilities={workspace.capabilities}>
         <CmsWorkspace
           loadFeatures={connection.loadFeatures}
           onOpenWorkspace={() => {

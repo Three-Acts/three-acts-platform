@@ -4,6 +4,7 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import { slugify } from "@three-acts/authoring/agency";
 import type { SiteFeature } from "@three-acts/sdk";
 import { Button, FormField, Input, Modal, Select } from "../atoms";
+import { deviceTimeZone } from "../../lib/time-zone";
 import { CapabilityOptions } from "./capability-options";
 import { chosenFeatures, type CapabilityChoice } from "./capability-rules";
 import { DialogFooter, DialogForm } from "./dialog-form";
@@ -215,7 +216,9 @@ export function NewSiteDialog({ agencyAdmin, availability, create, initialProjec
       name: name.trim(),
       slug,
       ...(managed && result ? { confirm: true, visibility: result.visibility } : website ? { siteUrl: website } : {}),
-      ...(projectKey ? { projectKey } : {})
+      ...(projectKey ? { projectKey } : {}),
+      // Most likely the business's too. Settings change it.
+      ...(source ? {} : { timeZone: deviceTimeZone() })
     }, chosenFeatures(capabilities)),
     onDone: () => onClose(),
     onFailure: (error, retry) => onFailure(name.trim(), error, retry)

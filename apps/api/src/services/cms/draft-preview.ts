@@ -128,7 +128,7 @@ async function snapshot(editor: AuthUser, selected: Selection, signal: AbortSign
         if (seen.has(row.id)) busy();
         seen.add(row.id);
         if (row.publishStatus !== "published" && row.publishStatus !== "draft" && row.publishStatus !== "queued_to_publish" &&
-            !(row.publishStatus === "not_published" && target?.collectionId === collection.id && row.id === target.recordId)) continue;
+            !((row.publishStatus === "not_published" || row.publishStatus === "queued_to_unpublish") && target?.collectionId === collection.id && row.id === target.recordId)) continue;
         rows.push(buildRecord(collection, row));
       }
     } while (seen.size < total);

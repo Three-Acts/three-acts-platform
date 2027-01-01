@@ -1,4 +1,5 @@
 import { readTranslations, TRANSLATIONS } from "../../contracts/cms/index.js";
+import { followsStock, stockState } from "../../contracts/commerce/index.js";
 import { hasPublishWorkflow, isComputedField } from "./columns.js";
 import type { CmsCollection, CmsField, CmsRecord, CmsRecordValue, PublishStatus } from "./types.js";
 import { parseMultipleValue, parseObjectValue } from "./structured.js";
@@ -16,9 +17,12 @@ export function sameRecordValues(a: Record<string, CmsRecordValue>, b: Record<st
  * A field's value in one form, so two copies of it can be compared. A field
  * added since the last publish has no live value, while a save writes its empty
  * default. The database returns a date with an offset, while a save writes it
- * in UTC. Lists and groups are compared by what their own fields hold.
+ * in UTC. Lists and groups are compared by what their own fields hold. A
+ * stock count, and the state that follows it, is never an unpublished change.
  */
 export function comparableFieldValue(field: CmsField, value: CmsRecordValue | undefined): CmsRecordValue {
+  if (field.type === "number" && field.commerce === "inventory") return 0;
+  if (field.type === "select" && field.commerce === "availability" && followsStock(value)) return "in_stock";
   try {
     if (field.cardinality === "multiple") {
       return JSON.stringify(parseMultipleValue(value).map((item) => comparableFieldValue({ ...field, cardinality: "single" }, item)));
@@ -52,11 +56,24 @@ function matchesLive(collection: CmsCollection, values: Record<string, CmsRecord
 }
 
 /**
+ * A product's saved and live copy hold one stock count, and their state follows
+ * it. The database does the same in `cms_product_stock`.
+ */
+export function withStock<T extends Pick<CmsRecord, "values" | "liveValues">>(collection: CmsCollection, record: T): T {
+  if (collection.id !== "products") return record;
+  const inventory = record.values.inventory || 0;
+  const follow = (values: CmsRecord["values"]) => ({ ...values, inventory, availability: stockState(values.availability, inventory) });
+  return { ...record, values: follow(record.values), ...(record.liveValues && { liveValues: follow(record.liveValues) }) };
+}
+
+/**
  * The publish model on save (see `PublishStatus`), shared by every data
  * store and the mock adapter so they cannot drift. Clients never set
  * `published` or `liveValues` directly:
  * - no publish workflow: the stored status stays and there is no snapshot;
- * - "not_published": off the site, the snapshot is cleared;
+ * - "not_published": a live item waits for the next publish to come off the
+ *   site ("queued_to_unpublish", the snapshot is kept until then); one that
+ *   isn't live is simply not published;
  * - "queued_to_publish": stays queued, the snapshot is kept until promoted;
  * - otherwise ("published" echoed back, or "draft"): "published" when the
  *   values match the live snapshot, else "draft" (the site keeps the snapshot).
@@ -74,7 +91,26 @@ export function resolveSavedStatus(
   const liveValues = stored.liveValues ?? null;
   const status = requested ?? stored.publishStatus;
 
-  if (status === "not_published") return { publishStatus: "not_published", liveValues: null };
+  if (status === "not_published" || status === "queued_to_unpublish") {
+    return { publishStatus: liveValues ? "queued_to_unpublish" : "not_published", liveValues };
+  }
   if (status === "queued_to_publish") return { publishStatus: "queued_to_publish", liveValues };
   return { publishStatus: liveValues && matchesLive(collection, values, liveValues) ? "published" : "draft", liveValues };
+}
+
+/** Waiting for the next publish, to go on the site or to come off it. */
+export function isQueued({ publishStatus }: Pick<CmsRecord, "publishStatus">): boolean {
+  return publishStatus === "queued_to_publish" || publishStatus === "queued_to_unpublish";
+}
+
+/** Whether the next publish takes this item off the site. */
+export function isLeaving({ publishStatus }: Pick<CmsRecord, "publishStatus">): boolean {
+  return publishStatus === "queued_to_unpublish";
+}
+
+/** What a queued or selected item becomes at a publish. */
+export function publishedState(record: Pick<CmsRecord, "publishStatus" | "values">): Pick<CmsRecord, "publishStatus" | "liveValues"> {
+  return isLeaving(record)
+    ? { publishStatus: "not_published", liveValues: null }
+    : { publishStatus: "published", liveValues: { ...record.values } };
 }

@@ -64,8 +64,8 @@ function coerceConsent(value: unknown): boolean {
 }
 
 /**
- * `website` is a honeypot field: real visitors never see or fill it in, so a
- * bot that fills every input tips itself off. Passed through untouched
+ * `website` is a honeypot field: real visitors never see it, so a bot that
+ * fills every input tips itself off. A browser can fill it for a real person. Passed through untouched
  * (no trimming) so the caller can inspect exactly what a bot sent.
  */
 export function isHoneypotTripped(submission: Pick<FormSubmission, "website">): boolean {

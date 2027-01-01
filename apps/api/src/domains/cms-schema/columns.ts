@@ -67,7 +67,7 @@ export function isComputedField(field: CmsField): boolean {
 }
 
 /** Every publish status a record can hold, in the order the editor shows them. */
-export const publishStatuses: ReadonlyArray<PublishStatus> = ["published", "draft", "queued_to_publish", "not_published"];
+export const publishStatuses: ReadonlyArray<PublishStatus> = ["published", "draft", "queued_to_publish", "queued_to_unpublish", "not_published"];
 
 /**
  * Every backing column a collection maps onto (system columns first, then

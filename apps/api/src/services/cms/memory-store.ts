@@ -63,7 +63,7 @@ export class MemoryDataStore implements CmsDataStore {
 
   async listRecords(collection: CmsCollection, options: ListRecordsOptions): Promise<ListRecordsResult> {
     await this.init();
-    return this.engineFor(collection).list(options);
+    return this.engineFor(collection).list(options, collection);
   }
 
   async listLiveRecords(collection: CmsCollection, options: ListRecordsOptions): Promise<ListRecordsResult> {
@@ -111,7 +111,7 @@ export class MemoryDataStore implements CmsDataStore {
     options?: UpdateRecordOptions
   ): Promise<CmsRecord | "conflict" | null> {
     await this.init();
-    return this.engineFor(collection).update(record, expectedModifiedAt, options?.liveValuesPatch);
+    return this.engineFor(collection).update(record, expectedModifiedAt, options);
   }
 
   async deleteRecord(collection: CmsCollection, recordId: string, expectedModifiedAt?: string): Promise<boolean> {
@@ -176,7 +176,7 @@ export class MemoryBlobStore implements CmsBlobStore {
   readonly name = "memory";
   private readonly stored = new Set<string>();
 
-  async upload(input: { bucket: string; path: string; contentType: string; data: Buffer }): Promise<{ path: string; url: string }> {
+  async upload(input: { bucket: string; path: string; contentType: string; data: Uint8Array }): Promise<{ path: string; url: string }> {
     void input.contentType;
     void input.data.length;
     const url = `${DEV_STORAGE}${input.bucket}/${input.path}`;

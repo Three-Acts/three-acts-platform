@@ -15,7 +15,8 @@ export const formsApiPaths = {
 export type SubmitFormRequest = FormSubmission | CustomFormSubmission | OpenFormSubmission;
 
 /** A booking someone made by phone or at the desk. The email address is optional. */
-export type AddBookingRequest = { form: CustomFormId; name: string; email?: string; fields: Record<string, FormFieldValue>; booking: BookingRequest };
+/** `id` is a UUID v4 the caller keeps for one booking: sending it again after a lost answer never books twice. */
+export type AddBookingRequest = { id?: string; form: CustomFormId; name: string; email?: string; fields: Record<string, FormFieldValue>; booking: BookingRequest };
 export type ChangeBookingRequest = { action: "move"; booking: BookingRequest } | { action: "cancel" };
 
 export type ChoiceQuestion = { label: string; choices: string[]; required: boolean };

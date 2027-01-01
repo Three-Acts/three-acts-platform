@@ -1,6 +1,7 @@
 import { type ComponentProps, type ReactNode } from "react";
 import { ArrowSquareOutIcon, CalculatorIcon, LockIcon, WarningIcon } from "@phosphor-icons/react";
 import type { ReferenceUse } from "@three-acts/authoring/cms";
+import { followsStock } from "@three-acts/sdk/commerce";
 import { cn } from "../../lib/class-names";
 import { languageFolder } from "../../lib/languages";
 import type {
@@ -15,17 +16,20 @@ import type {
   SlugField,
   VideoField
 } from "../../cms/types";
+import { fromSiteTime, toSiteTime } from "@three-acts/authoring/cms";
 import { isComputedField, isReadOnlyField, moveImageItem, parseImageGallery, parseImageValue, serializeImageGallery, serializeImageValue, validateFieldValue } from "../../cms/types";
 import { FormField, Input, inputVariants, ReadOnlyHint, Select, Textarea } from "../atoms";
 import { choosePrompt } from "../atoms/file-utils";
 import { AssetControl, FileControl, ImageControl, ImageGalleryControl, NumberInput, TagInput, Toggle, VideoControl } from "../atoms/editor";
-import { formatDateTime, fromDateTimeLocal, toDateTimeLocal } from "../../lib/format";
+import { formatDateTime } from "../../lib/format";
+import { zoneName } from "../../lib/time-zone";
 import { formatCellMoney } from "../../lib/table-values";
 import { DatePicker } from "../atoms/date-picker";
 import { LinkControl } from "../atoms/link-control";
-import { useClientSiteOrigin, useCmsBackend, useOptionalCmsBackend } from "../../cms/backend-context";
+import { useClientSiteOrigin, useCmsBackend, useOptionalCmsBackend, useSiteTimeZone } from "../../cms/backend-context";
 import { mediaFileLoader, type ReusableMediaField } from "../../lib/media-files";
 import { LibraryPicker } from "./library-picker";
+import { StockInput } from "./stock-input";
 import { RichTextSkeleton } from "../rich-text/rich-text-skeleton";
 import { ReferenceControl } from "./reference-control";
 import { StructuredControl } from "./structured-control";
@@ -92,7 +96,6 @@ export type FieldControlProps = {
   value: CmsRecordValue;
   /** This field's value in the live snapshot; omitted when the record has no live version. */
   liveValue?: CmsRecordValue;
-  inventoryHelp?: string;
   /** The record's id: control ids and legacy synthetic record ID displays. */
   recordId: string;
   uploadingField: string | null;
@@ -110,13 +113,13 @@ export type FieldControlProps = {
   currency?: CmsRecordValue;
 };
 
-function readOnlyDisplay(field: CmsField, value: CmsRecordValue): string {
+function readOnlyDisplay(field: CmsField, value: CmsRecordValue, timeZone: string): string {
   if (field.type === "boolean") {
     return value ? "Yes" : "No";
   }
 
   if (field.type === "datetime") {
-    return value ? formatDateTime(String(value)) : "—";
+    return value ? formatDateTime(String(value), { timeZone }) : "—";
   }
 
   if (field.type === "number") {
@@ -183,6 +186,7 @@ export function FieldControl(props: FieldControlProps) {
   const value = storedValue ?? "";
   const label = props.label ?? field.label;
   const siteOrigin = useClientSiteOrigin();
+  const timeZone = useSiteTimeZone();
   const data = useOptionalCmsBackend()?.data;
   // Non-Base UI controls (uploads and CodeMirror) need explicit associations.
   const uploadId = `${recordId}-${field.key}`;
@@ -437,7 +441,7 @@ export function FieldControl(props: FieldControlProps) {
               shown === recordId && "font-mono tabular-nums"
             )}
           >
-            {props.currency && shown !== "" ? formatCellMoney(shown, props.currency) : readOnlyDisplay(field, shown)}
+            {props.currency && shown !== "" ? formatCellMoney(shown, props.currency) : readOnlyDisplay(field, shown, timeZone)}
           </div>
           {/* Inset in the control's trailing slot, centred on its first line. */}
           <ReadOnlyHint className={cn("absolute right-2.5", field.type === "textarea" ? "top-2.5" : "top-1/2 -translate-y-1/2")} hint={hint} icon={HintIcon} />
@@ -472,6 +476,7 @@ export function FieldControl(props: FieldControlProps) {
   }
 
   if (field.type === "number") {
+    const Control = "commerce" in field && field.commerce === "inventory" ? StockInput : NumberInput;
     let problem = error;
     if (!problem) {
       try {
@@ -481,21 +486,24 @@ export function FieldControl(props: FieldControlProps) {
       }
     }
     return (
-      <FormField error={problem} description={props.inventoryHelp ?? field.helpText} label={label} required={field.required}>
-        <NumberInput onValueChange={(next) => onUpdateValue(field.key, next)} required={field.required} value={typeof value === "number" ? value : String(value)} />
+      <FormField error={problem} description={field.helpText} label={label} required={field.required}>
+        <Control onValueChange={(next) => onUpdateValue(field.key, next)} required={field.required} value={typeof value === "number" ? value : String(value)} />
       </FormField>
     );
   }
 
   if (field.type === "select") {
     const selectField = field as SelectField;
+    // The states that follow the stock count are one choice.
+    const byStock = selectField.commerce === "availability";
+    const options = byStock ? [{ label: "Sell from stock", value: "in_stock" }, ...selectField.options.filter((option) => !followsStock(option.value))] : selectField.options;
 
     return (
       <FormField error={error} description={field.helpText} label={label} required={field.required}>
         <Select
           onValueChange={(next) => onUpdateValue(field.key, next)}
-          options={[{ label: choosePrompt(field.label), placeholder: true, value: "" }, ...selectField.options]}
-          value={String(value)}
+          options={[{ label: choosePrompt(field.label), placeholder: true, value: "" }, ...options]}
+          value={byStock && followsStock(value) ? "in_stock" : String(value)}
         />
       </FormField>
     );
@@ -560,12 +568,13 @@ export function FieldControl(props: FieldControlProps) {
 
   if (field.type === "datetime") {
     return (
-      <FormField description={field.helpText} error={error} label={label} required={field.required}>
+      <FormField description={[field.helpText, `Time zone: ${zoneName(timeZone)}.`].filter(Boolean).join(" ")} error={error} label={label} required={field.required}>
         <DatePicker
           clearable={!field.required}
-          onChange={(next) => onUpdateValue(field.key, next ? fromDateTimeLocal(next.from) : "")}
+          onChange={(next) => onUpdateValue(field.key, next ? fromSiteTime(next.from, timeZone) : "")}
           time="required"
-          value={value ? { from: toDateTimeLocal(String(value)) } : undefined}
+          timeZone={timeZone}
+          value={value ? { from: toSiteTime(String(value), timeZone) } : undefined}
         />
       </FormField>
     );

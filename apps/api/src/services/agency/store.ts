@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { conflict, type AgencyDocument } from "../../domains/agency/index.js";
+import { AgencyError, conflict, type AgencyDocument } from "../../domains/agency/index.js";
 
 export type StoredAgency = { doc: AgencyDocument; version: number };
 
@@ -14,7 +14,8 @@ export type StoredAgency = { doc: AgencyDocument; version: number };
  */
 export interface AgencyStore {
   readonly kind: "file" | "memory" | "supabase";
-  read(): Promise<StoredAgency | null>;
+  /** `known` is a copy read earlier. It comes back when it is still the stored version, so the document isn't sent again. */
+  read(known?: StoredAgency): Promise<StoredAgency | null>;
   /**
    * Stores `doc` when the stored version is still `expected` (`null` creates
    * it only if absent). Returns the new version, or `null` when another
@@ -83,6 +84,8 @@ export class FileAgencyStore implements AgencyStore {
 }
 
 const ROW_ID = "agency";
+/** Every other change waits for a write, so one without an answer may not last. The database itself stops after 8 seconds. */
+const WRITE_TIMEOUT_MS = 10_000;
 /** The database answers with the last `schema/shared` file whose checks it has. This API needs 008. */
 const SHARED_SCHEMA = 8;
 
@@ -111,16 +114,20 @@ export class SupabaseAgencyStore implements AgencyStore {
     return !error && data === SHARED_SCHEMA;
   }
 
-  async read(): Promise<StoredAgency | null> {
-    const { data, error } = await this.client.from("agency_documents").select("version, document").eq("id", ROW_ID).abortSignal(AbortSignal.timeout(4000)).maybeSingle();
+  async read(known?: StoredAgency): Promise<StoredAgency | null> {
+    const rows = this.client.from("agency_documents").select("version, document").eq("id", ROW_ID);
+    // Almost every request asks, and the document holds every client.
+    const { data, error } = await (known ? rows.neq("version", known.version) : rows).abortSignal(AbortSignal.timeout(4000)).maybeSingle();
     if (error) throw new Error(`Agency store read failed: ${error.message}`);
-    if (!data) return null;
+    // The row is never deleted, so no answer means that nothing changed.
+    if (!data) return known ?? null;
     return { version: Number(data.version), doc: data.document as AgencyDocument };
   }
 
   async write(doc: AgencyDocument, expected: number | null): Promise<number | null> {
     if (expected === null) {
-      const { error } = await this.client.from("agency_documents").insert({ id: ROW_ID, version: 1, document: doc });
+      const { error } = await this.client.from("agency_documents").insert({ id: ROW_ID, version: 1, document: doc })
+        .abortSignal(AbortSignal.timeout(WRITE_TIMEOUT_MS));
       if (error?.code === "23505") return null;
       if (error) throw new Error(`Agency store write failed: ${error.message}`);
       return 1;
@@ -131,8 +138,11 @@ export class SupabaseAgencyStore implements AgencyStore {
       .update({ version, document: doc, updated_at: new Date().toISOString() })
       .eq("id", ROW_ID)
       .eq("version", expected)
-      .select("version");
+      .select("version")
+      .abortSignal(AbortSignal.timeout(WRITE_TIMEOUT_MS));
     if (error?.code === "PT409") throw schemaRefusal(error);
+    // Classes 22 and 23: a value the database can't hold, such as half an emoji. Only the change with that value fails.
+    if (error && /^2[23]/.test(error.code)) throw new AgencyError(422, "invalid", "Something in this change can’t be saved. Check it for unusual characters.");
     if (error) throw new Error(`Agency store write failed: ${error.message}`);
     return data?.length ? version : null;
   }

@@ -45,8 +45,8 @@ test("blank and zero stock import as unavailable drafts, preorder remains an exp
   for (const inventory of ["", 0]) {
     const [draft] = await importRecords("products", [{ ...product, slug: "offer" + inventory, sku: "offer" + inventory, inventory }]);
     assert.equal(draft.values.inventory, 0);
-    await assert.rejects(setPublishStatus("products", [draft.id], "queued_to_publish"), /Enter available units/);
-    await saveRecord("products", draft.id, { ...draft, publishStatus: "queued_to_publish", values: { ...draft.values, availability: "out_of_stock" } });
+    assert.equal(draft.values.availability, "out_of_stock");
+    await setPublishStatus("products", [draft.id], "queued_to_publish");
     await publishQueued("products");
     const offer = await getLiveProduct(String(draft.values.slug));
     assert.ok(offer && !isPurchasable(offer));
@@ -58,19 +58,63 @@ test("blank and zero stock import as unavailable drafts, preorder remains an exp
   assert.equal((await request(2)).breakdown.itemCount, 2);
 });
 
-test("working holds affect public stock only and stale product saves cannot restore a reservation", async t => {
+const sell = async (units: number) => {
+  const { values } = await getRecord("products", one.id);
+  return updateSystemRecord("products", one.id, { inventory: Number(values.inventory) - units }, { live: true });
+};
+
+test("a restock sells at once while other edits wait, and its state follows the count", async t => {
   setup(t);
-  const held = await saveRecord("products", one.id, { ...one, values: { ...product, title: "Private", price: 1, inventory: 1 } });
+  const edited = await saveRecord("products", one.id, { ...one, values: { ...product, title: "Private", price: 1, inventory: 8 } });
+  assert.equal(edited.publishStatus, "draft");
   const live = (await listPublishedRecords("products", {})).records[0];
-  assert.deepEqual([live.values.title, live.values.inventory, live.values.price, live.liveValues], ["Consultation", 1, 349.99, undefined]);
-  assert.equal(held.liveValues?.inventory, 5);
-  await assert.rejects(request(2), /Only 1 left/);
-  assert.equal((await request()).breakdown.total, 349.99);
-  const raised = await saveRecord("products", one.id, { ...held, values: { ...held.values, inventory: 8 } });
-  assert.equal((await getLiveProduct(product.slug))?.inventory, 5);
-  await updateSystemRecord("products", one.id, { inventory: 4 }, { live: true });
-  await assert.rejects(saveRecord("products", one.id, raised), (err) => err instanceof CmsError && err.code === "conflict");
-  assert.equal((await getLiveProduct(product.slug))?.inventory, 4);
+  assert.deepEqual([live.values.title, live.values.inventory, live.values.price, live.values.availability, live.liveValues], ["Consultation", 8, 349.99, "in_stock", undefined]);
+  assert.equal((await request(8)).breakdown.itemCount, 8);
+  for (const [inventory, availability] of [[0, "out_of_stock"], [5, "low_stock"], [6, "in_stock"]] as const) {
+    const { values, liveValues } = await saveRecord("products", one.id, { ...await getRecord("products", one.id), values: { inventory } });
+    assert.deepEqual([values.inventory, values.availability, liveValues?.inventory, liveValues?.availability], [inventory, availability, inventory, availability]);
+  }
+});
+
+test("stock alone never makes a product a draft, and pre-order still waits for a publish", async t => {
+  setup(t);
+  const restocked = await saveRecord("products", one.id, { ...one, values: { ...product, inventory: 40 } });
+  assert.equal(restocked.publishStatus, "published");
+  const preorder = await saveRecord("products", one.id, { ...restocked, values: { ...restocked.values, availability: "preorder" } });
+  assert.deepEqual([preorder.publishStatus, preorder.values.availability, preorder.liveValues?.availability], ["draft", "preorder", "in_stock"]);
+  const back = await saveRecord("products", one.id, { ...preorder, values: { ...preorder.values, availability: "in_stock" } });
+  assert.equal(back.publishStatus, "published");
+});
+
+test("a sale during an edit blocks neither the save nor the publish, and is kept in the count", async t => {
+  setup(t);
+  // Opened with 5, then the last unit sells before the title is saved.
+  await sell(5);
+  const saved = await saveRecord("products", one.id, { ...one, values: { ...product, title: "Longer consultation" } }, one.modifiedAt, 5);
+  assert.deepEqual([saved.values.inventory, saved.values.availability, saved.publishStatus], [0, "out_of_stock", "draft"]);
+  // 10 more arrive while 3 sell: typed over the 0 the editor showed, less the 3.
+  await saveRecord("products", one.id, { ...saved, values: { ...saved.values, inventory: 10 } }, saved.modifiedAt, 0);
+  await sell(3);
+  const reopened = await getRecord("products", one.id);
+  const queued = await saveRecord("products", one.id, { ...reopened, publishStatus: "queued_to_publish", values: { ...reopened.values, inventory: 20 } }, reopened.modifiedAt, 10);
+  assert.equal(queued.values.inventory, 17);
+  const reviewed = [{ collectionId: "products", id: one.id, modifiedAt: queued.modifiedAt }];
+  await sell(17);
+  await publishQueued("products", reviewed);
+  const live = await getLiveProduct(product.slug);
+  assert.deepEqual([live?.title, live?.inventory, live && isPurchasable(live)], ["Longer consultation", 0, false]);
+  // Never below zero, however many sold.
+  assert.equal((await saveRecord("products", one.id, { ...queued, values: { inventory: 2 } }, (await getRecord("products", one.id)).modifiedAt, 9)).values.inventory, 0);
+});
+
+test("another person's edit still conflicts, and an update by SKU leaves an empty stock cell alone", async t => {
+  setup(t);
+  await saveRecord("products", one.id, { ...one, values: { ...product, title: "Theirs" } });
+  await assert.rejects(saveRecord("products", one.id, one), (err) => err instanceof CmsError && err.code === "conflict");
+  await importUpdates("products", "sku", [{ sku: "CONSULT", inventory: " ", price: 300 }]);
+  assert.deepEqual([5, 300], [(await getRecord("products", one.id)).values.inventory, (await getRecord("products", one.id)).values.price]);
+  await importUpdates("products", "sku", [{ sku: "CONSULT", inventory: "12" }]);
+  assert.equal((await getLiveProduct(product.slug))?.inventory, 12);
 });
 
 test("accepted cent and whole prices publish and quote at their exact selling amount", async t => {
@@ -134,4 +178,29 @@ test("ambiguous legacy promotions cannot redeem an arbitrary first match", async
   setup(t, [one], [seedRecord({ id: "first", createdAt, values: promotion }),
     seedRecord({ id: "second", createdAt, values: { ...promotion, code: "SAVE10", active: false } })]);
   await assert.rejects(request(1, "save10"), /unavailable/);
+});
+
+test("a blank price is kept blank in a draft and refused on its way to the site, while 0 is free", async t => {
+  setup(t);
+  const [imported] = await importRecords("products", [{ ...product, slug: "imported", sku: "IMPORTED", price: "" }]);
+  const { price, ...unpriced } = { ...product, slug: "created", sku: "CREATED" };
+  assert.equal(price, 349.99);
+  const created = await createRecord("products", unpriced);
+  const cleared = await saveRecord("products", one.id, { ...one, publishStatus: "draft", values: { ...product, price: null } });
+  assert.deepEqual([cleared.publishStatus, cleared.liveValues?.price], ["draft", 349.99], "the site keeps its price");
+  for (const { id, values } of [imported, created, cleared]) {
+    assert.equal(values.price, null);
+    await assert.rejects(setPublishStatus("products", [id], "queued_to_publish"), /Price is required/);
+    const record = await getRecord("products", id);
+    await assert.rejects(saveRecord("products", id, { ...record, publishStatus: "queued_to_publish" }), /Price is required/);
+  }
+  await assert.rejects(publishQueued("products", [{ collectionId: "products", id: cleared.id, modifiedAt: cleared.modifiedAt }], "selected"), /Price is required/);
+  const free = await saveRecord("products", created.id, { ...created, values: { ...created.values, price: 0 }, publishStatus: "queued_to_publish" });
+  await publishQueued("products");
+  const offer = await getLiveProduct(String(free.values.slug));
+  assert.deepEqual([offer?.price, offer && isPurchasable(offer)], [0, true]);
+  // From free to no price is a change, and the other way round.
+  const { modifiedAt } = await getRecord("products", created.id);
+  assert.equal((await saveRecord("products", created.id, { ...free, publishStatus: "published", values: { ...free.values, price: "" } }, modifiedAt).catch((error: Error) => error.message)), "Price is required.");
+  assert.equal((await saveRecord("products", created.id, { ...free, publishStatus: "draft", values: { ...free.values, price: "" } }, modifiedAt)).publishStatus, "draft");
 });

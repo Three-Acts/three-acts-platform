@@ -1,15 +1,17 @@
 import { assetAddress, assetFileUrls, trackAssetReplacement } from "./types";
 import { markSampleTestPayment } from "./mock-test-payment";
 import { createMockBookings, sampleBookings } from "./mock-bookings";
+import { addSampleVisitSources } from "./mock-visit-sources";
 import { mockRegistry, mockSiteContent } from "./mock-site-store";
 import { validateArticleRoutes, validateRouteChanges } from "./types";
 import { assertTypedDeleteAllowed, withTypedReferenceLock } from "@three-acts/authoring/cms";
 import { cloneSeedCollections, seedBrand } from "@three-acts/authoring/cms/seed";
-import { discountCodeKey, validateStockAvailability } from "./types";
+import { discountCodeKey, emptyNumber, withStock } from "./types";
 import { isCustomFormId, type AddBookingRequest, type ChangeBookingRequest } from "@three-acts/sdk/forms";
-import { CmsError, MAX_ASSET_UPLOAD_BYTES, applyComputedFields, assertReferencesKept, canCreateRecords, createValidationCollector, defaultValueForField, hasPublishWorkflow, importUpdateStatus, isUniqueField, matchImportRows, resolveSavedStatus, isReadOnlyField, validateFieldValue, validateTranslations, validateUniqueFieldValues, preserveReadOnlyChildren, resolveFieldPath, serializeImageGallery, serializeImageValue, validateReferences, withoutExistingUniqueValues } from "./types";
+import { CmsError, MAX_ASSET_UPLOAD_BYTES, addTranslations, applyComputedFields, assertFollowersKept, assertReferencesKept, canCreateRecords, followedMoves, redirectPath, referencingFields, createValidationCollector, defaultValueForField, hasPublishWorkflow, importUpdateStatus, isUniqueField, matchImportRows, resolveSavedStatus, isReadOnlyField, validateFieldValue, validateTranslations, validateUniqueFieldValues, preserveReadOnlyChildren, resolveFieldPath, serializeImageGallery, serializeImageValue, validateReferences, withoutExistingUniqueValues, awayChoice, awayOwner, awayRuleId, isLeaving, isOnSite, isQueued, isSitePage, linkUses, liveAddresses, pageChange, publishedState, sameRecordValues, shownStatus } from "./types";
 import type {
   AssetUploadResult,
+  AwayRedirect,
   CmsBackend,
   CmsCollection,
   CmsField,
@@ -17,12 +19,15 @@ import type {
   CmsRecordValue,
   ImportRecordsOptions,
   ListRecordsOptions,
-  PublishStatus,
   PublishScope,
   PublishTarget,
+  RequestedStatus,
+  RestoreEntry,
+  RestorePlan,
   ReviewedRecord,
   SaveRecordOptions,
-  SelectField
+  SelectField,
+  UnpublishReview
 } from "./types";
 import { normalizeDateTime } from "../lib/format";
 import { fieldValues } from "../lib/field-drafts";
@@ -67,7 +72,21 @@ markSampleTestPayment(records);
 
 // Linked rules only become active when their target is published. The pinned
 // route validator treats all its inputs as independent, immediately active rules.
-const independent = (row: CmsRecord) => !String(row.values.ruleId).startsWith("slug:");
+const independent = (row: CmsRecord) => !/^(?:slug|away):/.test(String(row.values.ruleId));
+const snapshot = (collectionId: string) => (records[collectionId] ?? []).map((record) => ({ ...record }));
+
+/** Values that follow a record, such as a review's product, move with its address as the API moves them. */
+function moveFollowers(collectionId: string, before: CmsRecord[]) {
+  for (const { collection, field, follows, valueField } of referencingFields(collectionId)) {
+    const moves = follows ? followedMoves(before, records[collectionId] ?? [], valueField) : new Map<string, string>();
+    if (!moves.size) continue;
+    records[collection.id] = (records[collection.id] ?? []).map((record) => {
+      const next = moves.get(String(record.values[field.key] ?? ""));
+      return next === undefined ? record : { ...record, values: { ...record.values, [field.key]: next } };
+    });
+  }
+}
+
 function checkRoutes(collectionId: string, rows: CmsRecord[]) {
   validateRouteChanges(collectionId, collectionId === "redirect-rules" ? rows.filter(independent) : rows,
     records.articles ?? [], (records["redirect-rules"] ?? []).filter(independent), "https://" + seedBrand.domain);
@@ -78,7 +97,7 @@ const restores = new Map<string, { input: string; ids: string[] }>();
 // database's false values, including when comparing a draft to its live copy.
 for (const [id, keys] of Object.entries({
   "site-settings": ["allowStagingIndexing", "languagePicker", "blockAiSearch", "blockAiTraining", "hideLlmsTxt"],
-  "page-settings": ["noindex"]
+  "page-settings": ["noindex", "offline"]
 })) {
   for (const { liveValues, values: current } of records[id] ?? []) {
     for (const values of [current, liveValues]) {
@@ -117,11 +136,17 @@ for (const [index, [name, email, answers]] of ([
   });
 }
 
+// Their hidden field was filled in.
+for (const { id, values } of records["form-submissions"]) if (id.startsWith("form-spam-")) values.spam = "yes";
+
 const bookable = new Set(mockSiteContent().forms.definitions.flatMap(({ availability, id }) => availability ? [id] : []));
 (records["form-submissions"] ??= []).push(...sampleBookings().filter(({ values }) => bookable.has(String(values.form))).map((sample) => {
   const empty = createEmptyRecord(getCollection("form-submissions"));
   return { ...empty, ...sample, values: { ...empty.values, ...sample.values } };
 }));
+// The hidden field marks a machine, which nothing brought.
+addSampleVisitSources(records["form-submissions"].filter(({ values }) => values.spam !== "yes"), "/contact");
+addSampleVisitSources(records.orders ?? [], "/shop/studio-theme");
 
 /** Only the system action can assign a linked rule ID, just like the API. */
 export async function createMockSlugRedirect(change: SlugChange) {
@@ -165,7 +190,7 @@ export function mockPreviewSnapshot(target?: { collectionId: string; recordId: s
     if (!features.includes("commerce") && ["products", "product-categories"].includes(collection.id)) continue;
     const fields = collection.fields.filter(field => !field.key.startsWith("analytics"));
     collections[collection.id] = (records[collection.id] ?? [])
-      .filter(row => row.publishStatus !== "not_published" || (target?.collectionId === collection.id && row.id === target.recordId))
+      .filter(row => (row.publishStatus !== "not_published" && !isLeaving(row)) || (target?.collectionId === collection.id && row.id === target.recordId))
       .map(({ id, createdAt, modifiedAt, publishStatus, values }) => ({
         id, createdAt, modifiedAt, publishStatus,
         values: Object.fromEntries(fields.filter(({ key }) => Object.hasOwn(values, key)).map(({ key }) => [key, values[key]]))
@@ -213,6 +238,8 @@ export function mockUsage(): SiteUsage {
  */
 const MOCK_STORAGE = "/mock-storage/";
 const storedFiles = new Set<string>();
+/** What each upload was, for its Assets entry once an item with it is saved. */
+const uploads = new Map<string, File>();
 /** When each file's asset was deleted, and when the first publish after that started. */
 const fileDeletions = new Map<string, { requestedAt: number; publishedAt?: number }>();
 
@@ -288,6 +315,18 @@ const backend = {
   name: "mock",
 
   data: {
+    async markSubmissionSpam(recordId: string) {
+      const row = records["form-submissions"]?.find(({ id }) => id === recordId);
+      if (!row) throw new CmsError("not_found", "This submission no longer exists.");
+      Object.assign(row.values, { spam: "yes", unread: "" });
+      return delay(cloneRecord(row), 160);
+    },
+    async markSubmissionNotSpam(recordId: string) {
+      const row = records["form-submissions"]?.find(({ id }) => id === recordId);
+      if (!row) throw new CmsError("not_found", "This submission no longer exists.");
+      row.values.spam = "";
+      return delay(cloneRecord(row), 160);
+    },
     addBooking: async (booking: AddBookingRequest) => delay(cloneRecord(bookings.add(booking)), 160),
     changeBooking: async (recordId: string, change: ChangeBookingRequest) => delay(cloneRecord(bookings.change(recordId, change)), 160),
 
@@ -302,7 +341,7 @@ const backend = {
             // Only collections with a publish workflow can carry queued records —
             // mirrors the same check in publishQueued.
             queuedCount: hasPublishWorkflow(collection)
-              ? collectionRecords.filter((record) => record.publishStatus === "queued_to_publish").length
+              ? collectionRecords.filter(isQueued).length
               : 0
           };
         })
@@ -353,13 +392,16 @@ const backend = {
         throw new CmsError("conflict", `${collection.label} record ${record.id} was changed elsewhere.`);
       }
 
+      // Only setPublishStatus calls off a waiting unpublish.
+      const waits = shownStatus(collectionId, stored) === "queued_to_unpublish" && (isSitePage(collectionId) || record.publishStatus !== "queued_to_publish");
+      const requested = waits ? stored.publishStatus : record.publishStatus;
       const values = { ...record.values };
       assertManagedPathsKept(collectionId, stored, values);
       // `format: "json"` fields must be "" or valid JSON on every save — check
       // the incoming values before a read-only field's are overwritten below,
       // so a malformed submission is rejected rather than silently discarded.
       for (const field of collection.fields) values[field.key] = preserveReadOnlyChildren(field, values[field.key], stored.values[field.key]);
-      await assertValidFormats(collection, values, !hasPublishWorkflow(collection) || record.publishStatus === "published" || record.publishStatus === "queued_to_publish", stored.values);
+      await assertValidFormats(collection, values, !hasPublishWorkflow(collection) || requested === "published" || (requested === "queued_to_publish" && !waits), stored.values);
 
       // The site's system write path is the only one allowed to set a
       // read-only field's value; an editor save keeps whatever is already stored.
@@ -368,20 +410,30 @@ const backend = {
           values[field.key] = stored.values[field.key];
         }
       }
+      // Queueing a page that is off the website brings it back.
+      if (isSitePage(collectionId) && (requested !== "queued_to_publish" || stored.publishStatus !== requested)) {
+        values.offline = requested !== "queued_to_publish" && stored.liveValues?.offline === true;
+      }
       if (collectionId === "media-library") trackAssetReplacement(stored.values, values);
       applyComputedFields(collection, values, stored.values, stored.liveValues);
 
-      const nextRecord: CmsRecord = {
+      if (collectionId === "products") {
+        const count = Number(stored.values.inventory || 0);
+        values.inventory = Math.max(0, count + Number(values.inventory) - (options?.stockFrom ?? count));
+      }
+
+      const nextRecord: CmsRecord = withStock(collection, {
         ...cloneRecord(stored),
-        ...resolveSavedStatus(collection, stored, record.publishStatus, values),
+        ...resolveSavedStatus(collection, stored, requested, values),
         values,
         // Two mock writes can land in the same millisecond. A stale restore
         // must still see a different modification time on the second one.
         modifiedAt: new Date(Math.max(Date.now(), Date.parse(stored.modifiedAt) + 1)).toISOString()
-      };
+      });
 
       validateUniqueFieldValues(collection, [nextRecord], collectionRecords);
       await assertReferencesKept(collection, stored.values, values, (referencing) => records[referencing.id] ?? []);
+      if (!stored.liveValues || isLeaving(stored) || requested === "not_published") await assertFollowersKept(collection, stored, values, (other) => records[other.id] ?? []);
       // A restore, edit or delete can win the race while validation is pending.
       const current = records[collectionId];
       const position = current.indexOf(stored);
@@ -394,6 +446,7 @@ const backend = {
       if (replacing && !storedFiles.has(String(values.file))) requireUnusedMockAsset(records, stored);
       history.capture(collection, stored, nextRecord);
       current[position] = nextRecord;
+      addSavedFiles(collectionId, values);
       return delay(cloneRecord(nextRecord), 220);
     },
 
@@ -416,8 +469,10 @@ const backend = {
       validateUniqueFieldValues(collection, [record], records[collectionId] ?? []);
       checkRoutes(collectionId, [record]);
       requireAvailableMockFiles(record.values);
-      records[collectionId] = [record, ...(records[collectionId] ?? [])];
-      return delay(cloneRecord(record), 160);
+      const created = withStock(collection, record);
+      records[collectionId] = [created, ...(records[collectionId] ?? [])];
+      addSavedFiles(collectionId, record.values);
+      return delay(cloneRecord(created), 160);
     },
 
     async deleteRecord(collectionId: string, recordId: string) {
@@ -519,7 +574,7 @@ const backend = {
         // Generic checkbox validation defaults null to false. Legacy consent may be unknown.
         if (collection.id === "form-submissions" && row.consent == null) values.consent = null;
 
-        return { ...base, createdAt, values };
+        return withStock(collection, { ...base, createdAt, values });
       }));
 
       const kept = options?.onExisting === "skip" ? withoutExistingUniqueValues(collection, imported, records[collectionId] ?? []).kept : imported;
@@ -560,8 +615,10 @@ const backend = {
         const values = { ...(updates.get(record.id) ?? record.values) };
         for (const field of collection.fields) {
           if (field.key === matchField || !(field.key in row) || isReadOnlyField(field)) continue;
+          // An empty stock cell says nothing about the count.
+          if (collectionId === "products" && field.key === "inventory" && !String(row[field.key] ?? "").trim()) continue;
           try {
-            values[field.key] = coerceValue(field, row[field.key]);
+            values[field.key] = field.type === "translations" ? addTranslations(collection, values, row[field.key]) : coerceValue(field, row[field.key]);
           } catch (error) {
             throw new CmsError("validation", `Import row ${index + 1}: ${error instanceof Error ? error.message : "Invalid value."}`);
           }
@@ -592,8 +649,8 @@ const backend = {
       const expected = new Set(reviewed?.map(key));
       const planned = () => targets.flatMap(collection =>
         (records[collection.id] ?? []).filter(row => scope === "selected"
-          ? ["draft", "queued_to_publish"].includes(row.publishStatus) && expected.has(key({ collectionId: collection.id, ...row }))
-          : row.publishStatus === "queued_to_publish" || (scope === "preview" && expected.has(key({ collectionId: collection.id, ...row })))
+          ? (row.publishStatus === "draft" || isQueued(row)) && expected.has(key({ collectionId: collection.id, ...row }))
+          : isQueued(row) || (scope === "preview" && expected.has(key({ collectionId: collection.id, ...row })))
         ).map(row => ({ collection, row, collectionId: collection.id, id: row.id, modifiedAt: row.modifiedAt }))
       );
       const queued = planned();
@@ -610,21 +667,21 @@ const backend = {
       const normalized = new Map<CmsRecord, CmsRecord["values"]>();
       for (const { collection, row } of queued) {
         const values = { ...row.values };
-        await assertValidFormats(collection, values, true);
+        if (!isLeaving(row)) await assertValidFormats(collection, values, true);
         normalized.set(row, values);
       }
       const overlay: Record<string, CmsRecord[]> = {};
       for (const collection of mockRegistry().filter(hasPublishWorkflow)) {
         const all = records[collection.id] ?? [];
-        const changes = all.filter(row => normalized.has(row));
+        const changes = all.filter(row => normalized.has(row) && !isLeaving(row));
         validateUniqueFieldValues(collection, changes, all);
         overlay[collection.id] = all.flatMap(row => {
-          const values = normalized.get(row) ?? row.liveValues;
+          const values = normalized.has(row) && isLeaving(row) ? null : normalized.get(row) ?? row.liveValues;
           return values ? [{ ...row, values: { ...values }, liveValues: null, publishStatus: "published" as const }] : [];
         });
         validateUniqueFieldValues(collection, changes, overlay[collection.id]);
       }
-      for (const { collection, row } of queued) {
+      for (const { collection, row } of queued.filter(({ row }) => !isLeaving(row))) {
         if (row.liveValues) await assertReferencesKept(collection, row.liveValues, row.values, related => overlay[related.id] ?? records[related.id] ?? []);
         await validateReferences(collection.fields, row.values, async (id, recordId) =>
           (overlay[id] ?? []).some(candidate => candidate.id === recordId));
@@ -650,12 +707,20 @@ const backend = {
         return delay({ published: queued.length }, 200);
       }
       const published = queued.length;
+      const before = targets.map(({ id }) => [id, snapshot(id)] as const);
       for (const [row, values] of normalized) {
         row.values = values;
-        row.publishStatus = "published";
-        row.liveValues = { ...values };
+        Object.assign(row, publishedState(row));
         row.modifiedAt = new Date(Math.max(Date.now(), Date.parse(row.modifiedAt) + 1)).toISOString();
       }
+
+      for (const [id, rows] of before) moveFollowers(id, rows);
+      // A page that is back needs its redirect no more. One that still waits to come off does.
+      records["redirect-rules"] = (records["redirect-rules"] ?? []).filter(({ values }) => {
+        const owner = awayOwner(values.ruleId);
+        const page = owner && records[owner.collectionId]?.find(({ id }) => id === owner.recordId);
+        return !page || !isOnSite(owner.collectionId, page) || shownStatus(owner.collectionId, page) === "queued_to_unpublish";
+      });
 
       siteHistory.capture({ event: isScheduledPublish(reviewed) ? "scheduled" : "production" });
 
@@ -666,7 +731,7 @@ const backend = {
       return delay({ published }, 200);
     },
 
-    async setPublishStatus(collectionId: string, recordIds: string[], status: Exclude<PublishStatus, "published">) {
+    async setPublishStatus(collectionId: string, recordIds: string[], status: RequestedStatus, redirect?: AwayRedirect | null) {
       const collection = assertWritable(getCollection(collectionId));
 
       if (!hasPublishWorkflow(collection)) {
@@ -681,6 +746,13 @@ const backend = {
       for (const id of idSet) {
         if (!(records[collectionId] ?? []).some((record) => record.id === id)) throw new CmsError("not_found", `Unknown record: ${id}`);
       }
+      const unpublished = status === "not_published" ? (records[collectionId] ?? []).filter(({ id }) => idSet.has(id)) : [];
+      if (isSitePage(collectionId) && unpublished.some(({ values }) => values.pagePath === "/")) {
+        throw new CmsError("validation", "The home page can’t be unpublished. Every website needs one.");
+      }
+      // An item kept after all needs its redirect no more.
+      const kept = (records[collectionId] ?? []).filter((record) => idSet.has(record.id) && shownStatus(collectionId, record) === "queued_to_unpublish");
+      const rules = awayRules(collection, status === "not_published" ? unpublished : kept, redirect);
       const now = new Date().toISOString();
       const updatedById = new Map<string, CmsRecord>();
       const normalizedById = new Map<string, Record<string, CmsRecordValue>>();
@@ -701,27 +773,63 @@ const backend = {
         if (collectionId === "articles") checkRoutes(collectionId, (records.articles ?? []).filter((record) => idSet.has(record.id)).map((row) => ({ ...row, publishStatus: status })));
       }
 
+      if (status === "not_published") {
+        for (const record of records[collectionId] ?? []) if (idSet.has(record.id)) await assertFollowersKept(collection, record, record.values, (other) => records[other.id] ?? []);
+      }
       records[collectionId] = (records[collectionId] ?? []).map((record) => {
         if (!idSet.has(record.id)) {
           return record;
         }
 
-        // Unpublishing takes the record off the site: its live snapshot goes too.
-        const nextRecord: CmsRecord =
-          status === "not_published"
-            ? { ...record, publishStatus: status, liveValues: null, modifiedAt: now }
-            : { ...record, values: normalizedById.get(record.id) ?? record.values, publishStatus: status, modifiedAt: now };
+        // An item that is live stays on the site, whatever is chosen here, until the next publish.
+        const values = normalizedById.get(record.id) ?? record.values;
+        const next = isSitePage(collectionId) ? pageChange({ ...record, values }, status) : { ...record, values, publishStatus: status };
+        const nextRecord: CmsRecord = { ...next, ...resolveSavedStatus(collection, record, next.publishStatus, next.values), modifiedAt: now };
         updatedById.set(record.id, nextRecord);
         return nextRecord;
       });
 
+      records["redirect-rules"] = rules;
       const updated = recordIds.filter((id) => updatedById.has(id)).map((id) => cloneRecord(updatedById.get(id) as CmsRecord));
 
       return delay(updated, 200);
+    },
+
+    async reviewUnpublish(collectionId: string, recordIds: string[], redirect?: AwayRedirect | null): Promise<UnpublishReview> {
+      const collection = getCollection(collectionId);
+      const wanted = new Set(recordIds);
+      const selected = (records[collectionId] ?? []).filter(({ id }) => wanted.has(id));
+      if (selected.length !== wanted.size) throw new CmsError("not_found", "Some of these items were deleted. Reload and try again.");
+      if (redirect) awayRules(collection, selected, redirect);
+      const chosen = awayChoice(collectionId, selected, records["redirect-rules"] ?? []);
+      const sources = mockRegistry().filter((source) => source.settingsView !== "site" && (hasPublishWorkflow(source) || source.id === "redirect-rules"))
+        .map((source) => ({ collection: source, records: records[source.id] ?? [] }));
+      const uses = linkUses(collection, selected, sources, "https://" + seedBrand.domain);
+      const leaving = new Set(selected.flatMap((record) => liveAddresses(collection, record)));
+      const pages = new Set(sources.filter((source) => source.collection.id !== "redirect-rules")
+        .flatMap((source) => source.records.flatMap((record) => liveAddresses(source.collection, record))).filter((path) => !leaving.has(path)));
+      const target = redirect ? URL.parse(redirect.targetUrl, "https://" + seedBrand.domain) : null;
+      const parents = [...leaving][0]?.split("/").slice(0, -1).map((_, depth, parts) => parts.slice(0, depth + 1).join("/")) ?? [];
+      return delay({
+        // The sample site has no website to ask.
+        pagesChecked: false,
+        redirectTo: parents.reverse().find((path) => pages.has(path)) ?? "/",
+        targets: (records["page-settings"] ?? []).filter(({ values }) => pages.has(String(values.pagePath)))
+          .map(({ values }) => ({ path: String(values.pagePath), title: String(values.pageName) })).sort((a, b) => Number(b.path === "/") - Number(a.path === "/") || a.title.localeCompare(b.title)),
+        ...(chosen !== undefined && { chosen }),
+        ...(target && { targetFound: target.host !== seedBrand.domain || pages.has(redirectPath(target.pathname)) }),
+        items: selected.map((record) => {
+          const [path] = liveAddresses(collection, record);
+          return {
+            id: record.id, title: String((collection.titleField ? record.values[collection.titleField] : "") || "Untitled"),
+            ...(path && { path }), links: uses.get(record.id) ?? [], pages: [], pageCount: 0, menu: false
+          };
+        })
+      });
     }
   },
 
-  people: createMockPeople(records),
+  people: createMockPeople(records, () => mockRegistry().find(({ id }) => id === "form-submissions")),
 
   publishing: createMockPublishing(countPublished, collectDeletedFiles),
 
@@ -756,11 +864,35 @@ const backend = {
         size: file.size
       };
       storedFiles.add(result.url);
+      uploads.set(result.url, file);
 
       return delay(result, 260);
     }
   }
 };
+
+/** The saved redirects once these items' visitors go to `redirect`. An earlier choice for the same items is replaced. */
+function awayRules(collection: CmsCollection, selected: CmsRecord[], redirect?: AwayRedirect | null): CmsRecord[] {
+  const ids = new Set(selected.filter((record) => isOnSite(collection.id, record)).map(({ id }) => id));
+  const kept = (records["redirect-rules"] ?? []).filter(({ values }) => {
+    const owner = awayOwner(values.ruleId);
+    return !(owner?.collectionId === collection.id && ids.has(owner.recordId));
+  });
+  if (!redirect) return kept;
+  const targetUrl = redirect.targetUrl.trim();
+  const refuse = (message: string): never => { throw new CmsError("validation", message, { details: { field: "targetUrl" } }); };
+  if (!/^(?:\/(?!\/)|https?:\/\/)/i.test(targetUrl)) refuse("Choose where visitors go: a path such as /blog, or an https:// address.");
+  const pages = selected.flatMap((record) => liveAddresses(collection, record).map((path) => ({ path, id: record.id })));
+  const leaving = pages.find(({ path }) => path === redirectPath(targetUrl));
+  if (leaving) refuse(`${leaving.path} comes off the website too. Send visitors to another page.`);
+  const added = pages.map(({ id, path }) => {
+    if (matchingRedirects(kept, path.slice(1)).length) refuse(`${path} already has a redirect in Settings → Redirects. Remove it first, or unpublish without a redirect.`);
+    const rule = createEmptyRecord(getCollection("redirect-rules"));
+    Object.assign(rule.values, { ruleId: awayRuleId(collection.id, id, path), sourcePath: path.slice(1), targetUrl, statusCode: redirect.statusCode, permanent: redirect.statusCode === "301" });
+    return rule;
+  });
+  return [...added, ...kept];
+}
 
 // Wrap the public methods once. Import updates call the internal save in the same lock.
 function guardReferences<A extends unknown[], T>(change: (id: string, ...args: A) => Promise<T>) {
@@ -803,44 +935,58 @@ const versionItems = (overlay: Record<string, CmsRecord[]> = {}) => versionColle
 /** The shop's own collections: a restore changes content, never what's sold. */
 const SHOP_CONTENT = new Set(["products", "product-categories"]);
 
-const isRedirects = ({ id }: CmsCollection) => id === "redirect-rules";
-
 /**
- * Puts a version's content on the live site. Changes nobody published are
- * replaced too, or the next publish would undo the restore; they stay in the
- * item's history. Items added since stop being live, and redirects added since go.
+ * Queues a version's content for the next publish, as the API does. Redirects
+ * stay as they are. Items that were unpublished or deleted since only come
+ * back when they are in `bringBack`. A preview changes nothing.
  */
-function restoreContent(items: PublishedItem[]) {
-  for (const collection of mockRegistry().filter((entry) => (hasPublishWorkflow(entry) || isRedirects(entry)) && !SHOP_CONTENT.has(entry.id))) {
+function restoreContent(items: PublishedItem[], bringBack: readonly string[] | null): RestorePlan {
+  const plan: RestorePlan = { changing: [], leaving: [], missing: [] };
+  for (const collection of mockRegistry().filter((entry) => hasPublishWorkflow(entry) && !SHOP_CONTENT.has(entry.id))) {
     const wanted = new Map(items.filter((item) => item.collection === collection.id).map((item) => [item.id, item.values]));
-    const kept = (records[collection.id] ?? []).flatMap((row): CmsRecord[] => {
+    const entry = (id: string, values: CmsRecord["values"]): RestoreEntry => ({
+      collectionId: collection.id, collectionLabel: collection.label, id, title: String((collection.titleField ? values[collection.titleField] : "") || "Untitled")
+    });
+    const comesBack = (id: string, values: CmsRecord["values"], was: "unpublished" | "deleted") => {
+      plan.missing.push({ ...entry(id, values), was });
+      return bringBack?.includes(`${collection.id}/${id}`);
+    };
+    const kept = (records[collection.id] ?? []).map((row): CmsRecord => {
       const restored = wanted.get(row.id);
       wanted.delete(row.id);
       const modifiedAt = new Date(Math.max(Date.now(), Date.parse(row.modifiedAt) + 1)).toISOString();
       if (!restored) {
-        if (isRedirects(collection)) return [];
-        const isLive = Boolean(row.liveValues) || row.publishStatus === "published";
-        return [isLive ? { ...row, liveValues: null, publishStatus: "not_published", modifiedAt } : row];
+        if (collection.settingsView || !row.liveValues) return row;
+        plan.leaving.push(entry(row.id, row.values));
+        return isLeaving(row) ? row : { ...row, publishStatus: "queued_to_unpublish", modifiedAt };
       }
-      if (isRedirects(collection)) {
-        const { hits, lastHitAt } = row.values;
-        return [{ ...row, values: { ...restored, hits, lastHitAt }, modifiedAt }];
+      const page = isSitePage(collection.id);
+      const values = { ...(row.liveValues ?? row.values), ...restored };
+      const off = page ? row.values.offline === true && !values.offline : !row.liveValues || isLeaving(row);
+      if (off && !comesBack(row.id, row.values, "unpublished")) {
+        if (!page) return row;
+        values.offline = true;
       }
-      const next: CmsRecord = { ...row, values: { ...restored }, liveValues: { ...restored }, publishStatus: "published", modifiedAt };
-      history.capture(collection, row, next);
-      return [next];
+      const { publishStatus } = resolveSavedStatus(collection, row, "draft", values);
+      const next: CmsRecord = { ...row, values, publishStatus: publishStatus === "published" ? publishStatus : "queued_to_publish" };
+      if (next.publishStatus !== "published") plan[shownStatus(collection.id, next) === "queued_to_unpublish" ? "leaving" : "changing"].push(entry(row.id, row.values));
+      if (next.publishStatus === row.publishStatus && sameRecordValues(row.values, values)) return row;
+      if (bringBack) history.capture(collection, row, next);
+      return { ...next, modifiedAt };
     });
-    const deleted = [...wanted].map(([id, values]): CmsRecord => {
-      const recreated = { ...createEmptyRecord(collection), id, values: { ...values } };
-      return isRedirects(collection) ? recreated : { ...recreated, liveValues: { ...values }, publishStatus: "published" };
+    const deleted = [...wanted].filter(([id, values]) => comesBack(id, values, "deleted")).map(([id, values]): CmsRecord => {
+      plan.changing.push(entry(id, values));
+      return { ...createEmptyRecord(collection), id, values: { ...values }, publishStatus: "queued_to_publish" };
     });
-    records[collection.id] = [...kept, ...deleted];
+    if (bringBack) records[collection.id] = [...kept, ...deleted];
   }
+  return plan;
 }
 
 const siteHistory = createMockSiteHistory({ actor: () => mockAuthClient.getUser()?.id ?? null, apply: restoreContent, live: versionItems });
 export const mockSiteHistory = withMockFailures<SiteHistory>({
   versions: async (...page) => delay(await siteHistory.client.versions(...page)),
+  planRestore: async (...version) => delay(await siteHistory.client.planRestore(...version)),
   restore: async (...version) => delay(await siteHistory.client.restore(...version), 800)
 }, "siteHistory.");
 {
@@ -897,8 +1043,17 @@ function assertWritable(collection: CmsCollection) {
   return collection;
 }
 
-/** An image an import linked, added to Assets (the media library) as an upload would be. */
-function mockLibraryAsset(url: string, fileName: string) {
+/** A file uploaded inside an item joins Assets when the item is saved, as on the API. */
+function addSavedFiles(collectionId: string, values: CmsRecord["values"]) {
+  if (collectionId === "media-library" || collectionId === "form-submissions") return;
+  for (const url of mockFileLinks(values)) {
+    const file = uploads.get(url);
+    if (file && !libraryUses(url)) mockLibraryAsset(url, file.name, file);
+  }
+}
+
+/** An image an import linked, or a file uploaded inside an item, added to Assets (the media library) as an upload there would be. */
+function mockLibraryAsset(url: string, fileName: string, file?: File) {
   const library = mockRegistry().find(({ id }) => id === "media-library");
   if (!library) return;
   const asset = createEmptyRecord(library, generateId(library.id));
@@ -910,8 +1065,8 @@ function mockLibraryAsset(url: string, fileName: string) {
     license: "owned",
     sensitive: false,
     file: url,
-    fileType: extension === "png" ? "image/png" : extension === "webp" ? "image/webp" : extension === "gif" ? "image/gif" : "image/jpeg",
-    fileSize: 0,
+    fileType: file ? file.type : extension === "png" ? "image/png" : extension === "webp" ? "image/webp" : extension === "gif" ? "image/gif" : "image/jpeg",
+    fileSize: file?.size ?? 0,
     uploadedAt: new Date().toISOString()
   };
   records[library.id] = [asset, ...(records[library.id] ?? [])];
@@ -934,7 +1089,6 @@ async function assertValidFormats(collection: CmsCollection, values: Record<stri
       ? validateTranslations(collection, values, { previous, publishing: enforceRequired })
       : validateFieldValue(field, preserveReadOnlyChildren(field, values[field.key], values[field.key]), enforceRequired), values[field.key]);
   }
-  if (enforceRequired) issues.attempt(() => validateStockAvailability(collection, values), undefined);
   issues.throwIfAny();
   await validateReferences(collection.fields, values, async (targetCollectionId, id) => (records[targetCollectionId] ?? []).some(record => record.id === id));
 }
@@ -1042,7 +1196,7 @@ function createEmptyRecord(collection: CmsCollection, id = generateId(collection
     if (field.type === "boolean") {
       nextValues[field.key] = false;
     } else if (field.type === "number") {
-      nextValues[field.key] = 0;
+      nextValues[field.key] = emptyNumber(field);
     } else if (field.type === "readonly" && field.key.toLowerCase().includes("id")) {
       nextValues[field.key] = id;
     } else {

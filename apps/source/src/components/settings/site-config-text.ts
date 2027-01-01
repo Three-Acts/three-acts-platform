@@ -1,5 +1,7 @@
-import type { ShopPricing, SiteEmail } from "../../cms/site-config";
+import type { ShopPricing, SiteEmail, SiteOrderEmails } from "../../cms/site-config";
+import type { CmsRecord } from "../../cms/types";
 import { fieldRefusal } from "../dashboard/dialog-errors";
+import { withTyped } from "../site-content/form-draft";
 
 /** The Shop and Emails pages as form values, with the wording around them, kept apart from the screens so they can be tested without rendering. */
 
@@ -21,13 +23,14 @@ export type ShopDraft = {
   pricesIncludeVat: boolean;
   country: string;
   delivery: boolean;
+  collection: boolean;
   domestic: string;
   international: string;
   freeOver: string;
 };
 
 /** What a shop charges until its first save, except the country, which nobody can guess. */
-const NEW_SHOP: ShopDraft = { currency: "USD", vat: "0%", pricesIncludeVat: true, country: "", delivery: false, domestic: "", international: "", freeOver: "" };
+const NEW_SHOP: ShopDraft = { currency: "USD", vat: "0%", pricesIncludeVat: true, country: "", delivery: false, collection: false, domestic: "", international: "", freeOver: "" };
 const AMOUNTS = ["domestic", "international", "freeOver"] as const;
 
 /** A number with up to two decimals. "79,50" is 79.50, and "1,000" a thousand. */
@@ -72,14 +75,14 @@ export function shopDraft(shop: ShopPricing | null): ShopDraft {
   return tidyShopDraft({
     // Rounded to undo floating-point noise.
     currency: shop.currency, vat: String(Math.round(shop.vatRate * 1_000_000) / 10_000), pricesIncludeVat: shop.pricesIncludeVat,
-    country: shipping.domesticCountry, delivery,
+    country: shipping.domesticCountry, delivery, collection: delivery && Boolean(shipping.offerCollection),
     domestic: amount(shipping.domestic), international: amount(shipping.international), freeOver: amount(shipping.freeOverInclVat)
   });
 }
 
-/** How an amount is written, and amounts hidden while delivery is off, don't count as a change. */
+/** How an amount is written, and what is hidden while delivery is off, don't count as a change. */
 export function sameShopDraft(left: ShopDraft, right: ShopDraft): boolean {
-  const shown = (draft: ShopDraft) => JSON.stringify(draft.delivery ? tidyShopDraft(draft) : { ...tidyShopDraft(draft), domestic: "", international: "", freeOver: "" });
+  const shown = (draft: ShopDraft) => JSON.stringify(draft.delivery ? tidyShopDraft(draft) : { ...tidyShopDraft(draft), collection: false, domestic: "", international: "", freeOver: "" });
   return shown(left) === shown(right);
 }
 
@@ -101,21 +104,28 @@ export function validateShop(draft: ShopDraft): ConfigErrors {
 export function shopFromDraft(draft: ShopDraft, saved: ShopPricing | null): ShopPricing {
   // With delivery off the fees are hidden, so they're saved as zeros: the API would charge them.
   const fee = (text: string) => draft.delivery ? amountValue(text, draft.currency) ?? 0 : 0;
+  const shipping: ShopPricing["shipping"] = {
+    ...saved?.shipping,
+    domesticCountry: draft.country,
+    delivery: draft.delivery,
+    offerCollection: true,
+    domestic: fee(draft.domestic),
+    international: fee(draft.international),
+    freeOverInclVat: draft.delivery && !draft.freeOver.trim() ? null : fee(draft.freeOver),
+    collection: 0
+  };
+  if (!draft.delivery || !draft.collection) delete shipping.offerCollection;
   return {
     currency: draft.currency,
     vatRate: Math.round((percentValue(draft.vat) ?? 0) * 100) / 10_000,
     pricesIncludeVat: draft.pricesIncludeVat,
-    shipping: {
-      ...saved?.shipping,
-      domesticCountry: draft.country,
-      delivery: draft.delivery,
-      domestic: fee(draft.domestic),
-      international: fee(draft.international),
-      freeOverInclVat: draft.delivery && !draft.freeOver.trim() ? null : fee(draft.freeOver),
-      collection: 0
-    }
+    shipping
   };
 }
+
+/** Live products that stop selling when the shop's currency becomes this one. */
+export const stoppedByCurrency = (products: readonly CmsRecord[], currency: string) =>
+  products.filter(({ liveValues }) => liveValues && liveValues.availability !== "discontinued" && liveValues.currency !== currency).length;
 
 const COMMON_CURRENCIES = ["ZAR", "USD", "EUR", "GBP", "AUD", "CAD", "NZD", "CHF", "AED", "BWP", "NAD", "KES", "NGN"];
 
@@ -147,7 +157,7 @@ export function emailDraft(email: SiteEmail | null | undefined): EmailDraft {
   return { name: named?.[1] ?? "", address: named?.[2] ?? email?.from ?? "", replyTo: email?.replyTo ?? "" };
 }
 
-const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+const EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
 
 /** An address at the site's own domain, to show what a full one looks like. */
 export function exampleAddress(siteUrl: string | undefined): string {
@@ -173,5 +183,46 @@ export function emailFromDraft({ address, name, replyTo }: EmailDraft): SiteEmai
   return {
     from: name.trim() ? `${name.trim()} <${address.trim()}>` : address.trim(),
     ...(replyTo.trim() ? { replyTo: replyTo.trim() } : {})
+  };
+}
+
+// Order emails ---------------------------------------------------------------
+
+export type OrderEmailsDraft = {
+  confirms: boolean;
+  message: string;
+  /** Where a buyer's answer goes. */
+  answersTo: string;
+  alerts: boolean;
+  recipients: string[];
+  /** Typed into the list but not added yet. Saving adds it. */
+  typed: string;
+};
+
+export function orderEmailsDraft(emails: SiteOrderEmails): OrderEmailsDraft {
+  const { alert, confirmation } = emails;
+  return {
+    confirms: confirmation.on, message: confirmation.message ?? "", answersTo: confirmation.replyTo ?? "",
+    alerts: alert.on, recipients: alert.recipients, typed: ""
+  };
+}
+
+/** The API's names for the fields that can hold a problem. */
+export const ORDER_EMAIL_FIELDS = { message: "orderEmails.confirmation.message", answersTo: "orderEmails.confirmation.replyTo", recipients: "orderEmails.alert.recipients" };
+
+export function validateOrderEmails({ alerts, answersTo, confirms, recipients, typed }: OrderEmailsDraft, example: string): ConfigErrors {
+  const next = withTyped(recipients, typed);
+  return {
+    ...(confirms && answersTo.trim() && !EMAIL.test(answersTo.trim()) ? { [ORDER_EMAIL_FIELDS.answersTo]: addressProblem(example) } : {}),
+    ...(alerts && (next.problem || !next.addresses.length) ? { [ORDER_EMAIL_FIELDS.recipients]: next.problem ?? "Add at least one email address." } : {})
+  };
+}
+
+/** What is hidden while an email is off is kept, but a problem in it doesn't stop the save. */
+export function orderEmailsFromDraft({ alerts, answersTo, confirms, message, recipients, typed }: OrderEmailsDraft): SiteOrderEmails {
+  const answers = answersTo.trim();
+  return {
+    confirmation: { on: confirms, ...(message.trim() && { message: message.trim() }), ...(EMAIL.test(answers) && { replyTo: answers }) },
+    alert: { on: alerts, recipients: withTyped(recipients, typed).addresses }
   };
 }

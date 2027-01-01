@@ -90,6 +90,26 @@ test("a content publish and a product withdrawal don't deadlock", () => sessions
   assert.equal(marker, live);
 }));
 
+test("a sale during a save is kept, whether or not the save changes the count", () => sessions(["buyer", "editor"], async (buyer, editor) => {
+  const sale = [{ id: product, slug: "teapot", price: 5, currency: "USD", quantity: 2, preorder: false }];
+  const published = { title: "Teapot", slug: "teapot", price: 5, currency: "USD", inventory: 9, availability: "in_stock" };
+  const counted = () => control.run(`select inventory || ' ' || (published_data->>'inventory') || ' ' || title from ${shop}.products where id='${product}'`);
+  await control.run(editProduct({ inventory: 9, published_data: published }));
+  for (const [values, where, expected] of [
+    [{ title: "Tall teapot", published_data: published }, "", "7 7 Tall teapot"],
+    // The API reads the product again after this, and adds the restock to what is left.
+    [{ title: "Short teapot", inventory: 20, published_data: published }, "7", "5 5 Tall teapot"]
+  ]) {
+    await buyer.run("begin");
+    await buyer.run(`select ${shop}.simulated_stock('${JSON.stringify(sale)}',5,false)`);
+    const saved = editor.start(where ? editProduct(values).replace('"where":[', `"where":[{"column":"inventory","op":"eq","value":"${where}"},`) : editProduct(values));
+    await blocked(editor, buyer);
+    await buyer.run("commit");
+    assert.equal((await saved).code, "00000");
+    assert.equal(await counted(), expected);
+  }
+}));
+
 test("a product edit never puts an older revision back on the website", () => sessions(["holder", "editor", "publisher"], async (holder, editor, publisher) => {
   // The edit starts before one publish and finishes during the next.
   await holder.run(`begin; select from ${shop}.products where id='${product}' for update`);

@@ -33,8 +33,8 @@ export type Identity = {
   source?: SitePersonSource;
 };
 
-/** What editors can change on an account (never its password). */
-export type IdentityPatch = Partial<Pick<Identity, "disabledAt" | "lastSignedInAt">>;
+/** What can change on an account besides its password. A new `sessionVersion` ends every login made with the one before. */
+export type IdentityPatch = Partial<Pick<Identity, "disabledAt" | "lastSignedInAt" | "sessionVersion">>;
 
 export type NewIdentity = {
   email: string;
@@ -374,6 +374,7 @@ export class SupabaseIdentityStore implements IdentityStore {
     const row: Partial<IdentityRow> = {};
     if (patch.disabledAt !== undefined) row.disabled_at = patch.disabledAt;
     if (patch.lastSignedInAt !== undefined) row.last_signed_in_at = patch.lastSignedInAt;
+    if (patch.sessionVersion !== undefined) row.session_version = patch.sessionVersion;
     const { data, error } = await this.client.from("shop_identities")
       .update(row)
       .eq("id", id)

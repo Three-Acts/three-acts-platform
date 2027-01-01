@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { CmsError, parseImageGallery, validateFieldValue, type CmsField, type CmsRecord, type ImportUpdateResult } from "../../domains/cms-schema/index.js";
@@ -10,7 +11,7 @@ import { setBlobStoreForTests, setDataStoreForTests } from "./resolve-store.js";
 import { Readable } from "node:stream";
 import { getDataStore } from "./resolve-store.js";
 import { validateLocalReferences } from "../publishing/local-snapshot.js";
-import { createRecord, findRecords, getRecord, importRecords, importUpdates, getCollectionOrThrow, isPrivateAddress, isPrivateImageHost, publishQueued, saveRecord, setImageRequesterForTests, setPublishStatus, type ImageResponse } from "./service.js";
+import { createRecord, findRecords, getRecord, importRecords, importUpdates, getCollectionOrThrow, isPrivateAddress, isPrivateImageHost, publishQueued, saveRecord, setImageRequesterForTests, setPublishStatus, uploadAsset, type ImageResponse } from "./service.js";
 
 const ENV_KEYS = ["AUTH_SECRET", "CMS_AUTH_MODE"] as const;
 
@@ -176,7 +177,7 @@ test("a product import fetches linked images into Assets and points the product 
   ], { downloadImages: true });
   assert.deepEqual(fetched, ["https://cdn.example/mug%20front.jpg"]);
   const [image] = parseImageGallery(product.values.images);
-  assert.match(image.src, /^\/dev-storage\/cms-assets\/products\/images\/.+front\.jpg$/);
+  assert.match(image.src, /^\/dev-storage\/cms-assets\/media_library\/file\/.+front\.jpg$/);
   assert.equal(image.fileName, "mug front.jpg");
   const assets = await findRecords("media-library", () => true);
   assert.equal(assets.length, assetsBefore + 1);
@@ -184,6 +185,24 @@ test("a product import fetches linked images into Assets and points the product 
 
   // Without the option a gallery can't take a bare link. It is refused, not emptied.
   await assert.rejects(importRecords("products", [{ title: "Cup", sku: "IMP-CUP-1", images: "https://cdn.example/cup.jpg" }]), isValidation(/^Import row 1: Images has an image that can’t be read/));
+});
+
+test("a photo sent to the API or fetched by an import is stored without its place, phone or owner", async (t) => {
+  setup(t);
+  const phone = readFileSync(new URL("../../../test/fixtures/photo-details/phone.jpg", import.meta.url));
+  const { blobs } = stubImages(t, { "https://cdn.example/phone.jpg": { chunks: [phone] } });
+  const store = t.mock.method(blobs, "upload");
+
+  const sent = await uploadAsset("articles", "coverImage", { fileName: "phone.jpg", contentType: "image/jpeg", size: phone.length, data: phone.toString("base64") });
+  const [product] = await importRecords("products", [{ title: "Phone photo", sku: "IMP-PHONE", images: "https://cdn.example/phone.jpg" }], { downloadImages: true });
+
+  assert.equal(store.mock.callCount(), 2);
+  for (const { arguments: [{ data }] } of store.mock.calls) {
+    assert.doesNotMatch(Buffer.from(data).toString("latin1"), /iPhone|Jane Owner|SERIAL123/);
+    assert.ok(data.length < phone.length);
+    assert.equal(sent.size, data.length);
+    assert.equal(parseImageGallery(product.values.images)[0].size, data.length);
+  }
 });
 
 test("an image that can't be used refuses the import, names the row and adds nothing to Assets", async (t) => {
@@ -330,8 +349,8 @@ test("a redirect import saves the good rows and names every refused one", async 
   setup(t);
   const sources = async () => (await findRecords("redirect-rules", () => true)).map((record) => record.values.sourcePath);
   const rows = [
-    { sourcePath: "old-one", targetUrl: "/new" }, { sourcePath: "index.php?p=12", targetUrl: "/new" }, { sourcePath: "old-two", targetUrl: "about" },
-    { sourcePath: "été", targetUrl: "/new" }, { sourcePath: "old-three", targetUrl: "//evil.example" },
+    { sourcePath: "old-one", targetUrl: "/new" }, { sourcePath: "index.php?p", targetUrl: "/new" }, { sourcePath: "old-two", targetUrl: "about" },
+    { sourcePath: "a:b", targetUrl: "/new" }, { sourcePath: "old-three", targetUrl: "//evil.example" },
     // Already redirects, so it is skipped rather than refused.
     { sourcePath: "documentation", targetUrl: "//evil.example" }
   ];

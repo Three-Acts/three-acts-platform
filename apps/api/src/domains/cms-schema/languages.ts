@@ -1,4 +1,4 @@
-import { displayLocale, LANGUAGE_RULES, usesCountry, type LanguageRule } from "../../contracts/content/index.js";
+import { displayLocale, LANGUAGE_RULES, LANGUAGES, usesCountry, type LanguageRule } from "../../contracts/content/index.js";
 import { isLocalizable, TRANSLATIONS } from "../../contracts/cms/index.js";
 import { hasPublishWorkflow } from "./columns.js";
 import { CmsError } from "./errors.js";
@@ -18,7 +18,7 @@ export function validateLanguages(field: PrimitiveField, text: string): string {
   if (tags.length > MAX_SITE_LANGUAGES) invalid(field.key, `Choose up to ${MAX_SITE_LANGUAGES} other languages.`);
   for (const value of tags) {
     const tag = displayLocale(value);
-    if (!tag || tag.length > 255) invalid(field.key, `Enter a supported language code for ${field.label}, such as en_ZA or zh-Hant-TW.`);
+    if (!tag || tag.length > 255) invalid(field.key, `“${value.trim()}” is not a supported language code for ${field.label}. Use one such as en_ZA or zh-Hant-TW.`);
     if (languages.has(tag)) invalid(field.key, `Remove the repeated language ${tag}.`);
     languages.add(tag);
   }
@@ -57,7 +57,7 @@ export function validateLanguageRules(field: PrimitiveField, text: string): stri
       continue;
     }
     const listed: unknown[] = Array.isArray(rule?.countries) ? rule.countries : [];
-    if (!listed.length) invalid(field.key, `Choose at least one country for ${languageNames.of(language)}.`);
+    if (!listed.length) invalid(field.key, `Choose at least one country for ${LANGUAGES[language]?.[1] ?? languageNames.of(language)}.`);
     const countries = listed.map((code) => countryCode(code) ?? invalid(field.key, `“${code}” isn’t a two-letter country code, such as FR.`));
     rules.set(language, { by, countries: [...new Set(countries)] });
   }

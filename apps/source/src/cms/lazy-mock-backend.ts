@@ -35,14 +35,17 @@ export const lazyMockCmsBackend: CmsBackend = {
     importRecords: true,
     importUpdates: true,
     publishQueued: true,
+    reviewUnpublish: true,
     setPublishStatus: true,
     addBooking: true,
-    changeBooking: true
+    changeBooking: true,
+    markSubmissionSpam: true,
+    markSubmissionNotSpam: true
   }),
   analytics: forward<CmsAnalyticsAdapter>((backend) => backend.analytics!, { report: true, annotations: true, saveAnnotation: true, deleteAnnotation: true }),
   storage: forward<CmsStorageAdapter>((backend) => backend.storage, { uploadAsset: true }),
   // The mock always has these; `!` keeps the forwarder's shape.
-  people: forward<CmsPeopleAdapter>((backend) => backend.people!, { listPeople: true, getPerson: true, deletePerson: true, reviewCustomerData: true, personAction: true, importPeople: true, invitePeople: true }),
+  people: forward<CmsPeopleAdapter>((backend) => backend.people!, { listPeople: true, getPerson: true, deletePerson: true, personDetails: true, deletePersonDetails: true, reviewCustomerData: true, personAction: true, importPeople: true, listMemberRoles: true, invitePeople: true }),
   publishing: forward<CmsPublishingAdapter>((backend) => backend.publishing!, {
     get: true,
     branches: true,

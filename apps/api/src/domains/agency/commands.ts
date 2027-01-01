@@ -1,3 +1,4 @@
+import { isTimeZone } from "../../contracts/forms/bookings.js";
 import { LEGACY_SITE_FEATURES, SHOP_FEATURES, SITE_FEATURES, parseSiteFeatures, type SiteFeature, type SiteFeatureSettings } from "../../contracts/site-contract.js";
 import {
   adminMembers,
@@ -562,7 +563,7 @@ export const deleteProject: Command<{
   return project;
 };
 
-export type CreateSiteInput = { key: unknown; name: unknown; slug: unknown; siteUrl?: unknown; projectKey?: unknown };
+export type CreateSiteInput = { key: unknown; name: unknown; slug: unknown; siteUrl?: unknown; projectKey?: unknown; timeZone?: unknown };
 
 export const createSite: Command<CreateSiteInput, Site> = (doc, context, input) => {
   const workspace = workspaceFor(doc, context, input.key);
@@ -583,7 +584,8 @@ export const createSite: Command<CreateSiteInput, Site> = (doc, context, input) 
     throw conflict("address_taken", "A project already uses this address. Choose the project or another address.", "slug");
   }
   const siteUrl = requireWebsiteOrigin("siteUrl", input.siteUrl, Boolean(context.allowLocalHttp));
-  const site: Site = { slug, name, features: [], ...(siteUrl ? { siteUrl } : {}), ...(project ? { projectKey: project.key } : {}), createdAt: context.now };
+  if (input.timeZone !== undefined && !isTimeZone(input.timeZone)) throw invalid("timeZone", "Choose a time zone, such as Africa/Johannesburg.");
+  const site: Site = { slug, name, features: [], ...(input.timeZone !== undefined ? { forms: { version: 1, timeZone: input.timeZone } } : {}), ...(siteUrl ? { siteUrl } : {}), ...(project ? { projectKey: project.key } : {}), createdAt: context.now };
   workspace.sites.push(site);
   recordActivity(doc, context, { kind: "site_added", workspaceKey: workspace.key, siteSlug: slug });
   return site;
@@ -870,6 +872,12 @@ export const recordPublish: Command<{ key: string; siteSlug: string }, void> = (
   const workspace = workspaceFor(doc, context, input.key);
   if (!workspace.sites.some(({ slug }) => slug === input.siteSlug)) return;
   recordActivity(doc, context, { kind: "site_published", workspaceKey: workspace.key, siteSlug: input.siteSlug });
+};
+
+/** Signing out ends every login made with this version. A login that already ended can't end a newer one. */
+export const endLogins: Command<{ sessionVersion: string | undefined }, void> = (doc, context, { sessionVersion }) => {
+  const person = actor(doc, context);
+  if (person.sessionVersion === sessionVersion) person.sessionVersion = context.newNonce();
 };
 
 /** Notes that the actor used the CMS. Returns false when the stored time is recent enough to skip the write. */

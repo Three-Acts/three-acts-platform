@@ -1,4 +1,5 @@
 import type { CmsDataAdapter, LocalRelease, LocalReleaseZone } from "../../cms/types";
+import { statusLabels } from "../atoms/status-meta";
 import { loadQueuedChanges } from "./publish-review-data";
 
 export async function savedReleaseQueue(
@@ -10,11 +11,11 @@ export async function savedReleaseQueue(
   signal.throwIfAborted();
   const changes = await loadQueuedChanges(data, signal);
   signal.throwIfAborted();
-  return changes.map(({ collection, id, modifiedAt, title, addressChange }) => ({
+  return changes.map(({ collection, id, modifiedAt, title, addressChange, leaving }) => ({
     version: { collectionId: collection.id, id, modifiedAt },
     title: addressChange
       ? `${title} · ${addressChange.from} → ${addressChange.to} (${addressChange.redirect ? "permanent redirect" : "no redirect"})`
-      : title
+      : leaving ? `${title} · ${statusLabels.queued_to_unpublish}` : title
   }));
 }
 

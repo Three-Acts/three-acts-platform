@@ -46,11 +46,11 @@ describe("area import copy", () => {
     assert.deepEqual(submissionImport("Contact", "contact").notice([{ form: "contact" }, { form: "newsletter" }]), { title: "Imported 2 submissions", description: "1 went to the form named in the file. They keep their original dates. No notification emails were sent." });
     assert.deepEqual(pageSettingsImport.notice(12, 2), { title: "Updated 12 pages", description: "2 rows were skipped because their URLs aren’t pages on the site." });
     assert.deepEqual(peopleImport.notice(40, 0), { title: "Imported 40 people", description: "They’re Invited until they claim their account. No emails were sent yet." });
-    assert.match(peopleImport.notice(3, 2).description, /2 were skipped because those emails are already on the site\.$/);
+    assert.match(peopleImport.notice(3, 2).description, /2 people were already on the site\.$/);
   });
 
   it("offers no password field for people, and no page name for pages", () => {
-    assert.deepEqual(peopleImportCollection.fields.map((field) => field.key), ["name", "email", "phone", "joinedAt"]);
+    assert.deepEqual(peopleImportCollection.fields.map((field) => field.key), ["name", "email", "phone", "joinedAt", "role", "roleEndsOn"]);
     assert.equal(pageSettingsImport.fieldKeys.includes("pageName"), false);
     assert.equal(pageSettingsImport.fieldKeys[0], "pagePath");
   });
@@ -65,6 +65,9 @@ describe("area import previews", () => {
     const preview = previewImport(table, target, mapping, [], undefined, { transforms: redirectImport.transforms });
     assert.deepEqual(preview.issues, []);
     assert.deepEqual(preview.rows.map((row) => [row.sourcePath, row.statusCode]), [["documentation", "302"], ["partners", "308"]]);
+    // One redirect written twice is imported once. The same address going to two places has to be corrected.
+    const twice = parseCsv("Old URL,New URL\n/old,/new\n/old/,/new\n/two,/a\n/two/,/b");
+    assert.deepEqual(previewImport(twice, target, autoMapColumns(twice.headers, target), [], undefined, { transforms: redirectImport.transforms }).issues.map(({ row }) => row), [5]);
   });
 
   it("matches product categories by name and keeps unknown ones to create", () => {
@@ -101,7 +104,7 @@ describe("area import previews", () => {
   it("compares people's emails without case, flags future joined dates and knows who's already on the site", () => {
     const table = parseCsv("Name,Email,Joined\nAda,ADA@studio.example,2999-01-01\nBen,ben@studio.example,");
     const mapping = autoMapColumns(table.headers, peopleImportCollection);
-    const preview = previewImport(table, peopleImportCollection, mapping, [], undefined, { transforms: peopleImport.transforms, checkRow: peopleImport.checkRow });
+    const preview = previewImport(table, peopleImportCollection, mapping, [], undefined, { transforms: peopleImport.transforms, checkRow: peopleImport.checkRow(null) });
     assert.equal(preview.rows[0].email, "ada@studio.example");
     assert.deepEqual(preview.issues.map((issue) => [issue.row, issue.message]), [[2, "Joined can’t be in the future."]]);
     const existing = peopleImport.existingFrom([{ id: "per_1", name: "Ben", email: "Ben@Studio.example", status: "active", signInMethod: "password", emailVerified: null, lastSignedInAt: null, source: "signed_up", createdAt: "2026-01-01T00:00:00.000Z" }]);
@@ -112,9 +115,27 @@ describe("area import previews", () => {
     const table = parseCsv("Full name,Email,Joined\nAda,ada@studio.example,2024-05-01\nBen,ben at studio,\nAda again,ada@studio.example,");
     const mapping = autoMapColumns(table.headers, peopleImportCollection);
     assert.equal(mapping.joinedAt, "2");
-    const preview = previewImport(table, peopleImportCollection, mapping, [], undefined, { checkRow: peopleImport.checkRow });
+    const preview = previewImport(table, peopleImportCollection, mapping, [], undefined, { checkRow: peopleImport.checkRow(null) });
     assert.ok(preview.issues.some((issue) => issue.row === 3 && issue.field === "Email" && /isn’t an email address/.test(issue.message)));
     assert.ok(preview.issues.some((issue) => issue.row === 4 && issue.field === "Email"));
+  });
+
+  it("reads each person's level and end date, and names a level the site doesn't have before importing", () => {
+    const table = parseCsv("Name,Email,Membership level,Expiry date\nAda,ada@studio.example,gold,31 March 2027 11pm \nBen,ben@studio.example,Platinum,\nCy,cy@studio.example,,");
+    const mapping = autoMapColumns(table.headers, peopleImportCollection);
+    const read = (roles: { id: string; label: string }[] | null) => previewImport(table, peopleImportCollection, mapping, [], undefined, { checkRow: peopleImport.checkRow(roles), transforms: peopleImport.transforms });
+    const preview = read([{ id: "gold-member", label: "Gold" }]);
+    assert.deepEqual([preview.rows[0].role, preview.rows[0].roleEndsOn], ["gold", "2027-03-31T00:00:00.000Z"]);
+    assert.deepEqual(preview.issues, [{ row: 3, field: "Role", message: "This website has no role called “Platinum” that you can give people. Use “Gold” in the file instead, or skip this row." }]);
+    // On a site ahead of UTC that midnight is still the day before in UTC.
+    const inJohannesburg = previewImport(table, peopleImportCollection, mapping, [], undefined, { transforms: peopleImport.transforms, timeZone: "Africa/Johannesburg" });
+    assert.deepEqual(peopleImport.toPerson(inJohannesburg.rows[0], "Africa/Johannesburg"), { name: "Ada", email: "ada@studio.example", role: "gold", roleEndsOn: "2027-03-31" });
+    const month = parseCsv("Name,Email,Membership level,Expiry date\nAda,ada@studio.example,Gold,December 2027");
+    assert.deepEqual(previewImport(month, peopleImportCollection, mapping, [], undefined, { checkRow: peopleImport.checkRow([{ id: "g", label: "Gold" }]), transforms: peopleImport.transforms }).issues,
+      [{ row: 2, field: "Role ends", message: "“December 2027” has no day. Correct it in your spreadsheet and replace the file, or turn on “Skip this row”." }]);
+    assert.deepEqual(read(null).issues, [], "the import itself checks them when the roles couldn't load");
+    assert.deepEqual(peopleImport.notice(0, 2, { given: 1, asked: 2 }), { title: "Gave 1 person their role", description: "People who were given roles before were left as they were. 2 people were already on the site." });
+    assert.match(peopleImport.notice(2, 1, { given: 1, asked: 2 }).description, /1 person was given their role\. People who were given roles before were left as they were\./);
   });
 });
 

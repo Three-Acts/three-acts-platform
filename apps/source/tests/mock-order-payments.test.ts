@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { ApiRequestError } from "@three-acts/sdk";
 import { mockAuthClient } from "../src/auth/mock-auth-client.ts";
 import { createMockOrderPayments } from "../src/cms/mock-order-payments.ts";
-import { decisionFor, describePayment, noPayments } from "../src/cms/payment-recovery.ts";
+import { decisionsFor, describePayment, noPayments } from "../src/cms/payment-recovery.ts";
 
 const payments = createMockOrderPayments("cedar-house");
 const signIn = (email: string) => mockAuthClient.signIn({ email, password: "x" });
@@ -18,7 +18,7 @@ test("the mock shows payments only to a site’s administrators", async () => {
   const { attempts } = await payments.list();
   const sentences = attempts.filter(({ test }) => !test).map(describePayment);
   assert.equal(new Set(sentences).size, sentences.length, "one sample for each situation");
-  assert.ok(attempts.some((attempt) => !decisionFor(attempt)), "one is still on schedule");
+  assert.ok(attempts.some((attempt) => !decisionsFor(attempt).length), "one is still on schedule");
 });
 
 test("the mock settles payments as the API does", async () => {
@@ -30,7 +30,11 @@ test("the mock settles payments as the API does", async () => {
 
   await payments.resolve("payment-other-amount", "close_unpaid");
   const closed = await find("payment-other-amount");
-  assert.equal(closed && decisionFor(closed)?.action, "late_payment_handled", "its money still has to be refunded");
+  assert.equal(closed && decisionsFor(closed)[0]?.action, "late_payment_handled", "its money still has to be refunded");
   await payments.resolve("payment-other-amount", "late_payment_handled");
   assert.equal(await find("payment-other-amount"), undefined);
+
+  await assert.rejects(payments.resolve("payment-other-account", "create_order"), refusedWith("no_late_payment"));
+  await payments.resolve("payment-too-late", "create_order");
+  assert.equal(await find("payment-too-late"), undefined);
 });

@@ -1,6 +1,5 @@
 import { useId, useState, type FormEvent } from "react";
 import type { SiteAdministration } from "../../cms/backend-context";
-import { useAddressReach } from "../../hooks/use-address-reach";
 import { useSiteContent } from "../../hooks/use-site-content";
 import { Button, Modal, useToast } from "../atoms";
 import { AddressList } from "./address-list";
@@ -10,7 +9,7 @@ import { applyAddresses, withTyped } from "./form-draft";
 import { useFailureToast } from "./use-failure-toast";
 
 type Props = {
-  administration: Pick<SiteAdministration, "content" | "members" | "slug">;
+  administration: Pick<SiteAdministration, "content">;
   onClose: () => void;
 };
 
@@ -20,7 +19,6 @@ export default function DefaultRecipientsDialog({ administration, onClose }: Pro
   const id = useId();
   const toast = useToast();
   const problem = useFailureToast();
-  const reach = useAddressReach(administration);
   const { failure, reload, value: settings } = useSiteContent(content.forms, "The addresses couldn’t be loaded. Check your connection and try again.");
   const [edited, setEdited] = useState<{ addresses: string[]; typed: string }>();
   const [checked, setChecked] = useState(false);
@@ -74,7 +72,6 @@ export default function DefaultRecipientsDialog({ administration, onClose }: Pro
             flush
             label="Default email recipients"
             onChange={(change) => { setChecked(false); setEdited({ ...draft, ...change }); }}
-            reach={reach}
             typed={draft.typed}
           />
         </form>

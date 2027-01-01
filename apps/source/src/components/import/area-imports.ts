@@ -1,7 +1,6 @@
-import { imageSrc, importedPastDate, isEmailAddress, normalizePagePath, redirectSourcePath, redirectStatusCode, slugify } from "@three-acts/authoring/cms";
+import { imageSrc, importedPastDate, importedRole, isEmailAddress, namesNoDay, normalizePagePath, redirectSourcePath, redirectStatusCode, slugify, toSiteTime, withoutTime } from "@three-acts/authoring/cms";
 import { isCustomFormId } from "@three-acts/sdk/forms";
-import type { CmsCollectionSummary, CmsRecord, CmsRecordValue, SitePerson } from "../../cms/types";
-import { formatDateTime } from "../../lib/format";
+import type { CmsCollectionSummary, CmsRecord, CmsRecordValue, MemberRole, SitePerson, SitePersonImport } from "../../cms/types";
 import { formatCellMoney } from "../../lib/table-values";
 import type { ImportFieldCopy, ImportFixedField } from "./import-screen";
 import { plural } from "../../lib/plural";
@@ -111,7 +110,7 @@ export function submissionImport(formName: string, formId: string) {
     fieldKeys: [
       "submittedBy", "email", "form",
       "message", "company", "submittedAt", "phone",
-      "consent", "replyConsent", "marketingConsent", "formRevision", "score", "attachment", "customFields"
+      "consent", "replyConsent", "marketingConsent", "formRevision", "score", "attachment", "customFields", "spam", "visitSource"
     ],
     fieldCopy: {
       submittedBy: { label: "Name" },
@@ -122,7 +121,7 @@ export function submissionImport(formName: string, formId: string) {
       phone: { help: "Optional on the form." },
       consent: { label: "Legacy consent", help: "Empty means consent was not recorded." },
       customFields: { type: "Answer snapshot", help: "Use the Configured answers column from the original export." },
-      submittedAt: { label: "Received", type: "Date", help: "Kept as the original date. Empty uses the time of the import.", display: (value: string) => formatDateTime(value) }
+      submittedAt: { label: "Received", type: "Date", help: "Kept as the original date. Empty uses the time of the import." }
     } satisfies Record<string, ImportFieldCopy>,
     checkRow: (row: Record<string, CmsRecordValue>) => {
       if (row.customFields && !isCustomFormId(row.form || formId)) {
@@ -182,10 +181,19 @@ export const peopleImportCollection: CmsCollectionSummary = {
     { key: "name", label: "Name", type: "text", required: true },
     { key: "email", label: "Email", type: "text", required: true, unique: true },
     { key: "phone", label: "Phone", type: "text", helpText: "Optional." },
-    { key: "joinedAt", label: "Joined", type: "datetime", helpText: "Kept from the old system. Empty uses the import date." }
+    { key: "joinedAt", label: "Joined", type: "datetime", helpText: "Kept from the old system. Empty uses the import date." },
+    { key: "role", label: "Role", type: "text", helpText: "The website role each person gets, by its name on this site. People already here get it too, unless they were given roles before." },
+    { key: "roleEndsOn", label: "Role ends", type: "datetime", helpText: "The role’s last day. Empty means it doesn’t end." }
   ],
   listColumns: []
 } as unknown as CmsCollectionSummary;
+
+/** "December 2027" would otherwise be read as its first day, and end the role a month early. */
+function lastDay(cell: string): string {
+  const day = withoutTime(cell);
+  if (namesNoDay(day)) throw new Error(`“${cell.trim()}” has no day. Correct it in your spreadsheet and replace the file, or turn on “Skip this row”.`);
+  return day;
+}
 
 export const peopleImport = {
   title: "Import people",
@@ -194,13 +202,15 @@ export const peopleImport = {
   fieldCopy: {
     email: { type: "Email" },
     phone: { type: "Phone" },
-    joinedAt: { type: "Date", display: (value: string) => formatDateTime(value, { dateOnly: true }) }
+    joinedAt: { type: "Date" },
+    roleEndsOn: { type: "Date" }
   } satisfies Record<string, ImportFieldCopy>,
   fixedFields: [{ label: "Status", type: "Set by the import", help: "Imported people stay Invited until they claim their account.", value: "Invited" }] satisfies ImportFixedField[],
   // Emails are compared without case, as the API does, so a repeat or an existing person shows before importing.
-  transforms: { email: (value: string) => value.trim().toLowerCase() },
+  transforms: { email: (value: string) => value.trim().toLowerCase(), roleEndsOn: lastDay },
   // The people already on the site: their rows are left out of the count and skipped by the import.
   checkExisting: false,
+  addsToExisting: (row: Record<string, CmsRecordValue>) => Boolean(row.role),
   existingFrom: (people: readonly SitePerson[]): CmsRecord[] => people.map((person) => ({
     id: person.id,
     publishStatus: "not_published",
@@ -208,17 +218,34 @@ export const peopleImport = {
     modifiedAt: person.createdAt,
     values: { name: person.name, email: person.email.toLowerCase() }
   })),
-  checkRow: (row: Record<string, CmsRecordValue>) => {
+  /** A row as the API takes it. The import read the last day as midnight on the site's clock. */
+  toPerson(row: Record<string, CmsRecordValue>, timeZone: string): SitePersonImport {
+    const cell = (key: string) => (typeof row[key] === "string" ? row[key].trim() : "");
+    const roleEndsOn = toSiteTime(cell("roleEndsOn"), timeZone).slice(0, 10);
+    return {
+      name: cell("name"), email: cell("email"), ...(cell("phone") && { phone: cell("phone") }), ...(cell("joinedAt") && { joinedAt: cell("joinedAt") }),
+      ...(cell("role") && { role: cell("role") }), ...(roleEndsOn && { roleEndsOn })
+    };
+  },
+  /** `roles` is null while they load, or when they couldn’t: the import itself still checks them. */
+  checkRow: (roles: readonly MemberRole[] | null) => (row: Record<string, CmsRecordValue>) => {
     const problems: Array<{ field: string; message: string }> = [];
+    const given = roles && importedRole(row, roles);
+    if (given && "problem" in given) problems.push({ field: given.problem.field === "role" ? "Role" : "Role ends", message: given.problem.message });
     const email = typeof row.email === "string" ? row.email.trim() : "";
     if (email && !isEmailAddress(email)) problems.push({ field: "Email", message: `“${email}” isn’t an email address.` });
     const joined = importedPastDate(row.joinedAt);
     if (joined && "problem" in joined) problems.push({ field: "Joined", message: `Joined ${joined.problem}.` });
     return problems;
   },
-  notice: (imported: number, skipped: number) => ({
-    title: `Imported ${plural(imported, "person", "people")}`,
-    description: `They’re Invited until they claim their account. No emails were sent yet.${skipped ? ` ${plural(skipped, "was", "were")} skipped because ${skipped === 1 ? "that email is" : "those emails are"} already on the site.` : ""}`
+  notice: (imported: number, skipped: number, roles?: { given: number; asked: number }) => ({
+    title: imported ? `Imported ${plural(imported, "person", "people")}` : roles?.given ? `Gave ${plural(roles.given, "person", "people")} their role` : "Nobody new to import",
+    description: [
+      imported ? "They’re Invited until they claim their account. No emails were sent yet." : "",
+      imported && roles?.asked ? `${plural(roles.given, "person was", "people were")} given their role.` : "",
+      roles && roles.given < roles.asked ? "People who were given roles before were left as they were." : "",
+      skipped ? `${plural(skipped, "person was", "people were")} already on the site.` : ""
+    ].filter(Boolean).join(" ")
   })
 };
 

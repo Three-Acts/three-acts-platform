@@ -1,6 +1,7 @@
 import { describeCmsError } from "../cms/errors";
 import type {
   AssetField,
+  AwayRedirect,
   CmsCollectionSummary,
   CmsDataAdapter,
   CmsRecord,
@@ -12,11 +13,13 @@ import type {
   ImageValue,
   LinkField,
   PublishStatus,
+  RequestedStatus,
   VideoField
 } from "../cms/types";
 import {
   comparableFieldValue,
   isCmsError,
+  isLeaving,
   isReadOnlyField,
   parseImageGallery,
   parseImageValue,
@@ -31,10 +34,11 @@ import {
 import { rememberAssetMeta } from "../components/atoms/asset-meta";
 import { assertShowableImage, getImageDimensions } from "../lib/image-dimensions";
 import { editValues, fieldLanguage, inLanguage, keepCleared, languageName, ownWords } from "../lib/languages";
+import { stockChanged } from "../lib/stock-changed";
 import { mergeRecordResponse } from "../lib/merge-record-response";
 import { canCreate, createDefaultsFor, hasPublishWorkflow, isEditable } from "../lib/records";
 import { invalidateReferenceLabels } from "../hooks/use-reference-labels";
-import { invalidateReferenceUses, isReferencedCollection, loadReferenceUses, recordReferenceUses, referencedValueFields, referenceUsesOf, reloadReferenceUses } from "../lib/reference-uses";
+import { invalidateReferenceUses, isReferencedCollection, loadReferenceUses, recordReferenceUses, referencedValueFields, referenceUsesOf, reloadReferenceUses, usesHolding } from "../lib/reference-uses";
 import type { ReferenceUse } from "@three-acts/authoring/cms";
 import { createAutosaveQueue, idleAutosave, type AutosaveQueue, type SaveOutcome } from "./autosave-queue";
 import { editorGeneration, isEditorLocked } from "../auth/editor-lock";
@@ -112,7 +116,7 @@ export type RecordSessionActions = {
   /** Copies the current unsaved draft into a fresh unpublished record after the original was deleted elsewhere. */
   saveAsNew: () => Promise<boolean>;
   /** Saves pending edits, then changes the status; a refusal becomes `statusIssue`, never a save failure. */
-  changeStatus: (status: Exclude<PublishStatus, "published">) => Promise<boolean>;
+  changeStatus: (status: RequestedStatus, redirect?: AwayRedirect | null) => Promise<boolean>;
   dismissStatusIssue: () => void;
   /** Shows a bulk status refusal on the target record after its editor loads. */
   setPendingStatusIssue: (recordId: string, issue: StatusIssue) => void;
@@ -453,7 +457,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
     if (!saved || !slugField || !referencedValueFields(collection.id).includes(slugField.key)) return false;
     const value = saved.values[slugField.key];
     const uses = referenceUsesOf(data, collection.id, slugField.key, value);
-    return uses === null ? String(value ?? "") !== "" : uses.length > 0;
+    return uses === null ? String(value ?? "") !== "" : usesHolding(collection.id, uses, Boolean(saved.liveValues) && !isLeaving(saved)).length > 0;
   }
 
   const sameUses = (a: ReferenceUse[] | null, b: ReferenceUse[] | null) =>
@@ -602,6 +606,8 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
       expect?: Target;
       /** Report a non-conflict failure as a status issue (the content is already saved), not a save issue. */
       asStatusAction?: StatusIssue["action"];
+      /** Where visitors of an unpublished page go. */
+      redirect?: AwayRedirect | null;
     } = {}
   ): Promise<SaveOutcome> {
     const state = store.get();
@@ -639,12 +645,14 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
     }));
 
     try {
+      const stockFrom = collectionId === "products" ? Number(lastSavedRecord?.values.inventory) : undefined;
       const request = ownSaves.send(collection, recordToSave, lastSavedRecord?.modifiedAt, {
-        save: (expectedModifiedAt) => data.saveRecord(collectionId, recordToSave, {
-          expectedModifiedAt,
-          onJournalRebuildFailure: (journalRebuildFailures) => deps.setNotice({ journalRebuildFailures })
-        }),
-        isOpen: () => isCurrentTarget(target)
+        // Only this call takes an item off the site or keeps one that was coming off. Saves leave both alone.
+        save: (expectedModifiedAt) => options.asStatusAction && (options.asStatusAction === "not_published" || isLeaving(draftRecord))
+          ? data.setPublishStatus(collectionId, [recordToSave.id], options.asStatusAction, options.redirect).then(([changed]) => changed)
+          : data.saveRecord(collectionId, recordToSave, { expectedModifiedAt, stockFrom }),
+        isOpen: () => isCurrentTarget(target),
+        stockFrom
       });
       trackSave(target, request);
       const stored = await request;
@@ -657,12 +665,18 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         invalidateReferenceUses(collectionId);
       }
 
+      if (stockFrom !== undefined && recordToSave.values.inventory !== lastSavedRecord?.values.inventory && Number(savedRecord.values.inventory) !== Number(recordToSave.values.inventory)) {
+        deps.setNotice(stockChanged(Number(recordToSave.values.inventory), Number(savedRecord.values.inventory)));
+      }
       // Merged only into the session that sent it: after a switch (even back to
       // the same record) the reopened session reads its own, newer copy.
       if (isCurrentTarget(target) && savedRecord.id === target.recordId) {
         setSession((session) => ({
           draft: session.draft?.id === savedRecord.id ? mergeRecordResponse(options.values ? recordToSave : draftRecord, session.draft, savedRecord, { preserveConcurrentStatus: !status }) : session.draft,
-          lastSaved: session.lastSaved?.id === savedRecord.id ? savedRecord : session.lastSaved,
+          lastSaved: session.lastSaved?.id !== savedRecord.id ? session.lastSaved
+            // A count typed while this was saving was typed over the number sent, not over what has sold since.
+            : collectionId === "products" && session.draft && session.draft.values.inventory !== draftRecord.values.inventory
+              ? { ...savedRecord, values: { ...savedRecord.values, inventory: draftRecord.values.inventory } } : savedRecord,
           // A status change that went through settles any earlier refusal.
           ...(options.asStatusAction ? { statusIssue: null } : {})
         }));
@@ -985,7 +999,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
       }
     },
 
-    async changeStatus(status) {
+    async changeStatus(status, redirect) {
       // A newly chosen action is explicit. A status action already queued when
       // the session ended still carries the prior generation.
       if (!isEditorLocked() && !selectIsDirty(store.get())) editGeneration = editorGeneration();
@@ -1009,7 +1023,7 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
           resetRun.leftQueue = true;
           return "saved";
         }
-        return persist({ status, expect, asStatusAction: status });
+        return persist({ status, expect, asStatusAction: status, redirect });
       })) === "saved";
       // Taken out of the queue on purpose, so undoing a reset made meanwhile must not put it back.
       if (saved && status !== "queued_to_publish" && isCurrentTarget(expect)) resetRun = null;

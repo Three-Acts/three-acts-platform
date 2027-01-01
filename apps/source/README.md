@@ -64,7 +64,15 @@ When a site’s setup stops partway, its card says **Setup paused** and the site
 
 Select **+** beside **Collections** to make one. Name it and add its fields; the preview shows the item form as editors will see it. Right-click a collection made in Source to edit, rename or delete it. The built-in collections can’t be changed. A field’s type can only change to one its saved values fit, and a field or collection is only deleted once it’s empty.
 
-In **Forms**, select **+** beside **Form submissions** to make a form: its questions, who gets an email and whether it accepts messages. The website shows it once a developer adds the form by its ID, and later changes to its questions reach the website without a new build. Right-click a form to edit it. Forms the website sets up itself only let you choose who gets an email. **••• → Default email recipients…** sets who hears about every form without its own addresses. A form that still has messages can’t be deleted. Switch off **Accept new messages** to stop it instead.
+In **Forms**, select **+** beside **Form submissions** to make a form: its questions, who gets an email and whether it accepts messages. The website shows it once a developer adds the form by its ID, and later changes to its questions reach the website without a new build. Right-click a form to edit it. Forms the website sets up itself only let you choose who gets an email. **••• → Default email recipients…** sets who hears about every form without its own addresses. Everyone listed gets the full answers by email, whether or not they use Source, so check each address. A form that still has messages can’t be deleted. Switch off **Accept new messages** to stop it instead.
+
+## Set the time zone
+
+A site has one time zone. A time typed in a date field is a time there, and the website shows that same time. Bookings use it too. A new site takes the time zone of the device it's created on. Change it under **Settings → General → Time zone**, then publish the site. The dialog shows how dates that are already entered will read afterwards. Every date field names it. When something was saved, uploaded or scheduled shows on your own clock.
+
+## Import dates
+
+An import never guesses what 01/02/2027 means. When a CSV has dates like that, **Field mapping** asks whether the day or the month comes first, and shows one of the file's dates read each way. If a date such as 13/02/2027 settles it, that answer is already chosen and the date is named. The row preview writes each date out in words. A date that isn't real in the chosen order is a problem on its row. Dates with the year first, or with the month as a word, need no answer. A time in the file is on the site's clock, unless it names a time zone itself.
 
 ## Work in several languages
 
@@ -168,7 +176,7 @@ On a connected site, administrators see the sections Three Acts has enabled unde
 ## Shop, emails and usage
 
 - **Settings → Shop** sets the currency, VAT, country and delivery fees. It appears on sites that sell, for client and agency administrators. A new site opens with defaults, which the first save stores. Payment providers are set up in each website.
-- **Settings → Emails** sets the name and address a site's emails come from. Only agency administrators see it. Leave every field empty to use the agency's sender.
+- **Settings → Emails** sets the name and address a site's emails come from, which only agency administrators see. Leave every field empty to use the agency's sender. On a site that sells, client administrators find the [order emails](../api/docs/site-settings.md#order-emails) here too.
 - **Settings → General** shows administrators how many items and form submissions the site holds, and the size of its content.
 
 ## Verify

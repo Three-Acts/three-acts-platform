@@ -43,6 +43,28 @@ test("our own save is recognised when the API stores the value its own way", asy
   }
 });
 
+/** Saves a count, gets no answer, and saves it again with `current` stored. */
+async function stockAfterLostAnswer(typed: number, stockFrom: number, current: number) {
+  const collection = collectionOf("products");
+  const stored = { ...record({ title: "Mug", inventory: current, availability: "in_stock" }), modifiedAt: "v2" };
+  const ownSaves = createOwnSaves({ getRecord: async () => stored });
+  let answers = false;
+  const options = { isOpen: () => true, stockFrom, save: async (expected?: string) => {
+    if (!answers) throw new CmsError("unavailable", "No answer");
+    if (expected !== "v2") throw new CmsError("conflict", "Changed");
+    return stored;
+  } };
+  const sent = record({ title: "Mug", inventory: typed, availability: "low_stock" });
+  await assert.rejects(ownSaves.send(collection, sent, "v1", options), { code: "unavailable" });
+  answers = true;
+  return ownSaves.send(collection, sent, "v1", options);
+}
+
+test("a stock change whose answer was lost is never added again unseen", async () => {
+  assert.equal((await stockAfterLostAnswer(5, 5, 4)).modifiedAt, "v2", "the text was saved and one sold since");
+  for (const current of [15, 14]) await assert.rejects(stockAfterLostAnswer(15, 5, current), { code: "conflict" }, "whoever typed it looks at the count");
+});
+
 test("someone else's save is still a conflict", async () => {
   const article = { title: "Mine", slug: "mine" };
   await assert.rejects(saveAgain("articles", article, { ...article, title: "Theirs" }), { code: "conflict" });

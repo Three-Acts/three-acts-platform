@@ -201,6 +201,9 @@ export function currentSite(): Site | undefined {
   return context.getStore()?.site;
 }
 
+/** The site's own clock. Dates in its content, its website and its bookings all use it. A site that hasn't chosen one is on UTC. */
+export const siteTimeZone = (): string => currentSite()?.forms?.timeZone ?? "UTC";
+
 /** The agency document the current request was resolved against, when the agency store is on. */
 export function currentAgency(): AgencyDocument | undefined {
   return context.getStore()?.agency;

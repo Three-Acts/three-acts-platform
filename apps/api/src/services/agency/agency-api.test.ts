@@ -28,6 +28,7 @@ import editorPassword from "../../routes/auth/editor-password.js";
 import { readAccountLink } from "../auth/account-links.js";
 import session from "../../routes/auth/session.js";
 import signIn from "../../routes/auth/sign-in.js";
+import signOut from "../../routes/auth/sign-out.js";
 import signUp from "../../routes/auth/sign-up.js";
 import readFeatures from "../../routes/site/features.js";
 import type { SiteFeaturesResponse, SiteFeatureSettings } from "../../contracts/site-contract.js";
@@ -36,6 +37,10 @@ import { FileDataStore } from "../cms/file-store.js";
 import { INITIAL_SETTINGS_ID, writeInitialSiteSettings } from "../cms/initial-settings.js";
 import { MemoryDataStore } from "../cms/memory-store.js";
 import { setDataStoreForTests } from "../cms/resolve-store.js";
+import { buildRecord } from "../cms/build-record.js";
+import { createRecord as createItem, getCollectionOrThrow, listRecords, saveRecord } from "../cms/service.js";
+import { readStaging } from "../publishing/staging.js";
+import { withWorkspace } from "../workspaces.js";
 import { importAgencyFromEnvironment } from "./import.js";
 import { invitationMessage } from "./mailer.js";
 import { loadAgency, setAgencyStoreForTests } from "./service.js";
@@ -465,7 +470,7 @@ test("only project administrators can open sharing, only opted-in websites selec
   assert.equal((await profile("shop")).journalSource, undefined);
 });
 
-test("all three withdrawal routes return committed changes and failed journal readers separately", async (t) => {
+test("unpublishing waits for the publish, which names failed journal readers, and so does a delete", async (t) => {
   await useAgency(t);
   t.mock.method(globalThis, "fetch", async () => { throw new Error("Offline"); });
   const workspace = "cedar-house";
@@ -491,21 +496,22 @@ test("all three withdrawal routes return committed changes and failed journal re
   const journalRebuildFailures = [{ name: "Portal", slug: "portal" }];
   assert.deepEqual(data(await call(publish, { ...scope, method: "POST", body: { collectionId: query.collectionId } })),
     { published: 3, journalRebuildFailures });
-  type Withdrawal<T> = { committed: T; journalRebuildFailures: typeof journalRebuildFailures };
   const publishStatus = "not_published";
-  const put = data(await call<Withdrawal<CmsRecord>>(customerRecord, {
+  const put = data(await call<CmsRecord>(customerRecord, {
     ...scope, method: "PUT", query: { ...query, recordId: saved.id }, body: { record: { ...saved, publishStatus } }
   }));
-  assert.deepEqual(put.journalRebuildFailures, journalRebuildFailures);
-  assert.equal(put.committed.publishStatus, publishStatus);
-  const status = data(await call<Withdrawal<CmsRecord[]>>(setStatus, {
+  assert.equal(put.publishStatus, "queued_to_unpublish");
+  const status = data(await call<CmsRecord[]>(setStatus, {
     ...scope, method: "POST", query, body: { recordIds: [bulk.id], publishStatus }
   }));
-  assert.deepEqual(status.journalRebuildFailures, journalRebuildFailures);
-  assert.deepEqual(status.committed.map((row) => row.publishStatus), [publishStatus]);
+  assert.deepEqual(status.map((row) => row.publishStatus), ["queued_to_unpublish"]);
+  const total = async () => data(await call<ListRecordsResult>(readProjectContent, { workspace, site: "portal", query })).total;
+  assert.equal(await total(), 3);
+  assert.deepEqual(data(await call(publish, { ...scope, method: "POST", body: { collectionId: query.collectionId } })),
+    { published: 2, journalRebuildFailures });
   assert.deepEqual(data(await call(customerRecord, { ...scope, method: "DELETE", query: { ...query, recordId: removed.id } })),
     { committed: { deleted: true }, journalRebuildFailures });
-  assert.equal(data(await call<ListRecordsResult>(readProjectContent, { workspace, site: "portal", query })).total, 0);
+  assert.equal(await total(), 0);
 });
 
 test("deleting a project detaches its sites in one workspace and leaves implicit projects alone", async t => {
@@ -751,6 +757,20 @@ test("editor recovery issues uniform acknowledgements, resets once, and never gr
   assert.deepEqual(data(await call(session, { token: ama })), { user: null });
   refused(await api("GET", "workspaces", ama), 401);
   data(await api("GET", "workspaces", data(await login(P.ama.email)).token));
+});
+
+test("signing out ends the person's logins everywhere, and an ended login can't end a newer one", async (t) => {
+  await useAgency(t);
+  const login = async () => data(await call<Session>(signIn, { method: "POST", body: { email: P.hannah.email, password: PASSWORD, scope: "cms" } })).token;
+  const open = async (token: string) => (await api("GET", "workspaces", token)).status;
+  const [office, copied] = [await login(), await login()];
+  assert.deepEqual([await open(office), await open(copied), await open(cameron)], [200, 200, 200]);
+  data(await call(signOut, { method: "POST", token: office }));
+  assert.deepEqual([await open(office), await open(copied), await open(cameron)], [401, 401, 200]);
+  assert.deepEqual(data(await call(session, { token: copied })), { user: null });
+  const next = await login();
+  for (const token of [office, copied, "not-a-token", undefined]) data(await call(signOut, { method: "POST", token }));
+  assert.equal(await open(next), 200);
 });
 
 test("invitation emails go through Resend, and a failed send withdraws the invitation", async (t) => {
@@ -1243,6 +1263,55 @@ test("a new shared site starts with one published settings record, and setup nev
   assert.ok(view.sites.some(({ slug }) => slug === "later"));
   assert.match(JSON.stringify(logged), /cedar-house\/later will be created on first save/);
   assert.doesNotMatch(JSON.stringify(logged), /fixture-database-key|refused/);
+});
+
+test("a site's time zone reaches its website and Source, and dates are read on its clock", async t => {
+  await useAgency(t);
+  setEnv(t, { SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://db.example.test", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture-database-key" });
+  setDataStoreForTests(new MemoryDataStore(() => ({})));
+  t.after(() => setDataStoreForTests(undefined));
+  const sites = "workspaces/cedar-house/sites";
+  const settings = async (site: string) => data(await call<ListRecordsResult>(readSiteContent, {
+    workspace: "cedar-house", site, query: { collectionId: "site-settings" }
+  })).records[0]?.values;
+  const zoneOf = (view: WorkspaceView, site: string) => view.sites.find(({ slug }) => slug === site)?.timeZone;
+
+  refused(await api("POST", sites, hannah, { name: "Mars", slug: "mars", timeZone: "Mars/Base" }), 422);
+  const view = data(await api<WorkspaceView>("POST", sites, hannah, { name: "Harbour", slug: "harbour", timeZone: "Africa/Johannesburg" }));
+  assert.equal(zoneOf(view, "harbour"), "Africa/Johannesburg");
+  assert.equal((await settings("harbour")).timeZone, "Africa/Johannesburg");
+  // Not one of the settings a person or an agent can write.
+  const inHarbour = <T>(run: () => Promise<T>) => withWorkspace({ headers: { "x-workspace": "cedar-house", "x-site": "harbour" } }, true, run);
+  await inHarbour(async () => {
+    const { records: [own] } = await listRecords("site-settings", {});
+    assert.equal(own.values.timeZone, undefined);
+    const saved = await saveRecord("site-settings", own.id, { ...own, values: { ...own.values, timeZone: "UTC" } });
+    assert.equal(saved.values.timeZone, undefined);
+    assert.equal(buildRecord(getCollectionOrThrow("site-settings"), saved).values.timeZone, "Africa/Johannesburg");
+  });
+  assert.equal((await settings("harbour")).timeZone, "Africa/Johannesburg");
+  // A day and a time without a zone are on its clock.
+  const events = { id: "custom-events", label: "Events", fields: [{ key: "startsAt", label: "Starts at", type: "datetime" }] };
+  data(await api("PATCH", `${sites}/harbour/schema`, ama, { expectedVersion: 0, collections: [events] }));
+  const dates = await inHarbour(async () => {
+    const event = await createItem("custom-events", { title: "Opening", slug: "opening", startsAt: "2027-02-01" });
+    const later = await saveRecord("custom-events", event.id, { ...event, values: { ...event.values, startsAt: "2027-02-01T19:30" } });
+    return [event.values.startsAt, later.values.startsAt];
+  });
+  assert.deepEqual(dates, ["2027-01-31T22:00:00.000Z", "2027-02-01T17:30:00.000Z"]);
+
+  // Content staged before the zone changed goes to the staging website with the new one.
+  const staged = { site: "cedar-house/harbour", revision: "r1", redirects: [], collections: { "site-settings": [{ id: "s", values: { siteName: "Harbour", timeZone: "UTC" } }] } };
+  t.mock.method(globalThis, "fetch", async () => Response.json({ snapshot: staged }));
+  assert.deepEqual((await inHarbour(readStaging)).collections["site-settings"][0].values, { siteName: "Harbour", timeZone: "Africa/Johannesburg" });
+  t.mock.restoreAll();
+
+  // Without one it is on UTC, and its website is told nothing. Choosing one later creates the settings that carry it.
+  const plain = data(await api<WorkspaceView>("POST", sites, hannah, { name: "Plain", slug: "plain" }));
+  assert.equal(zoneOf(plain, "plain"), undefined);
+  assert.equal(Object.hasOwn(await settings("plain"), "timeZone"), false);
+  data(await api("PATCH", `${sites}/plain/forms`, hannah, { expectedVersion: 0, timeZone: "America/New_York" }));
+  assert.equal((await settings("plain")).timeZone, "America/New_York");
 });
 
 test("managed hosting checks all names, requires agency consent and resumes only proven Git links", async t => {

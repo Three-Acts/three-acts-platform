@@ -1,7 +1,7 @@
 import type { SaveRecordBody } from "../../../../../domains/cms-schema/index.js";
 import { ApiError, ok, readJsonBody, withApi } from "../../../../../services/http.js";
 import { requireCollectionAccess, requireSubmissionReader } from "../../../../../services/auth/operations.js";
-import { assertInputFields, deleteRecord, getRecord, markSubmissionRead, saveRecord } from "../../../../../services/cms/service.js";
+import { assertInputFields, deleteRecord, getRecord, markSubmissionNotSpam, markSubmissionRead, markSubmissionSpam, saveRecord } from "../../../../../services/cms/service.js";
 import { journalWrite } from "../../../../../services/cms/journal-rebuild.js";
 
 const readStringParam = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
@@ -12,8 +12,8 @@ const readStringParam = (value: unknown): string | undefined => (typeof value ==
  * DELETE /api/cms/collections/:collectionId/records/:recordId -> { deleted: true }
  */
 export default withApi(["GET", "PUT", "DELETE", "POST"], async (request, response) => {
-  const markingRead = request.method === "POST" && request.query.collectionId === "form-submissions";
-  if (markingRead) requireSubmissionReader(request);
+  const acknowledging = request.method === "POST" && request.query.collectionId === "form-submissions";
+  if (acknowledging) requireSubmissionReader(request);
   else requireCollectionAccess(request);
   const collectionId = readStringParam(request.query.collectionId);
   const recordId = readStringParam(request.query.recordId);
@@ -23,10 +23,11 @@ export default withApi(["GET", "PUT", "DELETE", "POST"], async (request, respons
 
   if (collectionId === "form-submissions") response.setHeader("Cache-Control", "no-store");
   if (request.method === "POST") {
-    if (!markingRead || readJsonBody<{ action?: unknown }>(request)?.action !== "mark-read") {
-      throw new ApiError(400, "validation", "Unknown record action.");
-    }
-    ok(response, await markSubmissionRead(recordId));
+    const action = acknowledging ? readJsonBody<{ action?: unknown }>(request)?.action : undefined;
+    if (action === "mark-read") ok(response, await markSubmissionRead(recordId));
+    else if (action === "spam") ok(response, await markSubmissionSpam(recordId));
+    else if (action === "not-spam") ok(response, await markSubmissionNotSpam(recordId));
+    else throw new ApiError(400, "validation", "Unknown record action.");
     return;
   }
 
@@ -52,6 +53,5 @@ export default withApi(["GET", "PUT", "DELETE", "POST"], async (request, respons
     throw new ApiError(400, "validation", "record is required.");
   }
 
-  ok(response, await journalWrite(request.query.journalDelivery, (report) =>
-    saveRecord(collectionId, recordId, body.record, body.expectedModifiedAt, report)));
+  ok(response, await saveRecord(collectionId, recordId, body.record, body.expectedModifiedAt, body.stockFrom));
 }, "required");

@@ -1,7 +1,7 @@
 import { DEFAULT_LANGUAGE_RULE, LANGUAGE_RULES, readLanguageRules, usesCountry, type LanguageRule } from "@three-acts/sdk/content";
 import type { CmsField, CmsRecordValue } from "../../cms/types";
 import { countryName, countryOptions } from "../../lib/countries";
-import { languageLabel } from "../../lib/languages";
+import { englishName, languageLabel } from "../../lib/languages";
 import { FormField, Select } from "../atoms";
 import { MultiPicker } from "../atoms/multi-picker";
 
@@ -19,8 +19,6 @@ const RULES: Record<By, { label: string; who: (name: string) => string }> = {
   never: { label: "Never automatically", who: () => "Only visitors who choose it or follow a link to it." }
 };
 const options = LANGUAGE_RULES.map((by) => ({ value: by, label: RULES[by].label }));
-
-const inEnglish = new Intl.DisplayNames("en", { type: "language", languageDisplay: "standard" });
 
 type LanguageRulesControlProps = {
   error?: string;
@@ -62,7 +60,7 @@ export function LanguageRulesControl({ error, field, languages, onChange, picker
         {languages.map((language, index) => {
           const { by, countries } = ruleOf(language);
           const shared = sharedWithEarlier(index);
-          const name = inEnglish.of(language) ?? language;
+          const name = englishName(language);
           const who = RULES[by].who(name);
           const stuck = by === "country" && !picker;
           return (

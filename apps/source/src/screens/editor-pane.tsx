@@ -21,6 +21,7 @@ export default function EditorPane({ hasRecord }: { hasRecord: boolean }) {
           <RecordEditor.ItemActions />
         </RecordEditor.Actions>
       </RecordEditor.Header>
+      <RecordEditor.Leaving />
       <RecordEditor.IssueToasts />
       <RecordEditor.Content />
     </RecordEditor.Root>

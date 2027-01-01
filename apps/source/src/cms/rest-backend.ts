@@ -5,6 +5,7 @@ import { annotationPath, annotationsPath, reportPath } from "./analytics";
 import { CmsError, cmsApiPaths, listRecordsQuery, MAX_DIRECT_ASSET_UPLOAD_BYTES } from "./types";
 import type {
   AssetUploadResult,
+  AwayRedirect,
   CmsBackend,
   CmsCollectionSummary,
   CmsErrorCode,
@@ -13,6 +14,7 @@ import type {
   CreateRecordBody,
   CustomerDataReview,
   CustomerReviewQuery,
+  DeletePersonDetails,
   ImportPeopleBody,
   ImportPeopleResult,
   ImportRecordsBody,
@@ -29,9 +31,11 @@ import type {
   PreparedAssetUpload,
   PublishBody,
   PublishScope,
-  PublishStatus,
   PublishTarget,
+  PersonDetails,
+  PersonDetailsQuery,
   ReportJournalFailures,
+  RequestedStatus,
   SaveRecordBody,
   SaveRecordOptions,
   SetPublishStatusBody,
@@ -42,10 +46,14 @@ import type {
   SitePersonAction,
   SitePersonActionResult,
   SitePersonImport,
+  MemberRole,
   SitePublishing,
+  UnpublishReview,
+  UnpublishReviewBody,
   UploadAssetBody
 } from "./types";
 import { readFileAsBase64 } from "../lib/read-file";
+import { withoutPhotoDetails } from "../lib/photo-details";
 
 export type RestCmsBackendOptions = {
   apiFetch: <TData>(path: `/${string}`, init?: RequestInit) => Promise<TData>;
@@ -153,6 +161,13 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
         return cmsRequest<CmsRecord>(cmsApiPaths.record("form-submissions", recordId), jsonInit({ action: "mark-read" }));
       },
 
+      markSubmissionSpam(recordId: string) {
+        return cmsRequest<CmsRecord>(cmsApiPaths.record("form-submissions", recordId), jsonInit({ action: "spam" }));
+      },
+      markSubmissionNotSpam(recordId: string) {
+        return cmsRequest<CmsRecord>(cmsApiPaths.record("form-submissions", recordId), jsonInit({ action: "not-spam" }));
+      },
+
       addBooking(booking: AddBookingRequest) {
         return cmsRequest<CmsRecord>(formsApiPaths.bookings(), jsonInit(booking));
       },
@@ -203,9 +218,8 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
       },
 
       saveRecord(collectionId: string, record: CmsRecord, saveOptions?: SaveRecordOptions) {
-        const body: SaveRecordBody = { record, expectedModifiedAt: saveOptions?.expectedModifiedAt };
-        return journalWrite<CmsRecord>(collectionId, cmsApiPaths.record(collectionId, record.id), jsonInit(body, "PUT"),
-          record.publishStatus === "not_published" ? saveOptions?.onJournalRebuildFailure : undefined);
+        const body: SaveRecordBody = { record, expectedModifiedAt: saveOptions?.expectedModifiedAt, stockFrom: saveOptions?.stockFrom };
+        return cmsRequest<CmsRecord>(cmsApiPaths.record(collectionId, record.id), jsonInit(body, "PUT"));
       },
 
       async deleteRecord(collectionId: string, recordId: string, report?: ReportJournalFailures) {
@@ -227,20 +241,26 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
         return cmsRequest<{ published: number; revision?: string; journalRebuildFailures?: JournalRebuildFailure[] }>(cmsApiPaths.publish(), jsonInit(body));
       },
 
-      setPublishStatus(collectionId: string, recordIds: string[], status: Exclude<PublishStatus, "published">, report?: ReportJournalFailures) {
-        const body: SetPublishStatusBody = { recordIds, publishStatus: status };
-        return journalWrite<CmsRecord[]>(collectionId, cmsApiPaths.status(collectionId), jsonInit(body), status === "not_published" ? report : undefined);
+      setPublishStatus(collectionId: string, recordIds: string[], status: RequestedStatus, redirect?: AwayRedirect | null) {
+        const body: SetPublishStatusBody = { recordIds, publishStatus: status, ...(redirect && { redirect }) };
+        return cmsRequest<CmsRecord[]>(cmsApiPaths.status(collectionId), jsonInit(body));
+      },
+
+      reviewUnpublish(collectionId: string, recordIds: string[], redirect?: AwayRedirect | null) {
+        const body: UnpublishReviewBody = { recordIds, ...(redirect && { redirect }) };
+        return cmsRequest<UnpublishReview>(cmsApiPaths.unpublish(collectionId), jsonInit(body));
       }
     },
 
     storage: {
-      async uploadAsset(collectionId: string, fieldKey: string, file: File): Promise<AssetUploadResult> {
-        if (file.size === 0) {
-          throw new CmsError("validation", `“${file.name}” is empty. Choose another file.`);
+      async uploadAsset(collectionId: string, fieldKey: string, original: File): Promise<AssetUploadResult> {
+        if (original.size === 0) {
+          throw new CmsError("validation", `“${original.name}” is empty. Choose another file.`);
         }
-        if (file.size > MAX_DIRECT_ASSET_UPLOAD_BYTES) {
-          throw new CmsError("validation", `${file.name} exceeds the 100 MiB upload limit.`);
+        if (original.size > MAX_DIRECT_ASSET_UPLOAD_BYTES) {
+          throw new CmsError("validation", `${original.name} exceeds the 100 MiB upload limit.`);
         }
+        const file = await withoutPhotoDetails(original);
 
         const path = cmsApiPaths.asset(collectionId, fieldKey);
         const metadata = {
@@ -282,6 +302,12 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
       async deletePerson(personId: string) {
         await cmsRequest<{ deleted: true }>(cmsApiPaths.person(personId), { method: "DELETE" });
       },
+      personDetails(query: PersonDetailsQuery) {
+        return cmsRequest<PersonDetails>(cmsApiPaths.personDetails(), jsonInit(query));
+      },
+      async deletePersonDetails(request: DeletePersonDetails) {
+        await cmsRequest<{ deleted: true }>(cmsApiPaths.deletePersonDetails(), jsonInit(request));
+      },
       reviewCustomerData(query: CustomerReviewQuery) {
         return cmsRequest<CustomerDataReview>(cmsApiPaths.reviewCustomerData(), jsonInit(query));
       },
@@ -291,6 +317,9 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
       importPeople(people: SitePersonImport[]) {
         const body: ImportPeopleBody = { people };
         return cmsRequest<ImportPeopleResult>(cmsApiPaths.importPeople(), jsonInit(body));
+      },
+      async listMemberRoles() {
+        return (await cmsRequest<{ roles: MemberRole[] }>("/cms/members")).roles;
       },
       invitePeople(ids: string[]) {
         const body: InvitePeopleBody = { ids };

@@ -690,7 +690,7 @@ const integrationDefs: ProductDef[] = [
     price: 79,
     short: "An example of a hosted payment integration using Stripe.",
     description:
-      "The SDK includes a Stripe adapter. Each website chooses and configures its own payment provider. Checkout shows the methods available for each order.",
+      "The website template includes a Stripe adapter. Each website chooses and configures its own payment provider. Checkout shows the methods available for each order.",
     tags: "stripe,payments",
     popularity: 3,
     createdDaysAgo: 300,

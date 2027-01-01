@@ -3,11 +3,12 @@ import { request as post } from "node:https";
 import { z } from "zod";
 import { isPrivateImageHost, publicLookup } from "../cms/service.js";
 import { escapeHtml, sendSiteEmail } from "../email.js";
+import { sendOrderEmail } from "../shop/order-emails.js";
 import { siteKey } from "../workspaces.js";
-import { binding, type Route } from "./config.js";
+import { binding, type Route, type Rule } from "./config.js";
 
 export type Delivery = {
-  id: string; lease: string; event: Route["event"]; destination: string;
+  id: string; lease: string; event: Rule["event"]; destination: string;
   binding: string; payload: Record<string, unknown>; createdAt: string;
 };
 
@@ -40,30 +41,34 @@ const sendWebhook: SendWebhook = (url, { body, headers }) => new Promise((resolv
   request.end(body);
 });
 
-export async function deliver(job: Delivery, rules: Route[], send: SendWebhook = sendWebhook) {
+async function deliverRoute(job: Delivery, { action, fields }: Route, send: SendWebhook) {
+  if (action.type === "webhook") {
+    const url = new URL(action.url);
+    if (isPrivateImageHost(url.hostname)) return "blocked";
+    const status = await send(url, webhook(job, action.secret, siteKey()));
+    return status >= 200 && status < 300 ? "delivered" : "retry";
+  }
+  const address = action.to === "@customer" ? job.payload.customerEmail : action.to;
+  if (typeof address !== "string" || !z.email().safeParse(address).success) return "blocked";
+  const lines = fields.filter(key => Object.hasOwn(job.payload, key))
+    .map(key => key + " — " + String(job.payload[key] ?? ""));
+  const text = [action.subject, ...lines].join("\n");
+  const result = await sendSiteEmail({
+    to: address, subject: action.subject, text, html: "<pre>" + escapeHtml(text) + "</pre>",
+    idempotencyKey: "source/" + job.id
+  }, 6000);
+  return result === "email" ? "delivered" : "retry";
+}
+
+export async function deliver(job: Delivery, rules: Rule[], send: SendWebhook = sendWebhook) {
   const rule = rules.find(item => item.id === job.destination);
   // A change of destination, field selection or event must never send
   // outstanding data to a new recipient or bypass a narrower field list.
   if (!rule || rule.event !== job.event || binding(rule) !== job.binding ||
-      Object.keys(job.payload).some(field => !rule.fields.includes(field))) return "blocked";
-  const { action } = rule;
+      Object.keys(job.payload).some(field => !(rule.fields as readonly string[]).includes(field))) return "blocked";
   try {
-    if (action.type === "webhook") {
-      const url = new URL(action.url);
-      if (isPrivateImageHost(url.hostname)) return "blocked";
-      const status = await send(url, webhook(job, action.secret, siteKey()));
-      return status >= 200 && status < 300 ? "delivered" : "retry";
-    }
-    const address = action.to === "@customer" ? job.payload.customerEmail : action.to;
-    if (typeof address !== "string" || !z.email().safeParse(address).success) return "blocked";
-    const lines = rule.fields.filter(key => Object.hasOwn(job.payload, key))
-      .map(key => key + " — " + String(job.payload[key] ?? ""));
-    const text = [action.subject, ...lines].join("\n");
-    const result = await sendSiteEmail({
-      to: address, subject: action.subject, text, html: "<pre>" + escapeHtml(text) + "</pre>",
-      idempotencyKey: "source/" + job.id
-    }, 6000);
-    return result === "email" ? "delivered" : "retry";
+    if (rule.action.type === "order-email") return await sendOrderEmail(job.id, job.payload.orderNumber, rule.action.to);
+    return await deliverRoute(job, rule as Route, send);
   } catch {
     return "retry";
   }

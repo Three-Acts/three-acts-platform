@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { registerCatalog, serverInfo, serverOptions } from "../../tools/source-mcp/catalog.mjs";
+import { removePhotoDetails } from "../domains/cms-schema/index.js";
 import { invokeManagement } from "../http/dispatch.js";
 import { requireAgencyPerson } from "../services/agency/service.js";
 import { readBearer } from "../services/auth/sessions.js";
@@ -26,7 +27,7 @@ export default withApi(["POST"], async (request, response) => {
     throw new ApiError(400, "invalid_request", "Send one JSON-RPC request.");
   }
   const server = new McpServer(serverInfo, serverOptions);
-  registerCatalog(server, { token, origin: "https://source.internal", transport: invokeManagement });
+  registerCatalog(server, { token, origin: "https://source.internal", transport: invokeManagement, clean: removePhotoDetails });
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   try {
     await server.connect(transport);

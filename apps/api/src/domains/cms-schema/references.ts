@@ -5,7 +5,7 @@ import type { CmsField } from "./types.js";
 import { parseMultipleValue, parseObjectValue, readable } from "./structured.js";
 
 /** A field in some collection that stores another collection's `valueField` (see `PrimitiveField.reference`). */
-export type ReferencingField = { collection: CmsCollection; field: PrimitiveField; valueField: string };
+export type ReferencingField = { collection: CmsCollection; field: PrimitiveField; valueField: string; follows: boolean };
 
 /** Every registry field that references `targetCollectionId`. */
 export function referencingFields(targetCollectionId: string, registry: CmsCollection[] = collectionRegistry): ReferencingField[] {
@@ -13,7 +13,7 @@ export function referencingFields(targetCollectionId: string, registry: CmsColle
   for (const collection of registry) {
     for (const field of collection.fields) {
       const reference = "reference" in field ? field.reference : undefined;
-      if (reference?.collectionId === targetCollectionId) result.push({ collection, field: field as PrimitiveField, valueField: reference.valueField });
+      if (reference?.collectionId === targetCollectionId) result.push({ collection, field: field as PrimitiveField, valueField: reference.valueField, follows: reference.follows === true });
     }
   }
   return result;
@@ -130,31 +130,84 @@ export function referenceUses(collection: CmsCollection, records: CmsRecord[], f
     }));
 }
 
+const usesOf = async (
+  { collection, field }: ReturnType<typeof referencingFields>[number], value: string,
+  loadRecords: (collection: CmsCollection) => Promise<CmsRecord[]> | CmsRecord[]
+) => {
+  const uses = referenceUses(collection, await loadRecords(collection), field.key, value);
+  const noun = uses.length === 1 ? collection.label.toLowerCase().replace(/s$/, "") : collection.label.toLowerCase();
+  const named = uses.slice(0, 3).map((use) => `“${use.title}”`).join(", ") + (uses.length > 3 ? ` and ${uses.length - 3} more` : "");
+  return { uses, text: `${uses.length} ${noun} (${named})` };
+};
+const labelOf = (collection: CmsCollection, key: string) => collection.fields.find((field) => field.key === key)?.label ?? key;
+
 /**
  * Refuses a save that would change a value other records point at (usually a
  * slug), because references are stored by value: renaming it would silently
- * orphan them. `loadRecords` returns a referencing collection's records.
+ * orphan them. Values that follow the change are left out. `registry` holds the
+ * website's own collections, and `loadRecords` returns one's records.
  */
 export async function assertReferencesKept(
   collection: CmsCollection,
   before: Record<string, CmsRecordValue>,
   after: Record<string, CmsRecordValue>,
-  loadRecords: (collection: CmsCollection) => Promise<CmsRecord[]> | CmsRecord[]
+  loadRecords: (collection: CmsCollection) => Promise<CmsRecord[]> | CmsRecord[],
+  registry: CmsCollection[] = collectionRegistry
 ): Promise<void> {
-  for (const reference of referencingFields(collection.id)) {
+  for (const reference of referencingFields(collection.id, registry)) {
+    if (reference.follows) continue;
     const previous = String(before[reference.valueField] ?? "");
     if (!previous || previous === String(after[reference.valueField] ?? "")) continue;
-    const uses = referenceUses(reference.collection, await loadRecords(reference.collection), reference.field.key, previous);
+    const { uses, text } = await usesOf(reference, previous, loadRecords);
     if (uses.length === 0) continue;
-    const label = collection.fields.find((field) => field.key === reference.valueField)?.label ?? reference.valueField;
-    const noun = uses.length === 1 ? reference.collection.label.toLowerCase().replace(/s$/, "") : reference.collection.label.toLowerCase();
-    const named = uses.slice(0, 3).map((use) => `“${use.title}”`).join(", ") + (uses.length > 3 ? ` and ${uses.length - 3} more` : "");
+    const label = labelOf(collection, reference.valueField);
     throw new CmsError(
       "validation",
-      `${label} “${previous}” is used by ${uses.length} ${noun} (${named}). Choose a different ${reference.field.label.toLowerCase()} on ${uses.length === 1 ? "it" : "them"} first, or keep this ${label.toLowerCase()}.`,
+      `${label} “${previous}” is used by ${text}. Choose a different ${reference.field.label.toLowerCase()} on ${uses.length === 1 ? "it" : "them"} first, or keep this ${label.toLowerCase()}.`,
       { details: { field: reference.valueField, references: uses } }
     );
   }
+}
+
+/** What names a record on the website: its live value or, before its first publish and after it was taken down, the saved one. */
+export const namedBy = ({ values, liveValues }: CmsRecord, key: string) => String((liveValues ?? values)[key] ?? "");
+
+/**
+ * What follows a record moves only when a live record is published under another name. So one that is off the
+ * website, or is being taken off it with `values`, keeps the name that its followers use.
+ */
+export async function assertFollowersKept(
+  collection: CmsCollection, record: CmsRecord, values: Record<string, CmsRecordValue>,
+  loadRecords: (collection: CmsCollection) => Promise<CmsRecord[]> | CmsRecord[],
+  registry: CmsCollection[] = collectionRegistry
+): Promise<void> {
+  for (const reference of referencingFields(collection.id, registry)) {
+    const key = reference.valueField;
+    const previous = namedBy(record, key);
+    if (!reference.follows || !previous || previous === String(values[key] ?? "")) continue;
+    const { uses, text } = await usesOf(reference, previous, loadRecords);
+    // A draft may already have the name of a live record that is about to change it. They follow that one.
+    if (!uses.length || (await loadRecords(collection)).some((other) => other.id !== record.id && other.liveValues && namedBy(other, key) === previous)) continue;
+    const label = labelOf(collection, key).toLowerCase();
+    throw new CmsError(
+      "validation",
+      `The ${label} “${previous}” is used by ${text}. Keep it, or publish this item first: a new ${label} takes ${uses.length === 1 ? "it" : "them"} along only when the item is live.`,
+      { details: { field: key, references: uses } }
+    );
+  }
+}
+
+/**
+ * Where values that follow a record have to move after a publish changed its collection from `before` to
+ * `after`: old value to new. All moves apply at once, so two records can swap. `cms_move_product_reviews` does the same in Postgres.
+ */
+export function followedMoves(before: CmsRecord[], after: CmsRecord[], key: string): Map<string, string> {
+  const now = new Map(after.map((record) => [record.id, record]));
+  return new Map(before.flatMap((old): Array<[string, string]> => {
+    const from = String(old.liveValues?.[key] ?? "");
+    const to = String(now.get(old.id)?.liveValues?.[key] ?? "");
+    return from && to && from !== to ? [[from, to]] : [];
+  }));
 }
 
 /** One value that points at another record: a typed reference's ID, or a slug field's slug. */

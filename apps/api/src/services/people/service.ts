@@ -2,6 +2,7 @@ import {
   applyPersonAction,
   CmsError,
   importedPastDate,
+  importedRole,
   personImportProblem,
   type CmsRecord,
   type ImportPeopleResult,
@@ -13,11 +14,12 @@ import {
 import { hashPassword } from "../../domains/auth/server/index.js";
 import { createSystemRecords, findRecords, getRecord } from "../cms/service.js";
 import { getAuthSecret } from "../auth/config.js";
+import { importableRoles } from "../auth/membership.js";
 import { getIdentityStore, type Identity } from "../auth/identity-store.js";
 import { linkMatchesPassword, readAccountLink, signAccountLink, type AccountLinkPurpose } from "../auth/account-links.js";
 import { escapeHtml, sendSiteEmail, siteEmailConfigured } from "../email.js";
 import { ApiError } from "../http.js";
-import { currentSite, currentWorkspace, isHosted, requireWorkspace, siteKey, workspacesEnabled } from "../workspaces.js";
+import { currentSite, currentWorkspace, isHosted, requireWorkspace, siteKey, siteTimeZone, workspacesEnabled } from "../workspaces.js";
 
 /**
  * A site's people are its shop accounts (`shop_identities`), shown with the
@@ -112,21 +114,28 @@ const MAX_INVITES = 1000;
  * (name, phone) and an Invited account with no password, dated from the old
  * system when the row says when they joined. Emails that already have an
  * account, or a customer record, are skipped; nothing is emailed. Every row is
- * checked before anything is written.
+ * checked before anything is written. A role in the row goes to everyone who
+ * has none given by hand yet, so the same file can finish an import that stopped.
  */
 export async function importPeople(rows: unknown): Promise<ImportPeopleResult> {
   if (!Array.isArray(rows)) throw new CmsError("validation", "people must be an array.");
   if (rows.length > MAX_IMPORT_PEOPLE) throw new CmsError("validation", `Import is limited to ${MAX_IMPORT_PEOPLE} people per request.`);
 
-  const people = rows.map((row: unknown, index) => {
-    const source = (row && typeof row === "object" ? row : {}) as Record<string, unknown>;
+  const sources = rows.map((row: unknown) => (row && typeof row === "object" ? row : {}) as Record<string, unknown>);
+  const membership = sources.some(({ role, roleEndsOn }) => role || roleEndsOn) ? await importableRoles() : null;
+  const people = sources.map((source, index) => {
     const problem = personImportProblem(source);
     if (problem) throw new CmsError("validation", `Import row ${index + 1}: ${problem.message}`, { details: { field: problem.field, row: index + 1 } });
-    const joined = importedPastDate(source.joinedAt);
+    const joined = importedPastDate(source.joinedAt, siteTimeZone());
     if (joined && "problem" in joined) {
       throw new CmsError("validation", `Import row ${index + 1}: Joined ${joined.problem}.`, { details: { field: "joinedAt", row: index + 1 } });
     }
+    const given = importedRole(source, membership?.roles ?? []);
+    if (given && "problem" in given) {
+      throw new CmsError("validation", `Import row ${index + 1}: ${given.problem.message}`, { details: { field: given.problem.field, row: index + 1 } });
+    }
     return {
+      given,
       name: String(source.name).trim(),
       email: String(source.email).trim().toLowerCase(),
       phone: typeof source.phone === "string" ? source.phone.trim() : "",
@@ -136,7 +145,7 @@ export async function importPeople(rows: unknown): Promise<ImportPeopleResult> {
 
   const store = getIdentityStore();
   const [identities, customers] = await Promise.all([store.list(), findRecords("customers", () => true)]);
-  const withAccount = new Set(identities.map((identity) => identity.email.toLowerCase()));
+  const accounts = new Map(identities.map((identity) => [identity.email.toLowerCase(), identity.id]));
   // A customer with no account yet (a guest checkout, or an import that stopped part-way) gets one
   // instead of being skipped, so running the same file again finishes the job.
   const customerByEmail = new Map(customers.map((customer) => [text(customer.values.email).toLowerCase(), customer]));
@@ -146,7 +155,7 @@ export async function importPeople(rows: unknown): Promise<ImportPeopleResult> {
   let skipped = 0;
   for (const person of people) {
     // Also skips a repeat of an email earlier in the same file.
-    if (withAccount.has(person.email) || seen.has(person.email)) {
+    if (accounts.has(person.email) || seen.has(person.email)) {
       skipped += 1;
       continue;
     }
@@ -163,8 +172,18 @@ export async function importPeople(rows: unknown): Promise<ImportPeopleResult> {
   for (const { person, customer } of pairs) {
     const identity = await store.create({ email: person.email, passwordHash: null, customerId: customer.id, source: "imported", ...(person.createdAt ? { createdAt: person.createdAt } : {}) });
     imported.push(toSitePerson(identity, customer));
+    accounts.set(person.email, identity.id);
   }
-  return { people: imported, skipped };
+  // The first row wins when a file repeats someone, as it does for their account.
+  const members = new Map<string, { id: string; role: string; endsOn?: string }>();
+  for (const { email, given } of people) if (given && !members.has(email)) members.set(email, { id: accounts.get(email)!, ...given });
+  if (!membership || members.size === 0) return { people: imported, skipped };
+  try {
+    return { people: imported, skipped, roles: await membership.give([...members.values()]) };
+  } catch (error) {
+    console.error("[people] imported roles", error);
+    throw new ApiError(503, "roles_not_given", "The people were added, but not their roles. Import the same file again to give them.");
+  }
 }
 
 /** Emails a claim link to each invited person. People who aren't invited any more are left out. */
@@ -226,7 +245,7 @@ async function sendAccountEmail(identity: Identity, name: string, purpose: Accou
 
 /**
  * Sets a password from a reset or invite link. The link stops working once
- * used, once it expires, or when the account is disabled or deleted.
+ * used, once it expires, when the person signs out, or when the account is disabled or deleted.
  */
 export async function setPasswordFromLink(token: unknown, password: unknown): Promise<void> {
   if (workspacesEnabled()) requireWorkspace();

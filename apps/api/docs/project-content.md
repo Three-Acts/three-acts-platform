@@ -24,8 +24,8 @@ In Source, workspace administrators can open **Sharing** beside the project name
 
 Each reader needs a verified production destination and its own deploy hook. After a journal publication or live withdrawal, the API requests a production rebuild on each selected reader. Requests arriving within 200 ms in one API process share the pending request. Changes after dispatch trigger another build.
 
-Update Source before enabling the pilot. If the rebuild request fails during publication, unpublishing or deletion, Source saves the edit and shows a warning with links to **Publishing** on the affected sites. The previous version may still be public. Verify each site and choose **Rebuild site** with **Production** if necessary. Do not repeat the original edit. A successful request still needs a verified deployment.
+Update Source before enabling the pilot. If the rebuild request fails during publication or deletion, Source saves the edit and shows a warning with links to **Publishing** on the affected sites. The previous version may still be public. Verify each site and choose **Rebuild site** with **Production** if necessary. Do not repeat the original edit. A successful request still needs a verified deployment.
 
-Custom CMS clients can request `?journalDelivery=1` on PUT and DELETE record and POST status. A failed rebuild after a successful write returns `{ committed, journalRebuildFailures }` as the response data. The ordinary result is in `committed`. Other writes and older clients retain the original response shape.
+Custom CMS clients can request `?journalDelivery=1` on PUT and DELETE record. A failed rebuild after a successful write returns `{ committed, journalRebuildFailures }` as the response data. The ordinary result is in `committed`. Other writes and older clients retain the original response shape.
 
 Rebuild after changing the binding. To restore local content, remove the reader from `journalReaders` and rebuild that site before removing it from the project. A verified build checks the journal selection as well as both revisions. Existing staging, mock and draft previews remain site-local.

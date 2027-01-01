@@ -3,6 +3,7 @@ import {
   conflict, forbidden, invalid, isEmail, normalizeEmail, notFound, workspaceCapabilities,
   type AgencyDocument, type Command, type FormRecipients, type Person, type SiteForms
 } from "../../domains/agency/index.js";
+import { writeInitialSiteSettings } from "../cms/initial-settings.js";
 import { getDataStore } from "../cms/resolve-store.js";
 import { getCollectionOrThrow } from "../cms/service.js";
 import { isShopCollection, siteCollectionRegistry } from "../cms/site-registry.js";
@@ -19,7 +20,7 @@ export type SiteFormSettings = {
   version: number;
   definitions: StoredFormDefinition[];
   recipients: FormRecipients;
-  /** Where the business is, such as Africa/Johannesburg. Bookings use its clock. */
+  /** Where the business is, such as Africa/Johannesburg. Bookings and the dates in its content use its clock. */
   timeZone?: string;
   /** Set when nothing is stored and FORM_INBOX decides who is emailed. Saving recipients replaces it for every form. */
   environmentInbox?: true;
@@ -162,6 +163,8 @@ export async function saveSiteForms(doc: AgencyDocument, person: Person, target:
     return seenForms();
   });
   await mutateAgency(siteForms, person.id, { ...target, update });
+  // Its website reads the time zone from the published settings, so there have to be some.
+  if (timeZone !== undefined) await writeInitialSiteSettings(target.key, target.siteSlug, person.id);
   return inSite(person, target, () => settings(seen));
 }
 

@@ -40,7 +40,7 @@ export type StartPaymentRequest = {
   email: string;
   successUrl: string;
   cancelUrl: string;
-  /** Epoch seconds. Nobody may pay after this. */
+  /** Epoch seconds. The payment page closes then. A provider that can't do that has three minutes more. */
   expiresAt: number;
   /** The website refuses to start on any other account. */
   account: PaymentAccount;

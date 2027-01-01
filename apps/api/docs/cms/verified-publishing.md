@@ -31,6 +31,17 @@ A slug is one part of a page's address. An item with a slug of `.` or `..`, one 
 
 Staging starts from current production values and overlays only the selected changes. Each staging publication replaces the previous staging snapshot. Staging never advances the production revision.
 
+## Take content off the website
+
+Unpublishing waits for the next publish, like any other change. The item gets the status `queued_to_unpublish` and stays live, in every language, until a publish that includes it. That publish removes everything that is waiting with one rebuild, also when nothing else changed. Saving other edits to the item doesn't call it off. Choosing `draft` or `queued_to_publish` does.
+
+- **Pages from the website's code** can't leave the content, because they aren't in it. Their page settings carry a read-only `offline` value, which is published like the rest. The website then leaves the page out of its build, menus, sitemap and `llms.txt`. The home page can't be unpublished. Settings of an unpublished page can't be deleted, since the page would come back.
+- **Redirects** for a page that comes off are ordinary rules that the API writes with a `ruleId` starting with `away:`. They are served only while the page is off the website, so they can't hide a live page. Calling the unpublish off deletes them, and so does the publish that brings the page back. An editor can change the target in Settings → Redirects, but not the address.
+- **Links** come from two places. The API searches every saved item for references and addresses. The website lists the links between the pages in its own code in `three-acts-pages.json`. A link to one CMS item that is written into the website's code is not found.
+- **Journal readers** drop the item when they rebuild, but the redirect belongs to the website that owns the item.
+
+Apply `schema/shared/022_queue_unpublish.sql` to the shared database, and `schema/migrations/20261231070924_queue_unpublish.sql` to a dedicated one, before deploying this API version. Then run `npm run schema:extensions` again for a dedicated database with collections of its own, so that their tables accept the new status.
+
 Apply `schema/migrations/20261218105000_article_publication_time.sql` to every site database before deploying this API version. It stores the last article publication time separately so editing or queuing a draft leaves the live article’s structured data and sitemap dates unchanged. For older articles with unpublished edits, the migration uses the live article date or the creation date until the next publication. It leaves the editor’s modification time and version history intact.
 
 ## Troubleshooting

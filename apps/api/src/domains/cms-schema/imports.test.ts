@@ -7,6 +7,7 @@ import {
   isEmailAddress,
   matchImportRows,
   normalizePagePath,
+  importedRole,
   personImportProblem,
   redirectSourcePath,
   redirectStatusCode,
@@ -59,17 +60,20 @@ describe("redirect import", () => {
 
   it("stores a From path the way redirects already are: no origin, no leading slash", () => {
     assert.equal(redirectSourcePath("/documentation"), "documentation");
-    assert.equal(redirectSourcePath("https://old.example/l/bundle/"), "l/bundle/");
+    assert.equal(redirectSourcePath("https://old.example/l/bundle/"), "l/bundle");
+    assert.equal(redirectSourcePath("https://old.example/?p=12"), "?p=12");
+    assert.equal(redirectSourcePath("https://old.example/caf%C3%A9/"), "café");
+    assert.equal(redirectSourcePath("/a:b"), "a:b");
     assert.equal(redirectSourcePath("pricing"), "pricing");
   });
 
-  it("skips rows whose unique value is already used, but not repeats within the file", () => {
+  it("skips rows whose unique value is already used and a redirect written twice, but not one address going to two places", () => {
     const redirects = collectionRegistry.find(({ id }) => id === "redirect-rules")!;
     const existing = [record("r1", { sourcePath: "documentation" })];
-    const rows = [{ values: { sourcePath: "documentation" } }, { values: { sourcePath: "partners" } }, { values: { sourcePath: "partners" } }];
+    const rows = [{ values: { sourcePath: "documentation", targetUrl: "/" } }, ...["/a", "/b", "/a"].map((targetUrl) => ({ values: { sourcePath: "partners", targetUrl } }))];
     const { kept, skipped } = withoutExistingUniqueValues(redirects, rows, existing);
-    assert.equal(skipped, 1);
-    assert.deepEqual(kept.map(({ values }) => values.sourcePath), ["partners", "partners"]);
+    assert.equal(skipped, 2);
+    assert.deepEqual(kept.map(({ values }) => values.targetUrl), ["/a", "/b"]);
   });
 });
 
@@ -98,11 +102,38 @@ describe("people and product imports", () => {
 
   it("keeps a past date from 1900 on, and says why another isn't kept", () => {
     const now = Date.UTC(2026, 11, 9);
-    assert.equal(importedPastDate("", now), null);
-    assert.deepEqual(importedPastDate("2024-05-01", now), { iso: "2024-05-01T00:00:00.000Z" });
-    assert.deepEqual(importedPastDate("soon", now), { problem: "must be a date" });
-    assert.deepEqual(importedPastDate("2027-01-01", now), { problem: "can’t be in the future" });
-    assert.deepEqual(importedPastDate("0000-01-01", now), { problem: "must be after 1900" });
+    assert.equal(importedPastDate("", "UTC", now), null);
+    assert.deepEqual(importedPastDate("2024-05-01", "UTC", now), { iso: "2024-05-01T00:00:00.000Z" });
+    assert.deepEqual(importedPastDate("2024-05-01", "Africa/Johannesburg", now), { iso: "2024-04-30T22:00:00.000Z" });
+    assert.deepEqual(importedPastDate("soon", "UTC", now), { problem: "must be a date" });
+    // Today, in a country where it is already tomorrow in UTC terms.
+    assert.deepEqual(importedPastDate("2026-12-10", "UTC", now + 23 * 60 * 60_000), { iso: "2026-12-10T00:00:00.000Z" });
+    assert.deepEqual(importedPastDate("2027-01-01", "UTC", now), { problem: "can’t be in the future" });
+    assert.deepEqual(importedPastDate("1899-12-31", "UTC", now), { problem: "must be after 1900" });
+    assert.deepEqual(importedPastDate("0000-01-01", "UTC", now), { problem: "must be a date" });
+    assert.deepEqual(importedPastDate("2024-02-30", "UTC", now), { problem: "must be a date" });
+    assert.deepEqual(importedPastDate("01/02/2024", "UTC", now), { problem: "must be written year first, such as 2027-02-01" });
+  });
+
+  it("reads a person's role by its name or ID, with its last day, and says which one this website doesn't have", () => {
+    const roles = [{ id: "gold-member", label: "Gold" }, { id: "basic", label: "Basic" }];
+    assert.equal(importedRole({ role: " ", roleEndsOn: "" }, roles), null);
+    assert.deepEqual(importedRole({ role: " GOLD " }, roles), { role: "gold-member" });
+    for (const day of ["2027-03-31", "31 March 2027", "2027-03-31T00:00:00.000Z", "2027-03-31T00:00:00+02:00", "2027-03-31 23:59:59", "31 March 2027 at 00:30"]) assert.deepEqual(importedRole({ role: "basic", roleEndsOn: day }, roles), { role: "basic", endsOn: "2027-03-31" });
+    const problem = (role: unknown, roleEndsOn?: unknown, known = roles) => {
+      const read = importedRole({ role, roleEndsOn }, known);
+      return read && "problem" in read ? read.problem.message : read;
+    };
+    assert.equal(problem("Silver"), "This website has no role called “Silver” that you can give people. Use “Gold” or “Basic” in the file instead, or skip this row.");
+    assert.equal(problem("Silver", "", []), "This website has no role called “Silver” that you can give people. It has none yet.");
+    assert.equal(problem("", "2027-03-31"), "Role ends needs a role in the same row.");
+    assert.equal(problem("Gold", "2027-02-31"), "Role ends must be a date.");
+    for (const month of ["December 2027", "Dec-2027", "2027-12", "2028", "2028 00:00"]) assert.equal(problem("Gold", month), "Role ends needs a day, such as 2027-12-31.", month);
+    assert.equal(problem("Gold", " ".repeat(100_000) + "x"), "Role ends must be a date.");
+    assert.equal(problem("Gold", "Dec" + " ".repeat(90_000) + "x"), "Role ends must be a date.");
+    // A role's name wins over another role's hidden ID.
+    assert.deepEqual(importedRole({ role: "basic" }, [{ id: "basic", label: "Old" }, { id: "b2", label: "Basic" }]), { role: "b2" });
+    assert.equal(problem("Gold", "01/02/2027"), "Role ends must be written year first, such as 2027-02-01.");
   });
 
   it("slugs a new category's name", () => {

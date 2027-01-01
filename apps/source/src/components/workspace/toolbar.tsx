@@ -1,6 +1,6 @@
 import { inSentence } from "../../lib/format";
 import { createContext, useContext, type ComponentPropsWithRef, type ReactNode } from "react";
-import { CheckSquareIcon, DownloadIcon, PlusIcon, TrashIcon, UploadIcon, XIcon } from "@phosphor-icons/react";
+import { CheckSquareIcon, DownloadIcon, PlusIcon, ProhibitIcon, TrashIcon, UploadIcon, XIcon } from "@phosphor-icons/react";
 import { cn } from "../../lib/class-names";
 import { Bar, Button, focusRing, Input, MenuButton } from "../atoms";
 
@@ -168,6 +168,15 @@ export function DeleteSelected(props: ActionProps) {
     <Button variant="danger-subtle" {...props}>
       <TrashIcon aria-hidden="true" size={13} />
       Delete
+    </Button>
+  );
+}
+
+export function MarkSpam(props: ActionProps) {
+  return (
+    <Button {...props}>
+      <ProhibitIcon aria-hidden="true" size={13} />
+      Mark as spam
     </Button>
   );
 }

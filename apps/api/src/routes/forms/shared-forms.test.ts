@@ -21,7 +21,7 @@ import workspaces from "../cms/workspaces.js";
 import submit from "./submit.js";
 
 type Row = { id: string; receipt: string; record: CmsRecord };
-type Options = { forms?: SiteForms; hosted?: boolean; rejectSubmit?: string; allow?: (maximum: number) => boolean; seen?: string };
+type Options = { forms?: SiteForms; hosted?: boolean; rejectSubmit?: string; loseAnswer?: boolean; allow?: (maximum: number) => boolean; seen?: string };
 
 /**
  * The database rules are proved against PostgreSQL in integration/shared-forms.*.
@@ -48,7 +48,7 @@ function fixture(t: TestContext, options: Options = {}) {
   setAgencyStoreForTests(new MemoryAgencyStore(doc));
 
   const rows = new Map<string, Row[]>();
-  const emails: { to: string[]; subject: string; text: string; html: string }[] = [];
+  const emails: { to: string[]; subject: string; text: string; html: string; reply_to?: string }[] = [];
   const maxima: number[] = [];
   const submitted: { undefined: boolean; defined: string[] }[] = [];
   let reads = 0;
@@ -74,6 +74,7 @@ function fixture(t: TestContext, options: Options = {}) {
       if (!record) return Response.json("missing");
       stored.push({ id, receipt, record });
       submitted.push(input.input);
+      if (options.loseAnswer) throw new TypeError("connection reset");
       return Response.json("created");
     }
     assert.equal(name, "source_forms");
@@ -92,7 +93,7 @@ function fixture(t: TestContext, options: Options = {}) {
 
 type Reply<T> = { status: number; data?: T; error?: { code: string; message: string; details?: Record<string, string> } };
 async function call<T = unknown>(handler: typeof submit, site: string, input: {
-  body?: unknown; method?: string; key?: string; actor?: { id: string; email: string; name: string }; query?: VercelRequest["query"]; address?: string;
+  body?: unknown; method?: string; key?: string; actor?: { id: string; email: string; name: string }; query?: VercelRequest["query"]; address?: string; headers?: object;
 } = {}): Promise<Reply<T>> {
   const token = input.actor && issueSession({ ...input.actor, scope: "cms" }).token;
   const reply: Reply<T> = { status: 200 };
@@ -104,7 +105,7 @@ async function call<T = unknown>(handler: typeof submit, site: string, input: {
   await handler({
     method: input.method ?? (input.body ? "POST" : "GET"), query: input.query ?? {}, body: input.body, socket: { remoteAddress: input.address },
     headers: { "x-workspace": "cedar-house", "x-site": site, "content-type": "application/json",
-      ...(token && { authorization: "Bearer " + token }), ...(input.key && { "idempotency-key": input.key }) }
+      ...(token && { authorization: "Bearer " + token }), ...(input.key && { "idempotency-key": input.key }), ...input.headers }
   } as unknown as VercelRequest, response as unknown as VercelResponse);
   return reply;
 }
@@ -127,8 +128,59 @@ test("a visitor can send to one shared website but never read it or its sibling"
   assert.equal((await call(records, site, { ...inbox, actor: P.daniel })).status, 403);
   assert.equal((await call<{ total: number }>(records, sibling, { ...inbox, actor: P.hannah })).data?.total, 0);
   assert.equal((await call<{ total: number }>(records, site, { ...inbox, actor: P.hannah })).data?.total, 1);
-  assert.equal((await call(submit, site, { body: { ...open({ note: "x" }), website: "spam" } })).status, 200);
-  assert.equal(rows.get(site)?.length, 1);
+});
+
+test("a message with the hidden field filled in is kept as possible spam, without email or a visitor's allowance", async (t) => {
+  const { site, rows, emails } = fixture(t, { forms: { version: 1, recipients: { default: [P.hannah.email], forms: {} } } });
+  const body = { ...open({ note: "Hello" }, { email: "ann@visitor.example" }), website: "https://ann.example" };
+  const key = randomUUID();
+  const kept = await call(submit, site, { body, key });
+  assert.equal(kept.status, 201);
+  assert.deepEqual(await call(submit, site, { body, key }), kept);
+  const { values } = rows.get(site)![0].record;
+  assert.deepEqual([rows.get(site)!.length, values.form, values.spam, values.unread, emails.length], [1, "custom-visit", "yes", "", 0]);
+  assert.equal((await call(submit, site, { body: { ...body, fields: {}, email: "nope" } })).status, 400, "a person sees what to correct");
+
+  for (let i = 0; i < 10; i++) assert.equal((await call(submit, site, { body, address: "192.0.2.77" })).status, 201);
+  assert.equal((await call(submit, site, { body, address: "192.0.2.77" })).status, 429);
+  assert.equal((await call(submit, site, { body: { ...body, website: "" }, address: "192.0.2.77" })).status, 201);
+  assert.deepEqual([rows.get(site)!.at(-1)!.record.values.spam, emails.length], ["", 1]);
+});
+
+test("what the website says about its recording is kept beside the answers, and nothing else is", async (t) => {
+  const { site, rows } = fixture(t);
+  const body = open({ note: "Hello" });
+  const key = randomUUID();
+  const first = await call(submit, site, { body, key, query: { analytics: "unanswered" } });
+  assert.equal(first.status, 201);
+  assert.deepEqual(await call(submit, site, { body, key, query: { analytics: "refused" } }), first, "the visitor answered the question before trying again");
+  for (const analytics of ["recorded", "nonsense", ["refused", "blocked"], undefined]) {
+    assert.equal((await call(submit, site, { body, query: { analytics } as VercelRequest["query"] })).status, 201);
+  }
+  assert.equal((await call(submit, site, { body: { ...body, website: "https://bot.example" }, query: { analytics: "recorded" } })).status, 201);
+  assert.deepEqual(rows.get(site)!.map(({ record }) => record.values.analytics), ["unanswered", "recorded", "", "", "", ""]);
+});
+
+test("where a visitor came from is kept beside the answers, and never stops them", async (t) => {
+  const { site, rows } = fixture(t);
+  const body = open({ note: "Hello" });
+  const key = randomUUID();
+  const visit = { ads: [{ source: "facebook", medium: "paid", campaign: "summer-sale", day: "2026-12-01" }], pages: ["/summer-sale", "/zu/contact"] };
+  const send = (source: unknown, options: object = {}) =>
+    call(submit, site, { body, headers: { "x-visit-source": source }, ...options });
+  const first = await send(JSON.stringify(visit), { key });
+  assert.equal(first.status, 201);
+  assert.deepEqual(await send(JSON.stringify({ pages: ["/another"] }), { key }), first, "a retry from another page is the same message");
+  for (const source of [undefined, "", "{", "null", "[]", ["{}"], '{"pages":[7]}', `{"pages":["/${"a".repeat(9_000)}"]}`]) {
+    assert.equal((await send(source)).status, 201);
+  }
+  const [kept, ...others] = rows.get(site)!.map(({ record }) => record.values);
+  assert.deepEqual(JSON.parse(String(kept.visitSource)), visit);
+  assert.doesNotMatch(String(kept.customFields), /summer-sale/);
+  assert.equal(others.length, 8);
+  assert.ok(others.every(({ visitSource }) => !visitSource));
+  assert.equal((await send(JSON.stringify(visit), { body: { ...body, website: "https://bot.example" } })).status, 201);
+  assert.equal(rows.get(site)!.at(-1)!.record.values.visitSource || "", "");
 });
 
 test("answers without a definition or an email are kept as sent, within their limits", async (t) => {
@@ -190,6 +242,12 @@ test("an open form can send the person's email and name among its answers", asyn
   assert.deepEqual(await contact({ email: "other@example.test" }, { email: "a@example.test", name: "Ada" }), ["a@example.test", "Ada", 1]);
   assert.deepEqual(await contact({ email: "call me", name: "two\nlines" }), ["", "Form respondent", 2]);
   assert.deepEqual(await contact({ email: ["a@example.test"], name: 4 }), ["", "Form respondent", 2]);
+  for (const key of ["emailAddress", "Email address", "your-email", "E-mail", "contact_email"]) assert.equal((await contact({ [key]: "lee@example.test" }))[0], "lee@example.test", key);
+  for (const key of ["friendEmail", "email-2", "Email 2", "Почта друга (email)"]) {
+    assert.equal((await contact({ email: "", [key]: "friend@example.test", "email me": true }))[0], "", `${key} is only an answer`);
+  }
+  assert.equal((await contact({ workEmail: "a@example.test", personalEmail: "b@example.test" }))[0], "", "nothing says which one to answer");
+  assert.equal((await contact({ workEmail: "a@example.test", email: "b@example.test" }))[0], "b@example.test");
 });
 
 test("a stored definition takes over from the open rules without a rebuild", async (t) => {
@@ -206,16 +264,15 @@ test("a stored definition takes over from the open rules without a rebuild", asy
   assert.deepEqual([submitted[0].undefined, submitted[0].defined], [false, ["custom-visit", "custom-old"]]);
 });
 
-test("open forms have their own allowance per address and per website", async (t) => {
-  const { site, sibling, rows } = fixture(t);
-  const send = (target: string, address: string) => call(submit, target, { body: open({ note: "x" }), address });
-  for (let i = 0; i < 10; i++) assert.equal((await send(site, "192.0.2.1")).status, 201);
-  assert.equal((await send(site, "192.0.2.1")).error?.code, "rate_limited");
-  assert.equal((await send(sibling, "192.0.2.1")).status, 201);
+test("a form with no definition takes as many people as any other form", async (t) => {
+  const { site, rows, maxima } = fixture(t, { hosted: true });
+  assert.equal((await call(submit, site, { body: open({ note: "x" }), address: "192.0.2.1" })).status, 201);
+  const undefinedForm = maxima.splice(0);
   assert.equal((await call(submit, site, { body: { form: "newsletter", email: "a@example.test" }, address: "192.0.2.1" })).status, 201);
-  for (let i = 0; i < 90; i++) assert.equal((await send(site, "198.51.100." + i)).status, 201);
-  assert.equal((await send(site, "203.0.113.1")).status, 429);
-  assert.equal(rows.get(site)?.length, 101);
+  assert.deepEqual([undefinedForm, maxima], [[80, 1000], [80, 5, 1000]]);
+  // A school's enrolment morning: everyone on one connection, then the rest of town.
+  for (let i = 0; i < 119; i++) assert.equal((await call(submit, site, { body: open({ note: "x" }), address: i < 40 ? "192.0.2.1" : "198.51.100." + i })).status, 201);
+  assert.equal(rows.get(site)?.length, 121);
 });
 
 test("hosted websites use the shared request limits, and a spent email allowance still stores", async (t) => {
@@ -224,43 +281,60 @@ test("hosted websites use the shared request limits, and a spent email allowance
     hosted: true, allow: (maximum) => allowed(maximum), forms: { version: 1, recipients: { default: [P.hannah.email], forms: {} } }
   });
   assert.equal((await call(submit, site, { body: open({ note: "x" }), address: "192.0.2.9" })).status, 201);
-  assert.deepEqual(maxima, [10, 100, 80, 1000, 20]);
+  assert.deepEqual(maxima, [80, 1000, 100]);
   assert.equal(emails.length, 1);
-  allowed = (maximum) => maximum !== 20;
-  assert.equal((await call(submit, site, { body: open({ note: "x" }) })).status, 201);
-  assert.equal(emails.length, 1);
-  assert.equal(rows.get(site)![1].record.values.unread, "yes");
+  // Past the limit, on a server where nothing can keep the submission for a summary: one email says to look in Source.
   allowed = (maximum) => maximum !== 100;
-  assert.equal((await call(submit, site, { body: open({ note: "x" }) })).status, 429);
-  assert.equal(rows.get(site)?.length, 2);
+  const contact = { form: "contact", name: "Naledi", email: "naledi@example.test", message: "Do you have a table for ten?" };
+  assert.equal((await call(submit, site, { body: contact })).status, 201);
+  assert.equal(rows.get(site)![1].record.values.unread, "yes");
+  assert.deepEqual([emails.length, emails.at(-1)!.subject], [2, "More form submissions from Form site are in Source"]);
+  allowed = (maximum) => maximum !== 100 && maximum !== 1;
+  assert.equal((await call(submit, site, { body: contact })).status, 201);
+  assert.equal(emails.length, 2, "and says it once");
+  allowed = (maximum) => maximum !== 1000;
+  assert.equal((await call(submit, site, { body: contact })).status, 429);
+  assert.equal(rows.get(site)?.length, 3);
 });
 
-test("answers reach current readers only, and everyone else gets a notice", async (t) => {
-  const former = "former@example.test";
+test("a submission whose stored answer got lost on the way still reaches the client, once", async (t) => {
+  const { site, rows, emails } = fixture(t, { loseAnswer: true, forms: { version: 1, recipients: { default: [P.hannah.email], forms: {} } } });
+  const key = randomUUID();
+  const body = open({ note: "Hello" }, { email: "lee@example.test" });
+  for (let i = 0; i < 2; i++) assert.equal((await call(submit, site, { body, key })).status, 201);
+  assert.deepEqual([rows.get(site)?.length, emails.length, emails[0].reply_to], [1, 1, "lee@example.test"]);
+});
+
+test("everyone on a form's own list gets the full answers, and nobody else does", async (t) => {
+  const finance = "finance@example.test";
   const { site, emails } = fixture(t, { forms: { version: 1, recipients: {
-    default: [P.hannah.email, P.daniel.email, former], forms: { "custom-quiet": [], contact: [P.hannah.email] }
+    default: [P.hannah.email, P.daniel.email], forms: { "custom-quiet": [], "custom-finance": [finance] }
   } } });
   await call(submit, site, { body: open({ note: "<img src=x>\nPrivate" }, { name: "Lee" }) });
   const to = (address: string) => emails.find((mail) => mail.to[0] === address)!;
-  assert.equal(emails.length, 3);
+  assert.equal(emails.length, 2);
   assert.match(to(P.hannah.email).html, /&lt;img src=x&gt;<br>Private/);
   assert.match(to(P.hannah.email).text, new RegExp(`workspaces/cedar-house/${site}#forms/`));
-  for (const address of [P.daniel.email, former]) {
-    assert.doesNotMatch(JSON.stringify(to(address)), /Private|Lee|#forms/);
-    assert.match(to(address).text, /can't read submissions/);
-  }
+  // Someone who can't open the inbox gets the same answers without the link.
+  assert.match(to(P.daniel.email).text, /Lee[^]*Private/);
+  assert.doesNotMatch(to(P.daniel.email).text, /#forms|Source/);
+  emails.length = 0;
+  await call(submit, site, { body: { form: "custom-finance", email: "lee@example.test", fields: { invoice: "INV-7" } } });
+  assert.deepEqual(emails.map((mail) => [mail.to[0], mail.reply_to]), [[finance, "lee@example.test"]]);
+  assert.match(emails[0].text, /Invoice: INV-7/);
   emails.length = 0;
   await call(submit, site, { body: { form: "custom-quiet", fields: { note: "x" } } });
   assert.equal(emails.length, 0);
-  // The same address stops receiving answers when its access ends.
+  // The link follows the person's access. The answers follow the list.
   const responders = `WORKSPACE_CEDAR_HOUSE__SITE_${site.replaceAll("-", "_").toUpperCase()}_FORM_RESPONDERS`;
   process.env[responders] = P.daniel.email;
   await call(submit, site, { body: open({ note: "Second" }) });
-  assert.match(to(P.daniel.email).text, /Second/);
+  assert.match(to(P.daniel.email).text, /Second[^]*#forms/);
   emails.length = 0;
   delete process.env[responders];
   await call(submit, site, { body: open({ note: "Third" }) });
-  assert.doesNotMatch(to(P.daniel.email).text, /Third/);
+  assert.match(to(P.daniel.email).text, /Third/);
+  assert.doesNotMatch(to(P.daniel.email).text, /#forms/);
 });
 
 test("a missing migration refuses clearly without hiding the CMS", async (t) => {

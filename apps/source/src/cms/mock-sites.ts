@@ -18,6 +18,7 @@ import {
 import { SITE_FEATURES, type SiteFeature } from "@three-acts/sdk";
 import { SHARED_SITE_FEATURES, type EditorAccess, type SiteFeatureUse } from "./agency-client";
 import type { SavedConfig } from "./mock-site-config";
+import { mockSiteContent } from "./mock-site-store";
 import { mockSetting } from "./mock-faults";
 import type { ClientSite, ClientWorkspace } from "./resolve-backend";
 
@@ -99,8 +100,8 @@ function requireHandledPayments({ name }: MockSite): void {
   const count = Number(mockSetting(MOCK_LATE_PAYMENTS_KEY)) || 0;
   if (!count) return;
   throw conflict("payments_unsettled", count === 1
-    ? `Money arrived for 1 checkout on ${name} after it ended. Check it at the top of Orders, then mark it as handled.`
-    : `Money arrived for ${count} checkouts on ${name} after they ended. Check them at the top of Orders, then mark them as handled.`);
+    ? `Money arrived for 1 checkout on ${name} after it ended. Check it at the top of Orders and decide what to do.`
+    : `Money arrived for ${count} checkouts on ${name} after they ended. Check them at the top of Orders and decide what to do.`);
 }
 
 export const updateSite: Command<Target & { name?: string; siteUrl?: string | null }, void> = (doc, context, { key, siteSlug, name, siteUrl }) => {
@@ -186,7 +187,9 @@ export function withSites(doc: AgencyDocument, personId: string, view: Workspace
     ...(hostingStates() ? { setup: { allowed: agencyAdmin, org: "three-acts-sample", visibility: "private" as const } } : {}),
     sites: sites.map((site) => {
       const hosting = hostingFor(workspace, site);
-      const shown = view.sites.find(({ slug }) => slug === site.slug)!;
+      // Every mock site shares one set of form settings, and so its time zone once somebody saves it.
+      const timeZone = mockSiteContent().forms.timeZone;
+      const shown = { ...view.sites.find(({ slug }) => slug === site.slug)!, ...(timeZone ? { timeZone } : {}) };
       return hosting && agencyAdmin ? { ...shown, hosting } : shown;
     }),
     capabilities: { ...view.capabilities, ...(manage && { editorAccess: true as const }) },

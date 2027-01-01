@@ -2,7 +2,6 @@ import type { SetPublishStatusBody } from "../../../../domains/cms-schema/index.
 import { ApiError, ok, readJsonBody, withApi } from "../../../../services/http.js";
 import { requireCollectionAccess } from "../../../../services/auth/operations.js";
 import { setPublishStatus } from "../../../../services/cms/service.js";
-import { journalWrite } from "../../../../services/cms/journal-rebuild.js";
 
 const readStringParam = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
@@ -16,6 +15,5 @@ export default withApi(["POST"], async (request, response) => {
   }
 
   const body = readJsonBody<SetPublishStatusBody>(request);
-  ok(response, await journalWrite(request.query.journalDelivery, (report) =>
-    setPublishStatus(collectionId, body.recordIds, body.publishStatus, report)));
+  ok(response, await setPublishStatus(collectionId, body.recordIds, body.publishStatus, body.redirect));
 }, "required");

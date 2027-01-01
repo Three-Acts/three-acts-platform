@@ -1,8 +1,8 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { sharedStore, siteWrite } from "../cms/shared-store.js";
 import { siteCollectionRegistry } from "../cms/site-registry.js";
-import { CmsError, hasPublishWorkflow, type CmsCollection, type CmsRecord, type ReviewedRecord } from "../../domains/cms-schema/index.js";
-import { buildRecord } from "../cms/build-record.js";
+import { CmsError, hasPublishWorkflow, isLeaving, type CmsCollection, type CmsRecord, type ReviewedRecord } from "../../domains/cms-schema/index.js";
+import { buildRecord, withSiteTimeZone } from "../cms/build-record.js";
 import { publicRedirects } from "../cms/redirects.js";
 import type { PublicationQueues } from "../cms/store.js";
 import { listPublishedRecords, listRecords, previewQueue, validatedQueue } from "../cms/service.js";
@@ -112,7 +112,10 @@ async function assemble(collections: CmsCollection[], queued: Map<string, CmsRec
     const live = await listPublishedRecords(collection.id, {}, { omitAnalyticsSettings: true });
     const rows = new Map(live.records.map((record) => [record.id, record]));
     if (rows.size !== live.total) throw new CmsError("conflict", "Published content changed. Review the queue again.");
-    for (const record of queued.get(collection.id) ?? []) rows.set(record.id, record);
+    for (const record of queued.get(collection.id) ?? []) {
+      if (isLeaving(record)) rows.delete(record.id);
+      else rows.set(record.id, record);
+    }
     const records = [...rows.values()].map((record) => buildRecord(collection, record, "published"));
     records.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id));
     snapshot.collections[collection.id] = records;
@@ -124,12 +127,18 @@ async function assemble(collections: CmsCollection[], queued: Map<string, CmsRec
   return snapshot;
 }
 
+/** The time zone can change after content was staged, and Source already shows its dates in the new one. */
+function onSiteClock(snapshot: Snapshot): Snapshot {
+  for (const settings of snapshot.collections["site-settings"] ?? []) settings.values = withSiteTimeZone(settings.values);
+  return snapshot;
+}
+
 export async function readStaging(): Promise<Snapshot> {
   if (sharedCms()) {
     const saved = await sharedStore().staging<Snapshot>();
     if (saved) {
       if (saved.site !== siteKey()) unavailable();
-      return saved;
+      return onSiteClock(saved);
     }
     // A first Git build must work on an empty site. Never infer staging
     // approval from the current queue, even for a signed-in administrator.
@@ -148,5 +157,5 @@ export async function readStaging(): Promise<Snapshot> {
   const snapshot = data.snapshot as Snapshot;
   if (snapshot?.site !== siteKey() || typeof snapshot.revision !== "string" ||
       !snapshot.collections || !Array.isArray(snapshot.redirects)) unavailable();
-  return snapshot;
+  return onSiteClock(snapshot);
 }

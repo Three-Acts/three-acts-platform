@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import type { CmsCollectionSummary, CmsRecord, PublishStatus } from "../../cms/types";
+import type { AwayRedirect, CmsCollectionSummary, CmsRecord, RequestedStatus } from "../../cms/types";
 import { isUnsaved } from "../../lib/unsaved-record";
 import { useToast } from "../atoms";
 import { CardMenu, type CardMenuItem } from "../dashboard/card-menu";
@@ -20,8 +20,6 @@ type SettingsRecordState = {
 
 const noop = () => {};
 
-type RequestedStatus = Exclude<PublishStatus, "published">;
-
 /**
  * Why the screen cannot save right now, and how to show the user where to fix
  * it. Trying to save shows `reason` in an error toast (titled `title`) with
@@ -38,7 +36,9 @@ export type SettingsHeaderEditor = {
    * The screen's own save, so its validation runs before any request: called
    * with no status for Save, or with the target status for a publish action.
    */
-  onSave: (status?: RequestedStatus) => Promise<unknown> | void;
+  onSave: (status?: RequestedStatus, redirect?: AwayRedirect | null) => Promise<unknown> | void;
+  /** Opens an item that links to this one. */
+  onOpenRecord?: (collectionId: string, id: string) => void;
   settings: SettingsRecordState;
 };
 
@@ -113,7 +113,7 @@ export function SettingsHeader({ action, editor, leading, meta, more, publishAct
 function EditorHeader({
   action,
   more,
-  editor: { blocked = null, collection, onSave, settings },
+  editor: { blocked = null, collection, onOpenRecord, onSave, settings },
   heading,
   publishAction,
   saveButton,
@@ -156,24 +156,24 @@ function EditorHeader({
   }, [blocked, toast]);
 
   // A request made while a save is in flight; run once it lands (fresh closures after the commit).
-  const deferred = useRef<{ status?: RequestedStatus } | null>(null);
-  const request = (status?: RequestedStatus) => {
+  const deferred = useRef<{ status?: RequestedStatus; redirect?: AwayRedirect | null } | null>(null);
+  const request = (status?: RequestedStatus, redirect?: AwayRedirect | null) => {
     if (blocked) {
       showBlocked(blocked);
       return;
     }
     if (settings.isSaving) {
-      deferred.current = { status };
+      deferred.current = { status, redirect };
       return;
     }
-    return onSave(status);
+    return onSave(status, redirect);
   };
   useEffect(() => {
     if (settings.isSaving || !deferred.current) return;
-    const { status } = deferred.current;
+    const { status, redirect } = deferred.current;
     deferred.current = null;
     if (blocked) showBlocked(blocked);
-    else if (status || settings.isDirty) void onSave(status);
+    else if (status || settings.isDirty) void onSave(status, redirect);
   });
 
   const source = RecordEditor.useLocalSource(
@@ -193,10 +193,11 @@ function EditorHeader({
       uploadGallery: noop,
       uploadGalleryItem: noop,
       save: () => void request(),
-      changeStatus: (status) => request(status),
+      changeStatus: (status, redirect) => request(status, redirect),
       revertToLive: () => void settings.revertToLive(),
       reload: () => void settings.discard(),
       onRestored: settings.onRestored,
+      openReference: onOpenRecord && (({ collectionId, id }) => onOpenRecord(collectionId, id)),
       duplicate: noop,
       delete: noop
     }

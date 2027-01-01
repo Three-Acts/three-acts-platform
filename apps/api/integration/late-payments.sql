@@ -2,13 +2,13 @@
 -- an administrator can end an attempt without releasing its stock twice.
 begin;
 
-create function pg_temp.reserve(payment uuid, number text, item uuid, code uuid default null) returns void language sql as $$
+create function pg_temp.reserve(payment uuid, number text, item uuid, code uuid default null, lines jsonb default null) returns void language sql as $$
   select public.finance_reserve_checkout(payment, 'fixture/late', 'fixture', md5(number) || md5(number), repeat('a', 64), 'late:' || number, 2500, 'zar', number,
     jsonb_build_object('mode', 'live', 'customer', '{"updateProfile":false,"marketingOptIn":false}'::jsonb,
       'order', jsonb_build_object('order_number', number, 'customer_email', 'late@example.test', 'customer_name', 'Late',
-        'payment_method', 'card', 'currency', 'ZAR', 'total', 25, 'subtotal', 25, 'item_count', 1, 'items', '[]', 'customer_phone', '555'),
+        'payment_method', 'card', 'currency', 'ZAR', 'total', 25, 'subtotal', 25, 'item_count', 1, 'items', '[]', 'customer_phone', '555', 'visit_source', '{"pages":["/"]}'),
       'discount', case when code is not null then '{"code":"LATE","kind":"fixed_amount","amount":0,"minimumSubtotal":0}'::jsonb end),
-    jsonb_build_array(jsonb_build_object('id', item, 'slug', 'late', 'unitAmountMinor', 2500, 'currency', 'zar', 'quantity', 1, 'preorder', false)), code);
+    coalesce(lines, jsonb_build_array(jsonb_build_object('id', item, 'slug', 'late', 'unitAmountMinor', 2500, 'currency', 'zar', 'quantity', 1, 'preorder', false))), code);
 $$;
 create function pg_temp.settle(payment uuid, reference text, outcome text) returns jsonb language sql as $$
   select public.finance_settle_checkout('fixture/late', payment, 'fixture', reference, 2500, 'zar', outcome);
@@ -45,9 +45,12 @@ declare
   expired uuid := gen_random_uuid();
   closed uuid := gen_random_uuid();
   paid uuid := gen_random_uuid();
+  open_payment uuid := gen_random_uuid();
   refused uuid := gen_random_uuid();
   wrong uuid := gen_random_uuid();
   shared uuid := gen_random_uuid();
+  other uuid := gen_random_uuid();
+  soon uuid := gen_random_uuid();
   watched uuid;
   outcome text;
   row jsonb;
@@ -171,11 +174,11 @@ begin
   for outcome in select unnest(array['expired', 'failed', 'paid', 'mismatch']) loop
     watched := gen_random_uuid();
     perform pg_temp.reserve(watched, 'LATE-' || outcome, item);
-    if exists (select from public.finance_claim_recovery(site)) then raise exception 'A fresh open attempt was checked'; end if;
+    if exists (select from public.finance_claim_recovery(site, interval '35 minutes')) then raise exception 'A fresh open attempt was checked'; end if;
     row := pg_temp.close(watched, 'admin@example.test', payable => now() + interval '40 minutes');
     if row->>'payable_until' is null or row->>'recovery_issue' is not null then raise exception 'Closing forgot the open payment page'; end if;
-    if (select array_agg(attempt_id) from public.finance_claim_recovery(site)) is distinct from array[watched] then raise exception 'A payable attempt was not checked'; end if;
-    if exists (select from public.finance_claim_recovery(site)) then raise exception 'Two workers checked it at once'; end if;
+    if (select array_agg(attempt_id) from public.finance_claim_recovery(site, interval '35 minutes')) is distinct from array[watched] then raise exception 'A payable attempt was not checked'; end if;
+    if exists (select from public.finance_claim_recovery(site, interval '35 minutes')) then raise exception 'Two workers checked it at once'; end if;
     perform public.finance_record_session(site, watched, 'fixture', 'late_' || outcome, 2500, 'zar', null);
     if (select payable_until from public.finance_checkout_attempts where id = watched) is null then raise exception 'An open page ended the checks'; end if;
     if outcome = 'mismatch' then perform public.finance_flag_payment(site, watched, 'late_mismatch', outcome);
@@ -187,19 +190,19 @@ begin
   watched := gen_random_uuid();
   perform pg_temp.reserve(watched, 'LATE-over', item);
   perform pg_temp.close(watched, 'admin@example.test', payable => now());
-  if exists (select from public.finance_claim_recovery(site)) then raise exception 'A closed attempt was checked after its time'; end if;
+  if exists (select from public.finance_claim_recovery(site, interval '35 minutes')) then raise exception 'A closed attempt was checked after its time'; end if;
   if (select inventory from public.products where id = item) <> 9 then raise exception 'Closed attempts kept stock'; end if;
 
-  -- Closed and open attempts take turns: after three runs, nine attempts were checked once each.
-  for turn in 1..9 loop
+  -- Closed and open attempts take turns: after three runs, 30 attempts were checked once each.
+  for turn in 1..30 loop
     watched := gen_random_uuid();
     perform pg_temp.reserve(watched, 'LATE-turn-' || turn, item);
     perform public.finance_record_session(site, watched, 'fixture', 'late_turn_' || turn, 2500, 'zar', null);
-    if turn <= 6 then perform pg_temp.close(watched, 'admin@example.test', payable => now() + interval '40 minutes'); end if;
+    if turn <= 22 then perform pg_temp.close(watched, 'admin@example.test', payable => now() + interval '40 minutes'); end if;
   end loop;
   for turn in 1..3 loop
     perform pg_temp.pass_time('LATE-turn-%');
-    perform public.finance_claim_recovery(site);
+    perform public.finance_claim_recovery(site, interval '35 minutes');
   end loop;
   if exists (select from public.finance_checkout_attempts where order_number like 'LATE-turn-%' and recovery_count <> 1)
   then raise exception 'Some attempts were checked again before the others had a turn'; end if;
@@ -212,14 +215,91 @@ begin
   perform pg_temp.ended('LATE-turn-1', interval '30 days 1 minute');
   perform pg_temp.ended('LATE-turn-2', interval '29 days 23 hours');
   perform pg_temp.ended('LATE-paid', interval '40 days');
-  perform public.finance_claim_recovery('fixture/other');
+  perform public.finance_claim_recovery('fixture/other', interval '35 minutes');
   if (select unpaid_order from public.finance_checkout_attempts where order_number = 'LATE-turn-1') is null
   then raise exception 'Another shop''s check cleared these details'; end if;
-  perform public.finance_claim_recovery(site);
+  perform public.finance_claim_recovery(site, interval '35 minutes');
   if (select array_agg(order_number order by order_number) from public.finance_checkout_attempts
     where order_number in ('LATE-turn-1', 'LATE-turn-2', 'LATE-paid') and unpaid_order->>'customer_email' = 'late@example.test')
     is distinct from array['LATE-paid', 'LATE-turn-2']
   then raise exception 'Details of unpaid checkouts were kept too long or cleared too soon'; end if;
+  -- Somebody whose details are deleted doesn't wait for that. Money for a person to look at still keeps them.
+  perform public.finance_forget_person('fixture/other', 'late@example.test');
+  perform public.finance_forget_person(site, 'ate@example.test');
+  if (select unpaid_order from public.finance_checkout_attempts where order_number = 'LATE-turn-2') is null
+  then raise exception 'Another shop''s or person''s request cleared these details'; end if;
+  perform public.finance_forget_person(site, ' Late@Example.test ');
+  if (select array_agg(order_number order by order_number) from public.finance_checkout_attempts
+    where order_number in ('LATE-turn-1', 'LATE-turn-2', 'LATE-paid') and unpaid_order is not null) is distinct from array['LATE-paid']
+  then raise exception 'Forgetting a person kept or cleared the wrong checkouts'; end if;
+
+  -- Paid after it was closed without the provider's answer. While the items are
+  -- there it holds them and the discount again, and settles as the same order.
+  watched := gen_random_uuid();
+  perform pg_temp.reserve(watched, 'LATE-again', item, promo);
+  perform pg_temp.close(watched, 'time limit', payable => now() + interval '1 hour');
+  select to_jsonb(a) into row from public.finance_checkout_attempts a where id = watched;
+  if public.finance_reopen_checkout(site, watched, 'late_5') <> row then raise exception 'Another attempt''s payment reopened a checkout'; end if;
+  perform pg_temp.refused(format('select public.finance_reopen_checkout(''fixture/other'', %L, ''late_again'')', watched), 'PT404');
+  row := public.finance_reopen_checkout(site, watched, 'late_again');
+  if row->>'status' <> 'pending' or row->>'provider_reference' <> 'late_again' or row->>'unpaid_order' is not null or row->>'payable_until' is not null
+    or (select inventory from public.products where id = item) <> 8 or (select times_used from public.discount_codes where id = promo) <> 1
+  then raise exception 'A late payment did not hold its items again: %', row; end if;
+  if public.finance_reopen_checkout(site, watched, 'late_again') <> row then raise exception 'It held its items twice'; end if;
+  -- It wasn't settled at once, and the next check can't reach the website.
+  perform public.finance_defer_recovery(site, watched, (select lease_id from public.finance_claim_recovery(site, interval '0') where attempt_id = watched), 'unavailable', interval '35 minutes');
+  if not exists (select from public.finance_checkout_attempts where id = watched and recovery_lease is null and recovery_issue = 'late_payment')
+  then raise exception 'A failed check forgot that the money is there'; end if;
+  row := pg_temp.settle(watched, 'late_again', 'paid');
+  if row->>'status' <> 'paid' or row->>'late_payment_at' is not null or row->'checkout_payload' <> '{}'::jsonb
+    or (select count(*) from public.orders where payment_attempt_id = watched and order_number = 'LATE-again' and customer_phone = '555' and payment_status = 'paid') <> 1
+    or public.finance_reopen_checkout(site, watched, 'late_again') <> row or (select inventory from public.products where id = item) <> 8
+  then raise exception 'A late payment did not become its order'; end if;
+  update public.products set inventory = 9 where id = item;
+
+  -- One of its two items is gone, so it holds neither and waits for a person. New
+  -- stock doesn't change that by itself. A person's decision does, once.
+  insert into public.products (id, slug, title, price, currency, inventory, availability, publish_status, published_data) values
+    (other, 'other', 'Other', 25, 'ZAR', 2, 'low_stock', 'published', '{"title":"Other","slug":"other","price":25,"currency":"ZAR","inventory":2,"availability":"low_stock"}'),
+    (soon, 'soon', 'Soon', 25, 'ZAR', 0, 'preorder', 'published', '{"title":"Soon","slug":"soon","price":25,"currency":"ZAR","inventory":0,"availability":"preorder"}');
+  foreach outcome in array array['handled', 'kept'] loop
+    watched := gen_random_uuid();
+    perform pg_temp.reserve(watched, 'LATE-' || outcome, item, null, (select jsonb_agg(jsonb_build_object('id', p.id, 'slug', p.slug, 'unitAmountMinor', 2500,
+      'currency', 'zar', 'quantity', case when p.id = other then 2 else 1 end, 'preorder', p.id = soon)) from public.products p where p.id in (item, other, soon)));
+    perform pg_temp.close(watched, 'time limit', payable => now() + interval '1 hour');
+    update public.products set inventory = 1 where id = other;
+    select to_jsonb(a) into row from public.finance_checkout_attempts a where id = watched;
+    if public.finance_reopen_checkout(site, watched, 'late_' || outcome) <> row or (select inventory from public.products where id = item) <> 9
+      or (select inventory from public.products where id = other) <> 1
+    then raise exception 'A checkout that can''t have all its items took some'; end if;
+    row := pg_temp.settle(watched, 'late_' || outcome, 'paid');
+    if row->>'recovery_issue' <> 'late_payment' then raise exception 'It was not left to a person'; end if;
+    if public.finance_reopen_checkout(site, watched, 'late_' || outcome, 'admin@example.test') <> row then raise exception 'A person could sell what isn''t there'; end if;
+    update public.products set inventory = 2 where id = other;
+    if public.finance_reopen_checkout(site, watched, 'late_' || outcome) <> row then raise exception 'New stock decided for a person'; end if;
+    if outcome = 'handled' then
+      row := public.finance_handle_late_payment(site, watched, 'admin@example.test');
+      if public.finance_reopen_checkout(site, watched, 'late_handled', 'admin@example.test') <> row then raise exception 'A handled payment was reopened'; end if;
+    else
+      row := public.finance_reopen_checkout(site, watched, 'late_kept', 'admin@example.test');
+      -- It could not be settled, and its time is over. It goes back to that person.
+      again := pg_temp.close(watched, 'time limit', 'late_kept', 'late_payment', payable => now() + interval '1 hour');
+      if row->>'recovery_issue' <> 'late_payment' or again->>'recovery_issue' <> 'late_payment' or again->>'late_payment_at' is null
+        or (select inventory from public.products where id = item) <> 9
+      then raise exception 'A payment that is known to be there was forgotten: %', again; end if;
+      -- Their details are deleted meanwhile. It can still become the order, which doesn't say what brought them.
+      perform public.finance_forget_person(site, 'late@example.test');
+      row := public.finance_reopen_checkout(site, watched, 'late_kept', 'admin@example.test');
+      again := pg_temp.settle(watched, 'late_kept', 'paid');
+      if row->>'status' <> 'pending' or row->>'late_payment_at' is not null or again->>'recovery_issue' is not null
+        or row->>'late_payment_handled_by' <> 'admin@example.test' or (select inventory from public.products where id = item) <> 8
+        or (select inventory from public.products where id = other) <> 0 or (select inventory from public.products where id = soon) <> 0
+        or (select published_data->>'availability' from public.products where id = other) <> 'out_of_stock'
+        or again->>'status' <> 'paid' or not exists (select from public.orders where payment_attempt_id = watched and visit_source is null and customer_phone = '555')
+      then raise exception 'A person could not turn it into its order: %', row; end if;
+    end if;
+  end loop;
+  update public.products set inventory = 9 where id = item;
 
   -- A paid attempt is final: it can't be closed, and has no late payment.
   perform pg_temp.reserve(paid, 'LATE-3', item);
@@ -231,6 +311,17 @@ begin
   if pg_temp.settle(paid, 'late_3', 'paid')->>'late_payment_at' is not null or (select inventory from public.products where id = item) <> 8
     or (select count(*) from public.orders where payment_attempt_id = paid) <> 1
   then raise exception 'A paid attempt changed after it was settled'; end if;
+
+  -- What brought a deleted person to a paid order goes, and to a payment that is paid later. The sale itself stays as it was.
+  perform pg_temp.reserve(open_payment, 'LATE-source', item);
+  if (select visit_source from public.orders where payment_attempt_id = paid) is null then raise exception 'The order has no source'; end if;
+  perform public.finance_forget_person(site, 'late@example.test');
+  perform pg_temp.settle(open_payment, 'late_source', 'paid');
+  if (select count(*) from public.orders where payment_attempt_id in (paid, open_payment) and visit_source is null and total = 25
+    and customer_name = 'Late' and customer_phone = '555') <> 2
+  then raise exception 'Forgetting a person kept what brought them, or changed a sale'; end if;
+  perform pg_temp.refused(format('update public.orders set visit_source = null, total = 1 where payment_attempt_id = %L', paid), 'PT409');
+  perform pg_temp.refused(format('update public.orders set visit_source = ''x'' where payment_attempt_id = %L', paid), 'PT409');
 end $$;
 
 reset role;
@@ -242,9 +333,11 @@ begin
     if has_function_privilege(role_name, 'public.finance_close_checkout(text,uuid,text,text,text,timestamptz)', 'EXECUTE')
       or has_function_privilege(role_name, 'public.finance_flag_payment(text,uuid,text,text,bigint,text)', 'EXECUTE')
       or has_function_privilege(role_name, 'public.finance_handle_late_payment(text,uuid,text)', 'EXECUTE')
+      or has_function_privilege(role_name, 'public.finance_forget_person(text,text)', 'EXECUTE')
+      or has_function_privilege(role_name, 'public.finance_reopen_checkout(text,uuid,text,text)', 'EXECUTE')
     then raise exception 'Unexpected access to payment decisions for %', role_name; end if;
   end loop;
 end $$;
 rollback;
 
-\echo Verified late and refused payments, closing by hand, single stock release and who acted.
+\echo Verified late and refused payments, closing by hand, late orders, single stock release and who acted.

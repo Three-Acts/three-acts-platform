@@ -209,7 +209,7 @@ export class FileDataStore implements CmsDataStore {
 
   async listRecords(collection: CmsCollection, options: ListRecordsOptions): Promise<ListRecordsResult> {
     const { engine } = await this.loadState(collection);
-    return engine.list(options);
+    return engine.list(options, collection);
   }
 
   async listLiveRecords(collection: CmsCollection, options: ListRecordsOptions): Promise<ListRecordsResult> {
@@ -254,7 +254,7 @@ export class FileDataStore implements CmsDataStore {
     expectedModifiedAt?: string,
     options?: UpdateRecordOptions
   ): Promise<CmsRecord | "conflict" | null> {
-    return this.mutate(collection, (engine) => engine.update(record, expectedModifiedAt, options?.liveValuesPatch));
+    return this.mutate(collection, (engine) => engine.update(record, expectedModifiedAt, options));
   }
 
   async deleteRecord(collection: CmsCollection, recordId: string, expectedModifiedAt?: string): Promise<boolean> {
@@ -350,7 +350,7 @@ export class FileBlobStore implements CmsBlobStore {
     this.dir = options?.dir ?? resolveDataDir();
   }
 
-  async upload(input: { bucket: string; path: string; contentType: string; data: Buffer }): Promise<{ path: string; url: string }> {
+  async upload(input: { bucket: string; path: string; contentType: string; data: Uint8Array }): Promise<{ path: string; url: string }> {
     void input.contentType;
     const uploadsRoot = path.resolve(this.dir, "uploads", input.bucket);
     const target = path.resolve(uploadsRoot, input.path);

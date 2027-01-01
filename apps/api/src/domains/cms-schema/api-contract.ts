@@ -1,4 +1,5 @@
-import type { AssetUploadResult, CmsRecord, CmsRecordValue, ListRecordsOptions, PublishStatus, PublishTarget, ReviewedRecord, SiteDomainAction, SitePersonAction, SitePersonImport } from "./types.js";
+import type { AwayRedirect } from "./unpublish.js";
+import type { AssetUploadResult, CmsRecord, CmsRecordValue, ListRecordsOptions, PublishTarget, RequestedStatus, ReviewedRecord, SaveRecordOptions, SiteDomainAction, SitePersonAction, SitePersonImport } from "./types.js";
 
 /**
  * Wire contract for the CMS REST bridge (`/api/cms/*`), consumed by
@@ -9,7 +10,7 @@ import type { AssetUploadResult, CmsRecord, CmsRecordValue, ListRecordsOptions, 
  *   GET    /api/cms/collections/:collectionId/records?search&sortKey&sortDirection&limit&offset -> ListRecordsResult
  *   POST   /api/cms/collections/:collectionId/records             body CreateRecordBody   -> CmsRecord
  *   GET    /api/cms/collections/:collectionId/records/:recordId   -> CmsRecord
- *   POST   /api/cms/collections/form-submissions/records/:recordId  body { action: "mark-read" } -> CmsRecord
+ *   POST   /api/cms/collections/form-submissions/records/:recordId  body { action: "mark-read" | "spam" | "not-spam" } -> CmsRecord
  *   PUT    /api/cms/collections/:collectionId/records/:recordId   body SaveRecordBody     -> CmsRecord (409 on conflict)
  *   DELETE /api/cms/collections/:collectionId/records/:recordId   -> { deleted: true }
  *   GET    /api/cms/collections/:collectionId/records/:recordId/history?offset -> VersionPage
@@ -20,6 +21,7 @@ import type { AssetUploadResult, CmsRecord, CmsRecordValue, ListRecordsOptions, 
  *   POST   /api/cms/collections/:collectionId/assets/:fieldKey    body UploadAssetBody    -> AssetUploadResult
  *   POST   /api/cms/collections/:collectionId/assets/:fieldKey    body PrepareAssetUploadBody -> PreparedAssetUpload
  *   POST   /api/cms/collections/:collectionId/status              body SetPublishStatusBody -> CmsRecord[]
+ *   POST   /api/cms/collections/:collectionId/unpublish           body UnpublishReviewBody -> UnpublishReview (changes nothing)
  *   GET    /api/cms/schedules                                     -> { schedules: PublicationSchedule[] }
  *   GET    /api/cms/schedules?id=:id                              -> { items: ScheduledItem[] }
  *   POST   /api/cms/schedules                body SchedulePublicationBody -> { schedules: PublicationSchedule[] }
@@ -30,6 +32,8 @@ import type { AssetUploadResult, CmsRecord, CmsRecordValue, ListRecordsOptions, 
  *   POST   /api/cms/people/import                                 body ImportPeopleBody   -> ImportPeopleResult
  *   POST   /api/cms/people/invite                                 body InvitePeopleBody   -> InvitePeopleResult
  *   POST   /api/cms/people/data-review                            body CustomerReviewQuery -> CustomerDataReview
+ *   POST   /api/cms/people/details                                body PersonDetailsQuery -> PersonDetails
+ *   POST   /api/cms/people/details/delete                         body DeletePersonDetails -> { deleted: true }
  *   POST   /api/cms/people/:personId/(disable|enable|password-reset|invite) -> SitePersonActionResult
  *   GET    /api/cms/publishing                                    -> SitePublishing
  *   POST   /api/cms/publishing/domains                            body AddDomainBody      -> SitePublishing
@@ -67,6 +71,7 @@ export const cmsApiPaths = {
   asset: (collectionId: string, fieldKey: string) =>
     `/cms/collections/${encodeURIComponent(collectionId)}/assets/${encodeURIComponent(fieldKey)}` as const,
   status: (collectionId: string) => `/cms/collections/${encodeURIComponent(collectionId)}/status` as const,
+  unpublish: (collectionId: string) => `/cms/collections/${encodeURIComponent(collectionId)}/unpublish` as const,
   publish: () => "/cms/publish" as const,
   localRelease: () => "/cms/local-release" as const,
   schedules: () => "/cms/schedules" as const,
@@ -77,6 +82,8 @@ export const cmsApiPaths = {
   importPeople: () => "/cms/people/import" as const,
   invitePeople: () => "/cms/people/invite" as const,
   reviewCustomerData: () => "/cms/people/data-review" as const,
+  personDetails: () => "/cms/people/details" as const,
+  deletePersonDetails: () => "/cms/people/details/delete" as const,
   publishing: () => "/cms/publishing" as const,
   branches: (target: PublishTarget) => `/cms/publishing/${target}/branches` as const,
   domains: (target?: PublishTarget) => `${publishingPath(target)}/domains` as const,
@@ -95,7 +102,7 @@ export const SITE_PERSON_ACTIONS: readonly SitePersonAction[] = ["disable", "ena
 
 export type CreateRecordBody = { values?: Partial<Record<string, CmsRecordValue>> };
 export type SlugRedirectBody = { liveSlug: string; slug: string; replaceModifiedAt?: string };
-export type SaveRecordBody = { record: CmsRecord; expectedModifiedAt?: string };
+export type SaveRecordBody = { record: CmsRecord } & Pick<SaveRecordOptions, "expectedModifiedAt" | "stockFrom">;
 /** Previous working values. Never include live snapshots or publication state. */
 export type RecordVersion = { id: string; createdAt: string; values: CmsRecord["values"] };
 export type VersionPage = { versions: RecordVersion[]; hasMore: boolean };
@@ -105,6 +112,7 @@ export type RestoreVersionBody = { versionId: string; expectedModifiedAt: string
  * source path, a slug) already belong to a record, instead of refusing the
  * import. `match` turns the import into an update: each row updates the record
  * whose `match` field has the same value, and rows that match none are skipped.
+ * An update adds to an item's translations: languages a row leaves out stay.
  * `downloadImages` stores linked images in Assets (see ImportRecordsOptions).
  */
 export type ImportRecordsBody = import("./types.js").ImportRecordsOptions & { rows: Array<Record<string, CmsRecordValue>>; match?: string };
@@ -124,7 +132,10 @@ export type PublicationSchedule = Omit<SchedulePublication, "version"> & {
   status: "scheduled" | "running" | "deploying" | "published" | "failed" | "cancelled";
   message?: string;
 };
-export type SetPublishStatusBody = { recordIds: string[]; publishStatus: Exclude<PublishStatus, "published"> };
+/** `redirect` only goes with `not_published`: where visitors of each page go once it is off the website. */
+export type SetPublishStatusBody = { recordIds: string[]; publishStatus: RequestedStatus; redirect?: AwayRedirect | null };
+/** With `redirect`, that choice is checked too, and refused for the reasons that unpublishing would. */
+export type UnpublishReviewBody = { recordIds: string[]; redirect?: AwayRedirect | null };
 type AssetUploadMetadata = { fileName: string; contentType: string; size: number };
 export type UploadAssetBody = AssetUploadMetadata & { data: string };
 export type PrepareAssetUploadBody = AssetUploadMetadata & { mode: "prepare" };
@@ -160,3 +171,14 @@ export function listRecordsQuery(options?: ListRecordsOptions): string {
  *   GET /api/content/collections/:collectionId/records?sortKey&sortDirection&limit&offset -> ListRecordsResult
  */
 export { contentApiPaths } from "../../contracts/cms/index.js";
+
+/** One item in a version of the website that is being restored. */
+export type RestoreEntry = { collectionId: string; collectionLabel: string; id: string; title: string };
+/** What the next publish does after a restore. Redirects stay as they are. */
+export type RestorePlan = {
+  changing: RestoreEntry[];
+  /** Added since, or off the website then: they come off. */
+  leaving: RestoreEntry[];
+  /** On the website then, and unpublished or deleted since. They stay off unless someone brings them back. */
+  missing: (RestoreEntry & { was: "unpublished" | "deleted" })[];
+};

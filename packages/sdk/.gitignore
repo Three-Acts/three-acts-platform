@@ -4,6 +4,7 @@ dist/
 
 # Copied from apps/api/src/contracts by scripts/sync-contracts.mjs.
 /src/analytics/index.ts
+/src/analytics/visit-source.ts
 /src/auth/api-contract.ts
 /src/auth/models.ts
 /src/cms/analytics.ts

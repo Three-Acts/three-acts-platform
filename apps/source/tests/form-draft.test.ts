@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { MembersView } from "@three-acts/authoring/agency";
-import { addressReach, applyAddresses, applyForm, canRoute, emptyForm, formDraft, formRows, withoutForm, withTyped } from "../src/components/site-content/form-draft.ts";
+import { applyAddresses, applyForm, canRoute, emptyForm, formDraft, formRows, withoutForm, withTyped } from "../src/components/site-content/form-draft.ts";
 import { startAvailability } from "../src/lib/availability.ts";
 import { definitionsProblem, recipientsProblem, type SiteFormSettings } from "../src/cms/site-forms.ts";
 
@@ -73,20 +72,6 @@ test("addresses are only sent when they change, so a developer's own setting sur
   assert.deepEqual(applyForm({ ...own, addresses: ["e@b.co"] }, settings).recipients?.forms, { contact: [], "custom-quote": ["e@b.co"] });
   assert.equal(applyAddresses(["a@b.co", "c@b.co"], settings), undefined);
   assert.equal(sends(withoutForm("custom-quote", settings)), true);
-});
-
-test("only people who can read submissions get the answers", () => {
-  const member = (email: string, role: string, access?: unknown) => ({ id: email, name: email, email, role, agency: false, isYou: false, ...(access ? { access } : {}) });
-  const members = {
-    agencyAdmins: [{ id: "o", name: "Owner", email: "Owner@studio.co" }],
-    members: [member("admin@b.co", "admin"), member("editor@b.co", "editor"), member("here@b.co", "admin", { projects: [], sites: ["shop"] }),
-      member("elsewhere@b.co", "admin", { projects: [], sites: ["blog"] }), member("project@b.co", "admin", { projects: ["p1"], sites: [] })]
-  } as unknown as MembersView;
-  const reach = (email: string) => addressReach(email, members, "shop");
-  assert.deepEqual(["owner@studio.co", "admin@b.co", "here@b.co"].map(reach), ["full", "full", "full"]);
-  assert.deepEqual(["editor@b.co", "elsewhere@b.co", "stranger@b.co"].map(reach), ["notice", "notice", "notice"]);
-  assert.equal(reach("project@b.co"), undefined, "a project's sites aren't known here");
-  assert.equal(addressReach("admin@b.co", undefined, "shop"), undefined);
 });
 
 test("an address that was typed but not added is saved too, or says what's wrong", () => {

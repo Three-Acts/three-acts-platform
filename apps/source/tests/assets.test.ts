@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createApiClient } from "@three-acts/sdk";
 import { collectionRegistry } from "@three-acts/authoring/cms";
 import type { CmsCollection, CmsRecord } from "../src/cms/types.ts";
-import { assetMeta, detailsMeta, formatBytes, isAcceptedAssetFile, mediaTypeOf, toAsset, typeLabel, viewAssets } from "../src/components/assets/asset-files.ts";
+import { assetMeta, detailsMeta, formatBytes, mediaTypeOf, toAsset, typeLabel, viewAssets } from "../src/components/assets/asset-files.ts";
 import { assetUseSources, describeUses, findAssetUses, loadAssetUses, loadSiteAssetUses } from "../src/components/assets/asset-uses.ts";
 
 function record(id: string, values: CmsRecord["values"], createdAt = "2026-12-01T10:00:00.000Z"): CmsRecord {
@@ -19,15 +19,6 @@ const library = [
 ].map(toAsset);
 
 describe("asset files", () => {
-  it("accepts images, video, PDF and CSV, by type or by extension when the browser gives none", () => {
-    assert.equal(isAcceptedAssetFile({ name: "hero.webp", type: "image/webp" }), true);
-    assert.equal(isAcceptedAssetFile({ name: "tour.mov", type: "video/quicktime" }), true);
-    assert.equal(isAcceptedAssetFile({ name: "menu.pdf", type: "" }), true);
-    assert.equal(isAcceptedAssetFile({ name: "prices.csv", type: "text/csv" }), true);
-    assert.equal(isAcceptedAssetFile({ name: "setup.exe", type: "application/x-msdownload" }), false);
-    assert.equal(isAcceptedAssetFile({ name: "notes.docx", type: "" }), false);
-  });
-
   it("reads kind and type from the record, guessing from the name when the type is missing", () => {
     assert.deepEqual(library.map(({ kind }) => kind), ["image", "video", "document", "document", "image"]);
     assert.equal(library[2].mediaType, "application/pdf");
@@ -47,6 +38,8 @@ describe("asset files", () => {
     assert.equal(assetMeta(library[1]), "MP4 · 18.4 MB");
     assert.equal(typeLabel(library[0]), "Image · JPEG");
     assert.equal(typeLabel(library[2]), "Document · PDF");
+    assert.equal(typeLabel(toAsset(record("f", { assetName: "Prices.xlsx", file: "/files/prices.xlsx" }))), "Document · XLSX");
+    assert.equal(typeLabel(toAsset(record("g", { assetName: "Jingle.mp3", file: "/files/jingle.mp3" }))), "Audio · MP3");
     assert.equal(detailsMeta(library[0]), "JPG · 2400 × 1600 · 182 kB");
     assert.equal(detailsMeta(library[1]), "MP4 · 18.4 MB");
   });
@@ -58,6 +51,9 @@ describe("asset files", () => {
     assert.deepEqual(viewAssets(library, { ...base, query: "street" }).map(({ id }) => id), ["a"]);
     assert.deepEqual(viewAssets(library, { ...base, query: "invoice" }).map(({ id }) => id), ["d"]);
     assert.deepEqual(viewAssets(library, { ...base, filter: "missing-alt" }).map(({ id }) => id), ["e"]);
+    const used = new Set(["/files/tour.mp4", "/files/team.png", "/files/price-list.pdf"]);
+    assert.deepEqual(viewAssets(library, { ...base, filter: "unused", used }).map(({ id }) => id), ["d", "a"]);
+    assert.deepEqual(viewAssets(library, { ...base, filter: "unused" }), [], "nothing is called unused before the check is done");
     assert.deepEqual(viewAssets(library, { ...base, filter: "sensitive" }).map(({ id }) => id), ["d"]);
     assert.deepEqual(viewAssets(library, { ...base, sort: "size-desc" }).map(({ id }) => id), ["b", "c", "a", "e", "d"]);
     assert.deepEqual(viewAssets(library, { ...base, sort: "name-asc" }).map(({ id }) => id), ["d", "c", "a", "e", "b"]);

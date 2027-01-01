@@ -77,7 +77,7 @@ function isCmsRecord(value: unknown): value is CmsRecord {
   return isRecord(value) && typeof value.id === "string" && typeof value.createdAt === "string" &&
     typeof value.modifiedAt === "string" && isRecord(value.values) &&
     (value.publishStatus === "published" || value.publishStatus === "draft" ||
-      value.publishStatus === "queued_to_publish" || value.publishStatus === "not_published");
+      value.publishStatus === "queued_to_publish" || value.publishStatus === "queued_to_unpublish" || value.publishStatus === "not_published");
 }
 
 function readRecordsPage(body: unknown, publishedOnly: boolean, language?: string): ListRecordsResultBody {

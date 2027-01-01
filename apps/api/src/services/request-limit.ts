@@ -8,7 +8,7 @@ import { getServiceClient } from "./supabase.js";
 import { sharedCms, agencyEnabled, currentWorkspace, isHosted, siteKey } from "./workspaces.js";
 
 function unavailable(): never {
-  throw new ApiError(503, "limits_unavailable", "Request protection is temporarily unavailable.");
+  throw new ApiError(503, "limits_unavailable", "This is temporarily unavailable. Try again in a moment.");
 }
 
 function agencyLimitClient() {

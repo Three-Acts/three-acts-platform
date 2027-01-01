@@ -117,7 +117,7 @@ test("only agency admins choose the property reports come from, and see who need
 test("payment settings, keys, unknown names, bad values and stale versions change nothing", async () => {
   for (const body of [
     { payments: { provider: "stripe", mode: "test", methods: ["card"] } }, { secrets: { STRIPE_SECRET_KEY: "fixture" } }, { other: true },
-    { email: { from: "Shop\r\nBcc: other@example.test <shop@example.test>" } }, { email: { from: "nobody" } },
+    { email: { from: "Shop\r\nBcc: other@example.test <shop@example.test>" } }, { email: { from: "nobody" } }, { email: { from: "shop@example.test;" } }, { email: { from: "shop@example.test", replyTo: "help@example.test;" } },
     { email: { from: "shop@example.test", apiKey: "fixture" } }, { email: "shop@example.test" },
     { shop: { ...shop, vatRate: 15 } }, { shop: { ...shop, shipping: undefined } }
   ]) refused(await patch(body), 422, "invalid");
@@ -148,5 +148,70 @@ test("site email uses the saved sender with the agency's key, and agency email n
     { key, from: "shop@example.test", replyTo: "help@example.test" },
     { key, from: "agency@example.test", replyTo: undefined },
     { key, from: "agency@example.test", replyTo: undefined }
+  ]);
+});
+
+/** As on the shared database, where a site's shop can send. */
+const sharedShop = () => {
+  const doc = sampleAgency();
+  doc.workspaces.find(({ key }) => key === "cedar-house")!.sites.find(({ slug }) => slug === "shop")!.shop = true;
+  setAgencyStoreForTests(new MemoryAgencyStore(doc));
+  Object.assign(process.env, { SOURCE_SHARED_CMS: "1", AGENCY_SUPABASE_URL: "https://agency.invalid", AGENCY_SUPABASE_SERVICE_ROLE_KEY: "fixture" });
+};
+const on = { confirmation: { on: true }, alert: { on: true, recipients: ["orders@cedar.example"] } };
+
+test("a shop's admins choose what a sale sends, and see where a buyer's answer goes", async () => {
+  assert.equal((await read(siteAdmin)).orderEmails, undefined);
+  refused(await patch({ orderEmails: on }, siteAdmin), 422, "invalid");
+  sharedShop();
+  const first = await read(siteAdmin);
+  assert.deepEqual(first.orderEmails, { confirmation: { on: true }, alert: { on: false, recipients: [] } });
+  assert.deepEqual([first.sending, first.source.orderEmails], [{ ready: false, replyTo: null }, "none"]);
+  Object.assign(process.env, { EMAIL_PROVIDER: "resend", EMAIL_FROM: "agency@example.test" });
+  assert.deepEqual((await read(siteAdmin)).sending, { ready: true, replyTo: null }, "nobody at the shop reads the agency's sender");
+  refused(await patch({ orderEmails: on }, editor), 403, "forbidden");
+  const view = data(await patch({ orderEmails: {
+    confirmation: { on: true, message: "  Packed by hand. ", replyTo: " Help@Cedar.example " },
+    alert: { on: true, recipients: ["Orders@cedar.example", "orders@cedar.example "] }
+  } }, siteAdmin));
+  assert.deepEqual([view.orderEmails, view.source.orderEmails], [{
+    confirmation: { on: true, message: "Packed by hand.", replyTo: "help@cedar.example" }, alert: { on: true, recipients: ["orders@cedar.example"] }
+  }, "stored"]);
+  data(await patch({ email: { from: "Cedar <shop@cedar.example>" } }));
+  const own = await read(siteAdmin);
+  assert.deepEqual([own.sending, own.email, own.orderEmails], [{ ready: true, replyTo: "shop@cedar.example" }, undefined, view.orderEmails]);
+  assert.equal(data(await patch({ orderEmails: null }, siteAdmin)).source.orderEmails, "none");
+});
+
+test("order email settings that can't be sent change nothing", async () => {
+  sharedShop();
+  const alert = (recipients: unknown) => ({ ...on, alert: { on: true, recipients } });
+  const confirmation = (change: object) => ({ ...on, confirmation: { on: true, ...change } });
+  for (const orderEmails of [
+    {}, "on", [], { confirmation: on.confirmation }, { ...on, other: true }, { ...on, confirmation: { on: "yes" } }, confirmation({ subject: "Hi" }),
+    confirmation({ message: "x".repeat(1001) }), confirmation({ message: 5 }), confirmation({ replyTo: "nobody" }), confirmation({ replyTo: "help@cedar.example;" }), confirmation({ replyTo: "help@cedar..example" }), confirmation({ replyTo: "help@cedar,example.com" }),
+    alert([]), alert("orders@cedar.example"), alert(["nobody"]), alert(["orders@cedar..example"]), alert(["a@cedar.example,b@cedar.example"]), alert(["Orders <a@cedar.example>"]),
+    alert([1, 2, 3, 4, 5, 6].map((number) => `${number}@cedar.example`))
+  ]) refused(await patch({ orderEmails }), 422, "invalid");
+  refused(await patch({ orderEmails: alert([5]) }), 422, "required");
+  assert.equal(await stored(), undefined);
+});
+
+test("an email in the shop's name keeps the agency's address", async (t: TestContext) => {
+  const senders: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    senders.push(JSON.parse(String(init.body)).from);
+    return new Response("{}", { status: 200 });
+  });
+  Object.assign(process.env, { EMAIL_PROVIDER: "resend", RESEND_API_KEY: "re_agency", EMAIL_FROM: "Three Acts <agency@example.test>" });
+  const send = (fromName?: string) => onSite(() => sendSiteEmail({ to: "client@example.test", subject: "Hello", text: "Hello", html: "Hello", fromName }));
+  await send();
+  await send('Cedar, "Clay"\r\nBcc: <x@example.test>');
+  data(await patch({ email: { from: "shop@example.test" } }));
+  await send("Cedar");
+  data(await patch({ email: { from: "Our shop <shop@example.test>" } }));
+  await send("Cedar");
+  assert.deepEqual(senders, [
+    "Three Acts <agency@example.test>", '"Cedar, Clay Bcc: x@example.test" <agency@example.test>', '"Cedar" <shop@example.test>', "Our shop <shop@example.test>"
   ]);
 });

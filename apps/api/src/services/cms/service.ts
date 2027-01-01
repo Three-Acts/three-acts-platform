@@ -2,23 +2,37 @@ import { assetFileUrls, trackAssetReplacement } from "../../domains/cms-schema/a
 import { requireTagManagerAccess } from "../auth/operations.js";
 import { referencedAssetUrls } from "./asset-references.js";
 import { randomUUID } from "node:crypto";
-import { validateRedirectPaths, validateRouteChanges } from "../../domains/cms-schema/redirects.js";
-import { validateReleaseRedirects } from "./redirects.js";
+import { redirectSource, slugAddress, validateRedirectPaths, validateRouteChanges } from "../../domains/cms-schema/redirects.js";
+import { awayRules, idleRules, localTarget, ownRules, validateReleaseRedirects, withoutLanguage, type RuleChange } from "./redirects.js";
 import { ApiError } from "../http.js";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
+import { isFormRecording, readVisitSource } from "../../contracts/analytics/index.js";
+import { isInventoryCount } from "../../contracts/commerce/index.js";
 import { isCustomFormId, OTHER_FORMS_ID, parseBooking } from "../../contracts/forms/index.js";
 import {
   CmsError,
   MAX_ASSET_UPLOAD_BYTES,
   MAX_DIRECT_ASSET_UPLOAD_BYTES,
+  TRANSLATIONS,
+  addTranslations,
   applyComputedFields,
   assertReferencesKept,
   assertTypedDeleteAllowed,
   canCreateRecords,
   createValidationCollector,
   hasPublishWorkflow,
+  isLeaving,
+  awayChoice,
+  isOnSite,
+  isQueued,
+  isSitePage,
+  linkUses,
+  liveAddresses,
+  pageChange,
+  pagePrefix,
+  shownStatus,
   hasTypedReference,
   isCmsError,
   isReadOnlyField,
@@ -28,24 +42,28 @@ import {
   validateTranslations,
   validateIndexedLength,
   referencingFields,
+  followedMoves,
   referenceUses,
   requireLoadableImages,
   validateCanonicalUrl,
   type ReferenceUse,
   validateSlugSegment,
-  validateStockAvailability,
   validateUniqueFieldValues,
   validateReferences,
+  assertFollowersKept,
   preserveReadOnlyChildren,
   resolveFieldPath,
   isUniqueField,
   importUpdateStatus,
   matchImportRows,
   serializeImageGallery,
+  removePhotoDetails,
   serializeImageValue,
   withoutExistingUniqueValues,
   withTypedReferenceLock,
   type AssetUploadResult,
+  type AwayRedirect,
+  type LinkUse,
   type CmsCollection,
   type CmsCollectionSummary,
   type CmsField,
@@ -62,6 +80,7 @@ import {
   type PreparedAssetUpload,
   type PublishStatus,
   type ReviewedRecord,
+  type UnpublishReview,
   type UploadAssetBody
 } from "../../domains/cms-schema/index.js";
 import { hasSiteFeatureConfiguration, isCollectionEnabled, requireCollectionFeature, siteFeatures } from "../features.js";
@@ -71,12 +90,14 @@ import { deleteLocalOrder, hasOrderDatabase, saveLocalOrder } from "../shop/simu
 import { normalizeAnswerSnapshot } from "../forms/answers.js";
 import { hasSharedInbox } from "../forms/inbox-rules.js";
 import { formsNotInstalled } from "../forms/shared-submissions.js";
-import { requirePageRoute } from "./page-routes.js";
+import { readPageLinks, requirePageRoute, type PageLinks } from "./page-routes.js";
 import { deployHookConfigured, vercelProject } from "../vercel.js";
-import { currentSite, sharedCms, workspacesEnabled } from "../workspaces.js";
+import { sharedSubmissions } from "../forms/shared-submissions.js";
+import { withSiteTimeZone } from "./build-record.js";
+import { currentSite, sharedCms, siteTimeZone, workspacesEnabled } from "../workspaces.js";
 import { getBlobStore, getDataStore } from "./resolve-store.js";
 import { siteWrite } from "./shared-store.js";
-import { confirmAsset, createLibraryAsset, replacementReceipt, stageAsset } from "./staged-assets.js";
+import { confirmAsset, createLibraryAsset, replacementReceipt, savedUploads, stageAsset } from "./staged-assets.js";
 import { assetUses, fileUrl, requireAvailableFiles, requireUnusedAsset } from "./asset-uses.js";
 import { validatePublicationProjection } from "./selected-publication.js";
 import { isShopCollection, siteCollectionRegistry } from "./site-registry.js";
@@ -85,7 +106,7 @@ import { rebuildAfterWithdrawal, rebuildJournalReaders } from "./journal-rebuild
 import { submissionRestore } from "./submission-restore.js";
 import { articleQuery } from "./article-page.js";
 import type { CmsBlobStore, CmsDataStore, NewRecordRow, PublicationQueues, StoredBlob } from "./store.js";
-import { isLinkedRedirect, linkedPaths } from "./redirect-policy.js";
+import { isLinkedRedirect, lockedPaths } from "./redirect-policy.js";
 
 /** How long a CDN may serve a content API answer outside workspaces: s-maxage=60 plus stale-while-revalidate=300. */
 const CONTENT_CACHE_WINDOW_MS = 360_000;
@@ -115,6 +136,9 @@ export function getCollectionOrThrow(collectionId: string): CmsCollection {
   requireCollectionFeature(collectionId);
   return collection;
 }
+
+/** The collections this website has and uses. */
+const enabledRegistry = () => siteCollectionRegistry().filter(({ id }) => isCollectionEnabled(id));
 
 /** Enforces the collection contract: readonly collections reject editor writes (delete is exempt — see deleteRecord). */
 function assertWritable(collection: CmsCollection): CmsCollection {
@@ -217,9 +241,9 @@ async function buildRecordValues(
   const issues = createValidationCollector();
   const analyticsDisabled = siteSettingsAnalyticsDisabled(collection.id);
 
-  if (!allowReadOnlyInput && existingValues && isLinkedRedirect(collection.id, existingValues) &&
-    linkedPaths.some(key => input && Object.hasOwn(input, key) && input[key] !== existingValues[key])) {
-    throw new CmsError("validation", "The item’s slug controls these paths. Delete this rule and add a manual redirect to change them.");
+  if (!allowReadOnlyInput && existingValues && collection.id === "redirect-rules" &&
+    lockedPaths(existingValues).some(key => input && Object.hasOwn(input, key) && input[key] !== existingValues[key])) {
+    throw new CmsError("validation", "The item this redirect was made for controls its path. Delete this rule and add a manual redirect to change it.");
   }
 
   for (const field of collection.fields) {
@@ -241,7 +265,7 @@ async function buildRecordValues(
 
     if (field.type === "translations") {
       values[field.key] = issues.attempt(() => validateTranslations(collection, { [field.key]: raw }, {
-        previous: existingValues, live: liveValues, publishing: enforceRequired
+        previous: existingValues, live: liveValues, publishing: enforceRequired, timeZone: siteTimeZone()
       }), raw);
       continue;
     }
@@ -254,18 +278,20 @@ async function buildRecordValues(
     }
     const protectedRaw = allowReadOnlyInput ? raw : preserveReadOnlyChildren(field, raw, existingValues?.[field.key]);
     const unchanged = existingValues !== undefined && raw === existingValues[field.key];
-    values[field.key] = issues.attempt(() => validateFieldValue(field, protectedRaw, enforceRequired, unchanged), protectedRaw);
+    values[field.key] = issues.attempt(() => validateFieldValue(field, protectedRaw, enforceRequired, unchanged, { timeZone: siteTimeZone() }), protectedRaw);
   }
 
   if (enforceRequired && !allowReadOnlyInput) {
-    issues.attempt(() => validateStockAvailability(collection, values), undefined);
     issues.attempt(() => validateSlugSegment(collection, values, liveValues), undefined);
     if (hasPublishWorkflow(collection)) {
       for (const field of collection.fields) issues.attempt(() => requireLoadableImages(field, values[field.key], liveValues?.[field.key]), undefined);
     }
   }
   if (!allowReadOnlyInput) issues.attempt(() => validateCanonicalUrl(collection, values, existingValues), undefined);
-  if (collection.id === "redirect-rules" && !allowReadOnlyInput && !listPathProblems) issues.attempt(() => validateRedirectPaths(values, existingValues), undefined);
+  if (collection.id === "redirect-rules" && !allowReadOnlyInput) {
+    if (values.sourcePath !== existingValues?.sourcePath) values.sourcePath = redirectSource(String(values.sourcePath ?? "")) ?? values.sourcePath;
+    if (!listPathProblems) issues.attempt(() => validateRedirectPaths(values, existingValues), undefined);
+  }
   if (collection.id === "site-settings") requireTagManagerAccess(values, existingValues);
   issues.attempt(() => validateIndexedLength(collection, values, existingValues), undefined);
   issues.throwIfAny();
@@ -296,6 +322,7 @@ function insertRecords(collection: CmsCollection, rows: NewRecordRow[]) {
   return commitRows(store, collection, rows, () => store.insertRecords(collection, rows));
 }
 
+/** What a client may ask for. An item only waits to come off after setPublishStatus. */
 function isPublishStatus(value: unknown): value is PublishStatus {
   return value === "published" || value === "draft" || value === "not_published" || value === "queued_to_publish";
 }
@@ -337,6 +364,19 @@ async function submissionSummary(store: CmsDataStore, collection: CmsCollection)
   }
 }
 
+/** The two ways of waiting for the next publish: to go on the site, or to come off it. */
+const QUEUED_STATUSES = ["queued_to_publish", "queued_to_unpublish"] as const;
+
+async function countQueued(store: CmsDataStore, collection: CmsCollection): Promise<number> {
+  const counts = await Promise.all(QUEUED_STATUSES.map((publishStatus) => store.countRecords(collection, { publishStatus })));
+  return counts.reduce((total, count) => total + count, 0);
+}
+
+async function listQueued(store: CmsDataStore, collection: CmsCollection): Promise<CmsRecord[]> {
+  const lists = await Promise.all(QUEUED_STATUSES.map((publishStatus) => store.listRecords(collection, { publishStatus })));
+  return lists.flatMap(({ records }) => records);
+}
+
 export async function listCollections(visible: (id: string) => boolean = () => true): Promise<CmsCollectionSummary[]> {
   const store = getDataStore();
   return Promise.all(
@@ -345,7 +385,7 @@ export async function listCollections(visible: (id: string) => boolean = () => t
       ...(sharedCms() && !hasPublishWorkflow(collection) && !isShopCollection(collection) && { versionHistory: false }),
       count: await store.countRecords(collection),
       queuedCount: hasPublishWorkflow(collection) || (sharedCms() && collection.id === MEDIA_LIBRARY)
-        ? await store.countRecords(collection, { publishStatus: "queued_to_publish" })
+        ? await countQueued(store, collection)
         : 0
     }))
   );
@@ -386,6 +426,7 @@ export async function listPublishedRecords(
       const published: CmsRecord = { ...record, publishStatus: "published" };
       // Older site builds don't know this choice. Withhold the provider and
       // its ID from them too, based only on this published snapshot.
+      if (collectionId === "site-settings") published.values = withSiteTimeZone(published.values);
       if (!analyticsDisabled && !(collectionId === "site-settings" && published.values.analyticsTracking === "off")) return published;
       return {
         ...published,
@@ -413,6 +454,23 @@ export async function markSubmissionRead(recordId: string): Promise<CmsRecord> {
   const collection = getCollectionOrThrow(FORM_SUBMISSIONS);
   const record = await getDataStore().markSubmissionRead(collection, recordId);
   if (!record) throw new CmsError("not_found", "This submission no longer exists.");
+  return record;
+}
+
+/** The message joins its form's others. Only shared sites mark spam. */
+export async function markSubmissionNotSpam(recordId: string): Promise<CmsRecord> {
+  if (!sharedCms()) throw new CmsError("validation", "This website doesn't mark spam.");
+  const record = await sharedSubmissions.markNotSpam(recordId);
+  if (!record) throw new CmsError("not_found", "This submission no longer exists.");
+  return record;
+}
+
+/** A robot's message leaves its form's others, and every count of real ones. */
+export async function markSubmissionSpam(recordId: string): Promise<CmsRecord> {
+  if (!sharedCms()) throw new CmsError("validation", "This website doesn't mark spam.");
+  const record = await sharedSubmissions.markSpam(recordId);
+  if (!record) throw new CmsError("not_found", "This submission no longer exists.");
+  if (record.values.spam !== "yes") throw new CmsError("validation", "Cancel this booking first, so its time is free again.");
   return record;
 }
 
@@ -474,8 +532,33 @@ function requireValuesObject(values: unknown): void {
   }
 }
 
-export function createRecord(collectionId: string, values?: Partial<Record<string, CmsRecordValue>>): Promise<CmsRecord> {
-  return siteWrite(() => createOnce(collectionId, values));
+export async function createRecord(collectionId: string, values?: Partial<Record<string, CmsRecordValue>>): Promise<CmsRecord> {
+  const record = await siteWrite(() => createOnce(collectionId, values));
+  await addSavedFiles(collectionId, [record]);
+  return record;
+}
+
+/**
+ * A file uploaded inside an item joins Assets when the item is saved, so
+ * someone can find it later and delete it. It never fails the save, which is
+ * done: the file stays stored while the item uses it, and the next save that
+ * day tries again.
+ */
+async function addSavedFiles(collectionId: string, records: CmsRecord[]): Promise<void> {
+  if (collectionId === MEDIA_LIBRARY || collectionId === FORM_SUBMISSIONS) return;
+  try {
+    const uploads = await savedUploads(records);
+    if (!uploads.length) return;
+    const library = getCollectionOrThrow(MEDIA_LIBRARY);
+    await siteWrite(async () => {
+      const rows = await Promise.all(uploads.map(async ({ id, values }) =>
+        await getDataStore().getRecord(library, id) ? [] : [{ id, publishStatus: "not_published" as const, values: await buildRecordValues(library, values, undefined) }]));
+      if (rows.flat().length) await insertRecords(library, rows.flat());
+    });
+    await confirmAsset(...uploads.map(({ entry }) => entry));
+  } catch (error) {
+    console.error(`[cms] couldn’t add the files of ${collectionId} to Assets; the next save tries again`, error);
+  }
 }
 
 async function createOnce(collectionId: string, values?: Partial<Record<string, CmsRecordValue>>): Promise<CmsRecord> {
@@ -622,21 +705,29 @@ async function updateSystemOnce(
   return result;
 }
 
+/** `stockFrom` is the stock count the caller last read. Without it, the count it sends replaces the one stored now. */
 export async function saveRecord(
   collectionId: string,
   recordId: string,
   record: CmsRecord,
   expectedModifiedAt?: string,
-  report?: ReportJournalFailures
+  stockFrom?: unknown
 ): Promise<CmsRecord> {
-  const { result, receipt, withdrawn } = await siteWrite(() => saveOnce(collectionId, recordId, record, expectedModifiedAt));
+  // Unpublishing also settles where visitors go, and a page from the website's
+  // code comes off in its own way. So the words are saved first, as a draft.
+  const before = record.publishStatus === "not_published" && hasPublishWorkflow(getCollectionOrThrow(collectionId))
+    ? shownStatus(collectionId, await getRecord(collectionId, recordId)) : null;
+  const unpublish = before !== null && before !== "not_published" && before !== "queued_to_unpublish";
+  const asDraft = before !== null && (before !== "not_published" || isSitePage(collectionId));
+  const { result, receipt } = await siteWrite(() =>
+    saveOnce(collectionId, recordId, asDraft ? { ...record, publishStatus: "draft" } : record, expectedModifiedAt, stockFrom));
   if (receipt) await confirmAsset(receipt);
-  if (withdrawn) await rebuildAfterWithdrawal(collectionId, report);
-  return result;
+  await addSavedFiles(collectionId, [result]);
+  return unpublish ? (await setPublishStatus(collectionId, [recordId], "not_published"))[0] : result;
 }
 
 /** Everything a save does up to and including its commit. */
-async function saveOnce(collectionId: string, recordId: string, record: CmsRecord, expectedModifiedAt?: string) {
+async function saveOnce(collectionId: string, recordId: string, record: CmsRecord, expectedModifiedAt?: string, stockFrom?: unknown) {
   const collection = assertWritable(getCollectionOrThrow(collectionId));
 
   if (record.id !== undefined && record.id !== recordId) {
@@ -650,13 +741,20 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
     throw new CmsError("not_found", `Unknown record: ${recordId}`);
   }
 
-  const publishStatus = isPublishStatus(record.publishStatus) ? record.publishStatus : existing.publishStatus;
+  // Saving other text doesn't call off a waiting unpublish. Only setPublishStatus does.
+  const requested = isPublishStatus(record.publishStatus) ? record.publishStatus : existing.publishStatus;
+  const waits = shownStatus(collection.id, existing) === "queued_to_unpublish" && (isSitePage(collection.id) || requested !== "queued_to_publish");
+  const publishStatus = waits ? existing.publishStatus : requested;
   // Editorial drafts may be incomplete; data-mode records are live as soon as
   // they are saved, so their required fields must be complete on every save.
-  const enforceRequired = !hasPublishWorkflow(collection) || publishStatus === "published" || publishStatus === "queued_to_publish";
+  const enforceRequired = !hasPublishWorkflow(collection) || publishStatus === "published" || (publishStatus === "queued_to_publish" && !waits);
   const normalizedValues = await buildRecordValues(collection, record.values, existing.values, { enforceRequired, liveValues: existing.liveValues });
   if (collection.id === "page-settings" && normalizedValues.pagePath !== existing.values.pagePath) {
     throw new CmsError("validation", "The website sets this page’s path. Refresh Pages to check for new routes.");
+  }
+  // Queueing a page that is off the website brings it back. Until it is queued, its settings say what is live.
+  if (isSitePage(collection.id) && (publishStatus !== "queued_to_publish" || existing.publishStatus !== publishStatus)) {
+    normalizedValues.offline = publishStatus !== "queued_to_publish" && existing.liveValues?.offline === true;
   }
   if (collection.id === "orders") requireOrderUpdateAllowed(existing.values, normalizedValues);
   if (hasPublishWorkflow(collection) && enforceRequired) await requireSlugReferences(collection, normalizedValues, existing.liveValues);
@@ -673,8 +771,13 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
   if (collection.fields.some((field) => isUniqueField(field) && normalizedValues[field.key] !== existing.values[field.key])) {
     await assertUniqueValues(collection, [nextRecord]);
   }
-  await assertReferencesKept(collection, existing.values, normalizedValues, async (referencing) => (await store.listRecords(referencing, {})).records);
-  // Preserve concurrent inventory changes and the server-maintained file history even for older clients.
+  const recordsOf = async (other: CmsCollection) => (await store.listRecords(other, {})).records;
+  await assertReferencesKept(collection, existing.values, normalizedValues, recordsOf, enabledRegistry());
+  if (!existing.liveValues || isLeaving(existing)) await assertFollowersKept(collection, existing, normalizedValues, recordsOf, enabledRegistry());
+  // Units sell while a product is being edited, so its count moves by what this save changes.
+  const stockChange = collection.id !== "products" ? undefined : record.values?.inventory === undefined ? 0
+    : Number(normalizedValues.inventory) - Number(isInventoryCount(stockFrom) ? stockFrom : existing.values.inventory);
+  // Preserve other people's edits and the server-maintained file history even for older clients.
   const guarded = collection.id === "products" || collection.id === MEDIA_LIBRARY || isLinkedRedirect(collection.id, existing.values);
   const revision = expectedModifiedAt ?? (guarded ? record.modifiedAt || existing.modifiedAt : undefined);
   const receipt = collection.id === MEDIA_LIBRARY && normalizedValues.file !== existing.values.file
@@ -691,7 +794,7 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
   }
   const result = collection.id === "orders" && !hasOrderDatabase(store)
     ? await saveLocalOrder(store, nextRecord, revision)
-    : await commitRows(store, collection, [nextRecord], () => store.updateRecord(collection, nextRecord, revision));
+    : await commitRows(store, collection, [nextRecord], () => store.updateRecord(collection, nextRecord, revision, { stockChange }));
 
   if (result === "conflict") {
     throw new CmsError("conflict", "This record was changed elsewhere. Reload and try again.");
@@ -699,7 +802,25 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
   if (result === null) {
     throw new CmsError("not_found", `Unknown record: ${recordId}`);
   }
-  return { result, receipt, withdrawn: Boolean(existing.liveValues) && result.publishStatus === "not_published" };
+  return { result, receipt };
+}
+
+/** Postgres moves the values that follow a record itself, in the same transaction. The local stores do it here. */
+async function withFollowers<T>(store: CmsDataStore, collections: CmsCollection[], write: () => Promise<T>): Promise<T> {
+  const followed = store.name === "supabase" || store.name === "shared" ? [] : collections.flatMap((collection) =>
+    referencingFields(collection.id, enabledRegistry()).filter(({ follows }) => follows).map((reference) => ({ collection, reference })));
+  const all = async (collection: CmsCollection) => (await store.listRecords(collection, {})).records;
+  const before = await Promise.all(followed.map(({ collection }) => all(collection)));
+  const result = await write();
+  for (const [index, { collection, reference: { collection: source, field, valueField } }] of followed.entries()) {
+    const moves = followedMoves(before[index], await all(collection), valueField);
+    if (!moves.size) continue;
+    for (const record of await all(source)) {
+      const next = moves.get(String(record.values[field.key] ?? ""));
+      if (next !== undefined) await store.updateRecord(source, { ...record, values: { ...record.values, [field.key]: next } });
+    }
+  }
+  return result;
 }
 
 /** Slug references are stored by value, so deleting their target leaves them pointing at nothing. */
@@ -707,8 +828,7 @@ async function assertUnreferenced(store: CmsDataStore, collection: CmsCollection
   const record = await store.getRecord(collection, recordId);
   if (!record) return;
   const uses: ReferenceUse[] = [];
-  const registry = siteCollectionRegistry().filter(({ id }) => isCollectionEnabled(id));
-  for (const reference of referencingFields(collection.id, registry)) {
+  for (const reference of referencingFields(collection.id, enabledRegistry())) {
     const named = new Set([record.values, record.liveValues].map((values) => String(values?.[reference.valueField] ?? "")).filter(Boolean));
     if (!named.size) continue;
     const { records } = await store.listRecords(reference.collection, {});
@@ -743,6 +863,11 @@ export async function deleteRecord(
   }
 }
 
+async function isOffline(store: CmsDataStore, collection: CmsCollection, recordId: string) {
+  const page = await store.getRecord(collection, recordId);
+  return page?.values.offline === true || page?.liveValues?.offline === true;
+}
+
 async function deleteOnce(collectionId: string, recordId: string, { expectedModifiedAt, refuseReferenced }: DeleteOptions) {
   const collection = getCollectionOrThrow(collectionId);
   if (expectedModifiedAt !== undefined && (await getRecord(collectionId, recordId)).modifiedAt !== expectedModifiedAt) {
@@ -751,6 +876,9 @@ async function deleteOnce(collectionId: string, recordId: string, { expectedModi
   const store = getDataStore();
   // Postgres finds an ID in capitals too, but the checks below look for it as it is stored.
   if ((await store.getRecord(collection, recordId))?.id !== recordId) throw new CmsError("not_found", `Unknown record: ${recordId}`);
+  if (isSitePage(collection.id) && await isOffline(store, collection, recordId)) {
+    throw new CmsError("validation", "This page is unpublished. Without its settings it would come back. Publish it again before you delete them.");
+  }
   if (refuseReferenced) await assertUnreferenced(store, collection, recordId);
   const liveJournal = journalCollections.includes(collection.id) && (await store.getRecord(collection, recordId))?.liveValues;
   // An asset leaves the library at once; its stored file waits for the next live publish.
@@ -942,13 +1070,18 @@ function withFormOption(collection: CmsCollection, form: unknown): CmsCollection
 
 async function restoreFormSubmission(collection: CmsCollection, row: Record<string, CmsRecordValue>): Promise<Record<string, CmsRecordValue>> {
   row = { ...row, ...restoredPermissions(row), unread: "" };
+  const visit = readVisitSource(row.visitSource);
+  const marks = sharedCms() && {
+    ...(row.spam === "yes" && { spam: "yes" }), ...((isFormRecording(row.analytics) || row.analytics === "desk") && { analytics: row.analytics }),
+    ...(visit && { visitSource: JSON.stringify(visit) })
+  };
   const form = row.form;
   const providedSnapshot = row.customFields;
   if (!isCustomFormId(form)) {
     if (providedSnapshot !== "" && providedSnapshot !== null && providedSnapshot !== undefined) {
       throw new CmsError("validation", "Only a custom form can have configured answers.");
     }
-    return buildRecordValues(collection, row, undefined, { enforceRequired: true });
+    return { ...await buildRecordValues(collection, row, undefined, { enforceRequired: true }), ...marks };
   }
 
   const customFields = normalizeAnswerSnapshot(providedSnapshot);
@@ -958,7 +1091,7 @@ async function restoreFormSubmission(collection: CmsCollection, row: Record<stri
   const booking = row.booking === "" || row.booking == null ? undefined : parseBooking(row.booking);
   if (booking === null) throw new CmsError("validation", "A booking must be the one from the backup.");
   const originalForm = form === OTHER_FORMS_ID && isCustomFormId(row.originalForm) ? row.originalForm : undefined;
-  return { ...values, customFields, ...(booking && sharedCms() && { booking: JSON.stringify(booking) }), ...(originalForm && { originalForm }) };
+  return { ...values, customFields, ...(booking && sharedCms() && { booking: JSON.stringify(booking) }), ...(originalForm && { originalForm }), ...marks };
 }
 
 export async function importRecords(
@@ -1068,6 +1201,7 @@ export async function importRecords(
     }
     throw error;
   }
+  await addSavedFiles(collectionId, imported);
   if (refused.length) refuseRows(refused, imported.length);
   return imported;
 }
@@ -1152,10 +1286,11 @@ async function storeImageLinks(collection: CmsCollection, links: ImageLink[]): P
 
 async function downloadImageLinks(collection: CmsCollection, unique: ImageLink[], deadline: AbortSignal, uploaded: string[]): Promise<StoredImageLinks> {
   const files = await mapWithConcurrency(unique, IMAGE_FETCH_CONCURRENCY, async (link) => {
-    let file: { data: Buffer; contentType: string; fileName: string };
+    let file: { data: Uint8Array; contentType: string; fileName: string };
     let location: ReturnType<typeof assetLocation>;
     try {
-      file = await fetchImage(link.url, deadline);
+      const image = await fetchImage(link.url, deadline);
+      file = { ...image, data: removePhotoDetails(image.data) };
       location = assetLocation(collection.id, link.field.key, { mode: "prepare", fileName: file.fileName, contentType: file.contentType, size: file.data.length }, MAX_ASSET_UPLOAD_BYTES);
     } catch (error) {
       if (deadline.aborted) {
@@ -1166,7 +1301,8 @@ async function downloadImageLinks(collection: CmsCollection, unique: ImageLink[]
         details: { row: link.row + 1, field: link.field.key }
       });
     }
-    const stored = await getBlobStore().upload({ ...location, data: file.data });
+    const { bucket, path, contentType } = location;
+    const stored = await getBlobStore().upload({ bucket, path, contentType, data: file.data });
     uploaded.push(stored.url);
     return { link, url: stored.url, fileName: file.fileName, contentType: file.contentType, size: file.data.length };
   });
@@ -1392,7 +1528,8 @@ export async function importUpdates(collectionId: string, matchField: string, ro
 
   const store = getDataStore();
   const { records } = await store.listRecords(collection, {});
-  const matches = matchImportRows(records, matchField, rows, match.type === "text" && match.commerce === "discount-code" ? discountCodeKey : undefined);
+  const matches = matchImportRows(records, matchField, rows, match.type === "text" && match.commerce === "discount-code" ? discountCodeKey
+    : collectionId === "redirect-rules" ? (value) => redirectSource(String(value ?? "")) ?? "" : undefined);
   const updates = new Map<string, { record: CmsRecord; values: Record<string, CmsRecordValue>; rows: number[] }>();
   let unmatched = 0;
   for (const [index, row] of rows.entries()) {
@@ -1401,9 +1538,10 @@ export async function importUpdates(collectionId: string, matchField: string, ro
       unmatched += 1;
       continue;
     }
-    // The URL identifies the page; an import never changes it.
-    const changes = Object.fromEntries(Object.entries(row).filter(([key]) => key !== matchField));
+    // The URL identifies the page; an import never changes it. An empty stock cell says nothing about the count.
+    const changes = Object.fromEntries(Object.entries(row).filter(([key, value]) => key !== matchField && !(collection.id === "products" && key === "inventory" && !String(value ?? "").trim())));
     const current = updates.get(record.id)?.values ?? record.values;
+    if (TRANSLATIONS in changes) changes[TRANSLATIONS] = addTranslations(collection, current, changes[TRANSLATIONS]);
     const publishStatus = hasPublishWorkflow(collection) ? importUpdateStatus(record.publishStatus) : record.publishStatus;
     try {
       // The same checks the save below makes, so a bad row stops the import before anything is written.
@@ -1422,7 +1560,9 @@ export async function importUpdates(collectionId: string, matchField: string, ro
     validateRouteChanges(collectionId, planned, articles.records, records, currentSite()?.siteUrl);
   }
   for (const { record, values } of updates.values()) {
-    await assertReferencesKept(collection, record.values, values, async (referencing) => (await store.listRecords(referencing, {})).records);
+    const recordsOf = async (other: CmsCollection) => (await store.listRecords(other, {})).records;
+    await assertReferencesKept(collection, record.values, values, recordsOf, enabledRegistry());
+    if (!record.liveValues || isLeaving(record)) await assertFollowersKept(collection, record, values, recordsOf, enabledRegistry());
   }
 
   return { records: await saveImportUpdates(collection, [...updates.values()]), unmatched };
@@ -1447,7 +1587,7 @@ async function saveImportUpdates(collection: CmsCollection, updates: Array<{ rec
     }
     try {
       const publishStatus = hasPublishWorkflow(collection) ? importUpdateStatus(record.publishStatus) : record.publishStatus;
-      updated.push(await saveRecord(collection.id, record.id, { ...record, publishStatus, values }, record.modifiedAt));
+      updated.push(await saveRecord(collection.id, record.id, { ...record, publishStatus, values }, record.modifiedAt, record.values.inventory));
       saved.push(...entries);
     } catch (error) {
       failure ??= error;
@@ -1492,8 +1632,6 @@ function assetLocation(
   if (!field || (field.type !== "asset" && field.type !== "image" && field.type !== "image-gallery" && field.type !== "video" && field.type !== "file" && (field.type !== "link" || !field.bucket))) {
     throw new CmsError("not_found", `Unknown asset field: ${fieldKey}`);
   }
-  const bucket = (field as { bucket: string }).bucket;
-
   if (!body || typeof body.fileName !== "string" || !body.fileName.trim() || body.fileName.length > 255) {
     throw new CmsError("validation", "fileName is required.");
   }
@@ -1524,31 +1662,33 @@ function assetLocation(
 
   const safeName = sanitizeFileName(body.fileName);
   const safeField = fieldKey.replace(/[^a-zA-Z0-9._-]/g, "_");
-  // Library uploads keep the issued UUID separate from the full filename.
-  const path = collectionId === MEDIA_LIBRARY && fieldKey === "file"
-    ? `${collection.tableName}/file/${randomUUID()}/${/^\.+$/.test(safeName) ? "file" : safeName}`
-    : `${collection.tableName}/${safeField}/${randomUUID()}-${safeName}`;
-  return { bucket, path, contentType };
+  // Every upload is an asset, whichever field it was dropped on. The issued UUID stays separate from the full filename.
+  const library = siteCollectionRegistry().find(({ id }) => id === MEDIA_LIBRARY);
+  const file = library?.fields.find(({ key }) => key === "file");
+  if (library && file?.type === "asset") {
+    return { bucket: file.bucket, path: `${library.tableName}/file/${randomUUID()}/${/^\.+$/.test(safeName) ? "file" : safeName}`, contentType, staged: true };
+  }
+  return { bucket: (field as { bucket: string }).bucket, path: `${collection.tableName}/${safeField}/${randomUUID()}-${safeName}`, contentType, staged: false };
 }
 
 export async function prepareAssetUpload(collectionId: string, fieldKey: string, body: PrepareAssetUploadBody): Promise<PreparedAssetUpload> {
   const store = getBlobStore();
   const byteLimit = store.prepareUpload ? MAX_DIRECT_ASSET_UPLOAD_BYTES : MAX_ASSET_UPLOAD_BYTES;
-  const location = assetLocation(collectionId, fieldKey, body, byteLimit);
+  const { staged, ...location } = assetLocation(collectionId, fieldKey, body, byteLimit);
   if (!store.prepareUpload) return { mode: "bridge" };
 
   const { path, url, uploadUrl, headers } = await store.prepareUpload({ ...location, size: body.size });
-  if (collectionId === MEDIA_LIBRARY && fieldKey === "file") await stageAsset(url);
+  if (staged) await stageAsset(url);
   return { mode: "direct", uploadUrl, headers, asset: { path, url, fileName: body.fileName, size: body.size } };
 }
 
 export async function uploadAsset(collectionId: string, fieldKey: string, body: UploadAssetBody): Promise<AssetUploadResult> {
-  const location = assetLocation(collectionId, fieldKey, body, MAX_ASSET_UPLOAD_BYTES);
+  const { staged, ...location } = assetLocation(collectionId, fieldKey, body, MAX_ASSET_UPLOAD_BYTES);
   if (typeof body.data !== "string" || !body.data) {
     throw new CmsError("validation", "data is required.");
   }
 
-  let buffer: Buffer;
+  let buffer: Uint8Array;
   try {
     buffer = Buffer.from(body.data, "base64");
   } catch {
@@ -1558,9 +1698,14 @@ export async function uploadAsset(collectionId: string, fieldKey: string, body: 
   if (buffer.length !== body.size) {
     throw new CmsError("validation", "File data does not match the declared size.");
   }
+  try {
+    buffer = removePhotoDetails(buffer);
+  } catch (error) {
+    throw new CmsError("validation", (error as Error).message);
+  }
 
   const uploaded = await getBlobStore().upload({ ...location, data: buffer });
-  if (collectionId === MEDIA_LIBRARY && fieldKey === "file") {
+  if (staged) {
     try {
       await stageAsset(uploaded.url);
     } catch (error) {
@@ -1617,24 +1762,24 @@ export async function validatedQueue(collectionId?: string, reviewed?: ReviewedR
   const selection = scope === "selected" ? new Set(reviewed!.map(row => row.collectionId)) : undefined;
   for (const collection of collections) {
     if (selection && !selection.has(collection.id)) continue;
-    const { records: rows } = await store.listRecords(collection, selection ? {} : { publishStatus: "queued_to_publish" });
+    const rows = selection ? (await store.listRecords(collection, {})).records : await listQueued(store, collection);
     const key = (row: CmsRecord) => JSON.stringify([collection.id, row.id, row.modifiedAt]);
     const records = selection ? rows.filter(row => remaining!.has(key(row)) &&
-      (row.publishStatus === "draft" || row.publishStatus === "queued_to_publish")) : rows;
+      (row.publishStatus === "draft" || isQueued(row))) : rows;
     queued.set(collection.id, records);
     queues[collection.tableName] = records.map(row => {
       if (remaining && !remaining.delete(key(row))) throw stale();
       return { id: row.id, modifiedAt: row.modifiedAt };
     });
-    await validatePublishRecords(collection, records, "published");
-    if (records.length) {
-      if (selection) validateUniqueFieldValues(collection, records, rows);
-      else await assertUniqueValues(collection, records);
+    const arriving = records.filter((row) => shownStatus(collection.id, row) !== "queued_to_unpublish");
+    await validatePublishRecords(collection, arriving, "published");
+    if (arriving.length) {
+      if (selection) validateUniqueFieldValues(collection, arriving, rows);
+      else await assertUniqueValues(collection, arriving);
     }
   }
   if (remaining?.size) throw stale();
-  await validateRelease(collections, queued);
-  return { collections, queues, queued };
+  return { collections, queues, queued, retired: await validateRelease(collections, queued) };
 }
 
 function publishedCollections(collectionId?: string) {
@@ -1660,7 +1805,7 @@ export async function previewQueue(reviewed: ReviewedRecord[]) {
   const queues: PublicationQueues = {};
   const queued = new Map<string, CmsRecord[]>();
   for (const collection of collections) {
-    const { records } = await store.listRecords(collection, { publishStatus: "queued_to_publish" });
+    const records = await listQueued(store, collection);
     queues[collection.tableName] = records.map(({ id, modifiedAt }) => ({ id, modifiedAt }));
     const included = [...records];
     if (chosen?.collectionId === collection.id) {
@@ -1672,30 +1817,42 @@ export async function previewQueue(reviewed: ReviewedRecord[]) {
       if (record.publishStatus !== "published" && !records.some(({ id }) => id === record.id)) included.push(record);
     }
     queued.set(collection.id, included);
-    await validatePublishRecords(collection, included, "previewed");
-    if (included.length) await assertUniqueValues(collection, included);
+    const arriving = included.filter((row) => shownStatus(collection.id, row) !== "queued_to_unpublish");
+    await validatePublishRecords(collection, arriving, "previewed");
+    if (arriving.length) await assertUniqueValues(collection, arriving);
   }
   await validateRelease(collections, queued);
   return { collections, queues, queued };
 }
 
-/** Redirects, references and live slugs must still work once these records join the live content. */
-async function validateRelease(collections: CmsCollection[], queued: Map<string, CmsRecord[]>) {
+/**
+ * Redirects, references and live slugs must still work once these records join
+ * the live content, and the ones that leave are gone. Returns the redirect
+ * rules this makes useless, because their page is on the website again.
+ */
+async function validateRelease(collections: CmsCollection[], queued: Map<string, CmsRecord[]>): Promise<string[]> {
   const store = getDataStore();
   const [live, rules] = await Promise.all([
     sharedCms() ? { records: [] } : listPublishedRecords("articles", {}),
     store.listRecords(getCollectionOrThrow("redirect-rules"), {})
   ]);
   const articles = new Map(live.records.map((row) => [row.id, row]));
-  for (const row of queued.get("articles") ?? []) articles.set(row.id, row);
-  validateReleaseRedirects([...articles.values()], rules.records);
-  await validatePublicationProjection(collections, queued, async id => {
+  for (const row of queued.get("articles") ?? []) {
+    if (isLeaving(row)) articles.delete(row.id);
+    else articles.set(row.id, row);
+  }
+  const published = async (id: string) => {
     const collection = getCollectionOrThrow(id);
-    // Operational product reviews point at live slugs but have no snapshots.
+    // Operational records have no snapshots.
     return hasPublishWorkflow(collection)
       ? (await listPublishedRecords(id, {})).records
       : (await store.listRecords(collection, {})).records;
-  }, (id, recordId) => store.getRecord(getCollectionOrThrow(id), recordId));
+  };
+  await validatePublicationProjection(collections, queued, published, (id, recordId) => store.getRecord(getCollectionOrThrow(id), recordId), enabledRegistry());
+  const { idle, retired } = await idleRules(rules.records, queued, async (id) =>
+    isCollectionEnabled(id) ? (await store.listRecords(getCollectionOrThrow(id), {})).records : []);
+  validateReleaseRedirects([...articles.values()], rules.records.filter(({ id }) => !idle.has(id)));
+  return retired;
 }
 
 export async function publishQueued(collectionId?: string, reviewed?: ReviewedRecord[], scope?: "selected"): Promise<{ published: number; revision?: string; journalRebuildFailures?: JournalRebuildFailure[] }> {
@@ -1710,19 +1867,30 @@ async function publishOnce(collectionId?: string, reviewed?: ReviewedRecord[], s
   // transaction compares this marker and all selected modification times.
   const liveRevision = store.publishReviewed
     ? await (await import("../publishing/revision.js")).readRevision() : undefined;
-  const { collections, queues, queued } = await validatedQueue(collectionId, reviewed, scope);
+  const { collections, queues, queued, retired } = await validatedQueue(collectionId, reviewed, scope);
 
   let result: { published: number; revision?: string };
   if (scope === "selected") {
     if (!store.publishSelected) throw new CmsError("unavailable", "This store cannot publish individual items.");
-    result = await store.publishSelected(collections.filter(c => queues[c.tableName]?.length), queues, liveRevision);
+    const chosen = collections.filter(c => queues[c.tableName]?.length);
+    result = await withFollowers(store, chosen, () => store.publishSelected!(chosen, queues, liveRevision, retired));
   } else if (store.publishReviewed) {
-    result = await store.publishReviewed(queues, liveRevision);
+    result = await store.publishReviewed(queues, liveRevision, retired);
   } else {
     // Single-process development stores have no cross-table transaction.
-    let published = 0;
-    for (const collection of collections) published += await store.publishQueued(collection);
-    result = { published };
+    result = await withFollowers(store, collections, async () => {
+      let published = 0;
+      for (const collection of collections) published += await store.publishQueued(collection);
+      return { published };
+    });
+  }
+  // The shared store did this in the same transaction. Elsewhere it comes after:
+  // these rules aren't served any more, so a failure can wait for the next publish.
+  if (retired.length && !sharedCms()) {
+    await changeRules(store, { remove: retired, insert: [] })
+      .catch((error: unknown) => console.error("[cms] couldn’t remove redirects of pages that are back; the next publish will", error));
+    // Each one that went counts towards the revision that the website is verified by.
+    if (result.revision) result.revision = await (await import("../publishing/revision.js")).readRevision().catch(() => undefined) ?? result.revision;
   }
 
   const changed = result.published ? collections.filter(({ id }) => queued.get(id)?.length).map(({ id }) => id) : [];
@@ -1753,16 +1921,31 @@ export async function finishPublish(changed: string[]): Promise<JournalRebuildFa
  * Bulk status override for the selection toolbar ("Update items"). Only
  * `queued_to_publish`, `draft` and `not_published` are valid targets — `published` is
  * reached solely through `publishQueued` + a site deploy — and only
- * collections with a publish workflow can be queued at all.
+ * collections with a publish workflow can be queued at all. A live item asked
+ * to be `not_published` stays on the site as `queued_to_unpublish` until then,
+ * with where its visitors go afterwards in `redirect`.
  */
-export async function setPublishStatus(collectionId: string, recordIds: string[], status: PublishStatus, report?: ReportJournalFailures): Promise<CmsRecord[]> {
-  const { updated, withdrawn } = await siteWrite(() => setStatusOnce(collectionId, recordIds, status));
-  if (withdrawn) await rebuildAfterWithdrawal(collectionId, report);
-  return updated;
+export async function setPublishStatus(collectionId: string, recordIds: string[], status: PublishStatus, redirect?: AwayRedirect | null): Promise<CmsRecord[]> {
+  const collection = getCollectionOrThrow(collectionId);
+  // Asked before the write, which may run more than once.
+  const prefix = status === "not_published" && !isSitePage(collectionId) && !pagePrefix(collection) ? (await readPageLinks())?.prefixes.get(collectionId) : undefined;
+  return siteWrite(() => setStatusOnce(collectionId, recordIds, status, redirect, prefix));
 }
 
-async function setStatusOnce(collectionId: string, recordIds: string[], status: PublishStatus) {
+const redirectRules = () => siteCollectionRegistry().find(({ id }) => id === "redirect-rules");
+
+/** Rules made by the system carry their owner, which no editor can write. */
+async function changeRules(store: CmsDataStore, { remove, insert }: RuleChange) {
+  const collection = redirectRules();
+  if (!collection) return;
+  for (const id of remove) await store.deleteRecord(collection, id);
+  if (insert.length) await store.insertRecords(collection, insert.map((values) => ({ publishStatus: "not_published", values })));
+}
+
+async function setStatusOnce(collectionId: string, recordIds: string[], status: PublishStatus, redirect?: AwayRedirect | null, prefix?: string): Promise<CmsRecord[]> {
   const collection = assertWritable(getCollectionOrThrow(collectionId));
+  const unpublishing = status === "not_published";
+  if (redirect && !unpublishing) throw new CmsError("validation", "A redirect only goes with unpublishing.");
 
   if (!Array.isArray(recordIds) || recordIds.length === 0 || !recordIds.every((id) => typeof id === "string")) {
     throw new CmsError("validation", "recordIds must be a non-empty array of strings.");
@@ -1798,11 +1981,137 @@ async function setStatusOnce(collectionId: string, recordIds: string[], status: 
     if (!record) throw new CmsError("not_found", `Unknown record: ${recordId}`);
     selectedRecords.push(record);
   }
+  const pages = isSitePage(collection.id) ? selectedRecords.map((record) => pageChange(record, status)) : null;
+  if (pages && unpublishing && selectedRecords.some(({ values }) => values.pagePath === "/")) {
+    throw new CmsError("validation", "The home page can’t be unpublished. Every website needs one.");
+  }
   if (status === "queued_to_publish") {
     await validatePublishRecords(collection, selectedRecords, "queued");
     await assertUniqueValues(collection, selectedRecords);
   }
 
-  const updated = await store.setPublishStatus(collection, recordIds, status);
-  return { updated, withdrawn: status === "not_published" && selectedRecords.some(({ liveValues }) => liveValues) };
+  if (unpublishing) {
+    for (const record of selectedRecords) await assertFollowersKept(collection, record, record.values, async (other) => (await store.listRecords(other, {})).records, enabledRegistry());
+  }
+
+  let rules: RuleChange = { remove: [], insert: [] };
+  const redirects = redirectRules();
+  if (unpublishing && redirects) {
+    rules = awayRules(collection, selectedRecords, redirect, (await store.listRecords(redirects, {})).records, prefix);
+    rules.insert = await Promise.all(rules.insert.map((values) =>
+      buildRecordValues(redirects, values, undefined, { enforceRequired: true, allowReadOnlyInput: true })));
+  } else if (redirects && selectedRecords.some((record) => shownStatus(collection.id, record) === "queued_to_unpublish")) {
+    rules.remove = ownRules(collection, selectedRecords, (await store.listRecords(redirects, {})).records);
+  }
+
+  if (store.changeWithRules && !isShopCollection(collection)) {
+    return store.changeWithRules(collection, rules, (engine) => pages
+      ? pages.map((page) => saved(engine.update(page, page.modifiedAt)))
+      : engine.setPublishStatus(recordIds, status));
+  }
+  // A rule isn't served while its page is live, so it is there first and gone last.
+  const applyRules = async () => {
+    if (!rules.remove.length && !rules.insert.length) return;
+    if (store.changeWithRules) await store.changeWithRules(redirects!, rules, () => []);
+    else await changeRules(store, rules);
+  };
+  if (unpublishing) await applyRules();
+  const updated: CmsRecord[] = [];
+  if (!pages) updated.push(...await store.setPublishStatus(collection, recordIds, status));
+  else for (const page of pages) updated.push(saved(await store.updateRecord(collection, page, page.modifiedAt)));
+  if (!unpublishing) await applyRules();
+  return updated;
+}
+
+function saved(result: CmsRecord | "conflict" | null): CmsRecord {
+  if (!result || result === "conflict") throw new CmsError("conflict", "This page was changed elsewhere. Reload and try again.");
+  return result;
+}
+
+/** Which statuses an edit made elsewhere keeps: an item that waits to come off still does. */
+export function statusAfterEdit(collectionId: string, record: CmsRecord): PublishStatus {
+  return shownStatus(collectionId, record) === "queued_to_unpublish" ? record.publishStatus : "draft";
+}
+
+/** The closest page above an address, such as /blog for /blog/category/news. */
+function nearestPage(path = "/", pages: ReadonlyMap<string, string>): string {
+  const parts = path.split("/").slice(1, -1);
+  for (; parts.length; parts.pop()) if (pages.has("/" + parts.join("/"))) return "/" + parts.join("/");
+  return "/";
+}
+
+/** Whether an address is the page of an item that is on the website and stays there. */
+async function isLiveItem(path: string, live: PageLinks | null): Promise<boolean> {
+  const slash = path.lastIndexOf("/") + 1;
+  const collection = siteCollectionRegistry().find((candidate) => isCollectionEnabled(candidate.id) &&
+    (pagePrefix(candidate) ?? live?.prefixes.get(candidate.id)) === path.slice(0, slash));
+  return Boolean(collection) && (await getDataStore().listRecords(collection!, {})).records.some((row) => !isLeaving(row) && slugAddress(path.slice(0, slash), row.liveValues?.slug) === path);
+}
+
+/**
+ * What staff should know before these items come off the website: the pages
+ * that visitors lose, and what links to them. It changes nothing.
+ */
+export async function reviewUnpublish(
+  collectionId: string, recordIds: string[], visible: (id: string) => boolean, redirect?: AwayRedirect | null
+): Promise<UnpublishReview> {
+  const collection = getCollectionOrThrow(collectionId);
+  if (!Array.isArray(recordIds) || !recordIds.length || recordIds.length > MAX_STATUS_RECORD_IDS || recordIds.some((id) => typeof id !== "string")) {
+    throw new CmsError("validation", `Choose 1 to ${MAX_STATUS_RECORD_IDS} items.`);
+  }
+  if (!hasPublishWorkflow(collection)) throw new CmsError("validation", `${collection.label} has no publish workflow.`);
+  const store = getDataStore();
+  const wanted = new Set(recordIds);
+  const all = (await store.listRecords(collection, {})).records;
+  const records = all.filter(({ id }) => wanted.has(id));
+  if (records.length !== wanted.size) throw new CmsError("not_found", "Some of these items were deleted. Reload and try again.");
+  const linking = siteCollectionRegistry().filter((source) => isCollectionEnabled(source.id) && visible(source.id) && source.settingsView !== "site" &&
+    (hasPublishWorkflow(source) || source.id === "redirect-rules"));
+  const sources = await Promise.all(linking.map(async (source) =>
+    ({ collection: source, records: source.id === collection.id ? all : (await store.listRecords(source, {})).records })));
+  const live = await readPageLinks();
+  const prefix = pagePrefix(collection) ?? live?.prefixes.get(collection.id);
+  const uses = linkUses(collection, records, sources, currentSite()?.siteUrl, prefix);
+  // An item that links here is named itself, so its page isn't listed as well.
+  const pagesOf = (links: LinkUse[]) => new Set(links.flatMap(({ collectionId, id }) => {
+    const source = sources.find((entry) => entry.collection.id === collectionId);
+    const row = source?.records.find((record) => record.id === id);
+    return source && row ? liveAddresses(source.collection, row, live?.prefixes.get(collectionId)) : [];
+  }));
+  // The pages of this website that visitors can go to instead, as far as it is known.
+  const settings = (await store.listRecords(getCollectionOrThrow("page-settings"), {})).records;
+  const leaving = new Set(records.flatMap((record) => liveAddresses(collection, record, prefix)));
+  const offline = new Set(settings.filter((page) => ["not_published", "queued_to_unpublish"].includes(shownStatus("page-settings", page))).map(({ values }) => values.pagePath));
+  const pages = new Map([
+    ...[...live?.links ?? []].map(([path, { title }]) => [path, title] as const),
+    ...settings.map(({ values }) => [String(values.pagePath), String(values.pageName || live?.links.get(String(values.pagePath))?.title || "")] as const)
+  ].filter(([path]) => !offline.has(path) && !leaving.has(path)));
+  const target = redirect ? localTarget(redirect.targetUrl) : null;
+  const isFound = async (path: string) => pages.has(path) || await isLiveItem(path, live);
+  const redirects = redirectRules();
+  const rules = redirects ? (await store.listRecords(redirects, {})).records : [];
+  if (redirect && redirects) awayRules(collection, records, redirect, rules, prefix);
+  const chosen = awayChoice(collection.id, records, rules);
+  return {
+    pagesChecked: Boolean(live),
+    redirectTo: nearestPage([...leaving][0], pages),
+    targets: [...pages].map(([path, title]) => ({ path, title: title || path })).sort((a, b) => Number(b.path === "/") - Number(a.path === "/") || a.title.localeCompare(b.title)),
+    ...(chosen !== undefined && { chosen }),
+    ...(redirect && { targetFound: target === null || await isFound(target) || (!offline.has(target) && await isFound(withoutLanguage(target))) }),
+    items: records.map((record) => {
+      const [path] = isOnSite(collection.id, record) ? liveAddresses(collection, record, prefix) : [];
+      const page = path ? live?.links.get(path) : undefined;
+      const links = uses.get(record.id) ?? [];
+      const named = pagesOf(links);
+      const from = page?.pages.filter((linking) => !named.has(linking.path)) ?? [];
+      return {
+        id: record.id,
+        title: String((collection.titleField ? record.values[collection.titleField] : "") || "Untitled"),
+        ...(path && { path }),
+        links, pages: from,
+        pageCount: page ? page.pageCount - (page.pages.length - from.length) : 0,
+        menu: page?.menu ?? false
+      };
+    })
+  };
 }

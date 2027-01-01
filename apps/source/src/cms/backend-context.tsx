@@ -18,6 +18,7 @@ type CmsBackendConnection = {
   site?: ClientSite;
   workspace?: ClientWorkspace;
   onSiteAddress?: (origin: string | null) => void;
+  onSiteTimeZone?: (timeZone: string) => void;
   agency?: AgencyClient;
   capabilities?: SiteCapabilities;
 };
@@ -31,10 +32,11 @@ export function CmsBackendProvider({
   capabilities,
   children,
   onSiteAddress,
+  onSiteTimeZone,
   site,
   workspace
 }: Omit<CmsBackendConnection, "apiFetch"> & { apiFetch?: ApiFetch; children: ReactNode }) {
-  return <CmsBackendContext.Provider value={{ backend, apiFetch, site, workspace, onSiteAddress, agency, capabilities }}>{children}</CmsBackendContext.Provider>;
+  return <CmsBackendContext.Provider value={{ backend, apiFetch, site, workspace, onSiteAddress, onSiteTimeZone, agency, capabilities }}>{children}</CmsBackendContext.Provider>;
 }
 
 export function useCmsConnection(): CmsBackendConnection {
@@ -53,8 +55,7 @@ export type SiteAdministration = {
   /** Site administrators manage forms and see usage. */
   manageSite: boolean;
   content: OpenSite;
-  slug: string;
-  /** Who can open the workspace, to tell which form recipients may read answers. */
+  /** Who can open the workspace, to name the people who published. */
   members: () => Promise<MembersView>;
 };
 
@@ -64,6 +65,7 @@ export function useSiteAdministration(): SiteAdministration | null {
   const agency = connection?.agency;
   const key = connection?.workspace?.key;
   const slug = connection?.site?.slug;
+  const onSiteTimeZone = connection?.onSiteTimeZone;
   const manageSite = connection?.capabilities?.manageSites ?? false;
   const manageCollections = connection?.capabilities?.manageCollections ?? connection?.capabilities?.delete ?? false;
   return useMemo(() => {
@@ -72,18 +74,22 @@ export function useSiteAdministration(): SiteAdministration | null {
     return {
       manageCollections,
       manageSite,
-      slug,
       members: () => agency.members(key),
       content: {
         schema: () => client.schema(key, slug),
         updateSchema: (version, collections) => client.updateSchema(key, slug, version, collections),
         removeFromSchema: (removal) => client.removeFromSchema(key, slug, removal),
         forms: () => client.forms(key, slug),
-        updateForms: (patch) => client.updateForms(key, slug, patch),
+        updateForms: async (patch) => {
+          const saved = await client.updateForms(key, slug, patch);
+          // The open site's dates follow at once, whichever form set its time zone.
+          if (patch.timeZone) onSiteTimeZone?.(patch.timeZone);
+          return saved;
+        },
         usage: () => client.usage(key, slug)
       }
     };
-  }, [agency, key, manageCollections, manageSite, slug]);
+  }, [agency, key, manageCollections, manageSite, onSiteTimeZone, slug]);
 }
 
 /** Standalone controls can still upload when no site library is mounted. */
@@ -93,6 +99,11 @@ export function useOptionalCmsBackend(): CmsBackend | undefined {
 
 export function useCmsBackend(): CmsBackend {
   return useCmsConnection().backend;
+}
+
+/** The clock of the open site's content: what someone types in a date field is the time the website shows. */
+export function useSiteTimeZone(): string {
+  return useContext(CmsBackendContext)?.site?.timeZone ?? "UTC";
 }
 
 /** undefined keeps the legacy preview host, and an empty string renders a relative preview. */

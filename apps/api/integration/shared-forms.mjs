@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
+import https from "node:https";
+import { syncBuiltinESMExports } from "node:module";
 import { sampleAgency, SAMPLE_PEOPLE } from "../src/domains/agency/sample.ts";
 import { signSessionToken } from "../src/domains/auth/server/index.ts";
 import { dispatch } from "../src/http/dispatch.ts";
@@ -40,7 +42,7 @@ globalThis.fetch = async (url, init) => {
       where id='agency' and version=${version - 1} returning jsonb_build_array(jsonb_build_object('version',version));`) || "[]");
   }
   const method = target.pathname.split("/").at(-1);
-  assert.ok(["source_cms", "source_forms", "source_form_submit", "source_form_submit_notify", "source_bookings", "source_automation", "source_site_services"].includes(method), method);
+  assert.ok(["source_cms", "source_forms", "source_form_not_spam", "source_form_spam", "source_submission_counts", "source_form_submit", "source_form_submit_notify", "source_bookings", "source_automation", "source_site_services"].includes(method), method);
   const args = Object.entries(JSON.parse(init.body)).map(([name, value]) =>
     `${name}=>${literal(value && typeof value === "object" ? JSON.stringify(value) : value)}`);
   try {
@@ -93,14 +95,15 @@ try {
 
   const key = randomUUID();
   const open = { form: "custom-trade-enquiry", fields: { companySize: 12, "trade_types": ["Retail", "Bar"], fragile: true, note: "Line one\nLine <b>two</b>" } };
-  const [first, retry] = await Promise.all([1, 2].map(() => call("POST", "/forms/submit", { body: open, key, status: 201 })));
+  const [first, retry] = await Promise.all([1, 2].map(() => call("POST", "/forms/submit?analytics=refused", { body: open, key, status: 201 })));
   assert.deepEqual(first, retry);
   assert.equal((await call("POST", "/forms/submit", { body: { ...open, fields: { note: "Changed" } }, key, status: 409 })).code, "submission_conflict");
   assert.equal(emails.length, 2, "a retry sends no second notification");
-  const [answers, notice] = [SAMPLE_PEOPLE.hannah.email, "former@example.test"].map(to => emails.find(mail => mail.to[0] === to));
+  const [answers, outside] = [SAMPLE_PEOPLE.hannah.email, "former@example.test"].map(to => emails.find(mail => mail.to[0] === to));
   assert.match(answers.html, /Line one<br>Line &lt;b&gt;two&lt;\/b&gt;/);
   assert.match(answers.text, /Trade types: Retail, Bar/);
-  assert.doesNotMatch(JSON.stringify(notice), /Retail|Line one|forms\//);
+  assert.match(outside.text, /Trade types: Retail, Bar/);
+  assert.doesNotMatch(JSON.stringify(outside), /#forms/);
 
   // A guest's hostile answers are refused with a reason, never stored or reported as an outage.
   for (const [change, status, code] of [
@@ -111,12 +114,24 @@ try {
   ]) {
     assert.equal((await call("POST", "/forms/submit", { body: { ...open, ...change }, status })).code, code, JSON.stringify(change).slice(0, 80));
   }
-  assert.equal((await call("POST", "/forms/submit", { body: { ...open, website: "bot" } })).submissionId, "");
+  const kept = randomUUID();
+  const suspect = { body: { ...open, website: "https://filled-by-a-browser.example" }, key: kept, status: 201 };
+  assert.match((await call("POST", "/forms/submit", suspect)).submissionId, /^sub_/);
+  await call("POST", "/forms/submit", suspect);
   assert.equal(emails.length, 2, "nothing refused sends a notification");
 
   await call("GET", inbox, { status: 401 });
   await call("GET", inbox, { token: editor, status: 403 });
   assert.equal((await call("GET", inbox, { token: admin, site: "shop" })).total, 0);
+  const marked = await call("GET", `${inbox}/${kept}`, { token: admin });
+  assert.deepEqual([marked.values.spam, marked.values.unread], ["yes", ""]);
+  await call("POST", `${inbox}/${kept}`, { token: editor, body: { action: "not-spam" }, status: 403 });
+  await call("POST", `${inbox}/${kept}`, { token: admin, site: "shop", body: { action: "not-spam" }, status: 404 });
+  assert.equal((await call("POST", `${inbox}/${kept}`, { token: admin, body: { action: "not-spam" } })).values.spam, "");
+  await call("POST", `${inbox}/${kept}`, { token: editor, body: { action: "spam" }, status: 403 });
+  assert.equal((await call("POST", `${inbox}/${kept}`, { token: admin, body: { action: "spam" } })).values.spam, "yes");
+  await call("DELETE", `${inbox}/${kept}`, { token: admin });
+
   const { records: [record], total } = await call("GET", inbox + "?search=respondent&sortKey=createdAt", { token: admin });
   assert.equal(total, 1);
   assert.equal(record.id, key);
@@ -134,6 +149,7 @@ try {
   const restore = { rows: exported.map(({ values }) => values), restore: { id: randomUUID(), count: 1 } };
   const [restored] = await call("POST", "/cms/collections/form-submissions/import", { token: admin, body: restore });
   assert.equal(restored.values.customFields, record.values.customFields);
+  assert.equal(restored.values.analytics, "refused", "a backup keeps why analytics missed it");
   assert.deepEqual((await call("POST", "/cms/collections/form-submissions/import", { token: admin, body: restore })).map(({ id }) => id), [restored.id]);
   await call("DELETE", `${inbox}/${restored.id}`, { token: editor, status: 403 });
   await call("DELETE", `${inbox}/${restored.id}`, { token: admin });
@@ -183,8 +199,42 @@ try {
   const completed = (await activity()).find(event => event.id === delivery.id);
   assert.equal(completed.status, "delivered");
   assert.equal(completed.attempts, 2);
+
+  // A webhook goes out over HTTP, and once only when a slow run overlaps the next minute's.
+  const hooks = [];
+  const receiver = createServer(async (request, response) => {
+    let sent = "";
+    for await (const part of request) sent += part;
+    hooks.push({ headers: request.headers, sent });
+    setTimeout(() => response.writeHead(204).end(), 1500);
+  }).listen(0, "127.0.0.1");
+  await once(receiver, "listening");
+  const realRequest = https.request;
+  https.request = (url, { headers, method }, done) => {
+    assert.equal(url.href, "https://crm.example.test/hook");
+    return httpRequest(`http://127.0.0.1:${receiver.address().port}/hook`, { headers, method }, done);
+  };
+  syncBuiltinESMExports();
+  const secret = "webhook-fixture-secret-of-32-characters";
+  process.env.WORKSPACE_CEDAR_HOUSE__SITE_JOURNAL_SITE_AUTOMATIONS = JSON.stringify([{
+    id: "crm", label: "CRM", event: "form.submitted", form: open.form, fields: ["answer.note"],
+    action: { type: "webhook", url: "https://crm.example.test/hook", secret }
+  }]);
+  await call("POST", "/forms/submit", { ...submission, key: randomUUID() });
+  const slow = work();
+  while (!hooks.length) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal((await work()).delivered, 0, "the next run leaves a delivery that is under way alone");
+  assert.equal((await slow).delivered, 1);
+  assert.equal((await work()).delivered, 0);
+  assert.equal(hooks.length, 1);
+  assert.equal(hooks[0].headers["x-source-signature"],
+    "v1=" + createHmac("sha256", secret).update(hooks[0].headers["x-source-timestamp"] + "." + hooks[0].sent).digest("hex"));
+  assert.deepEqual(JSON.parse(hooks[0].sent).data, { "answer.note": "Hello" });
+  https.request = realRequest;
+  syncBuiltinESMExports();
+  receiver.close();
   delete process.env.WORKSPACE_CEDAR_HOUSE__SITE_JOURNAL_SITE_AUTOMATIONS;
-  console.log("Passed form → history → worker → email outage and retry under one delivery ID");
+  console.log("Passed form → history → worker → email outage and retry under one delivery ID, and one webhook from overlapping runs");
 
   // The form holds messages, so neither it nor the feature goes before they do.
   const { version, definitions } = await call("GET", settings("journal") + "/forms", { token: admin });

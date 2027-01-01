@@ -24,7 +24,7 @@ test("a test order is marked in history and cannot verify a review", async (t) =
       return snapshot;
     }));
     assert.equal((await listOrdersForShopper(shopper))[0].testPayment, testPayment || undefined);
-    assert.equal(await hasVerifiedPurchase("service", shopper), !testPayment);
+    assert.equal(await hasVerifiedPurchase({ slug: "service", sku: "SERVICE" }, shopper), !testPayment);
   }
 });
 

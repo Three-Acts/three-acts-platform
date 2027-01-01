@@ -1,6 +1,6 @@
 # Analytics
 
-Websites send visits and events straight to the provider chosen in Source. Source shows Google Analytics reports to the people who work on the site. This API stores nothing: reports are read from Google Analytics, and annotations are kept there.
+Websites send visits and events straight to the provider chosen in Source. Source shows Google Analytics reports to the people who work on the site. Reports are read from Google Analytics, and annotations are kept there. The one number that comes from the platform itself is how many forms were sent.
 
 ## What a website records
 
@@ -40,6 +40,29 @@ The answer is `{ report, from, to, rows, before }`. `before` has the same rows, 
 [`ANALYTICS_BREAKDOWNS`](../src/contracts/analytics/index.ts) are short lists about one form or one landing page, such as `report=form-countries&filter=form:contact` or `report=landing-sources&filter=landing:/shop`. That filter is required, and only breakdowns take it.
 
 `trafficKind` sorts a visit's source and medium into search, direct, links, email and AI chat. Google's own AI label leaves some chats out, so the addresses of the best-known ones count too. A visit from a chat's phone app often has no address and counts as direct.
+
+## Count form submissions
+
+Google Analytics never hears of a form whose sender refused tracking, ignored the question or blocks the script. So the `submissions` in `overview` and `submissions` are the platform's own count: every message it kept, without spam. The answer then has `forms`:
+
+| Field | Meaning |
+| --- | --- |
+| `total`, and `byForm` by form name | The [`FormCheck`](../src/contracts/analytics/index.ts): `submissions`, `spam`, `provider` (what Google counted), `missed` by reason, `spamCounted` (spam that Google counted) and `extra` (only in Google, such as a message deleted here since). |
+| `zone` | The time zone the days are in. It is the property's own, or the reader's (`zone=Africa/Johannesburg` in the request) while Google can't be read. A zone the API doesn't know counts as UTC. |
+
+`submissions - missed + spamCounted + extra` is always `provider`. The `submissions` report also gets the columns `missed`, `spam` and `provider`. `submissionRate`, `starts` and `completed` stay Google's, because only it knows about visits.
+
+| `missed` | From |
+| --- | --- |
+| `refused`, `unanswered`, `blocked`, `unrecorded` | The website, which says beside each form whether analytics recorded the page: `POST /api/forms/submit?analytics=refused`. The word is stored with the submission as `analytics`, and says nothing else about the visitor. |
+| `unknown` | What is left. Google can take two days to finish a day, and a robot that skips the page gives no reason. |
+
+- A test message counts until someone deletes it. A booking that staff add doesn't count.
+- With a filter there is no `forms`, and `submissions` is what Google counted: a form doesn't say which country, device or page it came from.
+- When Google can't be read, these two reports still answer, with only the platform's count and the reason in `unavailable`.
+- The count is read for each request, so a message marked as spam leaves it at once. Google's part is reused for five minutes.
+
+A shared site needs [019](../schema/shared/019_submission_counts.sql). Until it has run, both reports show Google's numbers as before.
 
 ## Annotations
 

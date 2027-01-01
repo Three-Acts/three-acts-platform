@@ -5,7 +5,9 @@ import { MAIN_SITE_SLUG, currentSite, currentWorkspace, siteKey } from "../works
 import { ensureSiteBucket, siteFileKey, siteBucket, siteClient, siteObject } from "./site-buckets.js";
 import { cmsBuckets, type CmsBlobStore, type StoredBlob } from "./store.js";
 
-const CACHE_CONTROL = "public, max-age=31536000, immutable";
+// Browsers keep a file for a year. Cloudflare asks storage again after an hour,
+// so a deleted file stops being served within that time.
+const CACHE_CONTROL = "public, max-age=31536000, s-maxage=3600, immutable";
 const UPLOAD_EXPIRES_SECONDS = 600;
 
 function publicOrigin(value: string | undefined): string {

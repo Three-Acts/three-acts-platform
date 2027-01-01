@@ -1,7 +1,7 @@
 import { describeCmsError } from "./errors";
 import { publishTargets } from "./publish-targets";
 import type { PublishSchedule, ScheduleClient, ScheduleItem, ScheduleRequest } from "./publish-schedules";
-import type { CmsBackend, PublishTarget, ReviewedRecord } from "./types";
+import { isQueued, type CmsBackend, type PublishTarget, type ReviewedRecord } from "./types";
 import { getRecordTitle } from "../lib/records";
 
 type Job = {
@@ -44,7 +44,7 @@ async function checkReview(backend: CmsBackend, { target, version, reviewed }: S
   return reviewed.map(item => {
     const collection = collections.get(item.collectionId);
     const record = groups.get(item.collectionId)?.get(item.id);
-    if (!collection || !record || record.modifiedAt !== item.modifiedAt || !["draft", "queued_to_publish"].includes(record.publishStatus)) {
+    if (!collection || !record || record.modifiedAt !== item.modifiedAt || (record.publishStatus !== "draft" && !isQueued(record))) {
       throw new Error("An item changed. Review the saved items again before scheduling.");
     }
     const key = JSON.stringify([item.collectionId, item.id]);

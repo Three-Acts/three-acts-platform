@@ -1,3 +1,5 @@
+import { toSiteTime } from "@three-acts/authoring/cms";
+
 /**
  * Dates and times as people pick them: wall-clock text, "YYYY-MM-DD" for a day and
  * "YYYY-MM-DDTHH:mm" for a day with a time. Both sort as text, and neither has a zone.
@@ -12,9 +14,10 @@ export const timeOf = (value: string) => value.slice(11, 16);
 export const monthOf = (value: string) => value.slice(0, 7);
 export const withTime = (day: string, time: string) => (time ? `${day}T${time}` : day);
 
-/** Now where the reader is, on the next five minutes, or only the day. */
-export function localNow(time: boolean, now = new Date()): string {
+/** Now where the reader is, or in a time zone, on the next five minutes, or only the day. */
+export function localNow(time: boolean, now = new Date(), timeZone?: string): string {
   const at = time ? new Date(Math.ceil(now.getTime() / 300_000) * 300_000) : now;
+  if (timeZone) return toSiteTime(at.toISOString(), timeZone).slice(0, time ? 16 : 10);
   const day = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
   return time ? `${day}T${pad(at.getHours())}:${pad(at.getMinutes())}` : day;
 }

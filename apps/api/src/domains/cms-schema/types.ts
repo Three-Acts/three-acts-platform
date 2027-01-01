@@ -1,5 +1,6 @@
 import type { AddBookingRequest, Availability, ChangeBookingRequest, FormFieldDefinition } from "../../contracts/forms/index.js";
 import type { CmsRecord, CmsRecordValue, PublishStatus } from "../../contracts/cms/index.js";
+import type { AwayRedirect, UnpublishReview } from "./unpublish.js";
 export type { CmsRecord, CmsRecordValue, PublishStatus } from "../../contracts/cms/index.js";
 
 /**
@@ -96,8 +97,11 @@ export type PrimitiveField = FieldBase<Exclude<FieldType, "object" | "reference"
    * another collection. The stored value remains the target field's string
    * (usually a slug), so existing API, CSV and public content contracts stay
    * unchanged. This is a choice source, not a database foreign key.
+   *
+   * `follows` marks a value that moves along when the record it names gets
+   * another one on the website, so it never stands in the way of that change.
    */
-  reference?: { collectionId: string; valueField: string };
+  reference?: { collectionId: string; valueField: string; follows?: true };
   /**
    * Structured-text format for `text`/`textarea` fields. `"json-ld"` marks a
    * schema markup field: the value must be empty or a JSON object / array of
@@ -132,6 +136,8 @@ export type PrimitiveField = FieldBase<Exclude<FieldType, "object" | "reference"
 export type SelectField = FieldBase<"select"> & {
   type: "select";
   options: SelectOption[];
+  /** A product's state. In stock, low stock and out of stock follow its count. */
+  commerce?: "availability";
 };
 
 export type SlugField = FieldBase<"slug"> & {
@@ -335,7 +341,7 @@ export type CmsCollectionSummary = CmsCollection & {
   /** The forms that take bookings, when they can be booked and the business's time zone. */
   bookings?: { timeZone: string; forms: { id: string; availability: Availability; fields: FormFieldDefinition[] }[] };
   count: number;
-  /** Records currently `queued_to_publish`; drives whether "Publish site" is offered. */
+  /** Records waiting for the next publish, to go on the site or to come off it; drives whether "Publish site" is offered. */
   queuedCount: number;
 };
 
@@ -368,7 +374,8 @@ export type PageRouteManifest = {
   /** Validated HTML and sharing origin. The serving website address may differ. */
   canonicalOrigin?: string;
   titleTemplate: string;
-  routes: Array<{ path: string; title: string; description: string }>;
+  /** `offline`: unpublished, so visitors can't open it. The website's code still has it. */
+  routes: Array<{ path: string; title: string; description: string; offline?: true }>;
 };
 
 export type ListRecordsResult = {
@@ -392,7 +399,8 @@ export type SaveRecordOptions = {
    * `conflict` error if the stored record's `modifiedAt` no longer matches.
    */
   expectedModifiedAt?: string;
-  onJournalRebuildFailure?: ReportJournalFailures;
+  /** The stock count this save started from. Only the difference is saved, so units sold in the meantime stay sold. */
+  stockFrom?: number;
 };
 
 /**
@@ -417,6 +425,10 @@ export type ImportUpdateResult = { records: CmsRecord[]; unmatched: number };
  */
 export type CmsDataAdapter = {
   markSubmissionRead?: (recordId: string) => Promise<CmsRecord>;
+  /** A robot's message leaves its form's others and every count of real ones. */
+  markSubmissionSpam?: (recordId: string) => Promise<CmsRecord>;
+  /** A message kept as spam joins its form's others. */
+  markSubmissionNotSpam?: (recordId: string) => Promise<CmsRecord>;
   /** Someone at the desk books for a visitor. The visitor gets an email when there's an address. */
   addBooking?: (booking: AddBookingRequest) => Promise<CmsRecord>;
   changeBooking?: (recordId: string, change: ChangeBookingRequest) => Promise<CmsRecord>;
@@ -431,18 +443,24 @@ export type CmsDataAdapter = {
   /** Updates the records the rows match by `matchField` (page settings by URL); rows matching none are skipped. */
   importUpdates: (collectionId: string, matchField: string, rows: Array<Record<string, CmsRecordValue>>) => Promise<ImportUpdateResult>;
   /**
-   * Publish step 1: flip every `queued_to_publish` record (optionally in one
-   * collection) to `published`. The deploy/rebuild is step 2 and lives outside
+   * Publish step 1: put every `queued_to_publish` record on the site and take
+   * every `queued_to_unpublish` record off it (optionally in one collection). The deploy/rebuild is step 2 and lives outside
    * the data adapter.
    */
   publishQueued: (collectionId?: string, reviewed?: ReviewedRecord[], target?: PublishTarget, version?: string, scope?: "selected") => Promise<{ published: number; revision?: string; journalRebuildFailures?: JournalRebuildFailure[] }>;
   /**
    * Bulk status override for the selection toolbar ("Update items"). Only
-   * `queued_to_publish` and `not_published` are valid targets: `published` is
-   * reached solely through `publishQueued` + a site deploy.
+   * `queued_to_publish`, `draft` and `not_published` are valid targets:
+   * `published` is reached solely through `publishQueued` + a site deploy. A
+   * live record asked to be `not_published` waits as `queued_to_unpublish`.
    */
-  setPublishStatus: (collectionId: string, recordIds: string[], status: Exclude<PublishStatus, "published">, report?: ReportJournalFailures) => Promise<CmsRecord[]>;
+  setPublishStatus: (collectionId: string, recordIds: string[], status: RequestedStatus, redirect?: AwayRedirect | null) => Promise<CmsRecord[]>;
+  /** What visitors lose when these items come off the site, and what links to them. */
+  reviewUnpublish: (collectionId: string, recordIds: string[], redirect?: AwayRedirect | null) => Promise<UnpublishReview>;
 };
+
+/** A status a person can ask for. The publish model decides what the record becomes. */
+export type RequestedStatus = "queued_to_publish" | "draft" | "not_published";
 
 /** File storage. Independent from data so Postgres data can pair with R2/Supabase Storage. */
 export type CmsStorageAdapter = {
@@ -488,9 +506,11 @@ export type SitePersonDelivery = "email" | "none";
 export type SitePersonActionResult = { person: SitePerson; delivery?: SitePersonDelivery };
 
 /** One person to import: no password, ever. `joinedAt` keeps the date from the old system. */
-export type SitePersonImport = { name: string; email: string; phone?: string; joinedAt?: string };
-/** `skipped`: rows whose email already has an account on the site. */
-export type ImportPeopleResult = { people: SitePerson[]; skipped: number };
+export type SitePersonImport = { name: string; email: string; phone?: string; joinedAt?: string; /** A website role, by name or ID. */ role?: string; /** The role's last day. */ roleEndsOn?: string };
+/** `skipped`: rows whose email already has an account on the site. `roles`: how many people were given the role in their row; whoever already had roles keeps those. */
+export type ImportPeopleResult = { people: SitePerson[]; skipped: number; roles?: number };
+/** A role this website lets staff give its members. */
+export type MemberRole = { id: string; label: string };
 export type InvitePeopleResult = { sent: number; delivery: SitePersonDelivery };
 
 /** Exact match on this site, optionally pinned to a previously reviewed customer. */
@@ -506,18 +526,57 @@ export type CustomerDataReview = {
   orders: Pick<CmsRecord, "id" | "modifiedAt">[] | null;
 };
 
+/** Exact match on this site. */
+export type PersonDetailsQuery = { email: string };
+
+/** What a website holds under one email address: what deleting it removes, and what stays. */
+export type PersonDetails = {
+  email: string;
+  /** Stands for every record to be deleted, as it is now. A delete that sends an old one is refused. */
+  revision: string;
+  /** Empty when nothing found has a name. */
+  name: string;
+  accountId: string | null;
+  /** Labels of the filled-in profile fields. Null without a profile. */
+  profile: string[] | null;
+  /** Messages and bookings, newest first. A booking that is still `ahead` frees its time. */
+  submissions: { form: string; submittedAt: string; booking?: { type: "appointments" | "reservations" | "sessions" | "multi-day"; start: string; end: string; ahead: boolean } }[];
+  reviews: number;
+  /** Orders with this address. They always stay. */
+  orders: number;
+  /** Checkouts that ended unpaid. They keep who it was for 30 days, unless that is deleted first. */
+  checkouts: number;
+  /** Payments that are still open, or that somebody has to look at. They stay. */
+  payments: number;
+  /** Whether those orders or payments still say which ads and pages brought the buyer. That goes. */
+  broughtBy: boolean;
+  /** Other submissions with this address in the text, newest first. They stay. `from` is empty when nobody signed. */
+  mentions: { id: string; form: string; submittedAt: string; from: string }[];
+  /** Whether the sign-in can go by itself here. */
+  signInOnly: boolean;
+  /** The project's website that keeps the accounts and orders, when this one doesn't. */
+  accountsAt?: string;
+};
+export type DeletePersonDetails = PersonDetailsQuery & Pick<PersonDetails, "revision">;
+
 /** The site's people (accounts), outside the collection registry. */
 export type CmsPeopleAdapter = {
   listPeople: () => Promise<SitePerson[]>;
   getPerson: (personId: string) => Promise<SitePerson>;
   /** Removes the account; the customer record and its orders stay. */
   deletePerson: (personId: string) => Promise<void>;
+  /** What the site holds under an address, also for someone who never had an account. */
+  personDetails?: (query: PersonDetailsQuery) => Promise<PersonDetails>;
+  /** Deletes the sign-in, profile, submissions, bookings and reviews `personDetails` listed. Orders stay. */
+  deletePersonDetails?: (request: DeletePersonDetails) => Promise<void>;
   /** A read-only scope check, available even after removing the login. */
   reviewCustomerData?: (query: CustomerReviewQuery) => Promise<CustomerDataReview>;
   /** `disable`/`enable` change who can sign in; `password-reset` (active people) and `invite` (invited people) send an email. */
   personAction: (personId: string, action: SitePersonAction) => Promise<SitePersonActionResult>;
   /** Pre-creates Invited accounts; nothing is emailed. Emails already on the site are skipped. */
   importPeople: (people: SitePersonImport[]) => Promise<ImportPeopleResult>;
+  /** The roles an import can give. */
+  listMemberRoles: () => Promise<MemberRole[]>;
   /** Emails each invited person a link to claim their account. */
   invitePeople: (ids: string[]) => Promise<InvitePeopleResult>;
 };

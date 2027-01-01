@@ -4,7 +4,7 @@ import { ApiError } from "../http.js";
 import { eachSite } from "../site-worker.js";
 import { getServiceClient } from "../supabase.js";
 import { siteKey } from "../workspaces.js";
-import { hostedCheckout } from "./checkout.js";
+import { hostedCheckout, stockHoldMs } from "./checkout.js";
 import { mayHaveShop } from "./lifecycle.js";
 import { missingTable, overdueMs } from "./unsettled.js";
 
@@ -58,10 +58,11 @@ export async function recoverPayments() {
   const client = getServiceClient();
   if (!client) unavailable();
   const p_site_key = siteKey();
+  const p_hold = `${stockHoldMs / 1000} seconds`;
   return runRecovery({
     async claim() {
-      const { data, error } = await client.rpc("finance_claim_recovery", { p_site_key }).abortSignal(AbortSignal.timeout(5000));
-      if (error || !Array.isArray(data) || data.length > 3) unavailable();
+      const { data, error } = await client.rpc("finance_claim_recovery", { p_site_key, p_hold }).abortSignal(AbortSignal.timeout(5000));
+      if (error || !Array.isArray(data)) unavailable();
       return data as Lease[];
     },
     async check(row) {
@@ -69,7 +70,7 @@ export async function recoverPayments() {
     },
     async defer(row, issue) {
       const { error } = await client.rpc("finance_defer_recovery", {
-        p_site_key, p_id: row.attempt_id, p_lease: row.lease_id, p_issue: issue
+        p_site_key, p_id: row.attempt_id, p_lease: row.lease_id, p_issue: issue, p_hold
       }).abortSignal(AbortSignal.timeout(5000));
       if (error) unavailable();
     }
@@ -82,10 +83,10 @@ type AttemptRow = {
   id: string; provider: string; provider_reference: string | null; status: RecoveryAttempt["status"]; created_at: string;
   mode: string | null; order_number: string; amount_minor: number; currency: string;
   reported_minor: number | null; reported_currency: string | null;
-  checkout_payload: { order?: StoredOrder } | null; unpaid_order: StoredOrder | null;
+  checkout_payload: { order?: StoredOrder } | null; unpaid_order: StoredOrder & { checkout?: { payload?: { order?: StoredOrder } } } | null;
   recovery_count: number; recovery_after: string | null; recovery_issue: RecoveryAttempt["issue"];
 };
-type StoredOrder = { customer_name?: string | null; customer_email?: string | null; items?: unknown };
+type StoredOrder = { customer_name?: string | null; customer_email?: string | null; items?: unknown; visit_source?: string | null };
 
 const hasEnded = ({ status }: Pick<RecoveryAttempt, "status">) => status === "failed" || status === "expired";
 
@@ -106,6 +107,7 @@ function reviewed(row: AttemptRow, now: number): RecoveryAttempt {
     customerName: order?.customer_name ?? "", customerEmail: order?.customer_email ?? "",
     items: parseOrderItems(order?.items).map(({ title, quantity }) => ({ name: title, quantity })),
     paid: reportedPayment(row),
+    ...(row.recovery_issue === "late_payment" && (!hasEnded(row) || row.unpaid_order?.checkout) ? { canCreateOrder: true as const } : {}),
     ...(row.mode === "demo" ? { test: true as const } : {})
   };
 }
@@ -126,6 +128,37 @@ export async function recoveryQueue(): Promise<RecoveryQueueResponse> {
   const now = Date.now();
   const attempts = (data as AttemptRow[]).slice(0, pageSize).map((row) => reviewed(row, now));
   return { available: true, attempts, more: data.length > pageSize };
+}
+
+/** Checkouts under an address: `ended` ones keep a name, email and items for 30 days, `open` ones until they end or somebody handles them. */
+export async function checkoutsOf(email: string): Promise<{ ended: number; open: number; broughtBy: boolean }> {
+  const found = { ended: 0, open: 0, broughtBy: false };
+  const client = getServiceClient();
+  if (!client) return found;
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await client.from("finance_checkout_attempts").select("id,status,checkout_payload,unpaid_order,recovery_issue")
+      .eq("site_key", siteKey()).or("status.eq.reserved,status.eq.pending,unpaid_order.not.is.null")
+      .order("id").range(offset, offset + 499).abortSignal(AbortSignal.timeout(5000));
+    if (missingTable(error?.code)) return found;
+    if (error || !data) unavailable();
+    for (const row of data as Pick<AttemptRow, "status" | "checkout_payload" | "unpaid_order" | "recovery_issue">[]) {
+      const address = (row.unpaid_order ?? row.checkout_payload?.order)?.customer_email;
+      if (address?.trim().toLowerCase() !== email) continue;
+      if (hasEnded(row) && !row.recovery_issue) {
+        found.ended += 1;
+        continue;
+      }
+      found.open += 1;
+      if ((row.unpaid_order?.checkout?.payload ?? row.checkout_payload)?.order?.visit_source) found.broughtBy = true;
+    }
+    if (data.length < 500) return found;
+  }
+}
+
+/** Clears who the address's ended checkouts were for, before their 30 days are over, and what brought them to any order or payment. */
+export async function forgetPerson(email: string): Promise<{ error: { code?: string } | null }> {
+  const client = getServiceClient();
+  return client ? client.rpc("finance_forget_person", { p_site_key: siteKey(), p_email: email }).abortSignal(AbortSignal.timeout(5000)) : { error: null };
 }
 
 /** One pass for the current site. `review` means a person has to look: an attempt is overdue, or money arrived after it ended. */

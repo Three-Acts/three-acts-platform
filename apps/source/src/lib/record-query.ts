@@ -1,5 +1,7 @@
+import { visitSourceDetails } from "@three-acts/sdk/analytics";
 import type { CmsCollectionSummary, CmsField, CmsRecord, CmsRecordValue, PublishStatus } from "../cms/types";
 import { localNow } from "@three-acts/sdk/forms";
+import { submissionList } from "./form-submission";
 import { bookingForm, bookingOf, compareBookings } from "./bookings";
 import { getRecordTitle } from "./records";
 
@@ -45,9 +47,14 @@ function recordMatchesSearch(collection: CmsCollectionSummary, record: CmsRecord
 
   // Search each field independently. A query must not span unrelated fields,
   // and boolean flags must not make "true" match nearly every item.
-  return Object.values(record.values).some((value) =>
-    typeof value !== "boolean" && value !== null && value !== undefined && String(value).toLowerCase().includes(query)
-  );
+  // Someone who only opened /contact didn't write "contact", so the pages behind a record aren't searched.
+  return Object.entries(record.values).some(([key, value]) => typeof value !== "boolean" && value !== null && value !== undefined &&
+    (key === "visitSource" ? visitSourceDetails(value) : String(value)).toLowerCase().includes(query));
+}
+
+/** Forms lists spam apart from every form's own messages. */
+export function matchesField(record: CmsRecord, { key, value }: RecordFieldFilter): boolean {
+  return (key === "form" ? submissionList(record) : String(record.values[key] ?? "")) === value;
 }
 
 function hasStatus(record: CmsRecord, status: RecordStatusFilter): boolean {
@@ -70,7 +77,7 @@ export function queryRecords(collection: CmsCollectionSummary, records: readonly
   const field = query.field;
   const matches = records.filter((record) =>
     hasStatus(record, query.status) &&
-    (!field || String(record.values[field.key] ?? "") === field.value) &&
+    (!field || matchesField(record, field)) &&
     recordMatchesSearch(collection, record, search, resolveReference)
   );
 

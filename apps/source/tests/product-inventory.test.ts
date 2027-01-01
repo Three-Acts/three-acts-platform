@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { collectionRegistry, type CmsRecord } from "@three-acts/authoring/cms";
+import { mockCmsBackend } from "../src/cms/mock-adapter.ts";
+import { createWorkspaceController } from "../src/workspace/controller.ts";
+import { selectDraftRecord, selectLastSavedRecord } from "../src/workspace/state.ts";
 import { parseCsv } from "../src/lib/csv.ts";
 import { autoMapColumns, previewImport } from "../src/lib/import-preview.ts";
-import { inventoryGuidance } from "../src/lib/product-inventory.ts";
 import { productImport } from "../src/components/import/area-imports.ts";
 
 const record: CmsRecord = {
@@ -29,11 +31,54 @@ test("CSV promotion codes match both existing mixed-case promotions and each oth
   assert.deepEqual(preview.issues.map(({ field, row }) => [field, row]), [["Code", 2], ["Code", 4]]);
 });
 
-test("the stock message distinguishes a pending edit from a saved hold and a live preorder", () => {
-  assert.match(inventoryGuidance(record, record), /^1 available now. This draft holds back 4 of 5 published units/);
-  const change = (inventory: number) => ({ ...record, values: { ...record.values, inventory } });
-  assert.match(inventoryGuidance(change(3), record), /1 available now.*limit to 3 immediately/);
-  assert.match(inventoryGuidance(change(8), record), /limit to 5 immediately. Publish to sell all 8/);
-  assert.match(inventoryGuidance(change(0), record), /Saving 0 stops sales immediately.*choose Out of stock or Pre-order/);
-  assert.match(inventoryGuidance(record, { ...record, liveValues: { availability: "preorder" } }), /Pre-orders/);
+test("units sold while a product is open stay sold, also when stock is typed during a save", async () => {
+  // The sample backend waits through window.setTimeout.
+  (globalThis as { window?: unknown }).window ??= globalThis;
+  const id = "product-web-app";
+  const { data } = mockCmsBackend;
+  const controller = createWorkspaceController(mockCmsBackend);
+  const { session } = controller.actions;
+  /** Another tab, or a buyer. */
+  const sell = async (units: number) => {
+    const current = await data.getRecord("products", id);
+    await data.saveRecord("products", { ...current, values: { ...current.values, inventory: Number(current.values.inventory) - units } });
+  };
+  // The sample backend stamps every save. A real sale leaves the edit time alone.
+  const save = data.saveRecord;
+  const unstamped: typeof save = (collectionId, record, options) => save(collectionId, record, { ...options, expectedModifiedAt: undefined });
+  data.saveRecord = unstamped;
+  try {
+    controller.actions.collections.load();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    controller.actions.collections.select("products");
+    session.select(id);
+    session.load("products", id);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const count = () => selectDraftRecord(controller.store.get())?.values.inventory;
+    const opened = Number(count());
+    await sell(2);
+    session.updateValue("title", "Web app, second edition");
+    const saving = session.save();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Ten more, typed over the number still shown.
+    session.updateValue("inventory", opened + 10);
+    await saving;
+    await session.save();
+    assert.equal(count(), opened + 8);
+    assert.equal((await data.getRecord("products", id)).liveValues?.inventory, opened + 8);
+    assert.equal(selectLastSavedRecord(controller.store.get())?.publishStatus, "draft");
+    // A notice says why the count isn't the one typed, and never without a reason.
+    const notice = async (typed: number | null) => {
+      controller.actions.clearNotice();
+      session.updateValue("inventory", typed);
+      await session.save();
+      return (controller.store.get().notice as { description: string } | null)?.description;
+    };
+    await sell(3);
+    assert.match(String(await notice(opened + 20)), new RegExp(`${opened + 20} is now ${opened + 17}`));
+    assert.equal(await notice(null), undefined, "an emptied field is 0");
+  } finally {
+    data.saveRecord = save;
+    await session.shutdown();
+  }
 });

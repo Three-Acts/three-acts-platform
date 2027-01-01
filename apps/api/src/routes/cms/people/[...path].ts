@@ -1,9 +1,10 @@
 import { requireShopWriteOwner } from "../../../services/shop/project-shop.js";
-import { SITE_PERSON_ACTIONS, type CustomerReviewQuery, type ImportPeopleBody, type InvitePeopleBody, type SitePersonAction } from "../../../domains/cms-schema/index.js";
+import { SITE_PERSON_ACTIONS, type CustomerReviewQuery, type DeletePersonDetails, type ImportPeopleBody, type InvitePeopleBody, type PersonDetailsQuery, type SitePersonAction } from "../../../domains/cms-schema/index.js";
 import { ApiError, ok, readJsonBody, withApi } from "../../../services/http.js";
 import { requireFeature } from "../../../services/features.js";
-import { requireOperator } from "../../../services/auth/operations.js";
+import { mayManageSubmissions, requireOperator } from "../../../services/auth/operations.js";
 import { reviewCustomerData } from "../../../services/people/customer-review.js";
+import { deletePersonDetails, personDetails } from "../../../services/people/person-details.js";
 import { deletePerson, getPerson, importPeople, invitePeople, personAction } from "../../../services/people/service.js";
 
 /** Vercel gives a catch-all segment as an array; accept a bare string too. */
@@ -21,14 +22,29 @@ const isAction = (value: string): value is SitePersonAction => (SITE_PERSON_ACTI
  * POST   /api/cms/people/import             body ImportPeopleBody -> ImportPeopleResult
  * POST   /api/cms/people/invite             body InvitePeopleBody -> InvitePeopleResult
  * POST   /api/cms/people/data-review        read-only, with the exact email outside URLs and logs
- * (Person ids are UUIDs, so "import" and "invite" never name a person.)
+ * POST   /api/cms/people/details            body PersonDetailsQuery -> PersonDetails, also on a site without accounts
+ * POST   /api/cms/people/details/delete     body DeletePersonDetails -> { deleted: true }
+ * (Person ids are UUIDs, so "import", "invite" and "details" never name a person.)
  */
 export default withApi(["GET", "DELETE", "POST"], async (request, response) => {
   const actor = requireOperator(request, "people");
-  requireFeature("auth");
-  requireShopWriteOwner();
   const [personId, action, ...rest] = segmentsFrom(request.query.path);
   if (!personId || rest.length > 0) throw new ApiError(404, "not_found", "No such people route.");
+
+  // Someone who only sent a form has details too, so this needs no accounts on the site.
+  if (personId === "details" && (action === undefined || action === "delete")) {
+    if (request.method !== "POST") throw new ApiError(405, "method_not_allowed", "Use POST to look up or delete someone's details.");
+    if (!mayManageSubmissions(actor)) throw new ApiError(403, "forbidden", "A site administrator is required.");
+    if (action === undefined) ok(response, await personDetails(readJsonBody<PersonDetailsQuery>(request)));
+    else {
+      await deletePersonDetails(readJsonBody<DeletePersonDetails>(request));
+      ok(response, { deleted: true });
+    }
+    return;
+  }
+
+  requireFeature("auth");
+  requireShopWriteOwner();
 
   if (action === undefined && personId === "data-review") {
     if (request.method !== "POST") throw new ApiError(405, "method_not_allowed", "Use POST to review customer data.");

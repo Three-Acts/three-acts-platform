@@ -217,7 +217,8 @@ export const statusTextVariants = cv({
       published: ["text-cms-success"],
       draft: ["text-cms-draft"],
       not_published: ["text-cms-muted"],
-      queued_to_publish: ["text-cms-pending"]
+      queued_to_publish: ["text-cms-pending"],
+      queued_to_unpublish: ["text-cms-pending"]
     }
   }
 });

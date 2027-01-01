@@ -64,6 +64,9 @@ function unanswered(caughtError: unknown): boolean {
   return "message" in caughtError && !("code" in caughtError) && !(caughtError instanceof Error);
 }
 
+/** A form that books a time, before its body is checked. */
+const takesTime = (body: unknown) => typeof body === "string" ? body.includes('"booking"') : typeof body === "object" && body !== null && "booking" in body;
+
 export const withApi = (
   methods: string[],
   handler: ApiHandler,
@@ -76,7 +79,10 @@ export const withApi = (
         response.setHeader("Cache-Control", "no-store");
         // A cached directory may still list a site that was archived a moment ago.
         const includeArchived = workspace === "including-archived";
-        const fresh = includeArchived || /^\/api\/site\/(?:revision|readiness|features|staging)\/?(?:\?|$)/.test(request.url ?? "");
+        // A booking or an order must not slip through on settings from a few seconds ago, such as a day that was just closed.
+        const commits = request.method === "POST" && (/^\/api\/shop\/checkout\/?(?:\?|$)/.test(request.url ?? "") ||
+          (/^\/api\/forms\/submit\/?(?:\?|$)/.test(request.url ?? "") && takesTime(request.body)));
+        const fresh = includeArchived || commits || /^\/api\/site\/(?:revision|readiness|features|staging)\/?(?:\?|$)/.test(request.url ?? "");
         await withWorkspace(request, workspace !== "optional", () => {
           if (feature) requireFeature(feature);
           return handler(request, response);
