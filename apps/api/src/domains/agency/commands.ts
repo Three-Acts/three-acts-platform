@@ -36,6 +36,7 @@ import {
   requireSlug,
   requireWebsiteOrigin,
   RESERVED_WORKSPACE_KEYS,
+  SLUG_MAX,
   RESERVED_SITE_SLUGS
 } from "./values.js";
 
@@ -107,12 +108,27 @@ function requireWorkspaceRole(value: unknown): WorkspaceRole {
   return value;
 }
 
-/** A workspace address or key must not collide with any live key or address, or a retired key. */
+/** A workspace address must not collide with any live key or address. A deleted workspace's address is free again. */
 function assertWorkspaceAddressFree(doc: AgencyDocument, slug: string, except?: Workspace): void {
   // A workspace may always return to its own key as its address.
-  const taken = RESERVED_WORKSPACE_KEYS.has(slug) || doc.retiredWorkspaceKeys.includes(slug) ||
+  const taken = RESERVED_WORKSPACE_KEYS.has(slug) ||
     doc.workspaces.some((workspace) => workspace !== except && (workspace.key === slug || workspace.slug === slug));
   if (taken) throw conflict("address_taken", "Another workspace already uses this address.", "slug");
+}
+
+/**
+ * The permanent key for a new workspace: its address, or that address with a
+ * number when a deleted workspace had it as its key. Databases, files and
+ * deployments under a deleted key still exist, so a new workspace never gets it.
+ */
+function newWorkspaceKey(doc: AgencyDocument, slug: string): string {
+  const used = new Set([...doc.retiredWorkspaceKeys, ...doc.workspaces.flatMap(({ key, slug: address }) => [key, address])]);
+  let key = slug;
+  for (let number = 2; used.has(key); number++) {
+    const suffix = `-${number}`;
+    key = slug.slice(0, SLUG_MAX - suffix.length).replace(/-$/, "") + suffix;
+  }
+  return key;
 }
 
 function recordActivity(doc: AgencyDocument, context: CommandContext, entry: Omit<Activity, "id" | "at" | "actorId">): void {
@@ -447,7 +463,7 @@ export const createWorkspace: Command<{ name: unknown; slug: unknown }, Workspac
   const name = requireName("name", input.name, "name for the workspace");
   const slug = requireSlug("slug", input.slug);
   assertWorkspaceAddressFree(doc, slug);
-  const workspace: Workspace = { key: slug, slug, name, createdAt: context.now, sites: [], members: [], retiredSiteSlugs: [] };
+  const workspace: Workspace = { key: newWorkspaceKey(doc, slug), slug, name, createdAt: context.now, sites: [], members: [], retiredSiteSlugs: [] };
   doc.workspaces.push(workspace);
   return workspace;
 };
@@ -464,7 +480,6 @@ export const updateWorkspace: Command<UpdateWorkspaceInput, Workspace> = (doc, c
     const slug = requireSlug("slug", input.slug);
     if (slug !== workspace.slug) {
       assertWorkspaceAddressFree(doc, slug, workspace);
-      if (workspace.slug !== workspace.key) doc.retiredWorkspaceKeys.push(workspace.slug);
       workspace.slug = slug;
     }
   }
@@ -482,7 +497,6 @@ export const deleteWorkspace: Command<{ key: unknown; validateRemoval?: (workspa
   input.validateRemoval?.(workspace);
   doc.workspaces = doc.workspaces.filter((candidate) => candidate !== workspace);
   doc.retiredWorkspaceKeys.push(workspace.key);
-  if (workspace.slug !== workspace.key) doc.retiredWorkspaceKeys.push(workspace.slug);
   doc.invitations = doc.invitations.flatMap((invitation) => {
     if (invitation.target.kind === "workspace") return invitation.target.workspaceKey === workspace.key ? [] : [invitation];
     const workspaceKeys = invitation.target.workspaceKeys.filter((key) => key !== workspace.key);
