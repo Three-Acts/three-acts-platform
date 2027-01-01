@@ -70,6 +70,9 @@ export function directory({ request, read, create, change }) {
     ({ workspace, site, ...body }) => agency(ws({ workspace }) + "/sites", "POST", { slug: site, ...body }));
   change("retry_site_setup", "Resume a failed website setup using only previously recorded resources and the original repository visibility.",
     { ...site, ...confirm }, a => agency(website(a) + "/provision", "POST", { confirm: true }));
+  change("connect_site", "Connect a website that Source didn’t create to the GitHub repository and the two Vercel projects it already has, so that it can be staged and published from Source. Its live address must already serve this site. Names default to the site slug, and the slug with -staging. Replaces the staging and payment keys in those projects. Content doesn’t change and nothing is built.",
+    { ...site, repository: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/).optional(), production: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/).optional(), staging: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/).optional(), ...confirm },
+    ({ workspace, site, ...body }) => agency(website({ workspace, site }) + "/connect", "POST", body));
   change("delete_site", "Retire a website from Source.", { ...site, ...confirm }, a => agency(website(a), "DELETE"));
   read("get_site_features", "Read site capabilities and inherited settings.", site, a => agency(website(a) + "/features"));
   change("set_site_features", "Replace features. Shared CMS supports forms and analytics. Null restores inheritance. A feature that still holds forms, products, customers or an analytics provider can't be switched off.",

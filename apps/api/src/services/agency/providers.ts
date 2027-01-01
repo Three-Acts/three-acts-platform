@@ -12,7 +12,7 @@ type Project = {
   id: string; accountId: string; name: string; createdAt?: number; framework?: string | null; installCommand?: string | null;
   link?: { type: string; org: string; repo: string; repoId: number; productionBranch: string };
 };
-type ProjectDomains = { domains?: { name: string; verified: boolean; redirect?: string | null }[]; pagination?: { next?: number | null } };
+type ProjectDomains = { domains?: { name: string; verified: boolean; redirect?: string | null; gitBranch?: string | null; customEnvironmentId?: string | null }[]; pagination?: { next?: number | null } };
 
 const labels: Record<HostingProvider, string> = { github: "GitHub", vercel: "Vercel", cloudflare: "Cloudflare" };
 
@@ -210,8 +210,11 @@ export async function createProject(host: SiteHosting, name: string) {
   return p.id;
 }
 
+/** GitHub names ignore case, and Vercel keeps the spelling from when it was connected. The ID is the proof. */
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
 function linked(host: SiteHosting, p: Project) {
-  return Boolean(host.repoId && p.link?.type === "github" && p.link.org === host.org && p.link.repo === host.repo &&
+  return Boolean(host.repoId && p.link?.type === "github" && sameName(p.link.org, host.org) && sameName(p.link.repo, host.repo) &&
     Number(p.link.repoId) === host.repoId && p.link.productionBranch === "main");
 }
 
@@ -310,18 +313,61 @@ export async function configureProject(host: SiteHosting, workspace: string, slu
   await Promise.all(Object.entries(values).map(([key, value]) => setEnv(id, key, value, ["production", "preview"])));
   const npmrc = packageAccess();
   if (npmrc) await setEnv(id, "NPM_RC", npmrc, ["production", "preview"], true);
-  const secret = staging ? buildCredential(workspace + "/" + slug, id) : paymentCredential(workspace + "/" + slug, id);
-  if (!secret) throw new ApiError(503, "hosting_unavailable", "Set SOURCE_STAGING_KEY on the API.");
+  await setSiteKeys(host, workspace + "/" + slug, staging);
   if (staging) {
-    await setEnv(id, "STAGING_CONTENT_SECRET", secret, ["production"], true);
     await setEnv(id, "CONTENT_SOURCE", "staging", ["production"]);
     await setEnv(id, "CONTENT_SOURCE", "api", ["preview"]);
   } else {
-    // Previews and staging get no key, so nobody can pay there.
-    await setEnv(id, "PAYMENT_SITE_SECRET", secret, ["production"], true);
     await setEnv(id, "CONTENT_SOURCE", "api", ["production", "preview"]);
   }
   return origin;
+}
+
+type ExistingSite = { repository: string; production: string; staging: string; siteUrl?: string };
+
+/** Reads the repository and projects of a website that Source didn't create. Changes nothing. */
+export async function findExisting({ repository, production, staging, siteUrl }: ExistingSite) {
+  const { org, team } = policy();
+  const repo = await call<Repository>("github", "/repos/" + org + "/" + repository);
+  const [owner, name] = repo?.full_name.split("/") ?? [];
+  if (!repo || owner !== org || !name || !Number.isSafeInteger(repo.id)) stop("github", `${org}/${repository} on GitHub was moved or renamed. Use its current name.`);
+  if (repo.default_branch !== "main") stop("github", `${org}/${name} must use main as its default branch.`);
+  const host: SiteHosting = { org, team, repo: name, repoId: repo.id, visibility: repo.private ? "private" : "public", state: "ready", step: "complete" };
+
+  const project = async (projectName: string) => {
+    const p = await lookUpProject(projectName);
+    if (!p) stop("vercel", `Vercel has no project named ${projectName} in the agency’s team.`);
+    await checkLink(host, p.id);
+    const list = await call<ProjectDomains>("vercel", "/v9/projects/" + p.id + "/domains?limit=100");
+    if (!Array.isArray(list?.domains) || list.pagination?.next != null) stop("vercel", `Vercel didn’t give the full list of addresses of ${projectName}. Try again.`);
+    const serving = list.domains.filter(d => d.verified && !d.redirect && !d.gitBranch && !d.customEnvironmentId).map(d => "https://" + d.name);
+    const aliases = serving.filter(address => address.endsWith(".vercel.app"));
+    return { id: p.id, serving, aliases };
+  };
+  const [live, stage] = await Promise.all([project(production), project(staging)]);
+  if (live.id === stage.id) stop("vercel", "Production and staging need separate Vercel projects.");
+  const only = (aliases: string[], projectName: string) => aliases.length === 1 ? aliases[0] :
+    stop("vercel", aliases.length ? `${projectName} has several vercel.app addresses. Keep the one it should use.` : `${projectName} has no vercel.app address. Add one in Vercel.`);
+  if (stage.serving.length !== stage.aliases.length) stop("vercel", `Remove the custom domains from the Vercel project ${staging}. Staging only uses its vercel.app address.`);
+  const productionUrl = siteUrl && live.aliases.includes(siteUrl) ? siteUrl : only(live.aliases, production);
+  return {
+    host: { ...host, productionId: live.id, stagingId: stage.id, productionUrl, stagingUrl: only(stage.aliases, staging) },
+    siteUrl: siteUrl && live.serving.includes(siteUrl) ? siteUrl : productionUrl
+  };
+}
+
+/** The keys Source works out for a website's projects. Each project uses its key from its next build. */
+async function setSiteKeys(host: SiteHosting, identity: string, staging: boolean) {
+  const id = (staging ? host.stagingId : host.productionId)!;
+  const secret = staging ? buildCredential(identity, id) : paymentCredential(identity, id);
+  if (!secret) throw new ApiError(503, "hosting_unavailable", "Set SOURCE_STAGING_KEY on the API.");
+  // Previews and staging get no payment key, so nobody can pay there.
+  await setEnv(id, staging ? "STAGING_CONTENT_SECRET" : "PAYMENT_SITE_SECRET", secret, ["production"], true);
+}
+
+export async function connectProjects(host: SiteHosting, identity: string) {
+  await setSiteKeys(host, identity, true);
+  await setSiteKeys(host, identity, false);
 }
 
 type Deployment = { id: string; projectId?: string; meta?: Record<string, string> };
