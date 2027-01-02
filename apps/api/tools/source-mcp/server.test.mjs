@@ -232,6 +232,7 @@ test("every advertised tool makes its documented scoped request and rejects miss
   await check("add_annotation", { ...site, ...note }, "POST", notes, note);
   await check("update_annotation", { ...site, annotationId: "4", ...note }, "PATCH", notes + "/4", note);
   await check("delete_annotation", { ...site, annotationId: "4" }, "DELETE", notes + "/4");
+  await check("get_analytics_property", site, "GET", "/api/cms/analytics/property");
   const report = { ...site, report: "form-pages", from: days.from, to: days.to, filters: { form, page: "/a:b" } };
   const rows = await check("read_report", { ...report, limit: 2 }, "GET", "/api/cms/analytics");
   assert.deepEqual(rows, { rows: [1, 2], before: [4, 5], totalRows: 3 });

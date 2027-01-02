@@ -126,7 +126,7 @@ Rich-text fields take a small Markdown subset: `##` and `###` headings, `- ` and
 | Forms and bookings | `get_form_settings`, `update_form_settings`, `mark_submission`, `get_booking_availability`, `add_booking`, `move_booking`, `cancel_booking` |
 | Publication history | `list_versions`, `get_version`, `restore_item_version`, `review_site_restore`, `restore_site_version` |
 | Publishing | `get_publishing`, `review_queue`, `publish_site`, `publish_items`, `preview_on_staging`, `prepare_deployment`, `deploy_site`, `get_deployment_status` |
-| Analytics | `read_report`, `list_annotations`, `add_annotation`, `update_annotation`, `delete_annotation` |
+| Analytics | `read_report`, `get_analytics_property`, `list_annotations`, `add_annotation`, `update_annotation`, `delete_annotation` |
 | Domains | `add_domain`, `verify_domain`, `set_primary_domain`, `reconcile_domain`, `remove_domain` |
 | Workspace access | `list_members`, `invite_editor`, `invite_workspace_member`, `restrict_editor`, `grant_workspace_access`, `set_member_role`, `remove_member` |
 | Agency team | `list_team`, `invite_teammate`, `update_teammate`, `remove_teammate`, `resend_invitation`, `revoke_invitation` |

@@ -92,7 +92,7 @@ const GROUPS: [Name[], string][] = [
   [editors, "get_site_features list_collections list_items get_item create_item update_item delete_item export_items import_items review_unpublish set_item_status " +
     "list_pages create_page update_page delete_page get_site_settings create_site_settings update_site_settings list_assets upload_asset update_asset replace_asset delete_asset get_asset_uses " +
     "list_item_edits restore_item_edit redirect_old_address get_publishing review_queue publish_site publish_items preview_on_staging prepare_deployment deploy_site get_deployment_status " +
-    "read_report list_annotations add_annotation update_annotation delete_annotation"]
+    "read_report get_analytics_property list_annotations add_annotation update_annotation delete_annotation"]
 ];
 const expected = new Map(GROUPS.flatMap(([names, tools]) => tools.split(" ").map(tool => [tool, names] as const)));
 

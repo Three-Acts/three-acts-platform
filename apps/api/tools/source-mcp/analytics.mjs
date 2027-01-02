@@ -13,6 +13,7 @@ const breakdowns = ["form-pages", "form-sources", "form-countries", "form-device
 const value = z.string().min(1).max(500).optional();
 
 export function analytics({ request, read, create, change }) {
+  read("get_analytics_property", "Read which Google Analytics property the reports come from: its name and number.", site, a => request(a, cms + "/analytics/property"));
   read("read_report", "Read a visitor report for a period of up to two years, with the same number of days before it under before. overview has one row for each day and totals. " +
     "A report that starts with form- needs form, and one that starts with landing- needs landing. Shares such as engaged are between 0 and 1, and time is in seconds. " +
     "submissions are what Source received without spam, and provider is what Google Analytics counted. unavailable says why Google's part is missing.",
