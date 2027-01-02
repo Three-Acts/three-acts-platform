@@ -23,8 +23,49 @@ env:
   VERCEL_SCOPE: craig-chihururu
 
 jobs:
+  # After a merge: did a pull request already pass the three jobs below with exactly these files? Then main skips them.
+  # Without proof, or if GitHub doesn't answer, they all run. Run workflow on main always runs them.
+  tested:
+    name: Look for a pull request that tested this code
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      passed: ${{ steps.find.outputs.passed }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The tree is Git's fingerprint of every file, this workflow included. Names and commits don't count.
+          # The job "passed" below leaves an artifact named after it.
+          find_run() {
+            local tree runs run
+            tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)" || return 1
+            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ci-passed-$tree&per_page=100" --jq '.artifacts[] | select(.expired | not) | .workflow_run.id')" || return 1
+            for run in $runs; do
+              # A fork, another workflow or a run that didn't pass proves nothing.
+              if [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.event == "pull_request" and .conclusion == "success" and .path == ".github/workflows/ci.yml" and .head_repository.id == .repository.id')" = true ]; then
+                echo "$run"
+                return 0
+              fi
+            done
+            return 1
+          }
+          if run="$(find_run)"; then
+            echo "::notice::The same code passed in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run, so the checks don't run again."
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No pull request passed with exactly this code, so every check runs."
+          fi
+
   checks:
     name: Typecheck, lint, test and build
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -81,6 +122,8 @@ jobs:
 
   database:
     name: Shared site isolation and MCP
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -106,6 +149,8 @@ jobs:
 
   browser:
     name: Browser suite
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -151,6 +196,31 @@ jobs:
           path: apps/source/output/browser-suite
           retention-days: 7
 
+  # On a pull request: note which files passed, for "tested" above. The merge is tested, not the branch alone.
+  passed:
+    name: Remember that this code passed
+    needs: [checks, database, browser]
+    # A job after a skipped one needs its own condition, or GitHub skips it too. "tested" is skipped here.
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      && needs.checks.result == 'success' && needs.database.result == 'success' && needs.browser.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - id: tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)"
+          echo "$tree" > tree.txt
+          echo "sha=$tree" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-passed-${{ steps.tree.outputs.sha }}
+          path: tree.txt
+          retention-days: 7
+          overwrite: true
+
   # On a pull request: list what the merge will run on the shared database. It only reads.
   database-plan:
     name: Database updates to come
@@ -176,12 +246,16 @@ jobs:
           fi
           node scripts/update-database.mjs --plan
 
-  # From here on, only for main: every check above, then the build on Vercel, then the database, then the release.
+  # From here on, only for main: every check above (here or on the pull request), then the build on Vercel, then the database, then the release.
   # See docs/releasing.md.
   ready:
     name: Ready to release
-    needs: [checks, database, browser]
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [tested, checks, database, browser]
+    # Every check passed here, or "tested" found that they all passed on the pull request.
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && (needs.tested.outputs.passed == 'true'
+      || (needs.checks.result == 'success' && needs.database.result == 'success' && needs.browser.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -211,7 +285,7 @@ jobs:
   build:
     name: Build on Vercel
     needs: ready
-    if: needs.ready.outputs.deploy == 'true'
+    if: ${{ !cancelled() && needs.ready.result == 'success' && needs.ready.outputs.deploy == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -266,6 +340,7 @@ jobs:
   release:
     name: Release
     needs: [build, update-database]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.update-database.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
