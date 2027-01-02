@@ -23,7 +23,7 @@ const entries = Object.entries(siteSeed);
 
 describe("site seed", () => {
   it("covers the site collections with realistic volumes", () => {
-    assert.deepEqual(Object.keys(siteSeed).sort(), ["form-submissions", "media-library", "page-settings", "redirect-rules", "site-settings"]);
+    assert.deepEqual(Object.keys(siteSeed).sort(), ["asset-folders", "form-submissions", "media-library", "page-settings", "redirect-rules", "site-settings"]);
     assert.equal(siteSeed["site-settings"].length, 1);
     assert.ok(siteSeed["redirect-rules"].length >= 40);
     assert.ok(siteSeed["media-library"].length >= 60);

@@ -459,6 +459,14 @@ class SharedStore implements CmsDataStore {
       return engine.get(row.id);
     }).then(({ result }) => result);
   }
+  /** For collections without a publish workflow or history: nothing is journalled here. */
+  updateRecords(c: CmsCollection, records: CmsRecord[]) {
+    return this.edit(c, engine => {
+      // Checked before any changes, so a refusal saves nothing.
+      if (records.some(({ id, modifiedAt }) => engine.get(id)?.modifiedAt !== modifiedAt)) return "conflict";
+      return records.map(record => engine.update(record, record.modifiedAt) as CmsRecord);
+    });
+  }
   deleteRecord(c: CmsCollection, id: string, expectedModifiedAt?: string) {
     return this.edit(c, engine => engine.delete(id, expectedModifiedAt));
   }

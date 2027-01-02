@@ -1,7 +1,7 @@
 import { assetFileUrls, MAX_DIRECT_ASSET_UPLOAD_BYTES, type CmsRecord, type CmsRecordValue } from "../../cms/types";
 
-/** The panel's kinds. Everything that isn't an image or a video is a document. */
-export type AssetKind = "image" | "video" | "document";
+/** The panel's kinds, the same four as the folders in storage. Everything else is a document, listed as Files. */
+export type AssetKind = "image" | "video" | "audio" | "document";
 
 const EXTENSION_TYPES: Record<string, string> = {
   jpg: "image/jpeg",
@@ -56,6 +56,7 @@ export function mediaTypeOf(fileType: string, name: string): string {
 export function assetKindOf(mediaType: string): AssetKind {
   if (mediaType.startsWith("image/")) return "image";
   if (mediaType.startsWith("video/")) return "video";
+  if (mediaType.startsWith("audio/")) return "audio";
   return "document";
 }
 
@@ -75,6 +76,15 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
 }
 
+/** 0:07, 12:30, 1:02:05. */
+export function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  const whole = Math.max(1, Math.round(seconds));
+  const [hours, minutes, rest] = [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60];
+  const two = (value: number) => String(value).padStart(2, "0");
+  return hours ? `${hours}:${two(minutes)}:${two(rest)}` : `${minutes}:${two(rest)}`;
+}
+
 export type Asset = {
   id: string;
   name: string;
@@ -89,6 +99,8 @@ export type Asset = {
   width: number;
   height: number;
   uploadedAt: string;
+  /** The ID of its folder; empty at the top. */
+  folder: string;
   record: CmsRecord;
 };
 
@@ -114,13 +126,14 @@ export function toAsset(record: CmsRecord): Asset {
     width: number(values.width),
     height: number(values.height),
     uploadedAt: text(values.uploadedAt) || record.createdAt,
+    folder: text(values.folder),
     record
   };
 }
 
 /** "Image · JPEG", "Video · MP4", "Audio · MP3", "Document · PDF". */
 export function typeLabel(asset: Pick<Asset, "kind" | "mediaType" | "name">): string {
-  const kind = asset.kind === "image" ? "Image" : asset.kind === "video" ? "Video" : asset.mediaType.startsWith("audio/") ? "Audio" : "Document";
+  const kind = { image: "Image", video: "Video", audio: "Audio", document: "Document" }[asset.kind];
   const format = TYPE_LABELS[asset.mediaType] ?? extensionOf(asset.name).toUpperCase();
   return format ? `${kind} · ${format}` : kind;
 }

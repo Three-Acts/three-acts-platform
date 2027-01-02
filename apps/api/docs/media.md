@@ -13,6 +13,10 @@ All uploads go through `POST /api/cms/collections/:collectionId/assets/:fieldKey
 - Removing a file from an item, or deleting the item, leaves the file in Assets, where **Filter & sort → Not used** finds it. Delete it there, then publish, to take it offline. An asset that something still uses can't be deleted.
 - Files that visitors send with a form stay with their submission and never enter the Media Library. A workspace's logo belongs to the agency, not to a website, so it isn't an asset either.
 
+### Folders
+
+Staff can arrange Assets in folders, and put folders inside folders. They are items of the `asset-folders` collection with a `name`, a `parent` and a `color`, and an asset names its folder in `folder`. They are only for finding files: nothing moves in storage, every address stays the same and nothing needs publishing. Removing a folder in Source moves what is in it one level up. An asset that names a folder that is gone shows at the top.
+
 ### How soon a deleted file is gone
 
 Deleting an asset removes its file from storage after the next publish is live. Cloudflare keeps its own copies. Uploads carry `s-maxage=3600`, so Cloudflare checks storage again after an hour and stops serving a deleted file. To take one down sooner, purge its address in Cloudflare under **Caching → Configuration → Custom Purge**. A browser that already loaded a file can keep its own copy either way.

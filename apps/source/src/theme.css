@@ -75,6 +75,15 @@
   --color-cms-connection-line: #70528F;
   --color-cms-connection-hover: #392C49;
 
+  /* What someone can colour a folder in Assets. Only ever its icon, so none of them means a status. */
+  --color-cms-folder-red: #E5695B;
+  --color-cms-folder-orange: #E8995A;
+  --color-cms-folder-yellow: #E3C95B;
+  --color-cms-folder-green: #77C593;
+  --color-cms-folder-blue: #6FAEF2;
+  --color-cms-folder-purple: #B695EA;
+  --color-cms-folder-pink: #E795BE;
+
   /* Dense-tool type scale: 11.5px navigation, labels and controls, as requested.
    * Headings retain hierarchy; rich-text body matches other fields.
    * Spacing stays on the compact grid. */

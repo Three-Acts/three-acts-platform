@@ -121,7 +121,7 @@ Rich-text fields take a small Markdown subset: `##` and `###` headings, `- ` and
 | Live data | `list_live_definitions`, `set_live_definition`, `list_live_values`, `update_live_value` |
 | Items | `list_collections`, `list_items`, `get_item`, `create_item`, `update_item`, `delete_item`, `import_items`, `export_items`, `review_unpublish`, `set_item_status`, `list_item_edits`, `restore_item_edit`, `redirect_old_address` |
 | Pages and SEO | `list_pages`, `create_page`, `update_page`, `delete_page`, `get_site_settings`, `create_site_settings`, `update_site_settings` |
-| Media | `list_assets`, `upload_asset`, `update_asset`, `replace_asset`, `delete_asset`, `get_asset_uses` |
+| Media | `list_assets`, `upload_asset`, `update_asset`, `replace_asset`, `delete_asset`, `move_assets`, `get_asset_uses` |
 | Private files | `list_private_files`, `upload_private_file`, `delete_private_file` |
 | Forms and bookings | `get_form_settings`, `update_form_settings`, `mark_submission`, `get_booking_availability`, `add_booking`, `move_booking`, `cancel_booking` |
 | Publication history | `list_versions`, `get_version`, `restore_item_version`, `review_site_restore`, `restore_site_version` |

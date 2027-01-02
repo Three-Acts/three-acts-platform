@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from "react";
-import { ArrowSquareOutIcon, ArrowsClockwiseIcon, CopyIcon, DownloadIcon, FileIcon, FileTextIcon, FilmStripIcon, ImageIcon, UploadIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, ArrowsClockwiseIcon, CopyIcon, DotsThreeIcon, DownloadIcon, FolderPlusIcon, UploadIcon, XIcon } from "@phosphor-icons/react";
 import { ApiRequestError } from "@three-acts/sdk";
+import { Menu } from "@base-ui/react/menu";
 import { cn } from "../../lib/class-names";
 import { formatDateTime } from "../../lib/format";
 import { plural } from "../../lib/plural";
@@ -13,7 +14,7 @@ import type { CmsCollectionSummary, CmsRecord } from "../../cms/types";
 import { assetEdits, type AssetEdit } from "./asset-edits";
 import { prepareLibraryFile } from "./asset-uploads";
 import { onLibraryUpload, reportFromClosedSite, trackLibraryUpload, uploadScreen } from "./library-uploads";
-import { Bar, BareIconButton, Button, Checkbox, ConfirmDialog, DetailList, DetailRow, focusRing, FormField, iconButtonVariants, NavItem, ScrollArea, Section, Select, Textarea, Tooltip, useToast } from "../atoms";
+import { Bar, BareIconButton, Button, Checkbox, ConfirmDialog, DetailList, DetailRow, focusRing, FormField, iconButtonVariants, MenuPopup, NavItem, ScrollArea, Section, Select, Textarea, Tooltip, useToast } from "../atoms";
 import { Toggle } from "../atoms/editor";
 import * as SitePanel from "../site/site-panel";
 import * as Toolbar from "../workspace/toolbar";
@@ -34,7 +35,11 @@ import {
   type AssetSort
 } from "./asset-files";
 import { copyText } from "../../lib/copy-text";
+import { ASSET_FOLDERS, folderAndInside, folderLabel, folderPath, moveAssets, TOP, toFolders, type AssetFolder, type FolderValues } from "./asset-folders";
+import { AssetPreview, KindIcon, Thumbnail } from "./asset-preview";
 import { AssetUsage, type OpenAssetUse } from "./asset-usage";
+import { readDropped, type DroppedFile } from "./dropped-files";
+import { DropPlace, FolderCard, FolderDialog, FolderMenu, FolderMenuItems, folderOptions, FolderTree, type Carried, type FolderActions, type FolderDrag } from "./folder-parts";
 import { describeUses } from "./asset-uses";
 import { PrivateAssetsView } from "./private-assets-view";
 import { useAssetUses } from "./use-asset-uses";
@@ -43,7 +48,8 @@ const KINDS: Array<{ id: AssetKind | "all"; label: string; title: string }> = [
   { id: "all", label: "All assets", title: "All assets" },
   { id: "image", label: "Images", title: "Images" },
   { id: "video", label: "Videos", title: "Videos" },
-  { id: "document", label: "Documents", title: "Documents" }
+  { id: "audio", label: "Audio", title: "Audio" },
+  { id: "document", label: "Files", title: "Files" }
 ];
 
 const filterOptions: Array<ViewOption<AssetFilter>> = [
@@ -65,13 +71,15 @@ type PendingUpload = {
   key: string;
   file: File;
   failed: boolean;
+  folder: string;
   create: () => Promise<CmsRecord>;
   retry?: { label: string; onClick: () => void };
 };
 
 /**
- * The site's files: the Assets panel (kinds with counts), the grid with
- * search, filter and sort, Select for bulk download and delete, uploads by
+ * The site's files: the Assets panel (kinds with counts, then folders), the
+ * grid with search, filter and sort. All assets shows the folders and the files
+ * outside them; searching or filtering looks through the folders too. Select for bulk download and delete, uploads by
  * button or drop, and the open asset's details beside the grid.
  */
 export function AssetsView({ collection, initialRecordId, onOpenRecord }: { collection: CmsCollectionSummary; initialRecordId?: string; onOpenRecord: OpenAssetUse }) {
@@ -86,6 +94,11 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
   const [records, setRecords] = useState<CmsRecord[] | null>(null);
   const [loadError, setLoadError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  const [folderRecords, setFolderRecords] = useState<CmsRecord[] | null>(null);
+  const [folderId, setFolderId] = useState(TOP);
+  const [folderDialog, setFolderDialog] = useState<{ folder?: AssetFolder; parent: string; moving?: Asset[] } | null>(null);
+  const [removingFolder, setRemovingFolder] = useState<AssetFolder | null>(null);
+  const carried = useRef<Carried | null>(null);
   const [kind, setKind] = useState<AssetKind | "all">("all");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<AssetFilter>("all");
@@ -122,6 +135,8 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
       .catch((error: unknown) => {
         if (active) setLoadError(describeCmsError(error));
       });
+    // Without them every file still shows, and there is nothing to put files in.
+    data.listRecords(ASSET_FOLDERS).then(({ records: loaded }) => { if (active) setFolderRecords(loaded); }, () => undefined);
     return () => { active = false; };
   }, [attempt, collection.id, data, edits]);
 
@@ -131,13 +146,18 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
   });
   useLiveChanges(collection.id, async () => {
     if (!records || removing) return false;
-    const { records: latest } = await data.listRecords(collection.id);
+    const [{ records: latest }, latestFolders] = await Promise.all([
+      data.listRecords(collection.id),
+      folderRecords ? data.listRecords(ASSET_FOLDERS).then((result) => result.records) : null
+    ]);
     // A file arrived or was deleted here meanwhile.
     if (shownRecords.current !== records) return false;
     // All of these are in the list by now. One that isn't was deleted elsewhere.
     arrived.current.clear();
     edits.refresh(latest);
     setRecords(latest);
+    // A folder made here meanwhile isn't in this list. The next change brings the rest.
+    if (latestFolders) setFolderRecords((current) => current === folderRecords ? latestFolders : current);
     return true;
   });
 
@@ -157,21 +177,46 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
 
   const assets = useMemo(() => (records ?? []).map((record) => toAsset(changes.get(record.id)?.record ?? record)), [records, changes]);
   const counts = useMemo(() => {
-    const byKind = { all: assets.length, image: 0, video: 0, document: 0 };
+    const byKind = { all: assets.length, image: 0, video: 0, audio: 0, document: 0 };
     for (const asset of assets) byKind[asset.kind] += 1;
     return byKind;
   }, [assets]);
   const { lookup: everyUse, retry: checkUsesAgain } = useAssetUses(filter === "unused" ? assets : []);
   const used = useMemo(() => filter === "unused" && everyUse?.complete ? new Set(everyUse.uses.map(({ assetUrl }) => assetUrl)) : undefined, [everyUse, filter]);
-  const shown = useMemo(() => viewAssets(assets, { filter, kind, query, sort, used }), [assets, filter, kind, query, sort, used]);
-  const total = counts[kind];
+  const folders = useMemo(() => toFolders(folderRecords ?? []), [folderRecords]);
+  const folder = folders.find(({ id }) => id === folderId);
+  const here = folder ? folderId : TOP;
+  // A file whose folder is gone is at the top.
+  const inFolders = useMemo(() => {
+    const known = new Set(folders.map(({ id }) => id));
+    const within = new Map<string, Asset[]>(folders.map(({ id }) => [id, []]));
+    const top: Asset[] = [];
+    const direct = new Map<string, Asset[]>([[TOP, top]]);
+    for (const asset of assets) {
+      const at = known.has(asset.folder) ? asset.folder : TOP;
+      if (at === TOP) { top.push(asset); continue; }
+      direct.set(at, [...direct.get(at) ?? [], asset]);
+      for (const { id } of folderPath(folders, at)) within.get(id)!.push(asset);
+    }
+    return { direct, within };
+  }, [assets, folders]);
+  const folderCounts = useMemo(() => new Map([...inFolders.within].map(([id, files]) => [id, files.length])), [inFolders]);
+  // Looking for something goes through the folders inside too. Otherwise each folder shows only its own files.
+  const looking = Boolean(query.trim()) || filter !== "all" || kind !== "all";
+  const reach = useMemo(() => looking
+    ? here === TOP ? assets : inFolders.within.get(here) ?? []
+    : inFolders.direct.get(here) ?? [], [assets, here, inFolders, looking]);
+  const shownFolders = looking ? [] : folders.filter(({ parent }) => parent === here);
+  const shown = useMemo(() => viewAssets(reach, { filter, kind, query, sort, used }), [reach, filter, kind, query, sort, used]);
+  const total = kind === "all" ? reach.length : counts[kind];
   const pendingEdit = openId ? changes.get(openId) : undefined;
   const open = assets.find((asset) => asset.id === openId)
     ?? (pendingEdit && pendingEdit.status !== "saved" ? toAsset(pendingEdit.record) : null);
-  const title = KINDS.find((entry) => entry.id === kind)?.title ?? "All assets";
+  const title = folder?.name ?? KINDS.find((entry) => entry.id === kind)?.title ?? "All assets";
   // Files on their way in follow the view too: the panel's kind and the search. A filter hides them (they have no alt text or flags yet).
-  const shownPending = pending.filter(({ file }) =>
+  const shownPending = pending.filter(({ file, folder: into }) =>
     filter === "all"
+    && (looking && here === TOP || into === here)
     && (kind === "all" || assetKindOf(mediaTypeOf(file.type, file.name)) === kind)
     && (!query.trim() || file.name.toLowerCase().includes(query.trim().toLowerCase()))
   );
@@ -179,16 +224,51 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
   // --- Uploads -------------------------------------------------------------
 
   async function upload(files: File[]) {
+    await uploadInto(files.map((file) => ({ file, folder: here })));
+  }
+
+  /** Folders dropped from a computer arrive as folders here, next to or inside the ones with the same names. */
+  async function uploadDropped(dropped: DroppedFile[]) {
+    if (!dropped.length) return;
+    if (!folderRecords) return upload(dropped.map(({ file }) => file));
+    let known = folders;
+    const files: Array<{ file: File; folder: string }> = [];
+    try {
+      for (const { file, folders: names } of dropped) {
+        // A file that can't be sent doesn't leave an empty folder behind.
+        let parent = here;
+        for (const name of assetFileProblem(file) ? [] : names) {
+          let match = known.find((entry) => entry.parent === parent && entry.name.toLowerCase() === name.trim().toLowerCase());
+          if (!match) {
+            const record = await data.createRecord(ASSET_FOLDERS, { name, parent, color: "" });
+            setFolderRecords((current) => [...current ?? [], record]);
+            match = toFolders([...known.map((entry) => entry.record), record]).find(({ id }) => id === record.id)!;
+            known = [...known, match];
+          }
+          parent = match.id;
+        }
+        files.push({ file, folder: parent });
+      }
+    } catch (error) {
+      toast.push({ tone: "error", emphasis: "tinted", title: "The folder wasn’t uploaded", description: describeCmsError(error) });
+      return;
+    }
+    await uploadInto(files);
+  }
+
+  async function uploadInto(chosen: Array<{ file: File; folder: string }>) {
+    const files = chosen.map(({ file }) => file);
     const unsendable = files.flatMap((file) => assetFileProblem(file) ?? []);
     if (unsendable.length > 0) {
       toast.push({ tone: "warning", emphasis: "tinted", title: unsendable.length === 1 ? "That file wasn’t uploaded." : `${unsendable.length} files weren’t uploaded.`, description: unsendable.join(" "), duration: 8000 });
     }
-    const sendable = files.filter((file) => !assetFileProblem(file));
+    const sendable = chosen.filter(({ file }) => !assetFileProblem(file));
     if (sendable.length === 0) return;
 
-    await send(sendable.map((file) => ({
-      key: crypto.randomUUID(), file, failed: false, create: prepareLibraryFile(backend, collection.id, file).create
-    })));
+    await send(sendable.map(({ file, folder: into }) => {
+      const { create } = prepareLibraryFile(backend, collection.id, file);
+      return { key: crypto.randomUUID(), file, folder: into, failed: false, create: () => create(into) };
+    }));
   }
 
   async function send(batch: PendingUpload[]) {
@@ -281,15 +361,105 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
       dragDepth.current = 0;
       setDragging(false);
       if (records === null) return;
-      // A dropped folder arrives as a file that can't be read.
-      const folders = new Set([...event.dataTransfer.items].flatMap((item) => {
-        const entry = item.kind === "file" ? item.webkitGetAsEntry() : null;
-        return entry?.isDirectory ? [entry.name] : [];
-      }));
-      if (folders.size > 0) {
-        toast.push({ tone: "warning", emphasis: "tinted", title: "Folders can’t be uploaded.", description: "Open the folder and drop the files in it.", duration: 8000 });
+      if (!event.dataTransfer.types.includes("Files")) return;
+      readDropped(event.dataTransfer).then(uploadDropped, () =>
+        toast.push({ tone: "error", emphasis: "tinted", title: "Those files couldn’t be read", description: "Check that they are still on this computer, then drop them again." }));
+    }
+  };
+
+  // --- Folders ---------------------------------------------------------------
+
+  async function saveFolder(values: FolderValues, { folder: changed, moving }: { folder?: AssetFolder; moving?: Asset[] }): Promise<string | undefined> {
+    try {
+      const saved = changed
+        ? await data.saveRecord(ASSET_FOLDERS, { ...changed.record, values: { ...changed.record.values, ...values } }, { expectedModifiedAt: changed.record.modifiedAt })
+        : await data.createRecord(ASSET_FOLDERS, values);
+      setFolderRecords((current) => [...(current ?? []).filter(({ id }) => id !== saved.id), saved]);
+      if (moving) void move(moving, saved.id, values.name);
+    } catch (error) {
+      return describeCmsError(error);
+    }
+  }
+
+  async function putAssets(files: Asset[], into: string) {
+    const saved = await moveAssets({ apiFetch, backend, collectionId: collection.id, records: files.map(({ record }) => record), folder: into });
+    const byId = new Map(saved.map((record) => [record.id, record]));
+    edits.refresh(saved);
+    for (const [id, record] of byId) if (arrived.current.has(id)) arrived.current.set(id, record);
+    setRecords((current) => current?.map((record) => byId.get(record.id) ?? record) ?? current);
+  }
+
+  async function move(files: Asset[], into: string, name = folderLabel(folders, into)) {
+    const moving = files.filter((asset) => asset.folder !== into);
+    if (!moving.length) return;
+    if (moving.some(({ id }) => busy(id))) {
+      toast.push({ tone: "warning", emphasis: "tinted", title: "Wait until these files are saved, then move them.", duration: 5000 });
+      return;
+    }
+    try {
+      await putAssets(moving, into);
+      clearSelectionNotice();
+      setSelected(null);
+      const what = moving.length === 1 ? moving[0].name : plural(moving.length, "file");
+      toast.push({ tone: "success", title: into === TOP ? `${what} moved out of ${moving.length === 1 ? "its folder" : "their folders"}` : `${what} moved to ${name}`, duration: 3500 });
+    } catch (error) {
+      toast.push({ tone: "error", emphasis: "tinted", title: moving.length === 1 ? `${moving[0].name} wasn’t moved` : "The files weren’t moved", description: describeCmsError(error) });
+      // Some may have been, and another person's change is why it was refused.
+      setAttempt((value) => value + 1);
+    }
+  }
+
+  /** What is in the folder goes up one level first, so nothing is ever lost with it. */
+  async function removeFolder(target: AssetFolder) {
+    try {
+      const files = inFolders.direct.get(target.id) ?? [];
+      if (files.length) await putAssets(files, target.parent);
+      for (const child of folders.filter(({ parent }) => parent === target.id)) {
+        const saved = await data.saveRecord(ASSET_FOLDERS, { ...child.record, values: { ...child.record.values, parent: target.parent } }, { expectedModifiedAt: child.record.modifiedAt });
+        setFolderRecords((current) => current?.map((record) => record.id === saved.id ? saved : record) ?? current);
       }
-      void upload([...event.dataTransfer.files].filter(({ name }) => !folders.has(name)));
+      await data.deleteRecord(ASSET_FOLDERS, target.id);
+      setFolderRecords((current) => current?.filter(({ id }) => id !== target.id) ?? current);
+      setFolderId((current) => current === target.id ? target.parent : current);
+      toast.push({ tone: "success", title: `Removed ${target.name}`, duration: 3500 });
+    } catch (error) {
+      toast.push({ tone: "error", emphasis: "tinted", title: `${target.name} wasn’t removed`, description: describeCmsError(error) });
+      setAttempt((value) => value + 1);
+    }
+  }
+
+  const folderActions: FolderActions = {
+    open: (id) => go({ folder: id }),
+    create: (parent) => setFolderDialog({ parent }),
+    edit: (target) => setFolderDialog({ folder: target, parent: target.parent }),
+    remove: setRemovingFolder
+  };
+
+  const drag: FolderDrag = {
+    start: (event, what) => {
+      event.stopPropagation();
+      carried.current = what;
+      event.dataTransfer.effectAllowed = "move";
+      // Firefox starts no drag without data.
+      event.dataTransfer.setData("application/x-source-assets", "");
+    },
+    end: () => { carried.current = null; },
+    accepts: (into) => {
+      const what = carried.current;
+      if (!what || !folderRecords || removing) return false;
+      if ("assets" in what) return assets.some(({ id, folder: from }) => what.assets.includes(id) && from !== into);
+      return folders.some(({ id, parent }) => id === what.folder && parent !== into) && !folderAndInside(folders, what.folder).has(into);
+    },
+    drop: (into) => {
+      const what = carried.current;
+      carried.current = null;
+      if (!what) return;
+      if ("assets" in what) return void move(assets.filter(({ id }) => what.assets.includes(id)), into);
+      const target = folders.find(({ id }) => id === what.folder);
+      if (!target) return;
+      void saveFolder({ name: target.name, color: target.color, parent: into }, { folder: target }).then((problem) => {
+        if (problem) toast.push({ tone: "error", emphasis: "tinted", title: `${target.name} wasn’t moved`, description: problem });
+      });
     }
   };
 
@@ -386,14 +556,18 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
     toast.push({ tone: "info", title: "This asset was removed from the library", duration: 5000 });
   }
 
-  function switchKind(next: AssetKind | "all" | "private") {
-    if (next === kind && !showPrivate) return;
+  function go(place: { kind: AssetKind | "all" | "private" } | { folder: string }) {
+    const next = "kind" in place ? place.kind : "all";
+    const into = "folder" in place ? place.folder : TOP;
+    if (next === kind && into === here && !showPrivate) return;
     clearSelectionNotice();
     if (selectedAssets.length) selectionNotice.current = toast.push({ tone: "info", title: "Selection cleared", duration: 3500 });
     setSelected(selected && next !== "private" ? new Set() : null);
     setOpenId(null);
     setShowPrivate(next === "private");
-    if (next !== "private") setKind(next);
+    if (next === "private") return;
+    setKind(next);
+    setFolderId(into);
   }
 
   let body: ReactNode;
@@ -409,7 +583,9 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
     body = everyUse
       ? <CenteredMessage action={<Button onClick={checkUsesAgain}>Try again</Button>} description={everyUse.problem ?? "Some pages and items couldn’t be read."} title="Couldn’t check where files are used" />
       : <CenteredMessage title="Checking where files are used…" />;
-  } else if (shown.length === 0 && shownPending.length === 0) {
+  } else if (folder && !looking && !shown.length && !shownPending.length && !shownFolders.length) {
+    body = <CenteredMessage action={<Button onClick={chooseFiles}><UploadIcon aria-hidden="true" size={13} />Upload</Button>} description="Drag files here from your computer, or onto this folder from another one." title="This folder is empty" />;
+  } else if (shown.length === 0 && shownPending.length === 0 && shownFolders.length === 0) {
     body = query.trim()
       ? (
         <CenteredMessage
@@ -418,14 +594,28 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
           title={`No assets match “${query.trim()}”`}
         />
       )
-      : <CenteredMessage description="Nothing here matches the filter." title={`No ${title.toLowerCase()}`} />;
+      : <CenteredMessage description="Nothing here matches the filter." title={folder ? "No assets" : `No ${title.toLowerCase()}`} />;
   } else {
     body = (
       <ScrollArea className="min-h-0 flex-1">
-        <ul aria-label={title} className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-2 p-4">
+        {shownFolders.length && !selected ? (
+          <ul aria-label="Folders" className={cn(gridClass, "pb-0")}>
+            {shownFolders.map((entry) => (
+              <FolderCard actions={folderActions} drag={drag} folder={entry} folders={folders} inside={inFolders.within.get(entry.id) ?? []} key={entry.id} />
+            ))}
+          </ul>
+        ) : null}
+        <ul aria-label={title} className={gridClass}>
           {selected ? null : shownPending.map((item) => <PendingCard item={item} key={item.key} />)}
           {shown.map((asset) => (
-            <li className="group/asset relative" data-asset-id={asset.id} key={asset.id}>
+            <li
+              className="group/asset relative"
+              data-asset-id={asset.id}
+              draggable={folderRecords !== null}
+              key={asset.id}
+              onDragEnd={drag.end}
+              onDragStart={(event) => drag.start(event, { assets: selected?.has(asset.id) ? selectedAssets.map(({ id }) => id) : [asset.id] })}
+            >
               <AssetCard
                 asset={asset}
                 current={!selected && asset.id === openId}
@@ -451,13 +641,27 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
     <div className="flex min-h-0 min-w-0 flex-1">
       <SitePanel.Root title="Assets">
         <SitePanel.List>
-          {KINDS.map((entry) => (
-            <NavItem active={!showPrivate && kind === entry.id} count={records ? counts[entry.id] : undefined} key={entry.id} onSelect={() => switchKind(entry.id)}>
-              {entry.label}
-            </NavItem>
-          ))}
-          {privateAvailable ? <NavItem active={showPrivate} onSelect={() => switchKind("private")}>Private files</NavItem> : null}
+          {KINDS.map((entry) => {
+            const row = (
+              <NavItem active={!showPrivate && !folder && kind === entry.id} count={records ? counts[entry.id] : undefined} key={entry.id} onSelect={() => go({ kind: entry.id })}>
+                {entry.label}
+              </NavItem>
+            );
+            return entry.id === "all" ? <DropPlace drag={drag} folder={TOP} key={entry.id}>{row}</DropPlace> : row;
+          })}
+          {privateAvailable ? <NavItem active={showPrivate} onSelect={() => go({ kind: "private" })}>Private files</NavItem> : null}
         </SitePanel.List>
+        {folderRecords ? (
+          <div className="mt-3 space-y-0.5 border-t border-cms-line pt-3">
+            <FolderTree actions={folderActions} counts={folderCounts} current={showPrivate ? TOP : here} drag={drag} folders={folders} />
+            <NavItem onSelect={() => { if (showPrivate) go({ folder: TOP }); folderActions.create(showPrivate ? TOP : here); }}>
+              <span className="flex items-center gap-1.5 pl-4">
+                <FolderPlusIcon aria-hidden="true" className="shrink-0" size={14} />
+                New folder
+              </span>
+            </NavItem>
+          </div>
+        ) : null}
       </SitePanel.Root>
 
       {showPrivate && privateClient ? <PrivateAssetsView client={privateClient} /> : <>
@@ -471,13 +675,43 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
                   <DownloadIcon aria-hidden="true" size={13} />
                   Download
                 </Button>
+                {folderRecords ? (
+                  <Menu.Root>
+                    <Menu.Trigger disabled={removing || !selectedAssets.length || selectedPending} render={<Button />}>Move to</Menu.Trigger>
+                    <MenuPopup className="max-w-80 min-w-46">
+                      <FolderMenuItems
+                        folders={folders}
+                        onCreate={() => setFolderDialog({ parent: here, moving: selectedAssets })}
+                        onPick={(into) => void move(selectedAssets, into)}
+                      />
+                    </MenuPopup>
+                  </Menu.Root>
+                ) : null}
                 <Toolbar.DeleteSelected disabled={removing || !selectedAssets.length || selectedPending} onClick={() => setDeleting(selectedAssets)} />
                 <Toolbar.CancelSelection onClick={() => { clearSelectionNotice(); setSelected(null); }} />
               </Toolbar.Actions>
             </>
           ) : (
             <>
-              <Toolbar.Title>{title}</Toolbar.Title>
+              {folder ? (
+                <div className="flex min-w-0 items-center gap-1">
+                  <nav aria-label="Folder path" className="flex min-w-0 items-center gap-1 text-title text-cms-subtle">
+                    {[{ id: TOP, name: "All assets" }, ...folderPath(folders, folder.parent)].map(({ id, name }) => (
+                      <div className="flex min-w-0 items-center gap-1" key={id}>
+                        <DropPlace drag={drag} folder={id}>
+                          <button className={cn("block max-w-full truncate rounded-cms-sm hover:text-cms-text", focusRing)} onClick={() => go({ folder: id })} type="button">{name}</button>
+                        </DropPlace>
+                        <span aria-hidden="true">/</span>
+                      </div>
+                    ))}
+                  </nav>
+                  <Toolbar.Title>{title}</Toolbar.Title>
+                  <Menu.Root>
+                    <Menu.Trigger aria-label={`${folder.name} folder`} render={<BareIconButton />}><DotsThreeIcon aria-hidden="true" size={15} /></Menu.Trigger>
+                    <MenuPopup align="start" className="w-52"><FolderMenu actions={folderActions} folder={folder} /></MenuPopup>
+                  </Menu.Root>
+                </div>
+              ) : <Toolbar.Title>{title}</Toolbar.Title>}
               <Toolbar.Actions>
                 <Toolbar.Search aria-label="Search assets" onChange={setQuery} placeholder="Search assets…" value={query} />
                 <ViewOptions<AssetFilter, AssetSort>
@@ -521,7 +755,10 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
                   {removing ? "Deleting…" : `${selectedAssets.length} of ${shown.length} selected`}
                   {selectedPending ? " · Finish saving these files before deleting." : null}
                 </span>
-              : <RecordResultCount count={shown.length} noun="asset" total={total} />}
+              : <>
+                  {shownFolders.length ? <span className="text-ui tabular-nums text-cms-muted">{plural(shownFolders.length, "folder")},&nbsp;</span> : null}
+                  <RecordResultCount count={shown.length} noun={shownFolders.length || folder ? "file" : "asset"} total={total} />
+                </>}
         </footer>
       </section>
 
@@ -529,6 +766,7 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
         <AssetDetails
           asset={open}
           edit={changes.get(open.id)}
+          folders={folderRecords ? folders : undefined}
           key={open.id}
           onClose={() => {
             const tile = document.querySelector<HTMLElement>(`[data-asset-id="${CSS.escape(open.id)}"] button`);
@@ -544,6 +782,24 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
           removing={removing}
         />
       ) : null}
+
+      {folderDialog ? (
+        <FolderDialog
+          folder={folderDialog.folder}
+          folders={folders}
+          onClose={() => setFolderDialog(null)}
+          onSave={(values) => saveFolder(values, folderDialog)}
+          parent={folderDialog.parent}
+        />
+      ) : null}
+      <ConfirmDialog
+        confirmLabel="Remove folder"
+        description={`What is in it moves to ${removingFolder && folderLabel(folders, removingFolder.parent) || "All assets"}. No files are deleted.`}
+        onConfirm={() => { if (removingFolder) void removeFolder(removingFolder); }}
+        onOpenChange={(opened) => { if (!opened) setRemovingFolder(null); }}
+        open={removingFolder !== null}
+        title={`Remove ${removingFolder?.name ?? "folder"}?`}
+      />
 
       {deleting ? (
         <DeleteAssets
@@ -566,26 +822,7 @@ function download(asset: Asset) {
   link.click();
 }
 
-function KindIcon({ kind, mediaType, size = 16 }: { kind: AssetKind; mediaType: string; size?: number }) {
-  if (kind === "image") return <ImageIcon aria-hidden="true" size={size} />;
-  if (kind === "video") return <FilmStripIcon aria-hidden="true" size={size} />;
-  if (mediaType === "text/csv") return <FileIcon aria-hidden="true" size={size} />;
-  return <FileTextIcon aria-hidden="true" size={size} />;
-}
-
-/** The file itself when it's an image that loads; its kind's icon otherwise. Sensitive images stay blurred. */
-function Thumbnail({ asset, className }: { asset: Asset; className?: string }) {
-  const [failed, setFailed] = useState(false);
-  return (
-    <div className={cn("grid place-items-center overflow-hidden bg-cms-raised text-cms-muted", className)}>
-      {asset.kind === "image" && asset.url && !failed ? (
-        <img alt="" className={cn("size-full object-cover", asset.sensitive && "blur-md")} decoding="async" loading="lazy" onError={() => setFailed(true)} src={asset.url} />
-      ) : (
-        <KindIcon kind={asset.kind} mediaType={asset.mediaType} />
-      )}
-    </div>
-  );
-}
+const gridClass = "m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-2 p-4";
 
 const cardClass = "group relative grid w-full overflow-hidden rounded-cms border bg-cms-surface text-left transition-colors";
 
@@ -668,6 +905,8 @@ const licenseOptions = [
 type AssetDetailsProps = {
   asset: Asset;
   edit?: AssetEdit;
+  /** Left out when they couldn't be read. */
+  folders?: AssetFolder[];
   removing: boolean;
   onClose: () => void;
   onDelete: () => void;
@@ -678,7 +917,7 @@ type AssetDetailsProps = {
   onSave: (values: CmsRecord["values"]) => void;
 };
 
-function AssetDetails({ asset, onOpenRecord, edit, removing, onClose, onDelete, onDiscard, onReplace, onRetry, onSave }: AssetDetailsProps) {
+function AssetDetails({ asset, onOpenRecord, edit, folders, removing, onClose, onDelete, onDiscard, onReplace, onRetry, onSave }: AssetDetailsProps) {
   const toast = useToast();
   const replaceInput = useRef<HTMLInputElement>(null);
   const [alt, setAlt] = useState<string | null>(null);
@@ -751,7 +990,7 @@ function AssetDetails({ asset, onOpenRecord, edit, removing, onClose, onDelete, 
             </div>
           </div>
         ) : null}
-        <Thumbnail asset={asset} className="aspect-4/3 rounded-cms" key={asset.url} />
+        <AssetPreview asset={asset} key={asset.url} />
         <div className="mb-4 mt-3 grid gap-0.5">
           <p className="m-0 break-all text-ui font-medium text-cms-text">{asset.name}</p>
           <p className="m-0 text-micro text-cms-subtle">{detailsMeta(asset)}</p>
@@ -772,6 +1011,11 @@ function AssetDetails({ asset, onOpenRecord, edit, removing, onClose, onDelete, 
               rows={2}
               value={alt ?? asset.alt}
             />
+          </FormField>
+        ) : null}
+        {folders ? (
+          <FormField label="Folder">
+            <Select disabled={locked} onValueChange={(into) => onSave({ folder: into })} options={folderOptions(folders)} value={folders.some(({ id }) => id === asset.folder) ? asset.folder : TOP} />
           </FormField>
         ) : null}
         <FormField label="Licence">

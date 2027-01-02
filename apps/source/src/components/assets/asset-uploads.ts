@@ -28,7 +28,7 @@ export function prepareLibraryFile({ data, storage }: Pick<CmsBackend, "data" | 
     return receipt;
   }
 
-  async function create() {
+  async function create(folder = "") {
     // The reply may have been lost. The API also guards overlapping creates
     // with the uploaded object's UUID, even if this read preceded the commit.
     if (receipt) {
@@ -36,7 +36,7 @@ export function prepareLibraryFile({ data, storage }: Pick<CmsBackend, "data" | 
       const saved = records.find((record) => record.values.file === receipt?.file);
       if (saved) return saved;
     }
-    return data.createRecord(collection, { ...await prepare(), altText: "", license: "owned", sensitive: false });
+    return data.createRecord(collection, { ...await prepare(), altText: "", license: "owned", sensitive: false, folder });
   }
 
   return { prepare, create };

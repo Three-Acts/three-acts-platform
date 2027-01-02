@@ -43,8 +43,15 @@ export function media({ read, create, change, request, clean }) {
   read("get_asset_uses", "Find where files of the media library are used, in saved and live content, before replacing or deleting them.",
     { ...site, recordIds: z.array(id).min(1).max(100) }, a => request(a, cms + "/media/uses", "POST", { ids: a.recordIds }));
   create("upload_asset", "Upload a public media file and register it in the library. Never upload secrets.",
-    { ...file, assetName: z.string().min(1), altText: z.string().optional(), ...confirm },
-    async a => save(request, a, "media-library", { assetName: a.assetName, altText: a.altText, ...await fileValues(request, a, clean) }));
+    { ...file, assetName: z.string().min(1), altText: z.string().optional(), folder: id.optional().describe("The ID of a folder from list_items of asset-folders."), ...confirm },
+    async a => save(request, a, "media-library", { assetName: a.assetName, altText: a.altText, folder: a.folder, ...await fileValues(request, a, clean) }));
+  change("move_assets", "Put media files in a folder, to arrange the library. Addresses stay the same and nothing needs publishing. " +
+    "Folders are items of the asset-folders collection: make them with create_item (name, parent, color).",
+    { ...site, recordIds: z.array(id).min(1).max(1000), folder: z.union([id, z.literal("")]).describe("A folder's ID, or an empty string for the top of Assets.") },
+    async a => {
+      const { records } = await request(a, cms + "/media/move", "POST", { ids: a.recordIds, folder: a.folder });
+      return records.map(({ id, values, modifiedAt }) => ({ id, name: values.assetName, folder: values.folder, modifiedAt }));
+    });
   change("replace_asset", "Upload a replacement while retaining previous file history.",
     { ...file, recordId: id, expectedModifiedAt: modified, ...confirm },
     async a => update(request, a, "media-library", await fileValues(request, a, clean)));

@@ -595,6 +595,7 @@ async function createOnce(collectionId: string, values?: Partial<Record<string, 
   if (collection.id === "page-settings") await requirePageRoute(values?.pagePath);
   await assertSingletonCapacity(collection, 1);
   const normalizedValues = await buildRecordValues(collection, { ...collection.createDefaults, ...values }, undefined);
+  await requireFolder(collection, normalizedValues);
   // An empty code can be filled in later. A named one could be tried at checkout.
   if (collection.id === "discount-codes" && normalizedValues.code && !normalizedValues.discountType) {
     throw new CmsError("validation", "Choose a discount type: percentage, fixed amount or free shipping.", { details: { field: "discountType" } });
@@ -754,6 +755,52 @@ export async function saveRecord(
   return unpublish ? (await setPublishStatus(collectionId, [recordId], "not_published"))[0] : result;
 }
 
+const ASSET_FOLDERS = "asset-folders";
+
+/** A file or folder can only go into a folder that exists, and a folder never into itself. */
+async function requireFolder(collection: CmsCollection, values: CmsRecord["values"], existing?: CmsRecord) {
+  const key = collection.id === MEDIA_LIBRARY ? "folder" : collection.id === ASSET_FOLDERS ? "parent" : null;
+  if (!key || !values[key] || values[key] === existing?.values[key]) return;
+  const { records } = await getDataStore().listRecords(getCollectionOrThrow(ASSET_FOLDERS), {});
+  const parents = new Map(records.map(({ id, values: folder }) => [id, String(folder.parent ?? "")]));
+  let id = String(values[key]);
+  if (!parents.has(id)) throw new CmsError("validation", "That folder no longer exists. Choose another one.", { details: { field: key } });
+  if (collection.id !== ASSET_FOLDERS || !existing) return;
+  for (const seen = new Set<string>(); id && !seen.has(id); id = parents.get(id) ?? "") {
+    if (id === existing.id) throw new CmsError("validation", "A folder can’t go inside itself.", { details: { field: key } });
+    seen.add(id);
+  }
+}
+
+/** Puts files of the library in one folder, or at the top with an empty `folder`. Their addresses stay as they are. */
+export async function moveAssets(ids: string[], folder: string): Promise<CmsRecord[]> {
+  return siteWrite(async () => {
+    const library = assertWritable(getCollectionOrThrow(MEDIA_LIBRARY));
+    const store = getDataStore();
+    await requireFolder(library, { folder });
+    const wanted = new Set(ids);
+    const assets = (await store.listRecords(library, {})).records.filter(({ id }) => wanted.has(id));
+    if (assets.length !== wanted.size) throw new CmsError("not_found", "A file was deleted meanwhile. Reload and try again.");
+    const moving = assets.filter(({ values }) => (values.folder ?? "") !== folder).map((asset) => ({ ...asset, values: { ...asset.values, folder } }));
+    if (!moving.length) return assets;
+    const changed = () => new CmsError("conflict", "A file was changed elsewhere. Reload and try again.");
+    let saved: CmsRecord[] = [];
+    if (store.updateRecords) {
+      const result = await store.updateRecords(library, moving);
+      if (result === "conflict") throw changed();
+      saved = result;
+    } else {
+      for (const asset of moving) {
+        const result = await store.updateRecord(library, asset, asset.modifiedAt);
+        if (!result || result === "conflict") throw changed();
+        saved.push(result);
+      }
+    }
+    const moved = new Map(saved.map((asset) => [asset.id, asset]));
+    return assets.map((asset) => moved.get(asset.id) ?? asset);
+  });
+}
+
 /** Everything a save does up to and including its commit. */
 async function saveOnce(collectionId: string, recordId: string, record: CmsRecord, expectedModifiedAt?: string, stockFrom?: unknown) {
   const collection = assertWritable(getCollectionOrThrow(collectionId));
@@ -785,6 +832,7 @@ async function saveOnce(collectionId: string, recordId: string, record: CmsRecor
     normalizedValues.offline = publishStatus !== "queued_to_publish" && existing.liveValues?.offline === true;
   }
   if (collection.id === "orders") requireOrderUpdateAllowed(existing.values, normalizedValues);
+  await requireFolder(collection, normalizedValues, existing);
   if (hasPublishWorkflow(collection) && enforceRequired) await requireSlugReferences(collection, normalizedValues, existing.liveValues);
 
   const nextRecord: CmsRecord = {

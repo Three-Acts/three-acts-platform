@@ -166,7 +166,8 @@ const addedFields: Record<string, string> = {
   languages: "languages",
   languageRules: "languages",
   languagePicker: "languages",
-  analyticsTracking: "languages"
+  analyticsTracking: "languages",
+  folder: "asset folders"
 };
 
 /** PostgREST names a column the database doesn't have. Only the new field is unavailable then. */

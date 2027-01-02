@@ -40,7 +40,7 @@ describe("site areas", () => {
     assert.equal(empty.isLoading, false);
     assert.equal(store.get().list.isLoading, false);
     assert.deepEqual(empty.groups, []);
-    assert.deepEqual(empty.settingsCollections.map(item => item.settingsView).sort(), ["media", "pages", "redirects", "site"]);
+    assert.deepEqual(empty.settingsCollections.map(item => item.settingsView).sort(), ["folders", "media", "pages", "redirects", "site"]);
     items.push({ ...collectionRegistry.find(item => item.id === "authors")!, id: "custom-speakers", label: "Speakers", count: 0, queuedCount: 0 });
     await actions.collections.refresh();
     const refreshed = views.collections(store.get());

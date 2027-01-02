@@ -83,7 +83,7 @@ async page => {
     await run('copy', async () => {
       await p.goto(`${env.cms}#assets`);
       await p.reload();
-      const tiles = p.locator('ul li button');
+      const tiles = p.locator('[data-asset-id] button');
       await p.getByRole('button', { name: /^Upload/ }).first().waitFor();
       if (!await tiles.count()) {
         await p.locator('input[type=file]').first().setInputFiles({ name: 'keyboard.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') });

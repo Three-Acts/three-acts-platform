@@ -231,3 +231,27 @@ test("restores reject pending deletions for both flat and folder-based site obje
     await assert.rejects(assertRestorableAssets({ src: url + "?v=1" }), /queued for deletion/);
   }
 });
+
+test("files move between folders together, and a folder can't go inside itself", async t => {
+  const other = row("second", { file: "https://cdn.example/b.jpg", assetName: "b.jpg", license: "owned" });
+  const folder = (id: string, parent = "") => row(id, { name: id, parent });
+  const { asset } = await setup(t, () => ({ "asset-folders": [folder("brand"), folder("logos", "brand")] }));
+  const base = await serve(t, createServer(handler));
+  const request = async (path: string, method: string, body: object) => {
+    const response = await fetch(base + "/api/cms/" + path, {
+      method, headers: { authorization: "Bearer demo", "content-type": "application/json" }, body: JSON.stringify(body)
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  const moved = await request("media/move", "POST", { ids: [asset.id], folder: "logos" });
+  assert.equal(moved.status, 200);
+  assert.equal(moved.body.data.records[0].values.folder, "logos");
+  assert.equal(moved.body.data.records[0].values.file, asset.values.file);
+  assert.equal((await request("media/move", "POST", { ids: [asset.id], folder: "gone" })).status, 400);
+  assert.equal((await request("media/move", "POST", { ids: [asset.id, other.id], folder: "" })).status, 404);
+  assert.equal((await request("media/move", "POST", { ids: [], folder: "" })).status, 400);
+  const inside = await request("collections/asset-folders/records/brand", "PUT", { record: folder("brand", "logos") });
+  assert.equal(inside.status, 400);
+  assert.match(inside.body.error.message, /inside itself/);
+  assert.equal((await request("media/move", "POST", { ids: [asset.id], folder: "" })).body.data.records[0].values.folder, "");
+});
