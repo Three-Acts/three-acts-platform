@@ -23,6 +23,7 @@ Source stores no keys. A payment provider and its keys belong to the [website](f
   "email": { "from": "Shop <orders@example.com>", "replyTo": "help@example.com" },
   "analytics": { "propertyId": "412345678" },
   "analyticsAccount": "reports@example.iam.gserviceaccount.com",
+  "googleClientId": "1234.apps.googleusercontent.com",
   "orderEmails": {
     "confirmation": { "on": true, "message": "We pack on Fridays.", "replyTo": "help@example.com" },
     "alert": { "on": true, "recipients": ["orders@example.com"] }
@@ -33,7 +34,7 @@ Source stores no keys. A payment provider and its keys belong to the [website](f
 }
 ```
 
-`shop`, `email` and `analytics` hold the values in use, or `null`. `analyticsAccount` is the address that needs access to the property. See [analytics](analytics.md). `source` is `stored`, `environment` or `none`. Someone who isn't an agency admin doesn't get `email`, `analytics`, `analyticsAccount` and `setup`. `orderEmails` and `sending` are there for a site with a shop on [shared Source](cms/shared-source.md). `sending` says whether the site can send email, and where an answer goes unless `orderEmails` says otherwise.
+`shop`, `email` and `analytics` hold the values in use, or `null`. `analyticsAccount` is the address that needs access to the property, and `googleClientId` is what Source signs in to Google with to give it. See [analytics](analytics.md). `source` is `stored`, `environment` or `none`. Someone who isn't an agency admin doesn't get `email`, `analytics`, `analyticsAccount`, `googleClientId` and `setup`. `orderEmails` and `sending` are there for a site with a shop on [shared Source](cms/shared-source.md). `sending` says whether the site can send email, and where an answer goes unless `orderEmails` says otherwise.
 
 A change sends `expectedVersion` and one or more sections. Each section is replaced as a whole. `null` clears it. See [site pricing](site-pricing.md) for the `shop` fields.
 

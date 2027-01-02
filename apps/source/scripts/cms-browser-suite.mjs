@@ -86,6 +86,7 @@ const defaultSuite = [
   "service-words.js",
   "dashboard-members.js",
   "dashboard-focus.js",
+  "google-connect.js",
   "settings-leave.js",
   "save-waits.js",
   "builders.js",

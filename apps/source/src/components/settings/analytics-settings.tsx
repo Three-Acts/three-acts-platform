@@ -7,6 +7,7 @@ import { BareIconButton, Button, FormField, Input, Skeleton, Tooltip } from "../
 import { KEPT_COPY, useActionToasts } from "../dashboard/action-toasts";
 import { EditorSection } from "../editor";
 import { configFieldErrors, isConfigChanged } from "./site-config-text";
+import { GoogleConnect } from "./google-connect";
 import { useSiteConfig } from "./use-site-config";
 
 /** The events every website records, so nobody has to set any up. */
@@ -44,7 +45,7 @@ const FAILED = "Couldn’t save the reports connection";
 type ConnectionFormProps = { config: SiteConfig; onDirtyChange: (dirty: boolean) => void } & Pick<ReturnType<typeof useSiteConfig>, "load" | "save">;
 
 function ConnectionForm({ config, load, onDirtyChange, save }: ConnectionFormProps) {
-  const { analytics, analyticsAccount: account, source } = config;
+  const { analytics, analyticsAccount: account, googleClientId, source } = config;
   const { failed, toast } = useActionToasts();
   const stored = source.analytics === "stored" ? analytics?.propertyId ?? "" : "";
   const [draft, setDraft] = useState(stored);
@@ -60,26 +61,34 @@ function ConnectionForm({ config, load, onDirtyChange, save }: ConnectionFormPro
 
   if (!account) return <p className="m-0 text-ui text-cms-muted">Reports aren’t set up on this platform yet. Whoever runs it adds a Google service account first.</p>;
 
-  async function submit(event?: FormEvent) {
-    event?.preventDefault();
-    if (saving || !dirty) return;
+  /** Saves one property, or none. */
+  async function store(next: string) {
+    if (saving) return;
     setSaving(true);
     try {
-      await save({ analytics: propertyId ? { propertyId } : null });
+      await save({ analytics: next ? { propertyId: next } : null });
       setSaving(false);
-      toast.push({ tone: "success", title: propertyId ? "Reports connected" : "Reports disconnected", duration: 5000 });
+      setDraft(next);
+      setError(undefined);
+      toast.push({ tone: "success", title: next ? "Reports connected" : "Reports disconnected", duration: 5000 });
     } catch (reason) {
       setSaving(false);
       const refused = configFieldErrors(reason, [PROPERTY_ERROR])?.[PROPERTY_ERROR];
       if (refused) return setError(refused);
-      if (!isConfigChanged(reason)) return failed(FAILED, reason, () => void submit(), KEPT_COPY);
+      if (!isConfigChanged(reason)) return failed(FAILED, reason, () => void store(next), KEPT_COPY);
       load();
       toast.push({ tone: "info", title: "Not saved — changed elsewhere", description: "These are the latest settings. Make your change again." });
     }
   }
 
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (dirty) void store(propertyId);
+  }
+
   return (
-    <form aria-label="Reports in Source" noValidate onSubmit={(event) => void submit(event)}>
+    <form aria-label="Reports in Source" noValidate onSubmit={submit}>
+      {googleClientId ? <GoogleConnect account={account} clientId={googleClientId} onConnect={store} /> : null}
       <FormField description="In Google Analytics, give this address the Editor role for the website’s property." label="1. Give access">
         <Input
           className="font-mono"

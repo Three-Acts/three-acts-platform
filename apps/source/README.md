@@ -159,7 +159,7 @@ Under **Settings → Analytics & SEO**:
 1. Choose Google Analytics or Google Tag Manager and enter its ID. Every website then records the same events, listed there. Only Three Acts can choose Tag Manager, because it can run any code on the website.
 2. Choose whether the website asks visitors first, always records, or records nothing. Asking is the default. Check what the law requires before choosing always.
 3. Save and publish site settings to update the website.
-4. To see the reports in Source, give the address shown there the Editor role in Google Analytics, which annotations need, then enter the property ID and connect. Administrators can do this once the API has a Google service account. [Analytics setup](../api/docs/analytics.md)
+4. To see the reports in Source, press **Connect with Google**, sign in as an Administrator of the property and choose it. Or do it by hand: give the address shown there the Editor role in Google Analytics, which annotations need, then enter the property ID and connect. Administrators can do this once the API has a Google service account. [Analytics setup](../api/docs/analytics.md)
 
 Reports take Google up to two days to complete. On sample data, Fieldwork Studio's Journal has Analytics on.
 

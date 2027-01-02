@@ -5,6 +5,8 @@ import type { ShopPricing, SiteAnalyticsReports, SiteConfig, SiteConfigPatch, Si
 
 /** Mock-only switch (sessionStorage): `environment` shows shop pricing that comes from the API's environment. */
 const MOCK_CONFIG_KEY = "three-acts:mock-config";
+/** Mock-only: a client ID here offers Connect with Google. Sample data has none, because Google refuses a made-up one. */
+const MOCK_GOOGLE_KEY = "three-acts:mock-google";
 
 export type SavedConfig = { version: number; shop?: ShopPricing; email?: SiteEmail; analytics?: SiteAnalyticsReports; orderEmails?: SiteOrderEmails };
 
@@ -35,6 +37,7 @@ function view(config: SavedConfig | undefined, agencyAdmin: boolean): SiteConfig
     email: config?.email ?? environment.email,
     analytics: config?.analytics ?? null,
     analyticsAccount: "reports@three-acts.example",
+    googleClientId: mockSetting(MOCK_GOOGLE_KEY) || null,
     source: { ...sources, email: source(config?.email, true), analytics: source(config?.analytics, false) }
   };
 }
