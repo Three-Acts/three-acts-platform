@@ -23,6 +23,8 @@ export type SiteConfigView = {
   analytics?: SiteAnalyticsReports | null;
   /** The address that needs the Editor role on the property, or null before it is set up. */
   analyticsAccount?: string | null;
+  /** The public ID Source signs in to Google with, or null before it is set up. */
+  googleClientId?: string | null;
   /** What a sale sends. Only for a site with a shop in the shared database, which is what remembers the emails still to send. */
   orderEmails?: SiteOrderEmails;
   /** Beside `orderEmails`: whether this site can send email at all, and where an answer goes unless they say otherwise. */
@@ -74,6 +76,7 @@ function view(key: string, { slug, config, shop: installed }: Site, agencyAdmin:
     email: config?.email ?? (from ? { from } : null),
     analytics: config?.analytics ?? (propertyId ? { propertyId } : null),
     analyticsAccount: serviceAccount()?.client_email ?? null,
+    googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || null,
     setup: config?.setup ?? {},
     source: { ...source, email: sourceOf(config?.email, from), analytics: sourceOf(config?.analytics, propertyId) }
   };

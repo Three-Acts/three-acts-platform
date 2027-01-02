@@ -25,6 +25,15 @@ A Tag Manager container can run any script on the website, so only a site admini
 3. In Google Analytics, give the account's email address the **Editor** role on the site's property. Reports also work with Viewer, but annotations can then only be read.
 4. In Source, enter the property ID under **Settings → Analytics & SEO**. It is a number, not the `G-` Measurement ID.
 
+Steps 3 and 4 are one press of **Connect with Google** once the API has `GOOGLE_CLIENT_ID`. An Administrator of the property signs in, chooses it, and Source's account becomes its Editor. Google's own form often refuses a service account's address as "not a Google Account", and this way doesn't use it. The sign-in lasts an hour, stays in the browser, and is never stored or sent to the API.
+
+To set that up, in the service account's Google Cloud project:
+
+1. Under **Google Auth Platform**, set up the app with an **External** audience and publish it. Until Google verifies it, people see a warning first, and 100 people can connect in total.
+2. Under **Data access**, add the scopes `analytics.readonly` and `analytics.manage.users`.
+3. Under **Clients**, create a **Web application** with Source's address as an authorized JavaScript origin. It needs no redirect address, and its secret isn't used.
+4. Set `GOOGLE_CLIENT_ID` on the API to the client's ID, which is public.
+
 Only agency owners and admins can set the property, because the service account can read every client's reports. A site outside the agency directory uses `GA4_PROPERTY_ID` with its own [prefix](cms/client-workspaces.md).
 
 Only Google Analytics has reports here. With Tag Manager, they work once the container sends the events to a GA4 property.

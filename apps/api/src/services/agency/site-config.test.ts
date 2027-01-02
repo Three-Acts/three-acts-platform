@@ -84,7 +84,7 @@ test("site admins edit pricing, only agency admins see or change the sender, and
 });
 
 test("a read shows where each section comes from", async () => {
-  const none = { analytics: null, analyticsAccount: null, setup: {} };
+  const none = { analytics: null, analyticsAccount: null, googleClientId: null, setup: {} };
   assert.deepEqual(await read(), { version: 0, shop: null, email: null, ...none, source: { shop: "none", email: "none", analytics: "none" } });
   Object.assign(process.env, { [PREFIX + "SHOP_PRICING"]: JSON.stringify(shop), RESEND_API_KEY: "re_agency", EMAIL_FROM: "agency@example.test" });
   assert.deepEqual(await read(), {
@@ -100,13 +100,15 @@ test("a read shows where each section comes from", async () => {
 
 test("only agency admins choose the property reports come from, and see who needs access to it", async () => {
   Object.assign(process.env, {
-    [PREFIX + "GA4_PROPERTY_ID"]: "1001", GA4_SERVICE_ACCOUNT: JSON.stringify({ client_email: "reports@agency.example", private_key: "never shown" })
+    [PREFIX + "GA4_PROPERTY_ID"]: "1001", GA4_SERVICE_ACCOUNT: JSON.stringify({ client_email: "reports@agency.example", private_key: "never shown" }),
+    GOOGLE_CLIENT_ID: "public.apps.googleusercontent.com"
   });
   const view = await read();
   assert.deepEqual([view.analytics, view.source.analytics, view.analyticsAccount], [{ propertyId: "1001" }, "environment", "reports@agency.example"]);
+  assert.equal(view.googleClientId, "public.apps.googleusercontent.com");
   assert.doesNotMatch(JSON.stringify(view), /never shown/);
   for (const analytics of [{ propertyId: "2002" }, null]) refused(await patch({ analytics }, siteAdmin), 403, "forbidden");
-  assert.doesNotMatch(JSON.stringify(await read(siteAdmin)), /1001|agency\.example/);
+  assert.doesNotMatch(JSON.stringify(await read(siteAdmin)), /1001|agency\.example|googleusercontent/);
   for (const analytics of [{ propertyId: "G-ABCDEF" }, { propertyId: 2002 }, { propertyId: "../2002" }, { propertyId: "2002", other: true }, "2002", {}]) {
     refused(await patch({ analytics }), 422, "invalid");
   }

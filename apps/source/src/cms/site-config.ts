@@ -20,6 +20,8 @@ export type SiteConfig = {
   email?: SiteEmail | null;
   analytics?: SiteAnalyticsReports | null;
   analyticsAccount?: string | null;
+  /** Sign in to Google is offered only when the platform has this. */
+  googleClientId?: string | null;
 };
 
 /** Each section is replaced as a whole. `null` clears it. */
