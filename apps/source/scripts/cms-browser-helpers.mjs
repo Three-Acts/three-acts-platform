@@ -73,7 +73,8 @@ export function cmsHelpers(env) {
     // A reload keeps the open item open, and its collection's button leaves it open too.
     const back = page.getByRole("button", { name: "Back to table", exact: true }).first();
     await grid.or(back).first().waitFor();
-    if (await back.isVisible()) await back.click();
+    // That item may also be on its way out, once its last edit is saved: then its button goes before the click.
+    if (await back.isVisible()) await back.click({ timeout: 3000 }).catch(() => undefined);
     await grid.waitFor();
     return grid;
   }
