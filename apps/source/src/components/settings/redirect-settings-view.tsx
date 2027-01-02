@@ -4,6 +4,8 @@ import { isCmsError, isReadOnlyField, parseLinkValue, serializeFileValue, serial
 import { useCmsBackend } from "../../cms/backend-context";
 import { describeCmsError } from "../../cms/errors";
 import { useAfterSave } from "../../hooks/use-after-save";
+import { useLiveChanges } from "../../hooks/use-live-changes";
+import { rebaseEdits } from "../../lib/merge-record-response";
 import { useReportSaving } from "../../workspace/navigation";
 import { discardPageCopy } from "../../lib/discard-copy";
 import { canCreate as canCreateRecords } from "../../lib/records";
@@ -112,6 +114,34 @@ export function CollectionSettingsView({ collection, downloadName, initialRecord
       .finally(() => mounted && setIsLoading(false));
     return () => { mounted = false; };
   }, [attempt, collection.id, data]);
+
+  const shown = useRef({ records, draft });
+  useEffect(() => {
+    shown.current = { records, draft };
+  });
+  useLiveChanges(collection.id, async () => {
+    if (isLoading || loadError || savingRef.current) return false;
+    const { records: next } = await data.listRecords(collection.id);
+    // Something was saved, added or typed here meanwhile.
+    if (savingRef.current || shown.current.records !== records || shown.current.draft !== draft) return false;
+    setRecords(next);
+    setSelectedIds((current) => new Set([...current].filter((id) => next.some((record) => record.id === id))));
+    onSaved();
+    if (!draft || !saved) return true;
+    const latest = next.find(({ id }) => id === draft.id);
+    if (latest && latest.modifiedAt !== saved.modifiedAt) {
+      const rebased = rebaseEdits(saved, draft, latest);
+      if (!rebased) return true; // Both changed the same field: saving asks which one to keep.
+      setDraft(rebased);
+      setSaved(latest);
+      if (hasConflict) resetFeedback();
+    } else if (!latest && !isDirty) {
+      setDraft(null);
+      setSaved(null);
+      showListError("Redirect unavailable", "It was deleted elsewhere.");
+    }
+    return true;
+  });
 
   useEffect(() => {
     if (draft || !focusRecordId || isLoading) return;

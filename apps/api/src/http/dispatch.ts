@@ -74,6 +74,7 @@ const routes = {
   "/api/cms/site-services": () => import("../routes/cms/site-services.js"),
   "/api/cms/members": () => import("../routes/cms/members.js"),
   "/api/cms/member-policy": () => import("../routes/cms/member-policy.js"),
+  "/api/cms/changes": () => import("../routes/cms/changes.js"),
   "/api/cms/live": () => import("../routes/cms/live.js"),
   "/api/cms/activity": () => import("../routes/cms/activity.js"),
   "/api/cms/people": () => import("../routes/cms/people.js"),

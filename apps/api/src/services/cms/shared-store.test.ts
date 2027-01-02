@@ -9,7 +9,7 @@ import { listRecordVersions, restoreRecordVersion } from "./history.js";
 import { MemoryBlobStore } from "./memory-store.js";
 import { setBlobStoreForTests } from "./resolve-store.js";
 import { planRestore, restoreSite } from "./site-restore.js";
-import { createRecord, deleteRecord, saveRecord, uploadAsset } from "./service.js";
+import { collectionVersion, createRecord, deleteRecord, saveRecord, uploadAsset } from "./service.js";
 import { sharedStore } from "./shared-store.js";
 import { siteCollectionRegistry } from "./site-registry.js";
 
@@ -55,6 +55,7 @@ function fixture(t: TestContext) {
   let revision = "initial";
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     const { operation, ws, website, actor_id, input } = JSON.parse(String(init.body));
+    if (String(url).endsWith("/source_changes")) return Response.json(generation);
     assert.equal(String(url), "https://shared.invalid/rest/v1/rpc/" + (operation === "history" ? "source_history" : "source_cms"));
     assert.equal(ws, workspace.key);
     assert.equal(website, site.slug);
@@ -499,4 +500,13 @@ test("on a shared site a photo uploaded inside an item is filed once, even when 
   for (const item of [first, second]) await run(() => saveRecord(custom, item.id, { ...item, values: { ...item.values, guide: "" } }, item.modifiedAt));
   await run(() => deleteRecord("media-library", asset.id));
   assert.equal((await run(store => store.listFileDeletions())).length, 1);
+});
+
+test("a shared site's version is its count of saves, whichever collection is asked about", async t => {
+  const { run } = fixture(t);
+  const version = (id = custom) => run(() => collectionVersion(id));
+  assert.equal(await version(), "0");
+  await run(store => store.insertRecords(collection(), [{ publishStatus: "draft", values: { slug: "one", title: "One" } }]));
+  assert.equal(await version(), "1");
+  assert.equal(await version("page-settings"), "1");
 });

@@ -84,6 +84,10 @@ async page => {
       await pageA().click();
       await dialog.getByRole('button', { name: 'Discard changes', exact: true }).click();
       await page.getByRole('region', { name: /^Changelog( saved)? settings$/ }).waitFor();
+      // The change would otherwise arrive by itself before anything is typed (live-sync.js).
+      const noChanges = '**/api/cms/changes*';
+      const dropChanges = route => route.abort();
+      await page.route(noChanges, dropChanges); routes.push([noChanges, dropChanges]);
       const currentA = (await (await page.request.get(`${base}/${a.id}`, { headers })).json()).data;
       const changed = await (await page.request.put(`${base}/${a.id}`, { headers, data: { expectedModifiedAt: currentA.modifiedAt, record: { ...currentA, values: { ...currentA.values, metaTitle: 'Concurrent saved title' } } } })).json();
       check(changed.ok, 'concurrent local page update succeeds');

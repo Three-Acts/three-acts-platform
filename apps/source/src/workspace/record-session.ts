@@ -35,7 +35,7 @@ import { rememberAssetMeta } from "../components/atoms/asset-meta";
 import { assertShowableImage, getImageDimensions } from "../lib/image-dimensions";
 import { editValues, fieldLanguage, inLanguage, keepCleared, languageName, ownWords } from "../lib/languages";
 import { stockChanged } from "../lib/stock-changed";
-import { mergeRecordResponse } from "../lib/merge-record-response";
+import { mergeRecordResponse, rebaseEdits } from "../lib/merge-record-response";
 import { canCreate, createDefaultsFor, hasPublishWorkflow, isEditable } from "../lib/records";
 import { invalidateReferenceLabels } from "../hooks/use-reference-labels";
 import { invalidateReferenceUses, isReferencedCollection, loadReferenceUses, recordReferenceUses, referencedValueFields, referenceUsesOf, reloadReferenceUses, usesHolding } from "../lib/reference-uses";
@@ -133,6 +133,8 @@ export type RecordSessionActions = {
   resetField: (fieldKey: string) => FieldReset | null;
   /** Accept a version restored by the server, including any computed fields and status change. */
   onRestored: (record: CmsRecord) => void;
+  /** Takes in what someone else saved, under any edits made here. Null when the item is gone. False when both changed the same field. */
+  receive: (record: CmsRecord | null) => boolean;
   /** Re-fetches the record (the recovery path from a conflict) and resumes autosave. */
   reload: () => Promise<void>;
   discard: () => void;
@@ -608,6 +610,8 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
       asStatusAction?: StatusIssue["action"];
       /** Where visitors of an unpublished page go. */
       redirect?: AwayRedirect | null;
+      /** How often this save was moved onto a newer copy. */
+      rebased?: number;
     } = {}
   ): Promise<SaveOutcome> {
     const state = store.get();
@@ -699,6 +703,12 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
         return outcome;
       }
       const conflict = isCmsError(error) && error.code === "conflict";
+      const { rebased = 0 } = options;
+      if (conflict && !status && !options.values && !options.asStatusAction && rebased < 3) {
+        // Someone else changed other fields of this item: keep theirs, and save these on top.
+        const latest = await data.getRecord(collectionId, target.recordId).catch(() => null);
+        if (latest && isCurrentTarget(target) && actions.receive(latest)) return await persist({ ...options, rebased: rebased + 1 });
+      }
       if (isCurrentTarget(target)) {
         // A deleted item has nothing saved: it takes the save path, which keeps the edits.
         if (options.asStatusAction && !conflict && !(isCmsError(error) && error.code === "not_found")) {
@@ -1123,6 +1133,21 @@ export function createRecordSession(deps: WorkspaceDeps, list: { replaceRecord: 
       });
       list.replaceRecord(collection.id, record);
       void refreshCollections();
+    },
+
+    receive(record) {
+      const { draft, lastSaved, selectedId } = store.get().session;
+      if (!draft || !lastSaved || draft.id !== selectedId || lastSaved.id !== selectedId) return false;
+      if (!record) {
+        // Reading it again says that it's gone. Edits stay, and saving them says so.
+        if (!selectIsDirty(store.get())) setSession({ draft: null, lastSaved: null });
+        return false;
+      }
+      const next = record.id === draft.id ? rebaseEdits(lastSaved, draft, record) : null;
+      if (!next) return false;
+      resetRun = null;
+      setSession({ draft: next, lastSaved: record });
+      return true;
     },
 
     async reload() {

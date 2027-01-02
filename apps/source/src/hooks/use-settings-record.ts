@@ -17,9 +17,10 @@ import type {
 } from "../cms/types";
 import { isCmsError, isLeaving, isSitePage, parseImageGallery, parseImageValue, parseLinkValue, replaceGalleryItem, serializeFileValue, serializeImageGallery, serializeImageValue, serializeLinkValue, serializeVideoValue } from "../cms/types";
 import { rememberAssetMeta, useToast } from "../components/atoms";
+import { isEditorLocked } from "../auth/editor-lock";
 import { assertShowableImage, getImageDimensions } from "../lib/image-dimensions";
 import { editValues, fieldLanguage, inLanguage, ownWords } from "../lib/languages";
-import { mergeRecordResponse } from "../lib/merge-record-response";
+import { mergeRecordResponse, rebaseEdits } from "../lib/merge-record-response";
 import { isUnsaved, valuesToCreate } from "../lib/unsaved-record";
 import { useWorkspaceState } from "../workspace";
 import { useReportSaving } from "../workspace/navigation";
@@ -85,6 +86,10 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
   const saveRequest = useRef<RecordRequest | null>(null);
   const [ownSaves] = useState(() => createOwnSaves(data));
   const reloadRequest = useRef<RecordRequest | null>(null);
+  const shown = useRef({ draft, lastSaved });
+  useLayoutEffect(() => {
+    shown.current = { draft, lastSaved };
+  });
   const uploadRequests = useRef(new Map<string, UploadRequest>());
   const pendingUploads = useRef(new Set<string>());
 
@@ -221,6 +226,20 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
     setUploadingField(null);
   }, [ownSaves]);
 
+  /** Takes in what someone else saved, under any edits made here. False when it has to be tried again. */
+  const receive = useCallback((record: CmsRecord): boolean => {
+    const { draft, lastSaved } = shown.current;
+    if (saveRequest.current) return false;
+    if (!draft || !lastSaved || draft.id !== record.id || lastSaved.id !== record.id) return true;
+    if (record.modifiedAt === lastSaved.modifiedAt && record.publishStatus === lastSaved.publishStatus && Boolean(record.liveValues) === Boolean(lastSaved.liveValues)) return true;
+    const next = rebaseEdits(lastSaved, draft, record);
+    if (!next) return true; // Both changed the same field: saving asks which one to keep.
+    setDraft(next);
+    setLastSaved(record);
+    setHasConflict(false);
+    return true;
+  }, []);
+
   /** The record's values after one field changed in the language shown. */
   const edited = (record: CmsRecord, key: string, value: CmsRecordValue) => editValues(record.values, { [key]: value }, fieldLanguage(collection, key, language));
 
@@ -267,11 +286,19 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
         }
       }
       const next = created && nextStatus ? { ...created, publishStatus: nextStatus } : recordToSave;
-      const saved = created && !nextStatus ? created : await ownSaves.send(collection, next, (created ?? lastSaved)?.modifiedAt, {
+      const send = (record: CmsRecord, modifiedAt?: string) => ownSaves.send(collection, record, modifiedAt, {
         save: (expectedModifiedAt) => leaves
-          ? data.setPublishStatus(collection.id, [next.id], nextStatus, redirect).then(([changed]) => changed)
-          : data.saveRecord(collection.id, next, { expectedModifiedAt }),
+          ? data.setPublishStatus(collection.id, [record.id], nextStatus, redirect).then(([changed]) => changed)
+          : data.saveRecord(collection.id, record, { expectedModifiedAt }),
         isOpen: () => isCurrent(request)
+      });
+      const saved = created && !nextStatus ? created : await send(next, (created ?? lastSaved)?.modifiedAt).catch(async (error) => {
+        if (!isCmsError(error) || error.code !== "conflict" || nextStatus || valuesOverride || !lastSaved) throw error;
+        // Someone else changed other fields: keep theirs, and save these on top.
+        const latest = await data.getRecord(collection.id, next.id).catch(() => null);
+        const rebased = latest && isCurrent(request) ? rebaseEdits(lastSaved, next, latest) : null;
+        if (!rebased || isEditorLocked()) throw error;
+        return send(rebased, latest?.modifiedAt);
       });
 
       if (isCurrent(request)) {
@@ -465,6 +492,7 @@ export function useSettingsRecord({ collection, onDirtyChange, onSaved }: UseSet
   }
 
   return {
+    receive,
     onRestored(record: CmsRecord) {
       if (selection.current.recordId !== record.id) return;
       load(record);

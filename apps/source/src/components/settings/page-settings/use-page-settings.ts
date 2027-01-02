@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCmsBackend } from "../../../cms/backend-context";
 import type { CmsCollectionSummary, CmsRecord, CmsRecordValue, ImportUpdateResult, PageRouteManifest } from "../../../cms/types";
+import { useLiveChanges } from "../../../hooks/use-live-changes";
 import { useSettingsRecord } from "../../../hooks/use-settings-record";
 import { inLanguage } from "../../../lib/languages";
 import { readSiteDefaults, text } from "./seo";
@@ -26,7 +27,7 @@ type UsePageSettingsOptions = {
 export function usePageSettings(collection: CmsCollectionSummary, { initialRecordId, onDirtyChange, onSaved }: UsePageSettingsOptions) {
   const { data } = useCmsBackend();
   const record = useSettingsRecord({ collection, onDirtyChange, onSaved });
-  const { lastSaved, load, reportError } = record;
+  const { isDirty, isSaving, lastSaved, load, receive, reportError } = record;
   const [loadedPages, setPages] = useState<CmsRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [pagesFailed, setPagesFailed] = useState(false);
@@ -115,6 +116,25 @@ export function usePageSettings(collection: CmsCollectionSummary, { initialRecor
     () => sortPages(loadedPages.map((page) => (lastSaved && page.id === lastSaved.id ? lastSaved : page))),
     [lastSaved, loadedPages]
   );
+
+  const shown = useRef({ pages, isDirty });
+  useEffect(() => {
+    shown.current = { pages, isDirty };
+  });
+  useLiveChanges(collection.id, async () => {
+    if (isLoading || pagesFailed || isSaving || adding) return false;
+    const { records } = await data.listRecords(collection.id);
+    // Something was saved, added or opened here meanwhile.
+    if (shown.current.pages !== pages) return false;
+    const openId = lastSaved?.id;
+    const open = records.find(({ id }) => id === openId);
+    if (open && !receive(open)) return false;
+    setPages(records);
+    // The open page was deleted. Edits to it stay, and saving them says so.
+    if (openId && !open && !shown.current.isDirty) load(sortPages(records)[0] ?? null);
+    onSavedRef.current();
+    return true;
+  });
 
   // Site settings are read-only here: they only feed the title template,
   // default description/image placeholders and the previews. A registry

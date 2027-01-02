@@ -180,6 +180,10 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
         return cmsRequest<CmsCollectionSummary[]>(cmsApiPaths.collections());
       },
 
+      async collectionVersion(collectionId: string) {
+        return (await cmsRequest<{ version: string }>(`/cms/changes?collectionId=${encodeURIComponent(collectionId)}`)).version;
+      },
+
       async listRecords(collectionId: string, listOptions?: ListRecordsOptions) {
         const read = (options?: ListRecordsOptions) => {
           const query = new URLSearchParams(listRecordsQuery(options));

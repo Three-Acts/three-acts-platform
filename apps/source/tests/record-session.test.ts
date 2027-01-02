@@ -912,3 +912,74 @@ test("an upload inside a list or group is busy, waited for, and reported if its 
   await Promise.all([upload, settling]);
   assert.match(controller.store.get().error ?? "", /a\.png.*wasn’t added/);
 });
+
+/** Someone else saves the stored item. */
+function saveElsewhere(stored: CmsRecord, values: CmsRecord["values"], version: string) {
+  Object.assign(stored, { values: { ...stored.values, ...values }, modifiedAt: version, publishStatus: "draft" });
+}
+
+test("what someone else saved shows in the open item and the list", async () => {
+  const { controller, stored } = await openRecord();
+  controller.actions.list.load("articles");
+  await flushMicrotasks();
+  saveElsewhere(stored, { title: "Theirs" }, "x1");
+  assert.equal(await controller.actions.list.sync(), true);
+  const state = controller.store.get();
+  assert.equal(controller.views.session(state).record?.values.title, "Theirs");
+  assert.equal(controller.views.session(state).isDirty, false);
+  assert.equal(controller.views.list(state).records[0].values.title, "Theirs");
+  // Nothing moved since, so nothing is drawn again.
+  await controller.actions.list.sync();
+  assert.equal(controller.store.get().list.records, state.list.records);
+  assert.equal(controller.store.get().session.draft, state.session.draft);
+});
+
+test("what someone else saved goes under words that aren't saved yet", async () => {
+  const { controller, session, stored, control } = await openRecord();
+  controller.actions.list.load("articles");
+  await flushMicrotasks();
+  session.updateValue("title", "Mine");
+  saveElsewhere(stored, { slug: "theirs" }, "x1");
+  assert.equal(await controller.actions.list.sync(), true);
+  const view = controller.views.session(controller.store.get());
+  assert.deepEqual([view.record?.values.title, view.record?.values.slug, view.isDirty], ["Mine", "theirs", true]);
+  assert.equal(await session.flush(), true);
+  assert.deepEqual([stored.values.title, stored.values.slug, control.saves.length], ["Mine", "theirs", 1]);
+});
+
+test("the same field changed by both stays as typed, and saving it is a conflict", async () => {
+  const { controller, session, stored } = await openRecord();
+  controller.actions.list.load("articles");
+  await flushMicrotasks();
+  session.updateValue("title", "Mine");
+  saveElsewhere(stored, { title: "Theirs" }, "x1");
+  assert.equal(await controller.actions.list.sync(), true);
+  assert.equal(controller.views.session(controller.store.get()).record?.values.title, "Mine");
+  assert.equal(await session.flush(), false);
+  assert.equal(controller.views.session(controller.store.get()).hasConflict, true);
+  assert.equal(stored.values.title, "Theirs");
+});
+
+test("a save that meets a change to another field keeps both", async () => {
+  const { controller, session, stored } = await openRecord();
+  session.updateValue("title", "Mine");
+  saveElsewhere(stored, { slug: "theirs" }, "x1");
+  assert.equal(await session.flush(), true);
+  assert.deepEqual([stored.values.title, stored.values.slug], ["Mine", "theirs"]);
+  const view = controller.views.session(controller.store.get());
+  assert.deepEqual([view.record?.values.slug, view.hasConflict, view.isDirty, view.isSaving], ["theirs", false, false, false]);
+});
+
+test("a save that lands while changes are being read isn't replaced by them", async () => {
+  const { controller, session, control } = await openRecord();
+  controller.actions.list.load("articles");
+  await flushMicrotasks();
+  let release!: () => void;
+  control.holdList = new Promise((resolve) => { release = resolve; });
+  const sync = controller.actions.list.sync();
+  session.updateValue("title", "Mine");
+  assert.equal(await session.flush(), true);
+  release();
+  assert.equal(await sync, false);
+  assert.equal(controller.views.list(controller.store.get()).records[0].values.title, "Mine");
+});
