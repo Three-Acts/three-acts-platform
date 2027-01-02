@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { folderAndInside, folderLabel, folderNameTaken, folderTree, toFolders } from "../src/components/assets/asset-folders";
+import { folderAndInside, folderLabel, folderNameTaken, folderTree, moveAssets, toFolders } from "../src/components/assets/asset-folders";
 import { formatDuration } from "../src/components/assets/asset-files";
 import { readDropped } from "../src/components/assets/dropped-files";
 import type { CmsRecord } from "../src/cms/types";
@@ -32,4 +32,16 @@ test("a dropped folder keeps the names on the way to each file, in every part th
 
 test("a video's length reads like a clock", () => {
   assert.deepEqual([7, 750, 3725, 0.2, 0, Infinity].map(formatDuration), ["0:07", "12:30", "1:02:05", "0:01", "", ""]);
+});
+
+test("a long move goes in groups and says how far it is", async () => {
+  const records = Array.from({ length: 120 }, (_, index) => row(`r${index}`, "a"));
+  const sent: number[] = [], heard: number[] = [];
+  const apiFetch = async (_path: string, init: { body: string }) => {
+    const { ids } = JSON.parse(init.body) as { ids: string[] };
+    sent.push(ids.length);
+    return { records: records.filter(({ id }) => ids.includes(id)) };
+  };
+  await moveAssets({ apiFetch: apiFetch as never, backend: { name: "rest" } as never, collectionId: "media-library", folder: "b", onMoved: (moved) => heard.push(moved.length), records });
+  assert.deepEqual([sent, heard], [[50, 50, 20], [50, 50, 20]]);
 });

@@ -1,12 +1,13 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useId, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
-import { CaretRightIcon, FolderIcon, FolderPlusIcon, PencilSimpleIcon, TrashIcon } from "@phosphor-icons/react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { FolderIcon, FolderOpenIcon, FolderPlusIcon, FoldersIcon, PencilSimpleIcon, TrashIcon } from "@phosphor-icons/react";
 import { cn } from "../../lib/class-names";
 import { plural } from "../../lib/plural";
 import { Button, CONTEXT_MENU_HINT, ContextMenu, focusRing, FormField, Input, MenuItem, MenuItems, MenuSeparator, Modal, NavItem, Select, type MenuItemOption, type SelectOption } from "../atoms";
 import type { Asset } from "./asset-files";
 import { folderAndInside, folderLabel, folderNameTaken, folderPath, folderTree, TOP, type AssetFolder, type FolderValues } from "./asset-folders";
 import { Thumbnail } from "./asset-preview";
+import type { FolderDrag } from "./folder-drag";
 
 const COLORS = [
   { value: "", label: "No colour", icon: "text-cms-subtle", fill: "bg-cms-subtle" },
@@ -19,52 +20,18 @@ const COLORS = [
   { value: "pink", label: "Pink", icon: "text-cms-folder-pink", fill: "bg-cms-folder-pink" }
 ];
 
-export function FolderGlyph({ color, size = 14 }: { color: string; size?: number }) {
+/** One folder, several for one with folders in it, or an open one. */
+export function FolderGlyph({ color, holds, open, size = 14 }: { color: string; /** It has folders in it. */ holds?: boolean; open?: boolean; size?: number }) {
   const { icon } = COLORS.find(({ value }) => value === color) ?? COLORS[0];
-  return <FolderIcon aria-hidden="true" className={cn("shrink-0", icon)} size={size} weight="fill" />;
+  const Glyph = open ? FolderOpenIcon : holds ? FoldersIcon : FolderIcon;
+  return <Glyph aria-hidden="true" className={cn("shrink-0", icon)} size={size} weight="fill" />;
 }
 
-/** What a pointer is carrying within Assets. Files from the computer are not part of this. */
-export type Carried = { assets: string[] } | { folder: string };
+const dropOver = "data-drop-over:bg-cms-raised data-drop-over:outline-solid data-drop-over:outline-1 data-drop-over:-outline-offset-1 data-drop-over:outline-cms-accent";
 
-export type FolderDrag = {
-  start: (event: DragEvent, carried: Carried) => void;
-  end: () => void;
-  /** Whether what is being carried can go here. */
-  accepts: (folder: string) => boolean;
-  drop: (folder: string) => void;
-};
-
-/** Makes a row or card a place to drop files and folders. */
-function useDrop(drag: FolderDrag, folder: string) {
-  const [over, setOver] = useState(false);
-  return {
-    over,
-    handlers: {
-      onDragOver: (event: DragEvent) => {
-        if (!drag.accepts(folder)) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "move" as const;
-        setOver(true);
-      },
-      onDragLeave: (event: DragEvent) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false);
-      },
-      onDrop: (event: DragEvent) => {
-        setOver(false);
-        if (!drag.accepts(folder)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        drag.drop(folder);
-      }
-    }
-  };
-}
-
-/** A place other than a folder's own row or card, such as All assets or a step of the path. */
-export function DropPlace({ children, drag, folder }: { children: ReactNode; drag: FolderDrag; folder: string }) {
-  const { handlers, over } = useDrop(drag, folder);
-  return <div className={cn("min-w-0 rounded-cms", over && "outline-solid outline-1 outline-cms-accent")} {...handlers}>{children}</div>;
+/** A place to drop other than a folder's own row or card, such as All assets or a step of the path. */
+export function DropPlace({ children, folder }: { children: ReactNode; folder: string }) {
+  return <div className={cn("min-w-0 rounded-cms", dropOver)} data-drop-folder={folder}>{children}</div>;
 }
 
 export type FolderActions = {
@@ -94,68 +61,40 @@ export function FolderTree({ actions, counts, current, drag, folders }: {
   folders: AssetFolder[];
 }) {
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
-  // The open folder shows what is in it, and so does the way to it, unless someone closes one.
-  const leading = new Set(folderPath(folders, current).map(({ id }) => id));
-  const isOpen = (id: string) => toggled[id] ?? leading.has(id);
+  // The way to the open folder always shows. A folder stays open until it is selected again.
+  const way = new Set(folderPath(folders, folders.find(({ id }) => id === current)?.parent ?? TOP).map(({ id }) => id));
+  const isOpen = (id: string) => way.has(id) || (toggled[id] ?? id === current);
   const hidden = (folder: AssetFolder) => folderPath(folders, folder.parent).some(({ id }) => !isOpen(id));
-  return folderTree(folders).filter(({ folder }) => !hidden(folder)).map(({ folder, depth }) => (
-    <FolderRow
-      actions={actions}
-      active={folder.id === current}
-      count={counts.get(folder.id) ?? 0}
-      depth={depth}
-      drag={drag}
-      folder={folder}
-      key={folder.id}
-      onToggle={folders.some(({ parent }) => parent === folder.id) ? () => setToggled((now) => ({ ...now, [folder.id]: !isOpen(folder.id) })) : undefined}
-      open={isOpen(folder.id)}
-    />
-  ));
-}
-
-function FolderRow({ actions, active, count, depth, drag, folder, onToggle, open }: {
-  actions: FolderActions; active: boolean; count: number; depth: number; drag: FolderDrag; folder: AssetFolder; onToggle?: () => void; open: boolean;
-}) {
-  const { handlers, over } = useDrop(drag, folder.id);
-  return (
-    <ContextMenu items={folderMenu(folder, actions)}>
-      <div
-        className={cn("flex items-center rounded-cms", over && "outline-solid outline-1 outline-cms-accent")}
-        data-folder-row={folder.id}
-        draggable
-        onDragEnd={drag.end}
-        onDragStart={(event) => drag.start(event, { folder: folder.id })}
-        // Deep folders stop moving in, so their names stay readable.
-        style={{ paddingInlineStart: `${Math.min(depth, 5) * 12}px` }}
-        {...handlers}
-      >
-        {onToggle ? (
-          <button
-            aria-expanded={open}
-            aria-label={`${open ? "Close" : "Open"} ${folder.name} in the list`}
-            className={cn("grid h-7 w-6 shrink-0 place-items-center rounded-cms-sm text-cms-subtle hover:text-cms-text", focusRing)}
-            onClick={onToggle}
-            type="button"
+  return folderTree(folders).filter(({ folder }) => !hidden(folder)).map(({ folder, depth }) => {
+    const holds = folders.some(({ parent }) => parent === folder.id);
+    const active = folder.id === current;
+    return (
+      <ContextMenu items={folderMenu(folder, actions)} key={folder.id}>
+        <div className={cn("rounded-cms", dropOver)} data-drop-folder={folder.id} onPointerDown={(event) => drag.press(event, { folder: folder.id })}>
+          <NavItem
+            active={active}
+            count={counts.get(folder.id) ?? 0}
+            description={CONTEXT_MENU_HINT}
+            expanded={holds ? isOpen(folder.id) : undefined}
+            onSelect={() => {
+              setToggled((now) => ({ ...now, [folder.id]: !active || !isOpen(folder.id) }));
+              if (!active) actions.open(folder.id);
+            }}
           >
-            <CaretRightIcon aria-hidden="true" className={cn("transition-transform", open && "rotate-90")} size={10} />
-          </button>
-        ) : <span className="w-6 shrink-0" />}
-        <div className="min-w-0 flex-1">
-          <NavItem active={active} count={count} description={CONTEXT_MENU_HINT} onSelect={() => actions.open(folder.id)}>
-            <span className="flex items-center gap-1.5">
-              <FolderGlyph color={folder.color} />
+            {/* Only what is in the row moves in. Deep folders stop, so their names stay readable. */}
+            <span className="flex items-center gap-1.5" style={{ paddingInlineStart: `${Math.min(depth, 5) * 14}px` }}>
+              <FolderGlyph color={folder.color} holds={holds} open={holds && isOpen(folder.id)} />
               <span className="truncate">{folder.name}</span>
             </span>
           </NavItem>
         </div>
-      </div>
-    </ContextMenu>
-  );
+      </ContextMenu>
+    );
+  });
 }
 
 /** A folder among the files: a look at what is inside, its name and how much it holds. */
 export function FolderCard({ actions, drag, folder, folders, inside }: { actions: FolderActions; drag: FolderDrag; folder: AssetFolder; folders: AssetFolder[]; /** Every file in it, those of its folders too. */ inside: Asset[] }) {
-  const { handlers, over } = useDrop(drag, folder.id);
   const look = [...inside.filter(({ kind }) => kind === "image"), ...inside.filter(({ kind }) => kind !== "image")].slice(0, 4);
   const within = folders.filter(({ parent }) => parent === folder.id).length;
   return (
@@ -165,24 +104,21 @@ export function FolderCard({ actions, drag, folder, folders, inside }: { actions
           aria-description={CONTEXT_MENU_HINT}
           className={cn(
             "relative grid w-full overflow-hidden rounded-cms border bg-cms-surface text-left transition-colors",
-            over ? "border-cms-accent" : "border-cms-line-strong hover:border-cms-track", focusRing
+            "border-cms-line-strong hover:border-cms-track data-drop-over:border-cms-accent data-drop-over:bg-cms-raised", focusRing
           )}
-          data-folder-card={folder.id}
-          draggable
+          data-drop-folder={folder.id}
           onClick={() => actions.open(folder.id)}
-          onDragEnd={drag.end}
-          onDragStart={(event) => drag.start(event, { folder: folder.id })}
+          onPointerDown={(event) => drag.press(event, { folder: folder.id })}
           type="button"
-          {...handlers}
         >
           <span className={cn("grid h-28 gap-px overflow-hidden border-b border-cms-line bg-cms-line", look.length > 1 && "grid-cols-2", look.length > 2 && "grid-rows-2")}>
             {look.length
               ? look.map((asset, index) => <Thumbnail asset={asset} className={cn("size-full", look.length === 3 && index === 2 && "col-span-2")} key={asset.id} still />)
-              : <span className="grid place-items-center bg-cms-surface"><FolderGlyph color={folder.color} size={32} /></span>}
+              : <span className="grid place-items-center bg-cms-surface"><FolderGlyph color={folder.color} holds={within > 0} size={32} /></span>}
           </span>
           <span className="grid min-w-0 gap-0.5 px-3 py-2">
             <span className="flex min-w-0 items-center gap-1.5 text-ui text-cms-text">
-              <FolderGlyph color={folder.color} />
+              <FolderGlyph color={folder.color} holds={within > 0} />
               <span className="truncate">{folder.name}</span>
             </span>
             <span className="truncate text-micro text-cms-subtle">
