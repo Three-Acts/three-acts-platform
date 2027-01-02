@@ -7,6 +7,8 @@ const revision = z.string().min(1).max(128).optional();
 const deployment = z.string().regex(/^dpl_[a-zA-Z0-9]+$/).optional();
 const reviewed = z.array(z.strictObject({ collectionId: id, id, modifiedAt: modified })).min(1);
 const domains = cms + "/publishing/domains";
+const destination = z.string().regex(/^[a-f0-9]{64}$/).describe("The version of this destination under environments in get_publishing.");
+const where = { target: target.optional().describe("production by default.") };
 const domain = { ...site, name: z.string().max(253).regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/), ...confirm };
 
 export function publishing({ request, read, change }) {
@@ -41,6 +43,12 @@ export function publishing({ request, read, change }) {
   change("publish_site", "Publish the exact reviewed queue to a configured destination. Staging requires the entire queue. Deploy separately, with deploy_site right after. On production the items stay queued until that build is live, and go back to the queue if it fails or never starts.",
     { ...site, target, collectionId: id.optional(), reviewed, ...confirm },
     a => request(a, cms + "/publish", "POST", { target: a.target, collectionId: a.collectionId, reviewed: a.reviewed }));
+  change("publish_items", "Publish only these saved drafts or queued items to a destination, and leave the rest of the queue. Read each with get_item and send the modifiedAt you read. Deploy separately, with deploy_site right after.",
+    { ...site, target, version: destination, reviewed, ...confirm },
+    a => request(a, cms + "/publish", "POST", { scope: "selected", target: a.target, version: a.version, reviewed: a.reviewed }));
+  change("preview_on_staging", "Put the live content, the whole queue and at most one more saved item on the staging website to look at. The queue and the live website stay as they are. Then deploy_site with target staging and the returned revision.",
+    { ...site, version: destination, reviewed: reviewed.max(1).optional(), ...confirm },
+    a => request(a, cms + "/publish", "POST", { preview: true, target: "staging", version: a.version, reviewed: a.reviewed ?? [] }));
   read("prepare_deployment", "Read the target revision and server time before a rebuild.", { ...site, target },
     a => request(a, "/api/deploy", "GET", undefined, { target: a.target }));
   change("deploy_site", "Trigger a configured Vercel rebuild. Pass the revision from publish_site or prepare_deployment.",
@@ -49,16 +57,17 @@ export function publishing({ request, read, change }) {
     { ...site, target, revision, id: deployment, after: deployment, since: z.iso.datetime().optional() },
     a => request(a, "/api/deploy-status", "GET", undefined,
       { target: a.target, revision: a.revision, id: a.id, after: a.after, since: a.since }));
-  change("add_domain", "Attach a domain to this website’s project. Review the returned DNS requirements.", domain,
-    a => request(a, domains, "POST", { name: a.name }));
-  change("remove_domain", "Detach this website domain.", domain, a => request(a, domains + "/" + a.name, "DELETE"));
+  const domainsOf = a => a.target ? cms + "/publishing/" + a.target + "/domains" : domains;
+  change("add_domain", "Attach a domain to this website’s project. Review the returned DNS requirements.", { ...domain, ...where },
+    a => request(a, domainsOf(a), "POST", { name: a.name }));
+  change("remove_domain", "Detach this website domain.", { ...domain, ...where }, a => request(a, domainsOf(a) + "/" + a.name, "DELETE"));
   for (const [action, description] of [
     ["verify", "Ask the provider to verify the domain."],
     ["primary", "Set the website’s verified primary domain."],
     ["reconcile", "Synchronize the site address with a verified domain."]
   ]) {
-    change(action === "primary" ? "set_primary_domain" : action + "_domain", description, domain,
-      a => request(a, domains + "/" + a.name + "/" + action, "POST", {}));
+    change(action === "primary" ? "set_primary_domain" : action + "_domain", description, action === "reconcile" ? domain : { ...domain, ...where },
+      a => request(a, domainsOf(a) + "/" + a.name + "/" + action, "POST", {}));
   }
 
   const people = cms + "/people";

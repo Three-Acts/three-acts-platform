@@ -250,7 +250,9 @@ try {
   console.log("Staging build isolation, queue preservation and stale snapshots passed");
   const production = { target: "production", confirm: true };
   await asAdmin("publish_site", { ...production, reviewed: [{ ...reviewed[0], modifiedAt: before.modifiedAt }] }, 409);
-  const second = await asAdmin("publish_site", { ...production, reviewed });
+  const { environments } = await asAdmin("get_publishing");
+  await asAdmin("publish_items", { ...production, version: "0".repeat(64), reviewed }, 409);
+  const second = await asAdmin("publish_items", { ...production, version: environments.production.version, reviewed });
   assert.equal(second.published, 1);
   assert.equal(rebuilds, 0);
   assert.equal((await asAdmin("deploy_site", { ...production, revision: second.revision })).triggered, true);
@@ -276,6 +278,16 @@ try {
   assert.equal(restored.values.tickets, 42);
   assert.equal(restored.publishStatus, "draft");
   assert.equal((await live()).records[0].values.tickets, 10);
+  const whole = { revision: release.revision, expectedRevision: second.revision };
+  await asEditor("review_site_restore", whole, 403);
+  const review = await asAdmin("review_site_restore", whole);
+  assert.equal(review.changing.length, 1);
+  await asAdmin("restore_site_version", { ...whole, expectedRevision: release.revision, confirm: true }, 409);
+  const { versions: edits } = await asEditor("list_item_edits", selection);
+  assert.ok(edits.length > 1);
+  const access = JSON.parse((await remote.callTool({ name: "get_my_access", arguments: {} })).content[0].text);
+  assert.equal(access.agencyRole, null);
+  assert.deepEqual(access.workspaces.map(({ key, role, sites }) => [key, role, sites]), [[w.key, "editor", ["journal"]]]);
   const batch = { collectionId: collection, rows: [{ title: "Another", slug: "another", tickets: 0 }], confirm: true };
   const [created] = await asEditor("import_items", batch);
   assert.equal((await asEditor("export_items", { collectionId: collection, limit: 1 })).nextOffset, 1);
@@ -285,6 +297,7 @@ try {
   const asset = await asAdmin("upload_asset", { fileName: "a.csv", assetName: "A", contentType: "text/csv", data: "YQ==", confirm: true });
   assert.equal(asset.values.fileSize, 1);
   assert.equal((await asAdmin("list_assets")).records[0].id, asset.id);
+  assert.deepEqual((await asEditor("get_asset_uses", { recordIds: [asset.id] })).uses, []);
   await asAdmin("delete_asset", { recordId: asset.id, expectedModifiedAt: asset.modifiedAt, confirm: true });
 
   const blocked = { collectionId: collection, expectedVersion: 0, confirm: true };

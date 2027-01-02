@@ -39,11 +39,23 @@ async function fileValues(request, a, clean) {
   return { file: asset.url, fileSize: asset.size, fileType: a.contentType, uploadedAt: new Date().toISOString() };
 }
 
-export function media({ create, change, request, clean }) {
+export function media({ read, create, change, request, clean }) {
+  read("get_asset_uses", "Find where files of the media library are used, in saved and live content, before replacing or deleting them.",
+    { ...site, recordIds: z.array(id).min(1).max(100) }, a => request(a, cms + "/media/uses", "POST", { ids: a.recordIds }));
   create("upload_asset", "Upload a public media file and register it in the library. Never upload secrets.",
     { ...file, assetName: z.string().min(1), altText: z.string().optional(), ...confirm },
     async a => save(request, a, "media-library", { assetName: a.assetName, altText: a.altText, ...await fileValues(request, a, clean) }));
   change("replace_asset", "Upload a replacement while retaining previous file history.",
     { ...file, recordId: id, expectedModifiedAt: modified, ...confirm },
     async a => update(request, a, "media-library", await fileValues(request, a, clean)));
+
+  // A download link opens the file for anyone who has it, so it stays inside Source.
+  const files = cms + "/media/private";
+  const fileId = z.string().max(300).regex(/^\d{13}-[0-9a-f-]{36}\.[A-Za-z0-9_-]{1,240}$/);
+  read("list_private_files", "List a website's private files, newest first. Continue with nextCursor. They are opened in Source.", { ...site, cursor: fileId.optional() },
+    a => request(a, files, "GET", undefined, { cursor: a.cursor }));
+  create("upload_private_file", "Store a file of up to 3 MiB that only the website's administrators can open.",
+    { ...site, fileName: file.fileName, data: z.base64().min(4).max(4194304).describe("Raw base64, without a data URL prefix."), ...confirm },
+    a => request(a, files, "POST", { name: a.fileName, size: Buffer.from(a.data, "base64").length, data: a.data }));
+  change("delete_private_file", "Delete a private file for good.", { ...site, fileId, ...confirm }, a => request(a, files + "/" + a.fileId, "DELETE"));
 }

@@ -54,13 +54,13 @@ test("every advertised tool makes its documented scoped request and rejects miss
     for await (const chunk of req) body += chunk;
     const url = new URL(req.url, "http://fixture.invalid");
     const parsed = body ? JSON.parse(body) : undefined;
-    calls.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), headers: req.headers, body: parsed });
+    calls.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), filters: url.searchParams.getAll("filter"), headers: req.headers, body: parsed });
     if (url.pathname.endsWith("/denied")) {
       res.writeHead(403);
       res.end(JSON.stringify({ ok: false, error: { code: "forbidden", message: "Refused " + secret } }));
       return;
     }
-    if (url.pathname.endsWith("/redirect")) {
+    if (req.method === "GET" && url.pathname.endsWith("/redirect")) {
       res.writeHead(307, { location: "/api/cms/collections" });
       res.end();
       return;
@@ -73,6 +73,9 @@ test("every advertised tool makes its documented scoped request and rejects miss
     if (url.pathname === "/api/cms/collections") data = [{ id: "custom-books", titleField: "title", fields: [], queuedCount: 0 }];
     if (url.pathname.endsWith("/import") || url.pathname.endsWith("/status")) data = parsed.match ? { records: data.records, unmatched: 0 } : data.records;
     if (url.pathname.endsWith("/assets/file")) data = parsed.mode ? { mode: "bridge" } : { url: "https://media.example/a.csv", size: 1 };
+    if (url.pathname === "/api/cms/agency/me") data = { person: { id: "p1" }, role: "admin", capabilities: { manageTeam: true }, unread: 1 };
+    if (url.pathname === "/api/cms/agency/workspaces" && !parsed) data = [{ key: "studio", name: "Studio", role: "admin", capabilities: {}, sites: [{ slug: "shop", name: "Shop" }] }];
+    if (url.pathname === "/api/cms/analytics") data = { rows: [1, 2, 3], before: [4, 5, 6] };
     if (url.pathname.includes("/invitations")) data = { delivery: "link", link: "private-invite", invitationId: "inv" };
     res.end(JSON.stringify({ ok: true, data }));
   });
@@ -112,6 +115,7 @@ test("every advertised tool makes its documented scoped request and rejects miss
   const web = ws + "/sites/shop";
   const base = "/api/cms/collections/";
   const records = base + collectionId + "/records";
+  const postReads = ["check_site_availability", "review_unpublish", "find_person_details", "get_asset_uses", "review_site_restore"];
   const check = async (tool, input, method, path, body) => {
     const entry = byName.get(tool);
     assert.ok(entry, tool);
@@ -134,7 +138,7 @@ test("every advertised tool makes its documented scoped request and rejects miss
       assert.equal(headers["x-site"], path.startsWith(agency) ? undefined : site.site, tool);
       assert.equal(headers["x-workspace"], path.startsWith(agency) ? undefined : site.workspace, tool);
     }
-    if (method !== "GET") assert.equal(entry.annotations.readOnlyHint, ["check_site_availability", "review_unpublish"].includes(tool), tool);
+    if (method !== "GET") assert.equal(entry.annotations.readOnlyHint, postReads.includes(tool), tool);
     return JSON.parse(result.content[0].text);
   };
   await check("list_workspaces", {}, "GET", agency + "/workspaces");
@@ -165,6 +169,46 @@ test("every advertised tool makes its documented scoped request and rejects miss
     const input = { expectedVersion, collectionId, ...(kind === "field" && { fieldKey: "pages" }) };
     await check("delete_" + kind, { ...site, ...input }, "POST", web + "/schema/remove", { ...input, kind, confirm: true });
   }
+  assert.deepEqual(JSON.parse((await run("get_my_access", {})).content[0].text), { person: { id: "p1" }, agencyRole: "admin", agencyCapabilities: { manageTeam: true },
+    workspaces: [{ key: "studio", name: "Studio", role: "admin", capabilities: {}, sites: ["shop"] }] });
+  tested.add("get_my_access");
+  await check("get_agency_settings", {}, "GET", agency + "/settings");
+  await check("update_agency_settings", { clientsCanInvite: false }, "PATCH", agency + "/settings", { clientsCanInvite: false });
+  const logo = { contentType: "image/png", data: "YQ==" };
+  await check("upload_workspace_logo", { ...workspace, ...logo }, "POST", ws + "/logo", logo);
+  await check("delete_project", project, "DELETE", ws + "/projects/books");
+  await check("update_site", { ...site, name, siteUrl: null }, "PATCH", web, { name, siteUrl: null });
+  await check("move_site", { ...site, projectKey: null }, "PATCH", web + "/project", { projectKey: null });
+  await check("duplicate_site", { ...site, newSite: "shop-two", name, visibility: "private" }, "POST", web + "/duplicate",
+    { slug: "shop-two", name, visibility: "private", confirm: true });
+  await check("restore_site", site, "POST", web + "/restore");
+  await check("get_site_usage", site, "GET", web + "/usage");
+
+  const form = "custom-table";
+  await check("get_form_settings", site, "GET", web + "/forms");
+  const forms = { expectedVersion, definitions: [{ id: form, label: "Table", fields: [] }], recipients: { default: [email], forms: {} } };
+  await check("update_form_settings", { ...site, ...forms }, "PATCH", web + "/forms", forms);
+  await check("mark_submission", { ...site, recordId, as: "spam" }, "POST", base + "form-submissions/records/entry", { action: "spam" });
+  await check("get_booking_availability", { ...site, form }, "GET", "/api/forms/availability");
+  assert.deepEqual(calls.at(-1).query, { form });
+  const booking = { start: "2027-02-01T18:00", people: 2 };
+  await check("add_booking", { ...site, form, name, booking }, "POST", "/api/cms/bookings", { form, name, fields: {}, booking });
+  await check("move_booking", { ...site, recordId, booking }, "POST", "/api/cms/bookings/entry", { action: "move", booking });
+  await check("cancel_booking", { ...site, recordId }, "POST", "/api/cms/bookings/entry", { action: "cancel" });
+
+  const memberId = "983a835a-e959-45ab-8d8b-26ea7b477bbb";
+  await check("list_website_members", site, "GET", "/api/cms/members");
+  await check("set_website_member", { ...site, personId: memberId, roles: ["reader"], suspended: false, endsOn: null, expectedVersion, policyVersion: 1 }, "PATCH", "/api/cms/members",
+    { id: memberId, roles: ["reader"], suspended: false, endsOn: null, version: 2, policyVersion: 1 });
+  await check("find_person_details", { ...site, email }, "POST", "/api/cms/people/details", { email });
+  await check("delete_person_details", { ...site, email, revision: "r1" }, "POST", "/api/cms/people/details/delete", { email, revision: "r1" });
+  await check("list_activity", site, "GET", "/api/cms/activity");
+  await check("retry_activity", { ...site, id: memberId }, "POST", "/api/cms/activity", { id: memberId });
+  await check("list_unsettled_payments", site, "GET", "/api/finance/recovery");
+  await check("list_live_values", site, "GET", "/api/cms/live");
+  assert.deepEqual(calls.at(-1).query, {});
+  assert.deepEqual(await check("update_live_value", { ...site, key: "slots", expectedVersion, value: 4 }, "PATCH", "/api/cms/live",
+    { key: "slots", version: 2, value: 4 }), { key: "slots", version: 3 });
   const members = "/api/cms/member-policy";
   const live = "/api/cms/live";
   assert.deepEqual(await check("read_member_policy", site, "GET", members), { version: 0, policy: null, resources: [] });
@@ -188,6 +232,11 @@ test("every advertised tool makes its documented scoped request and rejects miss
   await check("add_annotation", { ...site, ...note }, "POST", notes, note);
   await check("update_annotation", { ...site, annotationId: "4", ...note }, "PATCH", notes + "/4", note);
   await check("delete_annotation", { ...site, annotationId: "4" }, "DELETE", notes + "/4");
+  const report = { ...site, report: "form-pages", from: days.from, to: days.to, filters: { form, page: "/a:b" } };
+  const rows = await check("read_report", { ...report, limit: 2 }, "GET", "/api/cms/analytics");
+  assert.deepEqual(rows, { rows: [1, 2], before: [4, 5], totalRows: 3 });
+  assert.deepEqual(calls.at(-1).filters, ["page:/a:b", "form:" + form]);
+  assert.deepEqual((await check("read_report", { ...site, ...days, report: "overview" }, "GET", "/api/cms/analytics")).rows, [1, 2, 3]);
   await check("list_members", workspace, "GET", ws + "/members");
   await check("invite_editor", { ...workspace, email, ...access }, "POST", ws + "/invitations/scoped", { email, role, access });
   await check("invite_workspace_member", { ...workspace, email, role }, "POST", ws + "/invitations", { email, role });
@@ -236,6 +285,21 @@ test("every advertised tool makes its documented scoped request and rejects miss
   assert.equal(calls.at(-2).body.size, 1);
   assert.equal(calls.at(-1).body.values.file, "https://media.example/a.csv");
   await check("replace_asset", { ...media, recordId, expectedModifiedAt }, "PUT", base + "media-library/records/entry");
+  await check("get_asset_uses", { ...site, recordIds: [recordId] }, "POST", "/api/cms/media/uses", { ids: [recordId] });
+  const files = "/api/cms/media/private";
+  const fileId = "1798761600000-" + revision + ".YS5jc3Y";
+  await check("list_private_files", { ...site, cursor: fileId }, "GET", files);
+  await check("upload_private_file", { ...site, fileName: "a.csv", data: "YQ==" }, "POST", files, { name: "a.csv", size: 1, data: "YQ==" });
+  await check("delete_private_file", { ...site, fileId }, "DELETE", files + "/" + fileId);
+  const entry = records + "/entry";
+  await check("list_item_edits", { ...scope, recordId, offset: 20 }, "GET", entry + "/history");
+  assert.deepEqual(calls.at(-1).query, { offset: "20" });
+  await check("restore_item_edit", { ...scope, recordId, versionId: revision, expectedModifiedAt }, "POST", entry + "/history", { versionId: revision, expectedModifiedAt });
+  await check("redirect_old_address", { ...scope, recordId, liveSlug: "old", slug: "new" }, "POST", entry + "/redirect", { liveSlug: "old", slug: "new" });
+  const whole = { revision, expectedRevision: null };
+  await check("review_site_restore", { ...site, ...whole }, "POST", "/api/cms/history", { ...whole, preview: true });
+  const bringBack = [{ collectionId, id: recordId }];
+  await check("restore_site_version", { ...site, ...whole, bringBack }, "POST", "/api/cms/history", { ...whole, bringBack, confirm: true });
   await check("list_versions", site, "GET", "/api/cms/history");
   await check("get_version", { ...scope, revision }, "GET", "/api/cms/history");
   await check("restore_item_version", { ...scope, revision, recordId, expectedModifiedAt }, "POST", "/api/cms/history",
@@ -245,6 +309,9 @@ test("every advertised tool makes its documented scoped request and rejects miss
   const { reviewed } = await check("review_queue", scope, "GET", records);
   assert.deepEqual(reviewed, [{ collectionId, modifiedAt: "now", id: recordId }]);
   await check("publish_site", { ...site, reviewed, target }, "POST", "/api/cms/publish", { reviewed, target });
+  const version = "a".repeat(64);
+  await check("publish_items", { ...site, target, version, reviewed }, "POST", "/api/cms/publish", { scope: "selected", target, version, reviewed });
+  await check("preview_on_staging", { ...site, version }, "POST", "/api/cms/publish", { preview: true, target: "staging", version, reviewed: [] });
   await check("prepare_deployment", { ...site, target }, "GET", "/api/deploy");
   await check("deploy_site", { ...site, target, revision }, "POST", "/api/deploy", { target, revision });
   await check("get_deployment_status", { ...site, target, revision, id: "dpl_Ab12" }, "GET", "/api/deploy-status");
@@ -255,6 +322,9 @@ test("every advertised tool makes its documented scoped request and rejects miss
   for (const [tool, action] of [["verify_domain", "verify"], ["set_primary_domain", "primary"], ["reconcile_domain", "reconcile"]]) {
     await check(tool, domain, "POST", domains + "/" + domain.name + "/" + action);
   }
+  const staged = { ...domain, target: "staging" };
+  await check("add_domain", staged, "POST", "/api/cms/publishing/staging/domains", { name: domain.name });
+  await check("verify_domain", staged, "POST", "/api/cms/publishing/staging/domains/" + domain.name + "/verify");
   const user = { ...site, personId: revision };
   const users = "/api/cms/people";
   await check("list_site_users", site, "GET", users);
@@ -271,7 +341,9 @@ test("every advertised tool makes its documented scoped request and rejects miss
     ["add_domain", { ...site, name: "a.test/path", confirm: true }], ["create_item", { ...scope, values: { constructor: "bad" } }],
     ["list_items", { ...scope, extra: "unknown" }], ["list_items", { ...scope, limit: 0 }],
     ["invite_editor", { ...workspace, email, confirm: true }], ["publish_site", { ...site, target, reviewed: [], confirm: true }],
-    ["upload_asset", { ...media, assetName: "Test", data: "!", confirm: true }]
+    ["upload_asset", { ...media, assetName: "Test", data: "!", confirm: true }],
+    ["reconcile_domain", { ...staged, confirm: true }], ["delete_private_file", { ...site, fileId: "../x", confirm: true }],
+    ["get_booking_availability", { ...site, form: "contact&site=x" }], ["preview_on_staging", { ...site, version, reviewed: [...reviewed, ...reviewed], confirm: true }]
   ]) assert.equal((await run(tool, input)).isError, true, tool);
   assert.equal(calls.length, count);
   const denied = await run("get_item", { ...scope, recordId: "denied" });
@@ -280,6 +352,20 @@ test("every advertised tool makes its documented scoped request and rejects miss
   assert.ok(!JSON.stringify(denied).includes(secret));
   assert.equal((await run("get_item", { ...scope, recordId: "redirect" })).isError, true);
   assert.equal(calls.length, count + 2);
+});
+
+test("a live value nobody can edit here is never given to an agent", async t => {
+  const item = { key: "places", label: "Places", version: 1, available: 2, capacity: 3 };
+  const api = createServer((_, res) => res.end(JSON.stringify({ ok: true, data: { configured: true, items: [
+    { ...item, editable: true, value: 7, hidden: "internal-note" }, { ...item, editable: false, value: "internal-note" }, { ...item, editable: true, value: { note: "internal-note" } }
+  ] } })));
+  api.listen(0, "127.0.0.1");
+  await once(api, "listening");
+  t.after(() => api.close());
+  const client = await connect(api, "fixture");
+  t.after(() => client.close());
+  const { content } = await client.callTool({ name: "list_live_values", arguments: { workspace: "studio", site: "shop" } });
+  assert.deepEqual(JSON.parse(content[0].text).items, [{ ...item, editable: true, value: 7 }, { ...item, editable: false }, { ...item, editable: true }]);
 });
 
 test("direct upload is bound to R2, strips credentials and blocks redirects", async t => {
