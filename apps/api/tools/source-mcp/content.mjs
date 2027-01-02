@@ -155,13 +155,29 @@ export function content({ read, create, change, request }) {
     edit, a => update(request, a, "media-library", a.values));
   change("delete_asset", "Remove an unused media record and schedule its file for cleanup.", remove, a => drop(a, "media-library"));
 
+  const edits = a => records(a.collectionId) + "/" + a.recordId + "/history";
+  read("list_item_edits", "List the earlier saved values of one item, newest first. While hasMore is true, add the number of versions you got to offset for the next ones. Anyone who can edit the item can use it. list_versions is for what the whole website published.",
+    { ...item, offset: page.offset }, a => request(a, edits(a), "GET", undefined, { offset: a.offset }));
+  change("restore_item_edit", "Put an earlier edit from list_item_edits back as the item's saved values. Publish separately. The values it replaces become an edit too, so this can be undone.",
+    { ...item, versionId: z.uuid(), expectedModifiedAt: modified, ...confirm },
+    a => request(a, edits(a), "POST", { versionId: a.versionId, expectedModifiedAt: a.expectedModifiedAt }));
+  create("redirect_old_address", "After saving a new slug on a live item, and before publishing it, send visitors of the old address to the new one. Refused when the old address already has a redirect: pass its modifiedAt as replaceModifiedAt to point this item's own one at the new slug.",
+    { ...item, liveSlug: z.string().min(1).max(512).describe("The slug in liveValues."), slug: z.string().min(1).max(512).describe("The slug in values."), replaceModifiedAt: modified.optional() },
+    a => request(a, records(a.collectionId) + "/" + a.recordId + "/redirect", "POST", { liveSlug: a.liveSlug, slug: a.slug, replaceModifiedAt: a.replaceModifiedAt }));
+
   const history = cms + "/history";
   const revision = z.uuid();
+  const wholeSite = { ...site, revision, expectedRevision: revision.nullable().describe("The newest version in list_versions whose event isn't staging, or null when nothing went live yet.") };
   read("list_versions", "List published versions, newest first, each with its event: production, staging, scheduled, automatic or restored. Shared CMS administrators only.", { ...site, ...page },
     a => request(a, history, "GET", undefined, { limit: a.limit, offset: a.offset }));
   read("get_version", "Read the values and schema of one published version. Filter by collection and optional item.",
     { ...site, revision, collectionId: id.optional(), recordId: id.optional(), ...page },
     a => request(a, history, "GET", undefined, { revision: a.revision, collectionId: a.collectionId, recordId: a.recordId, limit: a.limit, offset: a.offset }));
+  read("review_site_restore", "Read what putting the whole website back to a published version would change, take off and leave off. Changes nothing.", wholeSite,
+    a => request(a, history, "POST", { revision: a.revision, expectedRevision: a.expectedRevision, preview: true }));
+  change("restore_site_version", "Queue the whole website's pages, items and settings as they were in a published version, after review_site_restore. It replaces unpublished edits. Nothing goes live until publish_site. Redirects, media, products and messages stay.",
+    { ...wholeSite, bringBack: z.array(z.strictObject({ collectionId: id, id })).optional().describe("Entries of missing that should come back. The others stay off."), ...confirm },
+    a => request(a, history, "POST", { revision: a.revision, expectedRevision: a.expectedRevision, bringBack: a.bringBack, confirm: true }));
   change("restore_item_version", "Restore one editorial item from a published version without publishing. Null expectedModifiedAt recreates a deleted item with a new ID.",
     { ...item, revision, expectedModifiedAt: modified.nullable(), ...confirm },
     a => request(a, history, "POST", { revision: a.revision, collectionId: a.collectionId, recordId: a.recordId,

@@ -35,6 +35,17 @@ async function delivery(promise) {
 
 export function directory({ request, read, create, change }) {
   const agency = (path, method, body) => request(null, cms + "/agency" + path, method, body);
+  read("get_my_access", "Read who you act as and what they may do: their role in the agency, and in each workspace their role, capabilities and the websites they can open. Read it first when a tool answers forbidden.", {}, async () => {
+    const [{ person, role, capabilities }, workspaces] = await Promise.all([agency("/me"), agency("/workspaces")]);
+    return { person, agencyRole: role ?? null, agencyCapabilities: capabilities, workspaces: workspaces.map(({ key, name, role, capabilities, sites }) =>
+      ({ key, name, role, capabilities, sites: sites.map(({ slug }) => slug) })) };
+  });
+  read("get_agency_settings", "Read the agency's name, reply address, team email domains, and whether clients can invite people.", {}, () => agency("/settings"));
+  change("update_agency_settings", "Change agency settings. A setting left out keeps its value. Agency administrators only.",
+    { name: name.optional(), replyTo: z.union([email, z.literal("")]).optional(), teamDomains: z.array(z.string().max(253)).optional().describe("Only these addresses can join the team. Replaces the list."),
+      clientsCanInvite: z.boolean().optional(), publicRepositories: z.boolean().optional(), ...confirm },
+    ({ name, replyTo, teamDomains, clientsCanInvite, publicRepositories }) =>
+      agency("/settings", "PATCH", { name, replyTo, teamDomains, clientsCanInvite, publicRepositories }));
   read("list_workspaces", "List accessible workspaces with projects and websites.", {}, () => agency("/workspaces"));
   read("get_workspace", "Read workspace details and your capabilities.", workspace, a => agency(ws(a)));
   create("create_workspace", "Create a workspace. Use its returned key in subsequent calls.", { slug, name },
@@ -42,6 +53,9 @@ export function directory({ request, read, create, change }) {
   change("update_workspace", "Edit workspace name, address or logo. The workspace key stays fixed.",
     { ...workspace, name: name.optional(), slug: slug.optional(), logoUrl: z.url({ protocol: /^https$/ }).nullable().optional() },
     ({ workspace, ...body }) => agency(ws({ workspace }), "PATCH", body));
+  change("upload_workspace_logo", "Upload a square PNG or an SVG under 1 MB as the workspace's logo.",
+    { ...workspace, contentType: z.enum(["image/png", "image/svg+xml"]), data: z.base64().min(4).max(1400000).describe("Raw base64, without a data URL prefix."), ...confirm },
+    a => agency(ws(a) + "/logo", "POST", { contentType: a.contentType, data: a.data }));
   change("delete_workspace", "Retire the workspace and ALL its websites.", { ...workspace, ...confirm },
     a => agency(ws(a), "DELETE"));
 
@@ -50,6 +64,8 @@ export function directory({ request, read, create, change }) {
     a => agency(ws(a) + "/projects", "POST", { name: a.name, slug: a.slug }));
   change("rename_project", "Rename a project without changing its key.", { ...workspace, projectKey: slug, name },
     a => agency(project(a), "PATCH", { name: a.name }));
+  change("delete_project", "Remove a project. Its websites stay, outside any project.", { ...workspace, projectKey: slug, ...confirm },
+    a => agency(project(a), "DELETE"));
   read("get_project_sharing", "Inspect content sharing for this project.", { ...workspace, projectKey: slug },
     a => agency(project(a) + "/sharing"));
   read("get_project_setup", "Read which website a project shares its content or its shop from. Agency administrators only.", { ...workspace, projectKey: slug },
@@ -73,7 +89,17 @@ export function directory({ request, read, create, change }) {
   change("connect_site", "Connect a website that Source didn’t create to the GitHub repository and the two Vercel projects it already has, so that it can be staged and published from Source. Its live address must already serve this site. Names default to the site slug, and the slug with -staging. Replaces the staging and payment keys in those projects. Content doesn’t change and nothing is built.",
     { ...site, repository: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/).optional(), production: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/).optional(), staging: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/).optional(), ...confirm },
     ({ workspace, site, ...body }) => agency(website({ workspace, site }) + "/connect", "POST", body));
-  change("delete_site", "Retire a website from Source.", { ...site, ...confirm }, a => agency(website(a), "DELETE"));
+  change("update_site", "Rename a website in Source or change its public address. Its slug stays. On managed hosting the address follows the primary domain: use set_primary_domain.",
+    { ...site, name: name.optional(), siteUrl: z.url({ protocol: /^https$/ }).nullable().optional() },
+    ({ workspace, site, ...body }) => agency(website({ workspace, site }), "PATCH", body));
+  change("move_site", "Move a website to another project in the same workspace, or out of its project with null. Its content and hosting stay.",
+    { ...site, projectKey: slug.nullable(), ...confirm }, a => agency(website(a) + "/project", "PATCH", { projectKey: a.projectKey }));
+  create("duplicate_site", "Create a website with the same collections, forms and settings as this one, without its content, media, addresses or keys. On managed hosting this creates a repository and two Vercel projects, so check availability first and pass the visibility it returns. Agency administrators only.",
+    { ...site, newSite: slug, name, visibility: z.enum(["public", "private"]).optional(), ...confirm },
+    a => agency(website(a) + "/duplicate", "POST", { slug: a.newSite, name: a.name, visibility: a.visibility, confirm: true }));
+  read("get_site_usage", "Count a website's items, their size in bytes and its form messages.", site, a => agency(website(a) + "/usage"));
+  change("restore_site", "Bring an archived website back into Source. get_workspace lists them under archivedSites.", site, a => agency(website(a) + "/restore", "POST"));
+  change("delete_site", "Archive a website: it leaves Source, and restore_site brings it back with everything it had. The public website stays online.", { ...site, ...confirm }, a => agency(website(a), "DELETE"));
   read("get_site_features", "Read site capabilities and inherited settings.", site, a => agency(website(a) + "/features"));
   change("set_site_features", "Replace features. Shared CMS supports forms and analytics. Null restores inheritance. A feature that still holds forms, products, customers or an analytics provider can't be switched off.",
     { ...site, features: z.array(slug).nullable(), ...confirm }, a => agency(website(a) + "/features", "PATCH", { features: a.features }));

@@ -61,7 +61,35 @@ Use immutable workspace keys and site slugs. Use `list_collections` to find writ
 3. Add page metadata only for paths returned by the website manifest. Page tools edit Source metadata. The website repository owns the routes. Upload public assets as raw base64, without a data URL prefix. Direct storage uses a signed R2 PUT. The bridge accepts up to 4 MiB and direct storage up to 100 MiB. Hosted request limits apply to the entire encoded message. Use stdio for larger direct uploads.
 4. Set the status to `queued_to_publish`. To take live items off the website, read `review_unpublish` first: it names the items, pages and menus that lead to them. Then set `not_published`, with a `redirect` where visitors should go elsewhere (`301` for good, `302` for now). They stay on the website until the next publish. Setting `draft` calls a queued change off. Read `review_queue`, inspect the values (page through `items` with `nextOffset`) and pass the exact `reviewed` list from the first page (offset 0), which covers the whole queue, to `publish_site` for the same scope. Later pages have no list, so anything changed while you were reading is refused. If the queue is too large to pass back, review and publish one collection at a time with `collectionId`, queue it in smaller batches, or publish from Source. Then read the queue again. Explicitly select a configured staging or production destination. Staging needs the full site queue. Pass the returned revision to `deploy_site` and poll `get_deployment_status` with the baseline and trigger time. A successful trigger alone does not verify the live build.
 5. To add a language such as Spanish, send `update_site_settings` with every language the site should have: `"languages": "fr, es"`. Then translate the site settings, pages and items: each has a `translations` field with JSON text such as `{"es":{"title":"Hola"}}`. The update tools replace it as a whole, so send the languages already there too. `import_items` with `match` adds to it instead: only the texts you send change, and an empty text removes that one. Fields that can't be translated are refused by name. Queue and publish as above. The website's own words are files in its repository, under `src/text/es`. [How languages work](../../docs/languages.md)
-6. On shared sites an administrator can read published versions, staging builds included, and restore one item. Restoring a whole website is done in Source. The current schema and references must be compatible. Use the current timestamp for an existing item, or explicit null to recreate a deleted item with a new ID. Review and publish separately. Versions exclude unpublished drafts, binary files and website code.
+6. On shared sites an administrator can read published versions, staging builds included, and restore one item or the whole website. For the whole website, read `review_site_restore` first. `restore_site_version` then queues the older content, and `publish_site` puts it live. Editors can put back an earlier edit of one item with `list_item_edits` and `restore_item_edit`. The current schema and references must be compatible. Use the current timestamp for an existing item, or explicit null to recreate a deleted item with a new ID. Review and publish separately. Versions exclude unpublished drafts, binary files and website code.
+
+7. To publish part of the queue, or an item that isn't queued, send it to `publish_items` with the destination's `version` from `get_publishing`. `preview_on_staging` shows the queue and one more saved item on the staging website without changing the queue. Both need `deploy_site` after them.
+8. When an item's address changes, save the new slug, call `redirect_old_address`, then publish.
+9. Messages and bookings are items of the collection `form-submissions`. `add_booking`, `move_booking` and `cancel_booking` email the person who booked. Read `get_booking_availability` first.
+10. `delete_person_details` deletes for good what `find_person_details` counts. Use it only for a privacy request.
+
+## What each person's agent can do
+
+An agent has the rights of the person who connected it. The API checks them on every call, and `get_my_access` lists them. A tool outside them answers `forbidden`, or `not_found` for something the person may not know about.
+
+| Person | Can use |
+| --- | --- |
+| Agency owner or administrator | Every tool, in every workspace. The only ones who can use the tools for schemas, project setup, member policy, live definitions, the team, new or deleted workspaces, `duplicate_site`, `connect_site`, `retry_site_setup`, `update_site_config`, `retry_activity` and agency settings |
+| Workspace administrator | In their workspaces: websites, projects, members, domains, forms, messages, bookings, website accounts, orders, live values, private files, versions and restores, and everything an editor can |
+| Editor | Items, pages, site settings, media, earlier edits, publishing and deploying, visitor reports and annotations. Not orders, customers, messages or domains |
+| Editor of some websites | The same, on those websites only |
+| Form responder | An editor who can also read messages and mark them. Not export, delete or book |
+| Agency team editor | Reads the team and agency settings. Otherwise an editor of the workspaces they are in |
+
+`src/services/agency/mcp-access.test.ts` tries every tool as each of them. It also fails when Source gets a route that has no tool and no reason on its list. These have none on purpose:
+
+- handing over the agency
+- deciding what happens to an unsettled payment: `list_unsettled_payments` only lists them
+- links that open a private file or accept an invitation for anyone who has them
+- scheduled publishing, which shared websites don't have
+- choosing a branch, because managed websites always build `main`
+- a rendered draft page: use `preview_on_staging`
+- notifications, and what only keeps Source's own screens up to date
 
 ## Website member and live data setup
 
@@ -82,23 +110,29 @@ Rich-text fields take a small Markdown subset: `##` and `###` headings, `- ` and
 
 | Area | Tools |
 | --- | --- |
-| Workspaces | `list_workspaces`, `get_workspace`, `create_workspace`, `update_workspace`, `delete_workspace` |
-| Projects | `list_projects`, `create_project`, `rename_project`, `get_project_sharing` |
-| Websites | `list_sites`, `check_site_availability`, `create_site`, `retry_site_setup`, `connect_site`, `delete_site`, `get_site_features`, `set_site_features` |
+| Access and agency | `get_my_access`, `get_agency_settings`, `update_agency_settings` |
+| Workspaces | `list_workspaces`, `get_workspace`, `create_workspace`, `update_workspace`, `upload_workspace_logo`, `delete_workspace` |
+| Projects | `list_projects`, `create_project`, `rename_project`, `delete_project`, `get_project_sharing` |
+| Websites | `list_sites`, `check_site_availability`, `create_site`, `retry_site_setup`, `connect_site`, `update_site`, `move_site`, `duplicate_site`, `delete_site`, `restore_site`, `get_site_usage`, `get_site_features`, `set_site_features` |
 | Schemas | `read_site_schema`, `update_site_schema`, `delete_collection`, `delete_field` |
 | Website and project setup, agency admins only | `get_site_config`, `update_site_config`, `get_project_setup`, `update_project_setup` |
 | Website member policy | `read_member_policy`, `set_member_policy` |
-| Live data | `list_live_definitions`, `set_live_definition` |
-| Items | `list_collections`, `list_items`, `get_item`, `create_item`, `update_item`, `delete_item`, `import_items`, `export_items`, `review_unpublish`, `set_item_status` |
+| Website members | `list_website_members`, `set_website_member` |
+| Live data | `list_live_definitions`, `set_live_definition`, `list_live_values`, `update_live_value` |
+| Items | `list_collections`, `list_items`, `get_item`, `create_item`, `update_item`, `delete_item`, `import_items`, `export_items`, `review_unpublish`, `set_item_status`, `list_item_edits`, `restore_item_edit`, `redirect_old_address` |
 | Pages and SEO | `list_pages`, `create_page`, `update_page`, `delete_page`, `get_site_settings`, `create_site_settings`, `update_site_settings` |
-| Media | `list_assets`, `upload_asset`, `update_asset`, `replace_asset`, `delete_asset` |
-| Publication history | `list_versions`, `get_version`, `restore_item_version` |
-| Publishing | `get_publishing`, `review_queue`, `publish_site`, `prepare_deployment`, `deploy_site`, `get_deployment_status` |
-| Analytics | `list_annotations`, `add_annotation`, `update_annotation`, `delete_annotation` |
+| Media | `list_assets`, `upload_asset`, `update_asset`, `replace_asset`, `delete_asset`, `get_asset_uses` |
+| Private files | `list_private_files`, `upload_private_file`, `delete_private_file` |
+| Forms and bookings | `get_form_settings`, `update_form_settings`, `mark_submission`, `get_booking_availability`, `add_booking`, `move_booking`, `cancel_booking` |
+| Publication history | `list_versions`, `get_version`, `restore_item_version`, `review_site_restore`, `restore_site_version` |
+| Publishing | `get_publishing`, `review_queue`, `publish_site`, `publish_items`, `preview_on_staging`, `prepare_deployment`, `deploy_site`, `get_deployment_status` |
+| Analytics | `read_report`, `get_analytics_property`, `list_annotations`, `add_annotation`, `update_annotation`, `delete_annotation` |
 | Domains | `add_domain`, `verify_domain`, `set_primary_domain`, `reconcile_domain`, `remove_domain` |
 | Workspace access | `list_members`, `invite_editor`, `invite_workspace_member`, `restrict_editor`, `grant_workspace_access`, `set_member_role`, `remove_member` |
 | Agency team | `list_team`, `invite_teammate`, `update_teammate`, `remove_teammate`, `resend_invitation`, `revoke_invitation` |
 | Auth-enabled website accounts | `list_site_users`, `get_site_user`, `manage_site_user`, `delete_site_user`, `import_site_users`, `invite_site_users` |
+| Privacy requests | `find_person_details`, `delete_person_details` |
+| Automation and payments | `list_activity`, `retry_activity`, `list_unsettled_payments` |
 
 Use `invite_editor` for restricted access. `invite_workspace_member` grants the entire workspace. Invitation tools omit secret acceptance links. If delivery returns `link`, copy it in Source. Shared editorial sites support Source members. Customer account tools require a dedicated auth-enabled site.
 

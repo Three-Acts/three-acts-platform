@@ -314,10 +314,13 @@ export async function dispatch(incoming: IncomingMessage, outgoing: ServerRespon
 
 /** Run a hosted MCP tool through the same authenticated management routes as
  * stdio. Never resolve a caller-provided Host header or forward a session to
- * another deployment. Only JSON management endpoints are reachable here. */
+ * another deployment. Only JSON management endpoints are reachable here, and
+ * two reads beside them. */
 export async function invokeManagement(url: URL, init: RequestInit): Promise<Response> {
   const match = matchRoute(url.pathname);
-  if (!match || !/^\/api\/(cms\/|deploy(?:-status)?$)/.test(url.pathname)) throw new Error("Invalid management route.");
+  const allowed = /^\/api\/(cms\/|deploy(?:-status)?$)/.test(url.pathname) ||
+    (init.method === "GET" && /^\/api\/(forms\/availability|finance\/recovery)$/.test(url.pathname));
+  if (!match || !allowed) throw new Error("Invalid management route.");
   const request = {
     method: init.method, url: url.pathname + url.search, headers: Object.fromEntries(new Headers(init.headers)),
     query: Object.assign(queryFor(url.searchParams), match.params),
