@@ -2,7 +2,7 @@
 
 A merge to `main` releases the API and Source on its own. Each step waits for the one before it.
 
-1. **Checks.** Types, lint, tests, builds, database tests and the browser suite.
+1. **Checks.** Types, lint, tests, builds, database tests and the browser suite. Skipped when the pull request already passed them with exactly the same files.
 2. **Build on Vercel.** The new API and Source are built with their real settings. Nobody sees them yet.
 3. **Database updates.** The shared database gets the files in `apps/api/schema/shared` that it doesn't have. [How to change the database](../apps/api/docs/cms/database-updates.md)
 4. **Release.** The API goes live, then Source. The last step checks that the API answers, also through Source.
@@ -10,6 +10,8 @@ A merge to `main` releases the API and Source on its own. Each step waits for th
 If a step fails, the ones after it don't run and the live version stays. A database update that ran is kept, so a file must also work with the version before it. To try again without a new commit, use **Re-run failed jobs**, or **Run workflow** on `main`.
 
 Runs on `main` wait for each other. When several merges are waiting, GitHub runs only the newest, which includes the others.
+
+The checks run in full when `main` moved after the pull request was tested, when it was merged before its checks finished, on a direct push, and for a pull request from a fork. **Run workflow** on `main` always runs them, and so does a version tag for the SDK.
 
 ## Set up once
 
