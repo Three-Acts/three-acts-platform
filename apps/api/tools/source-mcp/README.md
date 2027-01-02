@@ -64,7 +64,7 @@ Use immutable workspace keys and site slugs. Use `list_collections` to find writ
 6. On shared sites an administrator can read published versions, staging builds included, and restore one item or the whole website. For the whole website, read `review_site_restore` first. `restore_site_version` then queues the older content, and `publish_site` puts it live. Editors can put back an earlier edit of one item with `list_item_edits` and `restore_item_edit`. The current schema and references must be compatible. Use the current timestamp for an existing item, or explicit null to recreate a deleted item with a new ID. Review and publish separately. Versions exclude unpublished drafts, binary files and website code.
 
 7. To publish part of the queue, or an item that isn't queued, send it to `publish_items` with the destination's `version` from `get_publishing`. `preview_on_staging` shows the queue and one more saved item on the staging website without changing the queue. Both need `deploy_site` after them.
-8. When an item's address changes, save the new slug, call `redirect_old_address`, then publish.
+8. When an item's address changes, save the new slug, call `redirect_old_address`, then publish. Source only knows the addresses of its own collections, such as products. For a collection made for the website, add an item to `redirect-rules` with `sourcePath`, `targetUrl` and `statusCode` instead.
 9. Messages and bookings are items of the collection `form-submissions`. `add_booking`, `move_booking` and `cancel_booking` email the person who booked. Read `get_booking_availability` first.
 10. `delete_person_details` deletes for good what `find_person_details` counts. Use it only for a privacy request.
 
