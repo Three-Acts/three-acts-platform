@@ -75,6 +75,7 @@ const editorFallback = (
 import { useCollections, useRecordList, useRecordSession, useWorkspace, useWorkspaceActions, useWorkspaceState, WorkspaceProvider } from "../workspace";
 import type { BulkIssue, CollectionsView, RecordListView, RecordSessionView } from "../workspace";
 import { NavigationGuardProvider, useNavigationGuard } from "../workspace/navigation";
+import { useLiveChanges } from "../hooks/use-live-changes";
 import { SitePublishingProvider } from "../hooks/use-site-publishing";
 import type { WorkspaceNotice } from "../workspace/state";
 import { LoginLoadingScreen } from "./login-screen";
@@ -302,6 +303,7 @@ function WorkspaceScreen({ features: { features, managesShopAccounts, managesAna
     window.setTimeout(() => toast.push({ tone: "error", emphasis: "tinted", ...notice }), 0);
   }), [siteKey, toast, user.email]);
   const activeId = useCollections(selectActiveId);
+  useLiveChanges(isCollectionArea(area) && activeId ? activeId : undefined, actions.list.sync);
   useCollectionAccess(operations, revision, loadingCollections);
   // The API says who may settle payments. The mock has no such capability and answers for itself.
   const { backend } = useCmsConnection();

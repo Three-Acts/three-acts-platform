@@ -6,6 +6,7 @@ import { formatDateTime } from "../../lib/format";
 import { plural } from "../../lib/plural";
 import { useCmsConnection } from "../../cms/backend-context";
 import { canRetry, describeCmsError, describeUploadError } from "../../cms/errors";
+import { useLiveChanges } from "../../hooks/use-live-changes";
 import { createPrivateMediaClient } from "../../cms/private-media-client";
 import { assetFileUrls } from "../../cms/types";
 import type { CmsCollectionSummary, CmsRecord } from "../../cms/types";
@@ -123,6 +124,22 @@ export function AssetsView({ collection, initialRecordId, onOpenRecord }: { coll
       });
     return () => { active = false; };
   }, [attempt, collection.id, data, edits]);
+
+  const shownRecords = useRef(records);
+  useEffect(() => {
+    shownRecords.current = records;
+  });
+  useLiveChanges(collection.id, async () => {
+    if (!records || removing) return false;
+    const { records: latest } = await data.listRecords(collection.id);
+    // A file arrived or was deleted here meanwhile.
+    if (shownRecords.current !== records) return false;
+    // All of these are in the list by now. One that isn't was deleted elsewhere.
+    arrived.current.clear();
+    edits.refresh(latest);
+    setRecords(latest);
+    return true;
+  });
 
   useEffect(() => {
     if (!privateClient) return;

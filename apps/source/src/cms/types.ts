@@ -13,6 +13,8 @@ import type { CmsBackend as SharedBackend, CmsDataAdapter as SharedData, Publish
 
 export type CmsDataAdapter = Omit<SharedData, "publishQueued"> & {
   publishQueued: (collectionId?: string, reviewed?: ReviewedRecord[], target?: PublishTarget, version?: string, scope?: PublishScope) => ReturnType<SharedData["publishQueued"]>;
+  /** Differs once something in the collection was saved, by anyone. The sample data has nobody else in it. */
+  collectionVersion?: (collectionId: string) => Promise<string>;
 };
 
 export type CmsBackend = Omit<SharedBackend, "data"> & { data: CmsDataAdapter; analytics?: CmsAnalyticsAdapter };

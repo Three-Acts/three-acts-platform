@@ -53,6 +53,8 @@ export type RecordListActions = {
   dismissBulkIssue: () => void;
   /** Re-reads records and the open record (if clean) after a publish changed statuses server-side. */
   refresh: () => Promise<void>;
+  /** Shows what was saved elsewhere, without disturbing anyone's typing. False when it has to be tried again. */
+  sync: () => Promise<boolean>;
 };
 
 const INBOX = "form-submissions";
@@ -109,6 +111,8 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
   const noun = (count: number) => recordNoun(activeCollection() ?? { id: "", label: "items" }, count);
   let statusAttempt = 0;
   let loadRequest = 0;
+  /** The open item as it was when changes from elsewhere were last taken in. */
+  let synced: CmsRecord | null = null;
   const setList = (patch: Partial<RecordListState> | ((list: RecordListState) => Partial<RecordListState>)) =>
     store.set((state) => {
       const changes = typeof patch === "function" ? patch(state.list) : patch;
@@ -531,6 +535,63 @@ export function createRecordList(deps: WorkspaceDeps, session: RecordSession, wr
     },
 
     dismissBulkIssue: () => setList({ bulkIssue: null }),
+
+    async sync() {
+      const start = store.get();
+      const collectionId = activeCollection()?.id;
+      if (!collectionId || start.list.isLoading || start.session.isSaving) return false;
+      const { records: before } = start.list;
+      const { lastSaved, selectedId } = start.session;
+      // A save that finishes meanwhile is newer than what's read here.
+      const isOutdated = () => {
+        const { list, session } = store.get();
+        return list.records !== before || list.isLoading || session.isSaving || session.lastSaved !== lastSaved || session.selectedId !== selectedId;
+      };
+      const ownSave = lastSaved !== null && lastSaved.id === synced?.id && lastSaved !== synced;
+      synced = lastSaved;
+
+      // Pages of articles are read when they're opened.
+      if (!paging()) {
+        const { records, total } = await data.listRecords(collectionId);
+        if (!session.meta.isCurrentCollection(collectionId)) return true;
+        if (isOutdated()) return false;
+        const known = new Map(before.map((record) => [record.id, record]));
+        const rows = records.map((record) => {
+          const shown = known.get(record.id);
+          return shown && JSON.stringify(shown) === JSON.stringify(record) ? shown : record;
+        });
+        const changed = rows.length !== before.length || rows.some((row, index) => row !== before[index]);
+        if (changed) {
+          const ids = new Set(rows.map(({ id }) => id));
+          const { selectedIds } = store.get().list;
+          const kept = new Set([...selectedIds].filter((id) => ids.has(id)));
+          store.set((state) => ({
+            ...state,
+            list: { ...state.list, records: rows, loadError: null, ...(kept.size < selectedIds.size && { selectedIds: kept, bulkIssue: null }) },
+            collections: { ...state.collections, items: state.collections.items.map((item) => (item.id === collectionId && item.count !== total ? { ...item, count: total } : item)) }
+          }));
+          invalidateReferenceLabels(collectionId);
+          invalidateReferenceUses(collectionId);
+        }
+        // With nothing new here, another collection changed, or this is this tab's own save.
+        if (changed || !ownSave) void refreshCollections();
+      }
+
+      const open = store.get().session;
+      if (selectedId && !lastSaved) return open.loadError !== null; // Still opening, maybe with an older copy.
+      if (!selectedId || !lastSaved || open.hasConflict) return true;
+      const row = store.get().list.records.find(({ id }) => id === selectedId);
+      if (row && row.modifiedAt === lastSaved.modifiedAt && row.publishStatus === lastSaved.publishStatus && Boolean(row.liveValues) === Boolean(lastSaved.liveValues)) return true;
+      const record = await data.getRecord(collectionId, selectedId).catch((error) => {
+        if (isCmsError(error) && error.code === "not_found") return null;
+        throw error;
+      });
+      const now = store.get().session;
+      if (now.selectedId !== selectedId) return true;
+      if (now.isSaving || now.lastSaved !== lastSaved) return false;
+      session.actions.receive(record);
+      return true;
+    },
 
     async refresh() {
       const collection = activeCollection();

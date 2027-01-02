@@ -134,8 +134,12 @@ async page => {
     check((await server(a.id)).values.excerpt === 'Fixture A. typed one two offline!', 'Retry saves the kept edits');
 
     // 4. Conflict: concurrent API write → paused, reload resumes.
+    // Another person's change would otherwise arrive by itself before anything is typed (live-sync.js).
+    const noChanges = '**/api/cms/changes*';
+    const dropChanges = route => route.abort();
+    await page.route(noChanges, dropChanges); routes.push([noChanges, dropChanges]);
     const current = await server(a.id);
-    const concurrent = await (await page.request.put(`${base}/${a.id}`, { headers, data: { expectedModifiedAt: current.modifiedAt, record: { ...current, values: { ...current.values, title: 'Autosave A (changed elsewhere)' } } } })).json();
+    const concurrent = await (await page.request.put(`${base}/${a.id}`, { headers, data: { expectedModifiedAt: current.modifiedAt, record: { ...current, values: { ...current.values, title: 'Autosave A (changed elsewhere)', excerpt: 'Theirs.' } } } })).json();
     check(concurrent.ok, 'concurrent API write succeeds');
     await typeInto(excerpt(), ' stale');
     await statusIs('Not saved — changed elsewhere');
@@ -151,18 +155,18 @@ async page => {
     await toastButton('Not saved — changed elsewhere', 'Reload latest').click();
     await page.getByRole('alertdialog', { name: 'Reload the latest version?', exact: true }).getByRole('button', { name: 'Reload latest', exact: true }).click();
     await page.waitForFunction(() => [...document.querySelectorAll('input')].some(el => el.value === 'Autosave A (changed elsewhere)'));
-    check(await excerpt().inputValue() === 'Fixture A. typed one two offline!', 'reload replaces the stale draft with the server copy');
+    check(await excerpt().inputValue() === 'Theirs.', 'reload replaces the stale draft with the server copy');
     await typeInto(excerpt(), ' resumed');
     await statusIs('Saved');
     const resumed = await server(a.id);
-    check(resumed.values.excerpt === 'Fixture A. typed one two offline! resumed' && resumed.values.title === 'Autosave A (changed elsewhere)', 'autosave resumes after reload without clobbering the concurrent change');
+    check(resumed.values.excerpt === 'Theirs. resumed' && resumed.values.title === 'Autosave A (changed elsewhere)', 'autosave resumes after reload without clobbering the concurrent change');
 
     // 5a. Navigate to another record mid-debounce: flushed, no dialog.
     await typeInto(excerpt(), ' leaving');
     await page.getByRole('button', { name: 'Autosave B', exact: true }).click();
     await page.waitForFunction(() => [...document.querySelectorAll('input')].some(el => el.value === 'Autosave B'));
     check(await page.getByRole('alertdialog').count() === 0, 'switching records mid-debounce needs no discard dialog');
-    check((await server(a.id)).values.excerpt === 'Fixture A. typed one two offline! resumed leaving', 'the pending edit was flushed before switching');
+    check((await server(a.id)).values.excerpt === 'Theirs. resumed leaving', 'the pending edit was flushed before switching');
 
     // 5b. Back to table while a save is in flight: waits, then leaves; nothing dropped.
     let releaseBack;

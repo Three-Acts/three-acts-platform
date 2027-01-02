@@ -12,6 +12,7 @@ import { zoneName } from "../../lib/time-zone";
 import { fieldIn, languageName, rulesFor, siteLanguages } from "../../lib/languages";
 import { searchWarning } from "../../lib/search-warning";
 import { isUnsaved, unsavedRecord } from "../../lib/unsaved-record";
+import { useLiveChanges } from "../../hooks/use-live-changes";
 import { useSettingsRecord } from "../../hooks/use-settings-record";
 import { SettingsHeader } from "../editor/settings-header";
 import { Button, ConfirmDialog, focusRing, NavItem, ScrollArea, Skeleton, StatusBadge, Tooltip } from "../atoms";
@@ -124,7 +125,7 @@ export function SiteSettingsView({
   const [choosingZone, setChoosingZone] = useState(false);
   const usage = useSiteUsage(administration?.manageSite ? administration.content.usage : undefined);
   const settingsRecord = useSettingsRecord({ collection, onDirtyChange: ignoreDirtyChange, onSaved });
-  const { draft, isDirty, language, lastSaved, load, own, save, stored, updateValue, uploadAsset, uploadGallery, uploadGalleryItem, uploadingField } = settingsRecord;
+  const { draft, isDirty, isSaving, language, lastSaved, load, own, receive, save, stored, updateValue, uploadAsset, uploadGallery, uploadGalleryItem, uploadingField } = settingsRecord;
   const [loadState, setLoadState] = useState<"loading" | "ready" | "failed">("loading");
   const [attempt, setAttempt] = useState(0);
   const [redirectId, setRedirectId] = useState(initialRedirectId);
@@ -248,6 +249,18 @@ export function SiteSettingsView({
     // The collection's summary refreshes after a save. Only another collection is another record.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt, collection.id, data, initialRecordId, load]);
+
+  useLiveChanges(loadState === "ready" ? collection.id : undefined, async () => {
+    if (isSaving) return false;
+    const { records: [record] } = await data.listRecords(collection.id, { limit: 1 });
+    if (!record) return true;
+    // The first settings were saved elsewhere. With edits here, saving asks which ones to keep.
+    if (lastSaved && isUnsaved(lastSaved)) {
+      if (!settingsDirty.current) load(record);
+    } else if (!receive(record)) return false;
+    if (record.modifiedAt !== lastSaved?.modifiedAt) onSaved();
+    return true;
+  });
 
   if (section === "members" || section === "activity" || section === "live") {
     const title = SETTINGS_SECTIONS.find(item => item.id === section)!.label;

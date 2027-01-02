@@ -249,11 +249,11 @@ async function rpc<T>(operation: string, input: object = {}, shop?: ShopRelease 
   const left = (writing.getStore()?.end ?? Infinity) - Date.now();
   if (left < SHORTEST_CALL_MS) siteBusy();
   const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-  const procedure = shop ? "source_shop_publish" : operation === "history" ? "source_history" :
+  const procedure = operation === "changes" ? "source_changes" : shop ? "source_shop_publish" : operation === "history" ? "source_history" :
     operation === "stage" || operation === "read_staging" ? "source_staging" : "source_cms";
-  const { data, error } = await db.rpc(procedure, {
-    ws: workspace.key, website: site.slug, actor_id: editor?.id ?? null,
-    session_nonce: editor?.sessionVersion ?? null, operation: shop === undo ? "undo" : shop && operation === "commit" ? "publish" : operation,
+  const caller = { ws: workspace.key, website: site.slug, actor_id: editor?.id ?? null, session_nonce: editor?.sessionVersion ?? null };
+  const { data, error } = await db.rpc(procedure, operation === "changes" ? caller : {
+    ...caller, operation: shop === undo ? "undo" : shop && operation === "commit" ? "publish" : operation,
     input: { ...input, ...(shop !== undo && shop), collections: site.collections ?? [] }
   }).abortSignal(AbortSignal.timeout(Math.min(CALL_MS, left)));
   if (error?.code === "PT404") throw new ApiError(404, "not_found", "Site or version unavailable.");
@@ -277,6 +277,9 @@ export async function sharedRevision() {
   if (typeof revision !== "string" || !revision) unavailable();
   return revision;
 }
+
+/** Counts every save of the website's content, without reading any of it. */
+export const sharedChanges = () => rpc<number>("changes");
 
 // One coherent, bounded snapshot per request, including validation reads across
 // collections. Only changed rows cross the wire on commit. A concurrent edit to

@@ -96,7 +96,7 @@ import { sharedSubmissions } from "../forms/shared-submissions.js";
 import { withSiteTimeZone } from "./build-record.js";
 import { currentSite, sharedCms, siteTimeZone, workspacesEnabled } from "../workspaces.js";
 import { getBlobStore, getDataStore } from "./resolve-store.js";
-import { siteWrite } from "./shared-store.js";
+import { sharedChanges, siteWrite } from "./shared-store.js";
 import { confirmAsset, createLibraryAsset, replacementReceipt, savedUploads, stageAsset } from "./staged-assets.js";
 import { assetUses, fileUrl, requireAvailableFiles, requireUnusedAsset } from "./asset-uses.js";
 import { validatePublicationProjection } from "./selected-publication.js";
@@ -402,6 +402,20 @@ export async function listRecords(collectionId: string, options: ListRecordsOpti
   const query = options.articlePage ? await articleQuery(store, collection, options, getCollectionOrThrow) : options;
   const waiting = await waitingStatuses(store, collection);
   return store.listRecords(collection, waiting?.size ? { ...query, waiting } : query);
+}
+
+/** Differs once something in the collection was saved, by anyone. */
+export async function collectionVersion(collectionId: string): Promise<string> {
+  const collection = getCollectionOrThrow(collectionId);
+  // All of a shared site's content is saved as one, so its count of saves covers every collection in it.
+  if (sharedCms() && !isShopCollection(collection) && collectionId !== FORM_SUBMISSIONS) return String(await sharedChanges());
+  const store = getDataStore();
+  const [{ records: [latest], total }, queued] = await Promise.all([
+    store.listRecords(collection, { limit: 1, sort: { key: "modifiedAt", direction: "desc" } }),
+    // Publishing takes items out of the queue without changing when they were edited.
+    hasPublishWorkflow(collection) ? store.countRecords(collection, { publishStatus: "queued_to_publish" }) : 0
+  ]);
+  return [total, queued, latest?.id, latest?.modifiedAt].join(" ");
 }
 
 /**
