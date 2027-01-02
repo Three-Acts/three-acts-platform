@@ -9,6 +9,7 @@ import { cloneSeedCollections } from "../../domains/cms-schema/seed/index.js";
 import analytics from "../../routes/cms/analytics.js";
 import annotations from "../../routes/cms/analytics/annotations.js";
 import annotation from "../../routes/cms/analytics/annotations/[annotationId].js";
+import propertyRoute from "../../routes/cms/analytics/property.js";
 import record from "../../routes/cms/collections/[collectionId]/records/[recordId].js";
 import { setAgencyStoreForTests } from "../agency/service.js";
 import { MemoryAgencyStore } from "../agency/store.js";
@@ -415,6 +416,23 @@ test("annotations are kept in Google Analytics, and only a change asks to edit",
   assert.match(refused(await change({ method: "DELETE" }), 502, "analytics_read_only"), /Editor role/);
   status = 404;
   refused(await change({ method: "DELETE" }), 404, "not_found");
+});
+
+test("the property is named as it is in Google Analytics, for people of this website", async (t) => {
+  let answer = () => Response.json({ name: `properties/${property}`, displayName: "Cedar House" });
+  const asked: string[] = [];
+  t.mock.method(console, "error", () => {});
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (url === "https://oauth2.googleapis.com/token") return Response.json({ access_token: "short-lived" });
+    asked.push(url);
+    return answer();
+  });
+  assert.deepEqual(data(await call<object>(propertyRoute, editor, {})), { id: String(property), name: "Cedar House" });
+  assert.deepEqual(asked, [`https://analyticsadmin.googleapis.com/v1alpha/properties/${property}`]);
+  assert.ok([403, 404].includes((await call<object>(propertyRoute, outsider, {})).status!));
+  assert.equal(asked.length, 1);
+  answer = () => Response.json({}, { status: 403 });
+  refused(await call<object>(propertyRoute, editor, {}), 502, "analytics_no_access");
 });
 
 test("only a site administrator chooses a Tag Manager container", async () => {

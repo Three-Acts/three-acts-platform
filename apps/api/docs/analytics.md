@@ -38,6 +38,8 @@ Only agency owners and admins can set the property, because the service account 
 
 Only Google Analytics has reports here. With Tag Manager, they work once the container sends the events to a GA4 property.
 
+`GET /api/cms/analytics/property` answers `{ id, name }` for the connected property, with its name in Google Analytics.
+
 ## Read a report
 
 `GET /api/cms/analytics?report=pages&from=2026-03-01&to=2026-03-31&filter=country:France`

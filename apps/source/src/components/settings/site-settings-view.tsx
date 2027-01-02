@@ -341,8 +341,8 @@ export function SiteSettingsView({
   const schemaResult = parseSchemaMarkup(schemaText);
   const provider = String(draft.values[ANALYTICS_KEYS.provider] ?? "none") || "none";
   const analyticsIdCopy = analyticsEnabled && isAnalyticsProvider(provider) ? ANALYTICS_ID_COPY[provider] : undefined;
-  /** Only Google Analytics has reports here, also when Tag Manager sends to it. */
-  const reportsHere = provider === "ga4" || provider === "gtm";
+  /** Only Google Analytics has reports here, also when Tag Manager sends to it. They can be connected before a provider is chosen. */
+  const reportsHere = analyticsEnabled && (provider === "ga4" || provider === "gtm" || provider === "none");
   const analyticsId =
     analyticsIdCopy && isAnalyticsProvider(provider) && fieldsByKey.has(ANALYTICS_KEYS.id)
       ? checkAnalyticsId(provider, String(draft.values[ANALYTICS_KEYS.id] ?? ""))
@@ -511,9 +511,9 @@ export function SiteSettingsView({
             return fields.length > 0 ? (
               <Fragment key={section.title}>
                 <EditorSection title={section.title}>{fields.map(renderField)}</EditorSection>
-                {page === "analytics" && index === 0 && analyticsIdCopy ? (
+                {page === "analytics" && index === 0 ? (
                   <>
-                    <RecordedEvents />
+                    {analyticsIdCopy ? <RecordedEvents /> : null}
                     {reportsHere && managesAgencySettings ? <ReportConnection onDirtyChange={setNestedDirty} /> : null}
                   </>
                 ) : null}
