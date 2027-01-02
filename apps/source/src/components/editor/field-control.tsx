@@ -94,6 +94,8 @@ export type FieldControlProps = {
   readOnly?: boolean;
   /** This field's working value. */
   value: CmsRecordValue;
+  /** The address of the image the website uses while this field is empty. It is shown, and can be replaced but not removed. */
+  websiteImage?: string;
   /** This field's value in the live snapshot; omitted when the record has no live version. */
   liveValue?: CmsRecordValue;
   /** The record's id: control ids and legacy synthetic record ID displays. */
@@ -182,7 +184,7 @@ function formatJsonDisplay(value: CmsRecordValue): string {
 }
 
 export function FieldControl(props: FieldControlProps) {
-  const { error, field, fields, liveValue, onAssetUpload, onGalleryUpload, onGalleryItemUpload, onUpdateValue, readOnly, recordId, references, slugFromTitle, uploadingField, value: storedValue } = props;
+  const { error, field, fields, liveValue, onAssetUpload, onGalleryUpload, onGalleryItemUpload, onUpdateValue, readOnly, recordId, references, slugFromTitle, uploadingField, value: storedValue, websiteImage } = props;
   const value = storedValue ?? "";
   const label = props.label ?? field.label;
   const siteOrigin = useClientSiteOrigin();
@@ -272,10 +274,10 @@ export function FieldControl(props: FieldControlProps) {
               const current = parseImageValue(storedValue);
               onUpdateValue(field.key, current ? serializeImageValue({ ...current, alt }) : "");
             }}
-            onClear={() => onUpdateValue(field.key, "")}
+            onClear={value || !websiteImage ? () => onUpdateValue(field.key, "") : undefined}
             onFile={(file) => onAssetUpload(imageField, file)}
             readOnly={fieldReadOnly}
-            value={String(value ?? "")}
+            value={String(value || "") || (websiteImage ? serializeImageValue({ src: websiteImage, alt: "" }) : "")}
           />
         )}
         {!isGallery && libraryPicker(field)}

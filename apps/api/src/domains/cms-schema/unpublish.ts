@@ -16,6 +16,12 @@ export function isOnSite(collectionId: string, record: Pick<CmsRecord, "liveValu
   return isSitePage(collectionId) ? record.liveValues?.offline !== true : Boolean(record.liveValues);
 }
 
+/** The website fills in these settings itself, so nothing is waiting to be published. A page's name is only for Source. */
+export function usesPageDefaults(record: Pick<CmsRecord, "values" | "liveValues">): boolean {
+  return !record.liveValues && Object.entries(record.values).every(([key, value]) =>
+    key === "pageName" || key === "pagePath" || value === null || value === undefined || value === "" || value === false);
+}
+
 /**
  * The status staff see. A page from the website's code comes off and returns
  * through its `offline` setting, which is published like any other change, so
@@ -28,6 +34,7 @@ export function shownStatus(collectionId: string, record: Pick<CmsRecord, "publi
   const gone = liveValues?.offline === true;
   if (publishStatus === "queued_to_publish") return leaving && !gone ? "queued_to_unpublish" : publishStatus;
   if (gone) return "not_published";
+  if (usesPageDefaults(record)) return "published";
   return publishStatus === "not_published" ? "draft" : publishStatus;
 }
 

@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { Readable } from "node:stream";
 import test from "node:test";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { listRecordsQuery, type CmsRecord, type ListRecordsResult } from "../../domains/cms-schema/index.js";
+import { listRecordsQuery, shownStatus, type CmsRecord, type ListRecordsResult } from "../../domains/cms-schema/index.js";
 import records from "../../routes/cms/collections/[collectionId]/records.js";
 import type { ApiResponse } from "../http.js";
 import { readLiveMarker } from "../publishing/revision.js";
@@ -23,6 +23,10 @@ const manifest = {
 test("only deployed defaults for this website are accepted, without passthrough fields", () => {
   assert.equal(listRecordsQuery({ pageRoutes: true }), "?pageRoutes=1");
   assert.deepEqual(parsePageRoutes({ ...manifest, routes: [{ ...route, extra: true }] }, manifest.site, manifest.canonicalOrigin).routes, [route]);
+  const shown = { ...route, ogTitle: "Our services · Studio", image: "https://brand.example/og.jpg", schema: [{ "@type": "Service" }] };
+  const read = (extra: object) => parsePageRoutes({ ...manifest, routes: [{ ...route, ...extra }] }, manifest.site, manifest.canonicalOrigin).routes;
+  assert.deepEqual(read(shown), [shown]);
+  assert.deepEqual(read({ ogTitle: 1, image: "javascript:alert(1)", schema: ["text"] }), [route], "an unusable extra is left out");
   for (const invalid of [
     { site: "default/store" }, { version: 2 }, { builtAt: "today" }, { source: "draft" }, { source: "staging" }, { source: "mock" },
     { canonicalOrigin: "https://shop.example" }, { canonicalOrigin: "https://brand.example/path" }, { canonicalOrigin: undefined },
@@ -76,7 +80,14 @@ test("scoped discovery, add, repeat, rename, stale creation, immutable paths and
   assert.deepEqual(calls, []);
   delete process.env.PUBLISH_TOKEN;
   const load = () => request<ListRecordsResult>();
+  // A page whose settings couldn't be added can still get them by hand.
+  const store = new MemoryDataStore();
+  setDataStoreForTests(store);
+  const insert = t.mock.method(store, "insertRecords", () => { throw new Error("unavailable"); });
+  const warn = t.mock.method(console, "warn", () => undefined);
   const discovery = await load();
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(discovery.data?.total, 0);
   assert.deepEqual(discovery.data?.pageRoutes?.routes, [route]);
   assert.equal(discovery.data?.pageRoutes?.canonicalOrigin, "https://brand.example");
   assert.deepEqual(calls, ["/three-acts-pages.json"]);
@@ -88,6 +99,8 @@ test("scoped discovery, add, repeat, rename, stale creation, immutable paths and
   assert.equal((await create()).status, 503, "the old canonical cannot authorise new routes");
   document = JSON.stringify({ ...manifest, canonicalOrigin: origin });
   assert.equal((await load()).data?.pageRoutes?.canonicalOrigin, origin);
+  insert.mock.restore();
+  warn.mock.restore();
   process.env.PUBLISH_CANONICAL_ORIGIN = manifest.canonicalOrigin;
   document = JSON.stringify(manifest);
   const added = (await create()).data;
@@ -102,12 +115,18 @@ test("scoped discovery, add, repeat, rename, stale creation, immutable paths and
   for (let i = 0; i < 2; i++) {
     const { data } = await load();
     assert.equal(data?.pageRoutes?.routes[0].path, "/consulting");
-    assert.equal(data?.total, 1);
-    assert.equal(data?.records[0].values.metaTitle, "Keep this title");
+    assert.equal(data?.total, 2, "the new address gets settings of its own, once");
+    assert.equal(data?.records.find(({ values }) => values.pagePath === route.path)?.values.metaTitle, "Keep this title");
   }
   assert.equal((await create()).status, 400, "no longer a recognised route");
+  const consulting = (await load()).data!.records.find(({ values }) => values.pagePath === "/consulting")!;
+  assert.equal(consulting.values.pageName, route.title);
+  assert.equal(consulting.publishStatus, "draft");
+  assert.equal(consulting.liveValues ?? null, null, "nothing was published");
+  assert.equal(shownStatus("page-settings", consulting), "published", "the page is live with the website's defaults");
+  assert.equal(shownStatus("page-settings", { ...consulting, values: { ...consulting.values, metaTitle: "Mine" } }), "draft");
   document = JSON.stringify({ ...manifest, padding: "a".repeat(256 * 1024) });
   assert.equal((await load()).status, 503);
   assert.equal((await request({ pagePath: "/consulting" })).status, 503);
-  assert.equal((await request<ListRecordsResult>(undefined, false)).data?.total, 1, "ordinary record reads remain independent");
+  assert.equal((await request<ListRecordsResult>(undefined, false)).data?.total, 2, "ordinary record reads remain independent");
 });

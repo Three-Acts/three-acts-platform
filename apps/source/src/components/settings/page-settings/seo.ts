@@ -160,13 +160,19 @@ export type PageRoute = PageRouteManifest["routes"][number];
 export function pagePreview(values: CmsRecord["values"], template: string, route?: PageRoute) {
   const title = text(values, "metaTitle") || text(values, "searchTitle") || route?.title || "";
   const description = text(values, "metaDescription") || text(values, "searchDescription") || route?.description || "";
+  const renderedTitle = title ? applyTitleTemplate(template, title) : "";
+  // Some websites share a page under its full title and others under the title alone.
+  const sharesFullTitle = route?.ogTitle !== undefined && route.ogTitle !== route.title && route.ogTitle === applyTitleTemplate(template, route.title);
+  const titleToShare = sharesFullTitle ? renderedTitle : title;
   return {
     title,
-    renderedTitle: title ? applyTitleTemplate(template, title) : "",
+    renderedTitle,
     description,
-    socialTitle: text(values, "ogTitle") || title,
+    /** What the website shares while the Open Graph title is empty. */
+    titleToShare,
+    socialTitle: text(values, "ogTitle") || titleToShare,
     socialDescription: text(values, "ogDescription") || description,
     /** The page's own share image; empty means the site's default. */
-    image: imageSrc(text(values, "ogImage")) || imageSrc(text(values, "searchImage"))
+    image: imageSrc(text(values, "ogImage")) || imageSrc(text(values, "searchImage")) || route?.image || ""
   };
 }

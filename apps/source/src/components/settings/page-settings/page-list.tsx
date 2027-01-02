@@ -1,5 +1,5 @@
 import { ArrowsClockwiseIcon } from "@phosphor-icons/react";
-import { isOnSite, shownStatus, type CmsRecord } from "../../../cms/types";
+import { isOnSite, shownStatus, usesPageDefaults, type CmsRecord } from "../../../cms/types";
 import { Button, NavItem, StatusBadge, statusSummary } from "../../atoms";
 import { formatDateTime } from "../../../lib/format";
 import * as SitePanel from "../../site/site-panel";
@@ -20,7 +20,8 @@ export function PageList({ disabled, onSelect, settings }: PageListProps) {
   const paths = new Set(manifest?.routes.map(({ path }) => path));
   // A page that is off the website isn't in its build, and its settings bring it back.
   const isListed = (page: CmsRecord) => !manifest || paths.has(text(page.values, "pagePath")) || !isOnSite("page-settings", page);
-  const listed = (present: boolean) => pages.filter((page) => isListed(page) === present).map((page) => {
+  // A page that left the website's code matters only for settings someone made.
+  const listed = (present: boolean) => pages.filter((page) => isListed(page) === present && (present || !usesPageDefaults(page))).map((page) => {
     const state = [shownStatus("page-settings", page), isOnSite("page-settings", page)] as const;
     return (
       <NavItem

@@ -34,6 +34,8 @@ export function usePageSettings(collection: CmsCollectionSummary, { initialRecor
   const [manifest, setManifest] = useState<PageRouteManifest | null>(null);
   const [routeStatus, setRouteStatus] = useState<"checking" | "ready" | "failed" | "unconfigured">("checking");
   const [refresh, setRefresh] = useState(0);
+  /** The route list whose new pages are in `pages`. Reading the routes gives new pages their settings. */
+  const [syncedManifest, setSyncedManifest] = useState<PageRouteManifest | null>(null);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState(false);
@@ -148,11 +150,41 @@ export function usePageSettings(collection: CmsCollectionSummary, { initialRecor
     return manifest ? { ...defaults, titleTemplate: manifest.titleTemplate, canonicalOrigin: manifest.canonicalOrigin } : defaults;
   }, [siteRecord, manifest, record.language]);
 
-  const missing = useMemo(() => {
+  const unlisted = useMemo(() => {
     if (isLoading || pagesFailed) return [];
     const saved = new Set(pages.map((page) => text(page.values, "pagePath")));
     return manifest?.routes.filter(({ path }) => !saved.has(path)) ?? [];
   }, [isLoading, manifest, pages, pagesFailed]);
+  const syncing = unlisted.length > 0 && syncedManifest !== manifest;
+  /** Pages the API couldn't add settings for. They can still be added by hand. */
+  const missing = syncing ? [] : unlisted;
+
+  // Only adds rows, so an open draft and its unsaved changes stay as they are.
+  const hasSelection = useRef(false);
+  useEffect(() => {
+    hasSelection.current = Boolean(record.draft || selectedPath);
+  });
+  useEffect(() => {
+    if (!syncing) return;
+    let active = true;
+    data.listRecords(collection.id)
+      .then(({ records }) => {
+        if (!active) return;
+        setPages((current) => {
+          const known = new Set(current.map(({ id }) => id));
+          return [...current, ...records.filter(({ id }) => !known.has(id))];
+        });
+        if (!hasSelection.current && !initialRecordId) load(sortPages(records)[0] ?? null);
+        onSavedRef.current();
+      })
+      .catch(() => {
+        // The pages are then listed as missing, and Refresh routes tries again.
+      })
+      .finally(() => {
+        if (active) setSyncedManifest(manifest);
+      });
+    return () => { active = false; };
+  }, [collection.id, data, initialRecordId, load, manifest, syncing]);
   const selectedRoute = missing.find(({ path }) => path === selectedPath);
 
   function selectPage(pageId: string | null, path: string | null = null) {
@@ -258,7 +290,7 @@ export function usePageSettings(collection: CmsCollectionSummary, { initialRecor
     pagesFailed,
     refreshRoutes,
     retryPages,
-    routeStatus,
+    routeStatus: syncing && routeStatus === "ready" ? "checking" as const : routeStatus,
     selectPage,
     selectedPath,
     selectedRoute,

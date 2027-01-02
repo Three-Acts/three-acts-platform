@@ -60,7 +60,8 @@ type ImageControlProps = {
   inputId: string;
   isUploading: boolean;
   onFile: (file: File) => void;
-  onClear: () => void;
+  /** Omitted when there is nothing stored to remove. */
+  onClear?: () => void;
   onAltChange: (alt: string) => void;
   readOnly?: boolean;
 };
@@ -111,10 +112,10 @@ export function ImageControl({ field, value, inputId, isUploading, onFile, onCle
         isUploading={isUploading}
         object={assetObjectName(field.label, "image")}
         onAltChange={onAltChange}
-        onDelete={() => {
+        onDelete={onClear && (() => {
           rememberFocus("browse");
           onClear();
-        }}
+        })}
         onRejected={() => setHasRejectedFile(true)}
         onReplace={(file) => {
           setHasRejectedFile(false);

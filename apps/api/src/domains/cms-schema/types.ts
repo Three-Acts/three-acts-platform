@@ -375,7 +375,8 @@ export type PageRouteManifest = {
   canonicalOrigin?: string;
   titleTemplate: string;
   /** `offline`: unpublished, so visitors can't open it. The website's code still has it. */
-  routes: Array<{ path: string; title: string; description: string; offline?: true }>;
+  /** `ogTitle`, `image` and `schema`: what its code shares and describes the page with, when the website says so. */
+  routes: Array<{ path: string; title: string; description: string; ogTitle?: string; image?: string; schema?: Array<Record<string, unknown>>; offline?: true }>;
 };
 
 export type ListRecordsResult = {

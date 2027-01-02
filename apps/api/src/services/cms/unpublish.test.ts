@@ -151,7 +151,7 @@ test("a page from the website's code comes off and returns through its settings"
   const { id } = await createSystemRecord("page-settings", { pageName: "About", pagePath: "/about" });
   const shown = async () => shownStatus("page-settings", await getRecord("page-settings", id));
   const offline = async () => (await listPublishedRecords("page-settings", {})).records.map(({ values }) => values.offline);
-  assert.equal(await shown(), "draft", "the page is online without its settings");
+  assert.equal(await shown(), "published", "the page is online with the website's defaults");
   await setPublishStatus("page-settings", [id], "not_published", { targetUrl: "/", statusCode: "302" });
   assert.equal(await shown(), "queued_to_unpublish");
   assert.deepEqual([await liveRedirects(), await offline()], [[], []]);

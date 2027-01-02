@@ -25,7 +25,7 @@ test("the search preview follows Web's head even with distinct internal search a
   };
   assert.deepEqual(pagePreview(values, template, route), {
     title: "The studio", renderedTitle: "The studio · Studio", description: "Our work.",
-    socialTitle: "For sharing", socialDescription: "Shared story.", image: ""
+    titleToShare: "The studio", socialTitle: "For sharing", socialDescription: "Shared story.", image: ""
   });
   assert.equal(values.searchTitle, "Unused override");
 });
@@ -34,7 +34,7 @@ test("empty meta fields use route defaults, share the raw title and never substi
   const values = { pageName: "Internal", metaTitle: "", metaDescription: "" };
   assert.deepEqual(pagePreview(values, template, route), {
     title: "About", renderedTitle: "About · Studio", description: "Meet our team.",
-    socialTitle: "About", socialDescription: "Meet our team.", image: ""
+    titleToShare: "About", socialTitle: "About", socialDescription: "Meet our team.", image: ""
   });
   assert.equal(pagePreview(values, template).renderedTitle, "");
   assert.equal(pagePreview(values, "", route).renderedTitle, "About");
@@ -47,8 +47,15 @@ test("values an earlier version saved are previewed with the website’s fallbac
   const old = { searchTitle: "Old title", searchDescription: "Old words.", searchImage: image("https://x.test/old.jpg") };
   assert.deepEqual(pagePreview(old, template, route), {
     title: "Old title", renderedTitle: "Old title · Studio", description: "Old words.",
-    socialTitle: "Old title", socialDescription: "Old words.", image: "https://x.test/old.jpg"
+    titleToShare: "Old title", socialTitle: "Old title", socialDescription: "Old words.", image: "https://x.test/old.jpg"
   });
   const newer = pagePreview({ ...old, metaTitle: "New", metaDescription: "New words.", ogImage: image("https://x.test/new.jpg") }, template, route);
   assert.deepEqual([newer.title, newer.description, newer.image], ["New", "New words.", "https://x.test/new.jpg"]);
+});
+
+test("a website that shares full titles and has its own images is previewed that way", () => {
+  const own = { ...route, ogTitle: "About · Studio", image: "https://x.test/og.jpg" };
+  const empty = pagePreview({}, template, own);
+  assert.deepEqual([empty.socialTitle, empty.image], ["About · Studio", "https://x.test/og.jpg"]);
+  assert.equal(pagePreview({ metaTitle: "New" }, template, own).socialTitle, "New · Studio");
 });
