@@ -161,7 +161,7 @@ export function content({ read, create, change, request }) {
   change("restore_item_edit", "Put an earlier edit from list_item_edits back as the item's saved values. Publish separately. The values it replaces become an edit too, so this can be undone.",
     { ...item, versionId: z.uuid(), expectedModifiedAt: modified, ...confirm },
     a => request(a, edits(a), "POST", { versionId: a.versionId, expectedModifiedAt: a.expectedModifiedAt }));
-  create("redirect_old_address", "After saving a new slug on a live item, and before publishing it, send visitors of the old address to the new one. Refused when the old address already has a redirect: pass its modifiedAt as replaceModifiedAt to point this item's own one at the new slug.",
+  create("redirect_old_address", "After saving a new slug on a live item, and before publishing it, send visitors of the old address to the new one. Works where Source knows the addresses, such as products. For a collection made for this website, add an item to redirect-rules (sourcePath, targetUrl, statusCode) instead. Refused when the old address already has a redirect: pass its modifiedAt as replaceModifiedAt to point this item's own one at the new slug.",
     { ...item, liveSlug: z.string().min(1).max(512).describe("The slug in liveValues."), slug: z.string().min(1).max(512).describe("The slug in values."), replaceModifiedAt: modified.optional() },
     a => request(a, records(a.collectionId) + "/" + a.recordId + "/redirect", "POST", { liveSlug: a.liveSlug, slug: a.slug, replaceModifiedAt: a.replaceModifiedAt }));
 
