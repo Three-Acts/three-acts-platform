@@ -324,7 +324,7 @@ export type CmsCollection = {
   /** Collection holds at most one record (e.g. site settings). The API rejects a second create. */
   singleton?: boolean;
   /** Rendered by a dedicated settings screen instead of the generic collection table; hidden from the Collections sidebar list. */
-  settingsView?: "site" | "pages" | "redirects" | "media";
+  settingsView?: "site" | "pages" | "redirects" | "media" | "folders";
 };
 
 export type CmsCollectionSummary = CmsCollection & {

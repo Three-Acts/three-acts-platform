@@ -81,6 +81,7 @@ const defaultSuite = [
   "queue-navigation.js",
   "publication.js",
   "library-uploads.js",
+  "asset-folders.js",
   "item-uploads.js",
   "upload-site-switch.js",
   "redirects.js",

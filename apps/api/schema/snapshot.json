@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-31T07:09:24.736Z",
+  "generatedAt": "2027-01-02T07:57:55.136Z",
   "tables": {
     "articles": {
       "collectionId": "articles",
@@ -1517,12 +1517,6 @@
           "fieldType": "text",
           "fieldKey": "billingCountry"
         },
-        "customer_phone": {
-          "type": "text",
-          "kind": "field",
-          "fieldType": "text",
-          "fieldKey": "customerPhone"
-        },
         "visit_source": {
           "type": "text",
           "kind": "field",
@@ -1981,11 +1975,77 @@
           "fieldType": "datetime",
           "fieldKey": "uploadedAt"
         },
+        "folder": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "text",
+          "fieldKey": "folder"
+        },
         "asset_id": {
           "type": "text",
           "kind": "field",
           "fieldType": "readonly",
           "fieldKey": "assetId"
+        }
+      },
+      "publishStatuses": [
+        "published",
+        "draft",
+        "queued_to_publish",
+        "queued_to_unpublish",
+        "not_published"
+      ]
+    },
+    "asset_folders": {
+      "collectionId": "asset-folders",
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "kind": "system",
+          "fieldType": "id"
+        },
+        "publish_status": {
+          "type": "text",
+          "kind": "system",
+          "fieldType": "publishStatus"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "kind": "system",
+          "fieldType": "createdAt"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "kind": "system",
+          "fieldType": "modifiedAt"
+        },
+        "name": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "text",
+          "fieldKey": "name"
+        },
+        "parent": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "text",
+          "fieldKey": "parent"
+        },
+        "color": {
+          "type": "text",
+          "kind": "field",
+          "fieldType": "select",
+          "fieldKey": "color",
+          "selectOptions": [
+            "grey",
+            "red",
+            "orange",
+            "yellow",
+            "green",
+            "blue",
+            "purple",
+            "pink"
+          ]
         }
       },
       "publishStatuses": [

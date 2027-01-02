@@ -286,6 +286,7 @@ test("every advertised tool makes its documented scoped request and rejects miss
   assert.equal(calls.at(-2).body.size, 1);
   assert.equal(calls.at(-1).body.values.file, "https://media.example/a.csv");
   await check("replace_asset", { ...media, recordId, expectedModifiedAt }, "PUT", base + "media-library/records/entry");
+  await check("move_assets", { ...site, recordIds: [recordId], folder: "" }, "POST", "/api/cms/media/move", { ids: [recordId], folder: "" });
   await check("get_asset_uses", { ...site, recordIds: [recordId] }, "POST", "/api/cms/media/uses", { ids: [recordId] });
   const files = "/api/cms/media/private";
   const fileId = "1798761600000-" + revision + ".YS5jc3Y";

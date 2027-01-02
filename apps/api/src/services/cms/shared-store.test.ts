@@ -207,6 +207,21 @@ test("shared selection leaves other queued items intact and exposes only approve
   });
 });
 
+test("several files change in one commit, or none of them when one is out of date", async t => {
+  const { run } = fixture(t);
+  await run(async store => {
+    const media = collection("media-library");
+    const rows = await store.insertRecords(media, ["a", "b"].map(name => ({ publishStatus: "not_published" as const, values: { assetName: name } })));
+    const before = store.commits;
+    const into = (folder: string, records: typeof rows) => store.updateRecords(media, records.map(row => ({ ...row, values: { ...row.values, folder } })));
+    const saved = await into("brand", rows);
+    assert.ok(saved !== "conflict" && saved.every(({ values }) => values.folder === "brand"));
+    assert.equal(store.commits, before + 1);
+    assert.equal(await into("team", [saved[0], rows[1]]), "conflict");
+    assert.equal((await store.getRecord(media, rows[0].id))?.values.folder, "brand");
+  });
+});
+
 test("a record inserted as published is live at once under a new revision", async t => {
   const { run, records, versions } = fixture(t);
   await run(async store => {

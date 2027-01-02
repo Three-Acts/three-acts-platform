@@ -4,8 +4,9 @@ import { EyeSlashIcon, FileIcon, ImagesIcon } from "@phosphor-icons/react";
 import { useOptionalCmsBackend } from "../../cms/backend-context";
 import { cn } from "../../lib/class-names";
 import { canPickMedia, mediaFileLoader, pickedMediaValue, type MediaFileOption, type ReusableMediaField } from "../../lib/media-files";
-import { Button, focusRing, IconButton, Input, Modal, Tooltip } from "../atoms";
+import { Button, focusRing, IconButton, Input, Modal, Select, Tooltip } from "../atoms";
 import { mediaMetaLine } from "../atoms/file-utils";
+import { VideoStill } from "../assets/asset-preview";
 
 type LibraryPickerProps = {
   field: ReusableMediaField;
@@ -69,6 +70,7 @@ function LibraryFiles({ field, load, onPick }: {
   onPick: (file: MediaFileOption) => void;
 }) {
   const [query, setQuery] = useState("");
+  const [folder, setFolder] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<MediaFileOption[] | "error" | null>(null);
   useEffect(() => {
@@ -82,17 +84,26 @@ function LibraryFiles({ field, load, onPick }: {
 
   const term = query.toLowerCase().trim();
   const accepted = Array.isArray(result) ? result.filter(file => canPickMedia(field, file)) : [];
-  const matches = accepted.filter(file => [file.label, file.fileName, file.alt].some(text => text?.toLowerCase().includes(term)));
+  const folders = [...new Set(accepted.flatMap(file => file.folder ?? []))].sort((a, b) => a.localeCompare(b));
+  const inFolder = accepted.filter(file => !folder || file.folder === folder || file.folder?.startsWith(`${folder} / `));
+  const matches = inFolder.filter(file => [file.label, file.fileName, file.alt, file.folder].some(text => text?.toLowerCase().includes(term)));
   const message = result === null ? "Loading assets…" : result === "error" ? "Assets didn’t load." : !result.length
     ? "No assets yet. Close to upload a file." : !accepted.length ? "No assets match this field’s file types."
     : !matches.length ? "No matching assets. Try another name or description." : "";
 
   return (
     <div className="grid min-w-0 gap-2">
-      <Field.Root key={attempt}>
-        <Field.Label className="sr-only">Search assets</Field.Label>
-        <Input autoFocus onValueChange={setQuery} placeholder="Search names and descriptions" type="search" value={query} />
-      </Field.Root>
+      <div className="flex gap-2">
+        <Field.Root className="min-w-0 flex-1" key={attempt}>
+          <Field.Label className="sr-only">Search assets</Field.Label>
+          <Input autoFocus onValueChange={setQuery} placeholder="Search names and descriptions" type="search" value={query} />
+        </Field.Root>
+        {folders.length ? (
+          <div className="w-45 shrink-0">
+            <Select ariaLabel="Folder" onValueChange={setFolder} options={[{ label: "All folders", value: "" }, ...folders.map(path => ({ label: path, value: path }))]} value={folder} />
+          </div>
+        ) : null}
+      </div>
       {message ? (
         <div className="grid justify-items-center gap-2 p-5 text-center text-cms-subtle" role="status">
           {message}
@@ -131,6 +142,7 @@ function LibraryFiles({ field, load, onPick }: {
 function FilePreview({ file }: { file: MediaFileOption }) {
   const [failed, setFailed] = useState(false);
   if (file.sensitive) return <EyeSlashIcon aria-label="Sensitive" size={18} />;
+  if (file.contentType?.startsWith("video/") && !failed) return <VideoStill bare onError={() => setFailed(true)} url={file.href} />;
   if (!file.contentType?.startsWith("image/")) return <FileIcon aria-hidden="true" size={20} />;
   if (failed) return <ImagesIcon aria-label="Preview unavailable" size={20} />;
   return <img alt="" className="size-full object-cover" loading="lazy" onError={() => setFailed(true)} src={file.href} />;

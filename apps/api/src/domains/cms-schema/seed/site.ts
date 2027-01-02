@@ -608,6 +608,25 @@ function seedFileSize(name: string, index: number): number {
   return 90_000 + ((index * 37) % 15) * 11_000;
 }
 
+const assetFolders: CmsRecord[] = ([
+  ["folder-products", "Products", "", "blue"],
+  ["folder-articles", "Articles", "", "orange"],
+  ["folder-team", "Team", "", "green"],
+  ["folder-brand", "Brand", "", "purple"],
+  ["folder-social", "Social sharing", "folder-brand", "pink"],
+  ["folder-documents", "Documents", "", ""]
+]).map(([id, name, parent, color], index) => dataRecord(id, daysAgo(180 - index), { name, parent, color }, daysAgo(180 - index)));
+
+const MEDIA_FOLDERS: Array<[prefix: string, folder: string]> = [
+  ["media-product-", "folder-products"],
+  ["media-article-", "folder-articles"],
+  ["media-team-", "folder-team"],
+  ["media-logo-", "folder-brand"],
+  ["media-svg-", "folder-brand"],
+  ["media-og-", "folder-social"],
+  ["media-pdf-", "folder-documents"]
+];
+
 const mediaLibrary: CmsRecord[] = mediaInputs.map((input, index) => {
   const width = input.width ?? 1600;
   const height = input.height ?? 1067;
@@ -626,6 +645,7 @@ const mediaLibrary: CmsRecord[] = mediaInputs.map((input, index) => {
       fileType: seedFileType(input.name),
       fileSize: seedFileSize(input.name, index),
       uploadedAt,
+      folder: MEDIA_FOLDERS.find(([prefix]) => input.id.startsWith(prefix))?.[1] ?? "",
       assetId: input.id
     },
     daysAgo(Math.max(0, Math.floor(185 - index * 2.3) - (index % 4) * 10), index % 7)
@@ -811,5 +831,6 @@ export const siteSeed: SeedCollections = {
   "page-settings": pageSettings,
   "redirect-rules": redirectRules,
   "media-library": mediaLibrary,
+  "asset-folders": assetFolders,
   "form-submissions": formSubmissions
 };

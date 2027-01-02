@@ -1207,7 +1207,7 @@ test("shared sites expose only their declared editorial schema and cannot select
   data(await api("POST", root + "/projects", hannah, { name: "New project", slug: "empty" }));
   data(await api("POST", root + "/sites", hannah, { name: "Blank", slug: "blank", projectKey: "empty" }));
   data(await api("POST", root + "/sites", hannah, { name: "Sibling", slug: "sibling" }));
-  const system = ["media-library", "redirect-rules", "site-settings", "page-settings"];
+  const system = ["media-library", "asset-folders", "redirect-rules", "site-settings", "page-settings"];
   assert.deepEqual(await listed("blank"), system);
   assert.deepEqual(await listed("journal"), system);
   assert.deepEqual(await listed("sibling"), system);

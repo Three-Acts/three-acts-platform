@@ -240,6 +240,7 @@ website database. Deploy the matching API, Web and Source revisions together.
 | [20261231090000](migrations/20261231090000_forget_unpaid_checkouts.sql) | Clear who unpaid checkouts were for, and what brought the buyer of an order, when someone's details are deleted |
 | [20261231093000](migrations/20261231093000_sign_out.sql) | Let signing out end a shopper's logins on the server |
 | [20261231100000](migrations/20261231100000_late_orders.sql) | Make a late payment its order while the items are in stock, or when staff decide so later |
+| [20270102075755](migrations/20270102075755_asset_folders.sql) | Add folders to Assets. Apply before deploying |
 
 Follow the [worker setup](../docs/cms/scheduled-publishing.md) to enable
 scheduling. Check the first heartbeat before offering scheduled publishing.

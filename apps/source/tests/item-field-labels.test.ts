@@ -32,7 +32,7 @@ const collection = (id: string) => collectionRegistry.find((candidate) => candid
 const changedLabels = (html: string) => [...html.matchAll(/data-field-reset=""[^>]*><svg.*?<\/svg>([^<]+)</g)].map(([, label]) => label);
 const labelIcons = (html: string) => html.match(/<(label|legend)[^>]*>(<button[^>]*data-field-reset[^>]*>)?<svg/g)?.length ?? 0;
 
-const plain = ["orders", "customers", "discount-codes", "product-reviews", "form-submissions", "media-library", "redirect-rules", "site-settings", "page-settings"];
+const plain = ["orders", "customers", "discount-codes", "product-reviews", "form-submissions", "media-library", "asset-folders", "redirect-rules", "site-settings", "page-settings"];
 
 test("only the items a site publishes get type icons and blue labels", () => {
   for (const candidate of collectionRegistry) {

@@ -1,5 +1,6 @@
 import type { AssetField, CmsCollection, CmsDataAdapter, CmsRecord, FileField, ImageField, ImageGalleryField, ImageValue, VideoField } from "../cms/types";
 import { parseFileValue, parseImageGallery, parseImageValue, serializeFileValue, serializeImageGallery, serializeImageValue, serializeVideoValue } from "../cms/types";
+import { ASSET_FOLDERS, folderLabel, toFolders, type AssetFolder } from "../components/assets/asset-folders";
 import { matchesAccept } from "../components/atoms/file-utils";
 
 /** A file already in the site's Media Library, offered for reuse in compatible fields. */
@@ -15,6 +16,8 @@ export type MediaFileOption = {
   width?: number;
   height?: number;
   sensitive?: boolean;
+  /** Where it is in Assets, such as "Brand / Logos". */
+  folder?: string;
 };
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -66,7 +69,7 @@ function storedFile(field: CmsCollection["fields"][number], raw: unknown): (Imag
  * Every uploaded file the Media Library collections hold, one option per
  * distinct URL, sorted by name. Records with no file are skipped.
  */
-export function mediaFileOptions(collections: readonly CmsCollection[], recordsByCollection: ReadonlyMap<string, readonly CmsRecord[]>): MediaFileOption[] {
+export function mediaFileOptions(collections: readonly CmsCollection[], recordsByCollection: ReadonlyMap<string, readonly CmsRecord[]>, folders: readonly AssetFolder[] = []): MediaFileOption[] {
   const options = new Map<string, MediaFileOption>();
   for (const collection of collections) {
     if (collection.settingsView !== "media") continue;
@@ -90,7 +93,8 @@ export function mediaFileOptions(collections: readonly CmsCollection[], recordsB
           alt: typeof altText === "string" ? altText : file.alt,
           width: typeof width === "number" && width > 0 ? width : file.width,
           height: typeof height === "number" && height > 0 ? height : file.height,
-          sensitive: sensitive === true
+          sensitive: sensitive === true,
+          folder: (typeof record.values.folder === "string" && folderLabel(folders, record.values.folder)) || undefined
         });
         break;
       }
@@ -106,9 +110,14 @@ export function acceptsMediaFile(option: MediaFileOption, accept?: string): bool
 
 /** Loads the Media Library's files through the data adapter. */
 export async function listMediaFiles(data: CmsDataAdapter): Promise<MediaFileOption[]> {
-  const collections = (await data.listCollections()).filter((collection) => collection.settingsView === "media");
-  const entries = await Promise.all(collections.map(async (collection) => [collection.id, (await data.listRecords(collection.id)).records] as const));
-  return mediaFileOptions(collections, new Map(entries));
+  const all = await data.listCollections();
+  const collections = all.filter((collection) => collection.settingsView === "media");
+  const [entries, folders] = await Promise.all([
+    Promise.all(collections.map(async (collection) => [collection.id, (await data.listRecords(collection.id)).records] as const)),
+    // Files can be chosen without them.
+    all.some(({ id }) => id === ASSET_FOLDERS) ? data.listRecords(ASSET_FOLDERS).then(({ records }) => toFolders(records), () => []) : []
+  ]);
+  return mediaFileOptions(collections, new Map(entries), folders);
 }
 
 export type ReusableMediaField = AssetField | FileField | VideoField | ImageField | ImageGalleryField;

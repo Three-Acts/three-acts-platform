@@ -145,6 +145,9 @@ export interface CmsDataStore {
     options?: UpdateRecordOptions
   ): Promise<CmsRecord | "conflict" | null>;
 
+  /** Optional: saves several records of one collection in a single commit, each against the version in `record.modifiedAt`. */
+  updateRecords?(collection: CmsCollection, records: CmsRecord[]): Promise<CmsRecord[] | "conflict">;
+
   /** Returns whether a row was actually deleted. */
   deleteRecord(collection: CmsCollection, recordId: string, expectedModifiedAt?: string): Promise<boolean>;
 

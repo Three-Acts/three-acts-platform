@@ -571,6 +571,7 @@ const definitions: CmsCollection[] = [
       { key: "fileSize", label: "File size", type: "number", helpText: "Bytes, set on upload." },
       { key: "previousFiles", label: "Previous files", type: "textarea", readOnly: true },
       { key: "uploadedAt", label: "Uploaded at", type: "datetime" },
+      { key: "folder", label: "Folder", type: "text", helpText: "The ID of an item in Asset folders. Empty at the top of Assets." },
       { key: "assetId", label: "Asset ID", type: "readonly" }
     ],
     listColumns: [
@@ -580,6 +581,40 @@ const definitions: CmsCollection[] = [
       { key: "height", label: "Height", width: "90px" },
       { key: "sensitive", label: "Sensitive", valueType: "boolean", width: "100px" },
       { key: "uploadedAt", label: "Uploaded", valueType: "datetime", width: "110px", dateOnly: true }
+    ]
+  },
+  {
+    id: "asset-folders",
+    label: "Asset folders",
+    tableName: "asset_folders",
+    // How staff arrange Assets. A file's address and the website never depend on it.
+    mode: "data",
+    group: "Site",
+    settingsView: "folders",
+    titleField: "name",
+    description: "Folders for the files in the media library. A folder can be inside another one.",
+    fields: [
+      { key: "name", label: "Name", type: "text", required: true },
+      { key: "parent", label: "Inside folder", type: "text", helpText: "The ID of another folder. Empty at the top of Assets." },
+      {
+        key: "color",
+        label: "Colour",
+        type: "select",
+        options: [
+          { label: "Grey", value: "grey" },
+          { label: "Red", value: "red" },
+          { label: "Orange", value: "orange" },
+          { label: "Yellow", value: "yellow" },
+          { label: "Green", value: "green" },
+          { label: "Blue", value: "blue" },
+          { label: "Purple", value: "purple" },
+          { label: "Pink", value: "pink" }
+        ]
+      }
+    ],
+    listColumns: [
+      { key: "name", label: "Name", width: "minmax(220px, 1.5fr)" },
+      { key: "color", label: "Colour", width: "120px" }
     ]
   },
   {
