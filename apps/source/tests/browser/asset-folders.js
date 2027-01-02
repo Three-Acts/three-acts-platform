@@ -20,6 +20,19 @@ async page => {
   const row = name => panel.getByRole('button', { name: new RegExp(`^${name} \\d+$`) });
   const grid = name => page.getByRole('list', { name, exact: true });
   const card = (list, name) => grid(list).getByRole('button', { name: new RegExp(`^(\\d+:\\d+ ?)?${name}`) });
+  // The way a hand does it: press, move over, let go. Returns what the pointer said it carried.
+  const carry = async (from, to) => {
+    const middle = async place => { const box = await place.boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
+    const [start, end] = [await middle(from), await middle(to)];
+    await page.mouse.move(...start);
+    await page.mouse.down();
+    await page.mouse.move(start[0] + 10, start[1] + 10);
+    await page.mouse.move(...end, { steps: 5 });
+    await page.locator('[data-drop-over]').waitFor();
+    const said = await page.locator('[data-carried]').innerText();
+    await page.mouse.up();
+    return said;
+  };
   const folderCard = name => grid('Folders').getByRole('button', { name: new RegExp(`^${name}`) });
   const create = async (name, color) => {
     const dialog = page.getByRole('dialog', { name: 'New folder', exact: true });
@@ -57,11 +70,11 @@ async page => {
     await folderCard(logos).waitFor();
     check(true, 'a folder made inside another one shows there');
 
-    await grid(brand).locator('li', { hasText: image }).dragTo(folderCard(logos));
+    await carry(card(brand, image), folderCard(logos));
     await env.toast(page, `${image} moved to ${brand} / ${logos}`).first().waitFor();
     await folderCard(logos).getByText('1 file', { exact: true }).waitFor();
     check(!(await card(brand, image).count()), 'dragging a file onto a folder moves it');
-    await row(logos).dragTo(panel.getByRole('button', { name: /^All assets/ }));
+    await carry(row(logos), panel.getByRole('button', { name: /^All assets/ }));
     await folderCard(logos).waitFor({ state: 'detached' });
     check((await records('asset-folders')).find(({ values }) => values.name === logos).values.parent === '', 'and a folder moves the same way');
 
@@ -75,6 +88,26 @@ async page => {
 
     await panel.getByRole('button', { name: /^All assets/ }).click();
     await folderCard(brand).waitFor();
+
+    // Out of a folder and back: both places in All assets take a file, and selecting hides neither.
+    const loose = [`folder-d-${run}.png`, `folder-e-${run}.png`, `folder-f-${run}.png`];
+    await page.locator('input[type="file"][multiple]').setInputFiles(loose.map(name => ({ name, mimeType: 'image/png', buffer: png })));
+    for (const name of loose) await card('All assets', name).waitFor();
+    await carry(card('All assets', loose[0]), row(logos));
+    await card('All assets', loose[0]).waitFor({ state: 'detached' });
+    check(true, 'a file in All assets can be dragged into the side panel');
+    const before = await card('All assets', loose[1]).boundingBox();
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    const after = await card('All assets', loose[1]).boundingBox();
+    check(before.x === after.x && before.y === after.y, 'selecting moves nothing on the page');
+    await card('All assets', loose[1]).click();
+    await card('All assets', loose[2]).click();
+    check(await carry(card('All assets', loose[1]), folderCard(logos)) === '2 files', 'selected files are carried together');
+    await env.toast(page, `2 files moved to ${logos}`).first().waitFor();
+    await folderCard(logos).getByText('3 files', { exact: true }).waitFor();
+    check(!(await page.getByRole('complementary', { name: /details$/ }).count()), 'letting go opens nothing');
+    const edges = await Promise.all([row(brand), panel.getByRole('button', { name: /^All assets/ })].map(place => place.boundingBox()));
+    check(edges[0].x === edges[1].x && edges[0].width === edges[1].width, 'folder rows are as wide as the rows above them');
     check(!(await card('All assets', image).count()), 'All assets shows the folder instead of its files');
     await page.getByRole('searchbox', { name: 'Search assets', exact: true }).fill(image);
     await card('All assets', image).waitFor();
@@ -106,7 +139,7 @@ async page => {
     return results.join('\n');
   } finally {
     if (headers) {
-      const names = [image, video, second];
+      const names = [image, video, second, ...['d', 'e', 'f'].map(letter => `folder-${letter}-${run}.png`)];
       for (const { id, values } of await records('media-library')) if (names.includes(values.assetName)) await fetch(`${env.api}/api/cms/collections/media-library/records/${id}`, { method: 'DELETE', headers });
       for (const { id, values } of await records('asset-folders')) if (String(values.name).endsWith(run)) await fetch(`${env.api}/api/cms/collections/asset-folders/records/${id}`, { method: 'DELETE', headers });
     }

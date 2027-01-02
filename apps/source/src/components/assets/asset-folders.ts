@@ -65,28 +65,28 @@ export function folderNameTaken(folders: readonly AssetFolder[], { name, parent 
   return folders.some((folder) => folder.id !== except && folder.parent === parent && byName.compare(folder.name, name.trim()) === 0);
 }
 
-/** The most files the API moves at once. */
-const MOVE_LIMIT = 1000;
+/** Few enough that a long move shows how far it is. Each group moves whole or not at all. */
+const MOVE_AT_ONCE = 50;
 
-/** Puts files in a folder, or at the top. Returns them as saved. */
-export async function moveAssets({ apiFetch, backend, collectionId, records, folder }: {
+/** Puts files in a folder, or at the top. `onMoved` gets each group of them as saved. */
+export async function moveAssets({ apiFetch, backend, collectionId, folder, onMoved, records }: {
   apiFetch: ApiFetch;
   backend: CmsBackend;
   collectionId: string;
-  records: CmsRecord[];
   folder: string;
-}): Promise<CmsRecord[]> {
-  if (backend.name === "mock") {
-    return Promise.all(records.map((record) =>
-      backend.data.saveRecord(collectionId, { ...record, values: { ...record.values, folder } }, { expectedModifiedAt: record.modifiedAt })));
-  }
-  const saved: CmsRecord[] = [];
-  for (let index = 0; index < records.length; index += MOVE_LIMIT) {
-    const ids = records.slice(index, index + MOVE_LIMIT).map(({ id }) => id);
-    const page = await apiFetch<{ records: CmsRecord[] }>("/cms/media/move", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids, folder })
+  onMoved: (records: CmsRecord[]) => void;
+  records: CmsRecord[];
+}): Promise<void> {
+  for (let index = 0; index < records.length; index += MOVE_AT_ONCE) {
+    const group = records.slice(index, index + MOVE_AT_ONCE);
+    if (backend.name === "mock") {
+      onMoved(await Promise.all(group.map((record) =>
+        backend.data.saveRecord(collectionId, { ...record, values: { ...record.values, folder } }, { expectedModifiedAt: record.modifiedAt }))));
+      continue;
+    }
+    const moved = await apiFetch<{ records: CmsRecord[] }>("/cms/media/move", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: group.map(({ id }) => id), folder })
     });
-    saved.push(...page.records);
+    onMoved(moved.records);
   }
-  return saved;
 }
