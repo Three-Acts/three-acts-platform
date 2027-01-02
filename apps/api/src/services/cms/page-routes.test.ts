@@ -23,6 +23,10 @@ const manifest = {
 test("only deployed defaults for this website are accepted, without passthrough fields", () => {
   assert.equal(listRecordsQuery({ pageRoutes: true }), "?pageRoutes=1");
   assert.deepEqual(parsePageRoutes({ ...manifest, routes: [{ ...route, extra: true }] }, manifest.site, manifest.canonicalOrigin).routes, [route]);
+  const shown = { ...route, ogTitle: "Our services · Studio", image: "https://brand.example/og.jpg", schema: [{ "@type": "Service" }] };
+  const read = (extra: object) => parsePageRoutes({ ...manifest, routes: [{ ...route, ...extra }] }, manifest.site, manifest.canonicalOrigin).routes;
+  assert.deepEqual(read(shown), [shown]);
+  assert.deepEqual(read({ ogTitle: 1, image: "javascript:alert(1)", schema: ["text"] }), [route], "an unusable extra is left out");
   for (const invalid of [
     { site: "default/store" }, { version: 2 }, { builtAt: "today" }, { source: "draft" }, { source: "staging" }, { source: "mock" },
     { canonicalOrigin: "https://shop.example" }, { canonicalOrigin: "https://brand.example/path" }, { canonicalOrigin: undefined },

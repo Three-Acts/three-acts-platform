@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowSquareOutIcon, PlusIcon, UploadIcon } from "@phosphor-icons/react";
 import { useClientSiteOrigin } from "../../cms/backend-context";
 import type { AwayRedirect, CmsField, CmsRecord, CmsRecordValue, ImageField, RequestedStatus } from "../../cms/types";
@@ -375,7 +375,7 @@ function PageSettingsForm({
   const siteUrl = useClientSiteOrigin();
   const values = record.values;
   const pagePath = text(values, "pagePath");
-  const { title: titleFallback, description: descriptionFallback, renderedTitle, socialTitle, socialDescription, image } = pagePreview(values, site.titleTemplate, route);
+  const { description: descriptionFallback, renderedTitle, titleToShare, socialTitle, socialDescription, image } = pagePreview(values, site.titleTemplate, route);
   const pageUrl = previewUrl(text(values, "canonicalUrl") || languagePath(pagePath || "/", language), siteUrl, site.canonicalOrigin);
   const socialImage = image || site.defaultOgImage;
   // Values an earlier version of Source saved. Offered only while there's one to clear or change.
@@ -394,12 +394,38 @@ function PageSettingsForm({
     return { ...base, helpText };
   }
 
+  // The website's own values are in its original language.
+  const fromWebsite = (value: string | undefined) => (route && !language ? value : undefined);
+  const ownUrl = pagePath ? previewUrl(languagePath(pagePath, language), siteUrl, site.canonicalOrigin) : undefined;
+  const websiteSchema = useMemo(() => route?.schema?.length ? JSON.stringify(route.schema.length === 1 ? route.schema[0] : route.schema, null, 2) : undefined, [route]);
+
   const bind = (key: string) => ({
     onChange: (value: string) => onUpdateValue(key, value),
     value: text(values, key)
   });
 
-  const renderImage = (field: ImageField) => (
+  // Empty sharing text means the page is shared under its SEO title and description, so nothing is stored to say so.
+  // Someone who empties both while typing isn't turning that on.
+  const [sharingOpen, setSharingOpen] = useState<string | null>(null);
+  const sharesSeo = !language && !text(values, "ogTitle") && !text(values, "ogDescription") && sharingOpen !== record.id;
+
+  function shareSeo(same: boolean) {
+    // Turned off, both start from what is shared now.
+    onUpdateValue("ogTitle", same ? "" : titleToShare);
+    onUpdateValue("ogDescription", same ? "" : descriptionFallback);
+    setSharingOpen(same || titleToShare || descriptionFallback ? null : record.id);
+  }
+
+  const bindSharing = (key: string, shared: string) => ({
+    disabled: sharesSeo,
+    onChange(value: string) {
+      if (!language) setSharingOpen(record.id);
+      onUpdateValue(key, value);
+    },
+    value: sharesSeo ? shared : text(values, key)
+  });
+
+  const renderImage = (field: ImageField, websiteImage?: string) => (
     <FieldControl
       field={field}
       onAssetUpload={onUpload}
@@ -411,6 +437,7 @@ function PageSettingsForm({
       recordId={record.id}
       uploadingField={uploadingField}
       value={record.values[field.key]}
+      websiteImage={websiteImage}
     />
   );
 
@@ -425,7 +452,7 @@ function PageSettingsForm({
     );
   };
 
-  const siteImageHint = site.defaultOgImage ? "Leave empty to use the site’s default share image." : "Recommended 1200 × 630.";
+  const siteImageHint = site.defaultOgImage && !route?.image ? "The site’s default share image is used until you choose another." : "Recommended 1200 × 630.";
 
   return (
     <fieldset className="m-0 min-w-0 border-0 p-0" disabled={!editable}>
@@ -443,15 +470,17 @@ function PageSettingsForm({
           label={label("metaTitle", "Title tag")}
           limit={TITLE_LIMIT}
           placeholder={text(values, "searchTitle") || route?.title}
+          websiteValue={fromWebsite(text(values, "searchTitle") || route?.title)}
         />)}
         {framed("metaDescription", <SeoTextField
           {...bind("metaDescription")}
           countValue={descriptionFallback}
-          hint={route ? "Leave empty to use this page’s default description." : "Summarise this page in a sentence or two."}
+          hint={route ? "Clear it to use the page’s own description again." : "Summarise this page in a sentence or two."}
           label={label("metaDescription", "Meta description")}
           limit={DESCRIPTION_LIMIT}
           multiline
           placeholder={text(values, "searchDescription") || route?.description}
+          websiteValue={fromWebsite(text(values, "searchDescription") || route?.description)}
         />)}
         {held("searchTitle") ? framed("searchTitle", <SeoTextField {...bind("searchTitle")} hint="Saved by an earlier version. The website uses it while Title tag is empty." label="Older search title" />) : null}
         {held("searchDescription") ? framed("searchDescription", <SeoTextField {...bind("searchDescription")} hint="Saved by an earlier version. The website uses it while Meta description is empty." label="Older search description" multiline />) : null}
@@ -463,10 +492,11 @@ function PageSettingsForm({
           {...bind("canonicalUrl")}
           error={canonicalError}
           hint={site.canonicalOrigin && site.canonicalOrigin !== siteUrl
-            ? `This site uses ${site.canonicalOrigin} for search and sharing. Leave empty to keep this page’s path.`
-            : "Leave empty to use this page’s own URL. Set it only when another URL is the primary copy."}
+            ? `This site uses ${site.canonicalOrigin} for search and sharing. Change it only when another URL is the primary copy.`
+            : "Change it only when another URL is the primary copy."}
           label={label("canonicalUrl", "Canonical URL")}
-          placeholder={pagePath ? previewUrl(languagePath(pagePath, language), siteUrl, site.canonicalOrigin) : undefined}
+          placeholder={ownUrl}
+          websiteValue={fromWebsite(ownUrl)}
         />)}
         {fields.some(({ key }) => key === "noindex") ? (
           framed("noindex", <FormField description="Off by default. Visitors can still open the page. It’s also left out of the sitemap." inline label="Hide this page from search engines">
@@ -485,29 +515,34 @@ function PageSettingsForm({
 
       <EditorSection title="Open Graph">
         <p className="-mt-1 mb-3 text-ui leading-5 text-cms-subtle">How this page looks when it’s shared on social platforms and in messages.</p>
-        {framed("ogTitle", <SeoTextField
-          {...bind("ogTitle")}
-          countValue={socialTitle}
-          hint="Leave empty to use the meta title."
-          label={label("ogTitle", "Open Graph title")}
-          limit={TITLE_LIMIT}
-          placeholder={titleFallback}
-        />)}
-        {framed("ogDescription", <SeoTextField
-          {...bind("ogDescription")}
-          countValue={socialDescription}
-          hint="Leave empty to use the meta description."
-          label={label("ogDescription", "Open Graph description")}
-          limit={DESCRIPTION_LIMIT}
-          multiline
-          placeholder={descriptionFallback}
-        />)}
-        {framed("ogImage", renderImage(imageField("ogImage", "Open Graph image", siteImageHint)))}
+        <div className="contents" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setSharingOpen(null); }}>
+          {language ? null : (
+            <FormField inline label="Use the SEO title and description">
+              <Toggle checked={sharesSeo} disabled={!editable} onChange={shareSeo} />
+            </FormField>
+          )}
+          {framed("ogTitle", <SeoTextField
+            {...bindSharing("ogTitle", titleToShare)}
+            countValue={socialTitle}
+            label={label("ogTitle", "Open Graph title")}
+            limit={TITLE_LIMIT}
+            placeholder={titleToShare}
+          />)}
+          {framed("ogDescription", <SeoTextField
+            {...bindSharing("ogDescription", descriptionFallback)}
+            countValue={socialDescription}
+            label={label("ogDescription", "Open Graph description")}
+            limit={DESCRIPTION_LIMIT}
+            multiline
+            placeholder={descriptionFallback}
+          />)}
+        </div>
+        {framed("ogImage", renderImage(imageField("ogImage", "Open Graph image", siteImageHint), fromWebsite(socialImage)))}
         <SocialCardPreview description={socialDescription} imageSrc={socialImage} title={socialTitle} url={pageUrl} />
       </EditorSection>
 
       <EditorSection title="Schema markup">
-        {framed("schemaMarkup", <SchemaMarkupField key={record.id} readOnly={!editable} {...bind("schemaMarkup")} />)}
+        {framed("schemaMarkup", <SchemaMarkupField key={record.id} readOnly={!editable} websiteValue={fromWebsite(websiteSchema)} {...bind("schemaMarkup")} />)}
       </EditorSection>
     </fieldset>
   );

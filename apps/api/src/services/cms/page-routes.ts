@@ -26,7 +26,13 @@ export function parsePageRoutes(value: unknown, site: string, canonicalOrigin: s
     if (!record(route) || !validPath(route.path) || seen.has(route.path.toLowerCase()) ||
         typeof route.title !== "string" || !route.title.trim() || typeof route.description !== "string") unavailable();
     seen.add(route.path.toLowerCase());
-    return { path: route.path, title: route.title, description: route.description, ...(route.offline === true && { offline: true as const }) };
+    const { ogTitle, image, schema } = route;
+    // Extras to show in Source. A website that leaves one out, or writes it differently, still lists its pages.
+    return { path: route.path, title: route.title, description: route.description,
+      ...(typeof ogTitle === "string" && ogTitle.trim() && { ogTitle }),
+      ...(typeof image === "string" && /^https:\/\/[^\s"<>\\]+$/.test(image) && { image }),
+      ...(Array.isArray(schema) && schema.length && schema.every(record) && { schema }),
+      ...(route.offline === true && { offline: true as const }) };
   });
   return { routes, titleTemplate: value.titleTemplate, builtAt: value.builtAt, canonicalOrigin };
 }
