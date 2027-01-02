@@ -69,6 +69,7 @@ const routes = {
   "/api/cms/publishing": () => import("../routes/cms/publishing.js"),
   "/api/cms/publishing/[...path]": () => import("../routes/cms/publishing/[...path].js"),
   "/api/cms/analytics": () => import("../routes/cms/analytics.js"),
+  "/api/cms/analytics/property": () => import("../routes/cms/analytics/property.js"),
   "/api/cms/analytics/annotations": () => import("../routes/cms/analytics/annotations.js"),
   "/api/cms/analytics/annotations/[annotationId]": () => import("../routes/cms/analytics/annotations/[annotationId].js"),
   "/api/cms/site-services": () => import("../routes/cms/site-services.js"),

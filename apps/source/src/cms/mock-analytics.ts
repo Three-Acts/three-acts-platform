@@ -214,6 +214,12 @@ export const mockAnalytics: CmsAnalyticsAdapter = {
     return counted && share ? withForms(answer, reportRows.submissions(now, kept, from), reportRows.submissions(then, kept, earlier.from), unavailable) : answer;
   },
 
+  async property() {
+    await wait();
+    requireConnection();
+    return { id: "412345678", name: "Journal" };
+  },
+
   async annotations({ from, to }) {
     await wait();
     if (requireConnection() === "empty") return [];

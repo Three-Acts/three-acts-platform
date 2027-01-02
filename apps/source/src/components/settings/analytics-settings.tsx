@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { CopyIcon } from "@phosphor-icons/react";
 import { ANALYTICS_EVENTS } from "@three-acts/sdk/analytics";
 import type { SiteConfig } from "../../cms/site-config";
+import { useCmsConnection } from "../../cms/backend-context";
 import { copyText } from "../../lib/copy-text";
 import { BareIconButton, Button, FormField, Input, Skeleton, Tooltip } from "../atoms";
 import { KEPT_COPY, useActionToasts } from "../dashboard/action-toasts";
@@ -40,6 +41,20 @@ export function ReportConnection({ onDirtyChange }: { onDirtyChange: (dirty: boo
 }
 
 const PROPERTY_ERROR = "analytics.propertyId";
+/** What the property is called in Google Analytics, or nothing while that isn't known: its number is enough to go on. */
+function usePropertyName(propertyId: string) {
+  const { analytics } = useCmsConnection().backend;
+  const [known, setKnown] = useState<{ id: string; name: string }>();
+  const name = known?.id === propertyId ? known.name : undefined;
+  useEffect(() => {
+    if (!propertyId || name !== undefined || !analytics) return;
+    const controller = new AbortController();
+    analytics.property(controller.signal).then((property) => { if (!controller.signal.aborted) setKnown(property); }, () => undefined);
+    return () => controller.abort();
+  }, [analytics, name, propertyId]);
+  return [name, setKnown] as const;
+}
+
 const FAILED = "Couldn’t save the reports connection";
 
 type ConnectionFormProps = { config: SiteConfig; onDirtyChange: (dirty: boolean) => void } & Pick<ReturnType<typeof useSiteConfig>, "load" | "save">;
@@ -51,6 +66,8 @@ function ConnectionForm({ config, load, onDirtyChange, save }: ConnectionFormPro
   const [draft, setDraft] = useState(stored);
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const [name, setKnown] = usePropertyName(stored);
   const propertyId = draft.trim();
   const dirty = propertyId !== stored;
   // It has a button of its own, so leaving with an ID that isn't connected yet asks first.
@@ -70,6 +87,7 @@ function ConnectionForm({ config, load, onDirtyChange, save }: ConnectionFormPro
       setSaving(false);
       setDraft(next);
       setError(undefined);
+      setChanging(false);
       toast.push({ tone: "success", title: next ? "Reports connected" : "Reports disconnected", duration: 5000 });
     } catch (reason) {
       setSaving(false);
@@ -86,9 +104,30 @@ function ConnectionForm({ config, load, onDirtyChange, save }: ConnectionFormPro
     if (dirty) void store(propertyId);
   }
 
+  if (stored && !changing) {
+    return (
+      <FormField label="Connected property">
+        <div className="flex gap-2">
+          <Input readOnly value={name ? `${name} (${stored})` : stored} />
+          <Button disabled={saving} onClick={() => setChanging(true)}>Change</Button>
+          <Button disabled={saving} onClick={() => void store("")}>{saving ? "Saving…" : "Disconnect"}</Button>
+        </div>
+      </FormField>
+    );
+  }
+
+  function cancel() {
+    setDraft(stored);
+    setError(undefined);
+    setChanging(false);
+  }
+
   return (
     <form aria-label="Reports in Source" noValidate onSubmit={submit}>
-      {googleClientId ? <GoogleConnect account={account} clientId={googleClientId} onConnect={store} /> : null}
+      {googleClientId ? <GoogleConnect account={account} clientId={googleClientId} onConnect={(property) => {
+        setKnown(property);
+        return store(property.id);
+      }} /> : null}
       <FormField description="In Google Analytics, give this address the Editor role for the website’s property." label="1. Give access">
         <Input
           className="font-mono"
@@ -117,6 +156,7 @@ function ConnectionForm({ config, load, onDirtyChange, save }: ConnectionFormPro
             value={draft}
           />
           <Button disabled={saving || !dirty} type="submit">{saving ? "Saving…" : !stored ? "Connect" : propertyId ? "Save" : "Disconnect"}</Button>
+          {stored ? <Button disabled={saving} onClick={cancel}>Cancel</Button> : null}
         </div>
       </FormField>
       {source.analytics === "environment" ? <p className="m-0 text-ui text-cms-subtle">Connected to property {analytics?.propertyId} by the platform. Enter another one to replace it.</p> : null}

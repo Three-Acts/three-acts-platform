@@ -12,7 +12,7 @@ type GoogleConnectProps = {
   account: string;
   clientId: string;
   /** Saves the property once Source has access to it. */
-  onConnect: (propertyId: string) => Promise<void>;
+  onConnect: (property: GoogleProperty) => Promise<void>;
 };
 
 /** Signs in to Google once, to choose the property and give Source access to it. */
@@ -42,12 +42,13 @@ export function GoogleConnect({ account, clientId, onConnect }: GoogleConnectPro
   }
 
   async function connect() {
-    if (!found || !chosen) return;
+    const property = found?.properties.find(({ id }) => id === chosen);
+    if (!found || !property) return;
     setBusy(true);
     try {
       await giveAccess(found.token, chosen, account);
       settled(ACCESS_FAILED);
-      await onConnect(chosen);
+      await onConnect(property);
       setFound(undefined);
     } catch (reason) {
       failed(ACCESS_FAILED, reason, () => void connect());

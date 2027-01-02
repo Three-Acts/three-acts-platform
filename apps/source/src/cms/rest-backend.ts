@@ -1,7 +1,7 @@
 import { ApiRequestError } from "@three-acts/sdk";
 import type { AnalyticsReport, ChartAnnotation } from "@three-acts/sdk/analytics";
 import { formsApiPaths, type AddBookingRequest, type ChangeBookingRequest } from "@three-acts/sdk/forms";
-import { annotationPath, annotationsPath, reportPath } from "./analytics";
+import { annotationPath, annotationsPath, PROPERTY_PATH, reportPath, type ReportProperty } from "./analytics";
 import { CmsError, cmsApiPaths, listRecordsQuery, MAX_DIRECT_ASSET_UPLOAD_BYTES } from "./types";
 import type {
   AssetUploadResult,
@@ -282,6 +282,9 @@ export function createRestCmsBackend(options: RestCmsBackendOptions): CmsBackend
     },
 
     analytics: {
+      property(signal) {
+        return cmsRequest<ReportProperty>(PROPERTY_PATH, { signal });
+      },
       report(query, signal) {
         return cmsRequest<AnalyticsReport>(reportPath(query), { signal });
       },

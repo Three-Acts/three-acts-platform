@@ -102,6 +102,9 @@ export async function runReports(propertyId: string, requests: object[]): Promis
   return reports;
 }
 
+/** The name it has in Google Analytics. */
+export const propertyName = async (propertyId: string) => (await call<{ displayName?: string }>(`${ADMIN_URL}/${propertyId}`, "GET", READ)).displayName ?? "";
+
 type GoogleDate = { year?: number; month?: number; day?: number };
 export type GoogleAnnotation = {
   name?: string;
