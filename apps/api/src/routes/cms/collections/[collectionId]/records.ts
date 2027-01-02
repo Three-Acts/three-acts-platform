@@ -4,6 +4,7 @@ import { ApiError, ok, readJsonBody, withApi } from "../../../../services/http.j
 import { requireCollectionAccess } from "../../../../services/auth/operations.js";
 import { assertInputFields, createRecord, listRecords } from "../../../../services/cms/service.js";
 import { withinResponse } from "../../../../services/cms/public-content.js";
+import { addPageSettings } from "../../../../services/cms/page-settings.js";
 import { readPageRoutes } from "../../../../services/cms/page-routes.js";
 
 const readStringParam = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
@@ -67,10 +68,11 @@ export default withApi(["GET", "POST"], async (request, response) => {
       offset
     };
 
+    const withRoutes = request.query.pageRoutes === "1" && collectionId === "page-settings";
+    const pageRoutes = withRoutes ? await readPageRoutes() : undefined;
+    if (pageRoutes) await addPageSettings(pageRoutes);
     const result = await listRecords(collectionId, options);
-    if (request.query.pageRoutes === "1" && collectionId === "page-settings") {
-      result.pageRoutes = await readPageRoutes();
-    }
+    if (withRoutes) result.pageRoutes = pageRoutes;
     ok(response, request.query.partial === "1" ? withinResponse(result) : result);
     return;
   }

@@ -136,13 +136,13 @@ export function content({ read, create, change, request }) {
         { recordIds: a.recordIds, publishStatus: a.publishStatus, redirect: a.redirect }));
     });
 
-  read("list_pages", "Read page metadata and the website route manifest.", { ...site, ...filters },
+  read("list_pages", "Read page metadata and the website route manifest. New pages of the live website get their settings here, so there is no need to create them.", { ...site, ...filters },
     a => list(a, "page-settings", { pageRoutes: 1 }));
-  create("create_page", "Add metadata for an existing website route. Supply pageName, pagePath and optional SEO fields.",
+  create("create_page", "Add metadata for a live website route that list_pages returns without any. Supply pageName, pagePath and optional SEO fields.",
     { ...site, values }, a => save(request, a, "page-settings", a.values));
   change("update_page", "Patch pageName or SEO fields such as metaTitle, metaDescription, canonicalUrl, ogImage and schemaMarkup. Path is fixed.",
     edit, a => update(request, a, "page-settings", a.values));
-  change("delete_page", "Delete this page’s CMS metadata. The code-defined route remains.", remove, a => drop(a, "page-settings"));
+  change("delete_page", "Delete this page’s CMS metadata. The code-defined route remains and gets empty metadata again.", remove, a => drop(a, "page-settings"));
   read("get_site_settings", "Read the site settings singleton, including SEO and social defaults. Returns null if absent.", site,
     async a => (await list(a, "site-settings")).records[0] ?? null);
   create("create_site_settings", "Create unpublished site defaults including siteName when the singleton is absent.",
