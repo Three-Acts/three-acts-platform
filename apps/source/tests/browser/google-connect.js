@@ -56,8 +56,22 @@ async page => {
     const given = calls.at(-1);
     check(given.method === 'POST' && given.path.endsWith('/properties/412345678/accessBindings') && given.body.user === 'reports@three-acts.example' &&
       given.body.roles.join() === 'predefinedRoles/editor', 'Source becomes an Editor of the chosen property only');
-    check(await p.getByRole('textbox', { name: /property ID/ }).inputValue() === '412345678', 'and the property is saved');
+    const connected = p.getByRole('textbox', { name: 'Connected property', exact: true });
+    check(await connected.inputValue() === 'Journal (412345678)' && await start.count() === 0, 'the connected property shows in place of the button');
+    await env.openSection(p, 'CMS');
+    await env.openSection(p, 'Settings');
+    await p.getByRole('button', { name: /^Analytics &/ }).click();
+    await p.waitForFunction(() => [...document.querySelectorAll('input')].some(input => input.value === 'Journal (412345678)'));
+    check(true, 'and still does on the next visit, with its name');
     await p.screenshot({ path: `${env.out}/${env.tag}-google-connected.png` });
+
+    await p.getByRole('button', { name: 'Change', exact: true }).click();
+    await start.waitFor();
+    await p.getByRole('button', { name: 'Cancel', exact: true }).click();
+    check(await connected.isVisible(), 'changing it can be cancelled');
+    await p.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await start.waitFor();
+    check(await connected.count() === 0, 'disconnecting brings the button back');
   } finally {
     await ctx.close();
   }
